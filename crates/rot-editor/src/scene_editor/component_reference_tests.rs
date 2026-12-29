@@ -381,6 +381,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("tint", &[T::ComponentTint]),
             f("lod_levels", &[T::MeshLods]),
             w("cross_fade", &[T::MeshCrossFade], "Level of Detail has a level"),
+            w("shapes", &[T::BlendShapes], "the mesh has blend shapes"),
             f("cast_shadows", &[T::CastShadows]),
             f("static", &[T::MeshStatic]),
         ],

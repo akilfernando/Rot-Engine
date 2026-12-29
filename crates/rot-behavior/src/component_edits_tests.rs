@@ -656,6 +656,7 @@ fn a_textured_material_needs_a_mesh_with_uvs() {
             skin_joints: None,
             skin_weights: None,
             colors: None,
+            shapes: Vec::new(),
         })
     };
     let mut scene = stage(

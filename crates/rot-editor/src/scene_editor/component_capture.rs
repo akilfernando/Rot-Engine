@@ -121,7 +121,7 @@ impl ComponentCapture {
         match key {
             ViewKey::Scene => &self.scene,
             ViewKey::Game => &self.game,
-            ViewKey::CameraPreview | ViewKey::MaterialPreview => {
+            ViewKey::CameraPreview | ViewKey::MaterialPreview | ViewKey::ModelPreview => {
                 unreachable!("previews are not MCP views")
             }
         }
@@ -131,7 +131,7 @@ impl ComponentCapture {
         let slot = match key {
             ViewKey::Scene => &mut self.scene,
             ViewKey::Game => &mut self.game,
-            ViewKey::CameraPreview | ViewKey::MaterialPreview => {
+            ViewKey::CameraPreview | ViewKey::MaterialPreview | ViewKey::ModelPreview => {
                 unreachable!("previews are not MCP views")
             }
         };
@@ -147,7 +147,7 @@ fn view_name(key: ViewKey) -> &'static str {
     match key {
         ViewKey::Scene => "scene",
         ViewKey::Game => "game",
-        ViewKey::CameraPreview | ViewKey::MaterialPreview => {
+        ViewKey::CameraPreview | ViewKey::MaterialPreview | ViewKey::ModelPreview => {
             unreachable!("previews are not MCP views")
         }
     }
@@ -339,7 +339,7 @@ impl ComponentWorkspace {
         let painted = match request.view_key {
             ViewKey::Scene => scene,
             ViewKey::Game => game,
-            ViewKey::CameraPreview | ViewKey::MaterialPreview => {
+            ViewKey::CameraPreview | ViewKey::MaterialPreview | ViewKey::ModelPreview => {
                 unreachable!("previews are not MCP views")
             }
         };
@@ -834,7 +834,7 @@ impl ComponentWorkspace {
         let metrics = match key {
             ViewKey::Scene => self.navigation.metrics.as_ref(),
             ViewKey::Game => self.game_view.navigation.metrics.as_ref(),
-            ViewKey::CameraPreview | ViewKey::MaterialPreview => None,
+            ViewKey::CameraPreview | ViewKey::MaterialPreview | ViewKey::ModelPreview => None,
         };
         if let Some(metrics) = metrics
             .and_then(|metrics| metrics.lock().ok())

@@ -47,7 +47,13 @@ fn kept_apart(kind: &str, path: &str) -> bool {
 }
 
 fn wire(component: &ComponentInstance) -> Result<Value, SceneError> {
-    serde_json::to_value(component).map_err(SceneError::Format)
+    let mut value = serde_json::to_value(component).map_err(SceneError::Format)?;
+    // The file leaves out blend shapes at rest. Here each is a field of its
+    // own, so an instance keeps the ones it set when the base's come to rest.
+    if component_type(&component.kind) == "mesh_renderer" && value.get("shapes").is_none() {
+        value["shapes"] = Value::Object(Default::default());
+    }
+    Ok(value)
 }
 
 /// The value at a dotted path; `None` where the file leaves it out.

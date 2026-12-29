@@ -224,15 +224,17 @@ impl Geometry<'_> {
         instance: &Instance,
     ) -> (Vec3, Vec3) {
         let skin_base = instance.normal[0][3].to_bits() as usize;
-        let skin_count = instance.normal[1][3].to_bits() as usize;
+        let skin_count = shape_gpu::joint_count(instance);
+        let shapes = shape_gpu::instance_pad(instance, self.skin_matrices);
         if skin_count > 0
             && !mesh.joint_bounds.is_empty()
             && skin_base
                 .checked_add(skin_count)
                 .is_some_and(|end| end <= self.skin_matrices.len())
         {
+            let padded = shapes.map(|pad| shape_gpu::pad_joints(&mesh.joint_bounds, pad));
             if let Some(skinned) = skinned_world_aabb(
-                &mesh.joint_bounds,
+                padded.as_deref().unwrap_or(&mesh.joint_bounds),
                 &self.skin_matrices[skin_base..skin_base + skin_count],
             ) {
                 return skinned;
@@ -240,7 +242,8 @@ impl Geometry<'_> {
         }
         let [lo, hi] = group.lod_bounds.unwrap_or(mesh.bounds);
         let m = Mat4::from_cols_array_2d(&instance.model);
-        world_aabb(m, (lo + hi) * 0.5, (hi - lo) * 0.5)
+        let extents = (hi - lo) * 0.5 + shapes.unwrap_or_default();
+        world_aabb(m, (lo + hi) * 0.5, extents)
     }
 
     fn collect_corners(&self) -> Vec<Vec3> {
@@ -253,8 +256,11 @@ impl Geometry<'_> {
             let [lo, hi] = group.lod_bounds.unwrap_or(mesh.bounds);
             let pad = Vec3::splat(vertex_pad(group));
             for instance in &group.instances {
-                let skin_count = instance.normal[1][3].to_bits() as usize;
-                if pad != Vec3::ZERO || (skin_count > 0 && !mesh.joint_bounds.is_empty()) {
+                let skin_count = shape_gpu::joint_count(instance);
+                if pad != Vec3::ZERO
+                    || shape_gpu::row_of(instance).is_some()
+                    || (skin_count > 0 && !mesh.joint_bounds.is_empty())
+                {
                     let (center, extents) = self.instance_world_bounds(group, mesh, instance);
                     let extents = extents + pad;
                     let wlo = center - extents;
@@ -288,7 +294,7 @@ impl Geometry<'_> {
             let [lo, hi] = group.lod_bounds.unwrap_or(mesh.bounds);
             let extent = hi - lo;
             for instance in &group.instances {
-                let skin_count = instance.normal[1][3].to_bits() as usize;
+                let skin_count = shape_gpu::joint_count(instance);
                 if skin_count > 0 && !mesh.joint_bounds.is_empty() {
                     let (_, extents) = self.instance_world_bounds(group, mesh, instance);
                     for size in (extents * 2.0).to_array() {

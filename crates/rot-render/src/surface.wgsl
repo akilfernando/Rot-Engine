@@ -21,6 +21,7 @@ struct Instance {
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var<storage, read> instances: array<Instance>;
 @group(0) @binding(2) var<storage, read> skin_matrices: array<mat4x4<f32>>;
+@group(0) @binding(3) var<storage, read> shape_deltas: array<u32>;
 @group(1) @binding(0) var base_color_texture: texture_2d<f32>;
 @group(1) @binding(1) var base_color_sampler: sampler;
 @group(1) @binding(2) var roughness_texture: texture_2d<f32>;
@@ -426,6 +427,7 @@ struct Vertex {
     @location(4) joints: vec4<u32>,
     @location(5) weights: vec4<f32>,
     @location(6) vertex_color: vec4<f32>,
+    @builtin(vertex_index) vertex: u32,
 };
 struct VertexWhite {
     @location(0) position: vec3<f32>,
@@ -434,6 +436,7 @@ struct VertexWhite {
     @location(3) tangent: vec4<f32>,
     @location(4) joints: vec4<u32>,
     @location(5) weights: vec4<f32>,
+    @builtin(vertex_index) vertex: u32,
 };
 struct Output {
     @builtin(position) position: vec4<f32>,
@@ -457,7 +460,35 @@ struct Output {
     return emit_vertex(v, instance_index, true);
 }
 @vertex fn vs_white(v: VertexWhite, @builtin(instance_index) instance_index: u32) -> Output {
-    return emit_vertex(Vertex(v.position, v.normal, v.uv, v.tangent, v.joints, v.weights, vec4<f32>(1.0)), instance_index, false);
+    return emit_vertex(Vertex(v.position, v.normal, v.uv, v.tangent, v.joints, v.weights, vec4<f32>(1.0), v.vertex), instance_index, false);
+}
+// Blend shapes. An instance's normal1.w holds its joint count in the low ten
+// bits and, above them, one more than the row of skin_matrices with its
+// active shapes: columns 0 and 1 the starts of up to eight blocks of
+// shape_deltas in steps of four words, columns 2 and 3 their weights. A block
+// starts with two words for every 32 vertices, the ones it moves as bits and
+// where the first of them is in the block, then holds six floats for each:
+// what a weight of 1 adds to its position and its normal (shape_gpu.rs).
+struct ShapeMove { position: vec3<f32>, normal: vec3<f32> };
+fn shape_move(row: mat4x4<f32>, vertex: u32) -> ShapeMove {
+    var shapes = row;
+    var moved = ShapeMove(vec3<f32>(0.0), vec3<f32>(0.0));
+    let bit = 1u << (vertex % 32u);
+    for (var i = 0u; i < 8u; i++) {
+        let weight = shapes[2u + i / 4u][i % 4u];
+        if weight <= 0.0 {
+            break;
+        }
+        let block = u32(shapes[i / 4u][i % 4u]) * 4u;
+        let group = block + vertex / 32u * 2u;
+        let bits = shape_deltas[group];
+        if (bits & bit) != 0u {
+            let at = block + shape_deltas[group + 1u] + countOneBits(bits & (bit - 1u)) * 6u;
+            moved.position += weight * vec3<f32>(bitcast<f32>(shape_deltas[at]), bitcast<f32>(shape_deltas[at + 1u]), bitcast<f32>(shape_deltas[at + 2u]));
+            moved.normal += weight * vec3<f32>(bitcast<f32>(shape_deltas[at + 3u]), bitcast<f32>(shape_deltas[at + 4u]), bitcast<f32>(shape_deltas[at + 5u]));
+        }
+    }
+    return moved;
 }
 // Foliage wind. A Foliage instance with a Wind Response carries -1 in
 // color.w, the response in color.x and its mesh's lowest Y in color.y; every
@@ -489,10 +520,18 @@ fn foliage_sway(tag: vec4<f32>, model: mat4x4<f32>, local: vec3<f32>, wind: vec4
 fn object_layer(inst: Instance) -> u32 {
     return u32(select(-inst.normal2.w, inst.normal2.w - 1.0, inst.normal2.w > 0.5));
 }
-fn emit_vertex(v: Vertex, instance_index: u32, painted: bool) -> Output {
+fn emit_vertex(rest: Vertex, instance_index: u32, painted: bool) -> Output {
     var o: Output;
+    var v = rest;
     let inst = instances[instance_index];
-    let skin_count = bitcast<u32>(inst.normal1.w);
+    let skin_word = bitcast<u32>(inst.normal1.w);
+    let skin_count = skin_word & 1023u;
+    if skin_word > 1023u {
+        let moved = shape_move(skin_matrices[(skin_word >> 10u) - 1u], v.vertex);
+        let normal = v.normal + moved.normal;
+        v.position += moved.position;
+        v.normal = normal * inverseSqrt(max(dot(normal, normal), 1e-20));
+    }
     var world_pos = vec3<f32>(0.0);
     var world_normal = vec3<f32>(0.0);
     var world_tangent = vec3<f32>(0.0);

@@ -339,6 +339,7 @@ fn mesh_of(surface: &Surface) -> rot_assets::Mesh {
         skin_joints: None,
         skin_weights: None,
         colors: None,
+        shapes: Vec::new(),
     }
 }
 

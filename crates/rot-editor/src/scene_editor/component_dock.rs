@@ -1001,7 +1001,7 @@ impl ComponentWorkspace {
                 rot_render::ViewKey::Game => shown(Pane::Game),
                 rot_render::ViewKey::CameraPreview => shown(Pane::Inspector),
                 // Pushed only while the material editor draws it.
-                rot_render::ViewKey::MaterialPreview => true,
+                rot_render::ViewKey::MaterialPreview | rot_render::ViewKey::ModelPreview => true,
             });
         }
         if self.transform_tool.snap_armed() && !self.pane_active(Pane::Scene) {
@@ -2316,6 +2316,7 @@ impl ComponentWorkspace {
                     self.texture_import_controls(ui, blocked);
                     #[cfg(any(target_os = "linux", windows))]
                     self.import_scale_controls(ui, blocked);
+                    self.model_shape_controls(ui);
                     #[cfg(any(target_os = "linux", windows))]
                     self.model_lod_controls(ui, blocked);
                     #[cfg(any(target_os = "linux", windows))]
@@ -4073,6 +4074,7 @@ mod tests {
                     material: None,
                     lod_levels: Vec::new(),
                     cross_fade: false,
+                    shapes: Default::default(),
                     cast_shadows: Default::default(),
                     is_static: false,
                 },

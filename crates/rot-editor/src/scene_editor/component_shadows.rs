@@ -231,12 +231,14 @@ pub(super) fn edit_shadow_distance(ui: &mut egui::Ui, draft: &mut ShadowDistance
 
 /// What a Mesh Renderer replaced through MCP keeps, as it keeps its LODs:
 /// its Cast Shadows when `cast_shadows` is omitted, its Static flag when
-/// `static` is and its Cross-Fade when `cross_fade` is.
+/// `static` is, its Cross-Fade when `cross_fade` is and its blend shape
+/// weights when `shapes` is.
 pub(super) struct KeptRenderer {
     id: String,
     cast_shadows: Option<CastShadows>,
     is_static: Option<bool>,
     cross_fade: Option<bool>,
+    shapes: Option<rot_scene::ShapeWeights>,
 }
 
 pub(super) fn renderer_to_keep(
@@ -249,7 +251,8 @@ pub(super) fn renderer_to_keep(
     let keep_casting = fields.get("cast_shadows").is_none();
     let keep_static = fields.get("static").is_none();
     let keep_fade = fields.get("cross_fade").is_none();
-    if !keep_casting && !keep_static && !keep_fade {
+    let keep_shapes = fields.get("shapes").is_none();
+    if !keep_casting && !keep_static && !keep_fade && !keep_shapes {
         return None;
     }
     let id = fields["id"].as_str()?;
@@ -261,12 +264,14 @@ pub(super) fn renderer_to_keep(
                 cast_shadows,
                 is_static,
                 cross_fade,
+                shapes,
                 ..
             } if component.id == id => Some(KeptRenderer {
                 id: id.to_owned(),
                 cast_shadows: keep_casting.then_some(*cast_shadows),
                 is_static: keep_static.then_some(*is_static),
                 cross_fade: keep_fade.then_some(*cross_fade),
+                shapes: keep_shapes.then(|| shapes.clone()),
             }),
             _ => None,
         })
@@ -274,13 +279,14 @@ pub(super) fn renderer_to_keep(
 
 pub(super) fn keep_renderer(
     object: &mut rot_scene::component_scene::ObjectNode,
-    kept: KeptRenderer,
+    mut kept: KeptRenderer,
 ) {
     for component in &mut object.components {
         if let rot_scene::component_scene::Component::MeshRenderer {
             cast_shadows,
             is_static,
             cross_fade,
+            shapes,
             ..
         } = &mut component.kind
         {
@@ -293,6 +299,9 @@ pub(super) fn keep_renderer(
                 }
                 if let Some(value) = kept.cross_fade {
                     *cross_fade = value;
+                }
+                if let Some(weights) = kept.shapes.take() {
+                    *shapes = weights;
                 }
             }
         }

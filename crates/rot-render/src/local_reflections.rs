@@ -173,7 +173,7 @@ pub(super) fn world_center(
     skin_matrices: &[Mat4],
 ) -> Vec3 {
     let offset = instance.normal[0][3].to_bits() as usize;
-    let len = instance.normal[1][3].to_bits() as usize;
+    let len = crate::shape_gpu::joint_count(instance);
     if let Some((center, _)) = joint_bounds.and_then(|joint_bounds| {
         frustum::skinned_world_aabb(joint_bounds, skin_matrices.get(offset..offset + len)?)
     }) {

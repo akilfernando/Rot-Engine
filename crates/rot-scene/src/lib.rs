@@ -120,10 +120,12 @@ pub mod post_volume;
 pub mod quality;
 pub mod ribbon;
 pub mod shadows;
+pub mod shapes;
 pub use shadows::{
     validate_shadow_distance, CastShadows, ShadowCastRows, SHADOW_DISTANCE_RANGE,
     SHADOW_FADE_FRACTION,
 };
+pub use shapes::{ClipShapes, ShapeRows, ShapeWeights, MAX_ACTIVE_SHAPES};
 pub mod audio_zone;
 pub mod baked_lighting;
 pub use baked_lighting::{

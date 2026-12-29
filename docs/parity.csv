@@ -288,7 +288,7 @@ Animation,Keyframe an object's properties into a reusable clip,Animation window,
 Animation,Bend an arm or leg to reach a target,Two Bone IK Constraint,Two Bone IK node,common,done,P5B-109
 Animation,Plant feet on uneven ground,Foot IK,Foot Placement node,advanced,done,Stick to Ground on Two Bone IK finds the ground and lowers the hips (P5B-252); no foot locking
 Animation,Turn the head toward a target,Multi-Aim Constraint,Look At node,advanced,done,Look At turns a bone to a target within limits with a neck share (P5B-252); not seen by a person
-Animation,Animate faces with blend shapes,Blend Shapes,Morph Targets,advanced,none,Import omits morph target weights; P5B-274 planned
+Animation,Animate faces with blend shapes,Blend Shapes,Morph Targets,advanced,done,glTF shapes with sliders and clips and Lua; not from FBX and not on a Timeline (P5B-274)
 Animation,Group states into nested state machines,Sub-State Machine,Nested State Machine,advanced,done,Groups in the Animator graph with an entry and shared transitions; base layer only (P5B-282)
 Audio,Import sound files and preview them,AudioClip,Sound Wave,common,done,"WAV, OGG, MP3, FLAC; scripting.md"
 Audio,Play a sound from an object,Audio Source,Audio Component,common,done,

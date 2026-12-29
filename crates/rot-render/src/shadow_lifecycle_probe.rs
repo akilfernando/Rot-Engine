@@ -60,11 +60,18 @@ impl Probe {
                     },
                     count: None,
                 },
+                shape_gpu::layout_entry(2),
             ],
         });
+        let shapes = shape_gpu::Buffer::new(device);
         let skin_matrices = skin_matrices_buffer(device, 1);
-        let instance_bind =
-            instance_bind_group(device, &instance_layout, &instances, &skin_matrices);
+        let instance_bind = instance_bind_group(
+            device,
+            &instance_layout,
+            &instances,
+            &skin_matrices,
+            shapes.buffer(),
+        );
         let materials = MaterialGpu::new(device, queue);
         let zero_uv = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("probe zero uv"),

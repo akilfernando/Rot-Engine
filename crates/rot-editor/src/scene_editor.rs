@@ -51,6 +51,7 @@ mod component_path_mesh;
 mod component_reflection_probe;
 mod component_root_motion;
 mod component_shadows;
+mod component_shapes;
 mod component_target_group;
 mod component_two_bone_ik;
 mod component_vehicle;

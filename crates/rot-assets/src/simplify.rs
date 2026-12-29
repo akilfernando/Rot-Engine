@@ -87,7 +87,7 @@ fn bits(value: f32) -> u32 {
     }
 }
 
-fn attribute_key(mesh: &Mesh, index: usize) -> Vec<u32> {
+fn attribute_key(mesh: &Mesh, moves: &[Vec<u32>], index: usize) -> Vec<u32> {
     let vertex = &mesh.vertices[index];
     let mut key: Vec<u32> = vertex
         .position
@@ -110,6 +110,10 @@ fn attribute_key(mesh: &Mesh, index: usize) -> Vec<u32> {
     if let Some(weights) = &mesh.skin_weights {
         key.extend(weights[index].iter().map(|value| value.to_bits()));
     }
+    // Last, so its varying length cannot pass for another attribute.
+    if let Some(moves) = moves.get(index) {
+        key.extend(moves);
+    }
     key
 }
 
@@ -122,9 +126,10 @@ pub fn simplify(mesh: &Mesh, target_triangles: usize) -> Mesh {
     // One index per distinct attribute set, the lowest source index.
     let mut canonical = vec![0u32; vertex_count];
     let mut by_attributes = HashMap::with_capacity(vertex_count);
+    let moves = crate::shapes::move_keys(mesh);
     for (index, slot) in canonical.iter_mut().enumerate() {
         *slot = *by_attributes
-            .entry(attribute_key(mesh, index))
+            .entry(attribute_key(mesh, &moves, index))
             .or_insert(index as u32);
     }
     drop(by_attributes);
@@ -401,6 +406,7 @@ pub fn simplify(mesh: &Mesh, target_triangles: usize) -> Mesh {
         skin_joints: pick(&mesh.skin_joints, &kept),
         skin_weights: pick(&mesh.skin_weights, &kept),
         colors: pick(&mesh.colors, &kept),
+        shapes: crate::shapes::pick(&mesh.shapes, &kept),
     }
 }
 

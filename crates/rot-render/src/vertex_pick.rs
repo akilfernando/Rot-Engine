@@ -205,17 +205,24 @@ fn row_matrix(draw: DrawScene<'_>, row: usize) -> Mat4 {
 
 /// Calls `visit` with each displayed local vertex of a row: the mesh at the
 /// level of detail on screen, or the cube's corners.
-fn for_each_local(mesh: Option<&Arc<Mesh>>, all_indexed: bool, mut visit: impl FnMut(Vec3)) {
+/// `posed` holds its vertices while it plays a blend shape.
+fn for_each_local(
+    mesh: Option<&Arc<Mesh>>,
+    posed: Option<&[rot_assets::Vertex]>,
+    all_indexed: bool,
+    mut visit: impl FnMut(Vec3),
+) {
     match mesh {
         None => CUBE_CORNERS.into_iter().for_each(visit),
         Some(mesh) if all_indexed => {
-            for vertex in &mesh.vertices {
+            for vertex in posed.unwrap_or(&mesh.vertices) {
                 visit(Vec3::from(vertex.position));
             }
         }
         Some(mesh) => {
+            let vertices = posed.unwrap_or(&mesh.vertices);
             for &index in &mesh.indices {
-                if let Some(vertex) = mesh.vertices.get(index as usize) {
+                if let Some(vertex) = vertices.get(index as usize) {
                     visit(Vec3::from(vertex.position));
                 }
             }
@@ -246,7 +253,8 @@ pub(super) fn vertices(
             .mesh
             .is_none_or(|mesh| cache.facts(mesh).all_indexed);
         let world = matrix.as_dmat4();
-        for_each_local(geometry.mesh, all_indexed, |point| {
+        let posed = geometry.mesh.and_then(|mesh| draw.posed(row, mesh));
+        for_each_local(geometry.mesh, posed.as_deref(), all_indexed, |point| {
             let point = world.transform_point3(point.as_dvec3());
             if point.is_finite() {
                 out.push((row, point));
@@ -294,14 +302,20 @@ pub(super) fn nearest_vertex(
         let facts = geometry.mesh.map(|mesh| cache.facts(mesh));
         let bounds = match facts {
             None => Some([Vec3::splat(-0.5), Vec3::splat(0.5)]),
-            Some(facts) => facts.bounds,
+            Some(facts) => facts.bounds.map(|[lo, hi]| {
+                let pad = geometry.mesh.map_or(Vec3::ZERO, |mesh| {
+                    crate::shape_gpu::pad(mesh, draw.shape_weights(row))
+                });
+                [lo - pad, hi + pad]
+            }),
         };
         let clip_from_local = view_projection * matrix;
         if !bounds.is_some_and(|bounds| screen.may_reach(clip_from_local, bounds)) {
             continue;
         }
         let all_indexed = facts.is_none_or(|facts| facts.all_indexed);
-        for_each_local(geometry.mesh, all_indexed, |point| {
+        let posed = geometry.mesh.and_then(|mesh| draw.posed(row, mesh));
+        for_each_local(geometry.mesh, posed.as_deref(), all_indexed, |point| {
             if let Some(score) = screen.score(clip_from_local * point.extend(1.0)) {
                 keep(&mut best, score, (row, point));
             }
@@ -359,6 +373,7 @@ mod tests {
             skin_joints: None,
             skin_weights: None,
             colors: None,
+            shapes: Vec::new(),
         }
     }
 
@@ -528,6 +543,7 @@ mod tests {
                     material: None,
                     lod_levels: Vec::new(),
                     cross_fade: false,
+                    shapes: Default::default(),
                     cast_shadows: Default::default(),
                     is_static: false,
                 },

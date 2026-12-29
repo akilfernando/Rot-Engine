@@ -1030,6 +1030,7 @@ impl ComponentScene {
                         material,
                         lod_levels,
                         cross_fade: _,
+                        shapes,
                         cast_shadows: _,
                         is_static: _,
                     } => {
@@ -1041,6 +1042,7 @@ impl ComponentScene {
                         }
                         self.validate_render_resources(&component.id, geometry, material)?;
                         MeshLodLevel::validate_levels(lod_levels)?;
+                        shapes.validate()?;
                     }
                     Component::Script {
                         binding,
@@ -1564,6 +1566,7 @@ impl ComponentScene {
                     material: object.material.clone(),
                     lod_levels: Vec::new(),
                     cross_fade: false,
+                    shapes: Default::default(),
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -2898,6 +2901,9 @@ pub enum Component {
         /// place of changing at once. Saved only when on.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         cross_fade: bool,
+        /// Blend shape weights by name, from 0 to 1. A shape at 0 is left out.
+        #[serde(default, skip_serializing_if = "crate::ShapeWeights::is_empty")]
+        shapes: crate::ShapeWeights,
         /// Whether it casts a shadow and whether it is drawn.
         #[serde(default, skip_serializing_if = "crate::CastShadows::is_on")]
         cast_shadows: crate::CastShadows,
@@ -5142,6 +5148,7 @@ mod tests {
                 material: None,
                 lod_levels: Vec::new(),
                 cross_fade: false,
+                shapes: Default::default(),
                 cast_shadows: Default::default(),
                 is_static: false,
             },
@@ -5756,6 +5763,7 @@ mod tests {
                             material: None,
                             lod_levels: Vec::new(),
                             cross_fade: false,
+                            shapes: Default::default(),
                             cast_shadows: Default::default(),
                             is_static: false,
                         },

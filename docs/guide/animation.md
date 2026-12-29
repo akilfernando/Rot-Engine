@@ -329,6 +329,55 @@ and `target` (see [the Look At API](../LUA-API.md#look-at)); they cannot
 move the head or the shared parent themselves. A save keeps the weight, the
 target and the turn reached.
 
+## Move a face with blend shapes
+
+A blend shape is a change to a mesh that you mix in by weight, from 0 (at
+rest) to 1: a smile, a blink or a raised brow. Unreal calls it a morph
+target and Blender a shape key. To follow along, open the
+[Blend Shapes sample](../../examples/content/blend-shapes/README.md).
+
+1. [Import a GLB or glTF model](assets.md#check-a-models-blend-shapes)
+   whose mesh has morph targets, and place it.
+2. Select the object that holds the **Mesh Renderer** and open **Blend
+   Shapes** there. Each shape has a slider, named as in the model.
+3. Drag a slider. The Scene view follows while you drag, and letting go is
+   one Undo step. Type a number for an exact weight.
+
+A clip from the model that has weight keys plays them with its poses. The
+Animator blends them the same way: a cross-fade goes from the old state's
+weight to the new one's, and a layer moves the shapes of the objects
+inside its **Mask Root** by its weight. When a clip has no keys for a
+shape another clip moves, the weight you set in the Inspector is used, so
+that is the face's rest for the whole Animator. A clip a Timeline plays
+shows its weights over the Animator's.
+
+From a script, use `set_shape` on the
+[MeshRenderer](../LUA-API.md#meshrenderer):
+
+```lua
+local face = host.self:component("MeshRenderer")
+face:set_shape("Smile", 0.8)
+```
+
+The script's weight wins for that tick. Where a clip moves the same shape,
+set it on every tick that should hold it. With **Sync Animator** on a
+[Net Sync](networking.md#replicate-movement-with-net-sync), other games
+show the weights of the synced states; weights a script sets are not sent.
+
+Good to know:
+
+- Up to 8 shapes with a weight above 0 are drawn on a mesh at once, the
+  largest first.
+- Objects that share a mesh still draw together when their weights differ.
+- A model with several materials has a Mesh Renderer for each one. A clip
+  moves the shapes of all of them; the Inspector and a script set one at a
+  time.
+- Colliders keep the shape of the mesh at rest.
+- A shader written for the whole scene must add the shapes itself, as the
+  engine's own scene shader does, or the face stays at rest.
+- [Clips shared from another character](#share-clips-between-characters)
+  move its bones only, not its shapes.
+
 ## Share clips between characters
 
 A character can play another character's clips, as Unity's Humanoid

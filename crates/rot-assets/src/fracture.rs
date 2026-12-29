@@ -539,6 +539,7 @@ fn build<'a>(
         skin_joints: None,
         skin_weights: None,
         colors: None,
+        shapes: Vec::new(),
     }
 }
 
@@ -701,6 +702,7 @@ mod tests {
             skin_joints: None,
             skin_weights: None,
             colors: None,
+            shapes: Vec::new(),
         }
     }
 

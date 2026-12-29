@@ -2,6 +2,7 @@
 //! deterministic sampling of the delivered `rot-clip` payload.
 use crate::animator_groups::AnimatorGroup;
 use crate::blend_space::{BlendSpace, BlendSpaceError};
+use crate::shapes::ClipShapes;
 use crate::{validate_id, Scene, SceneDelta, SceneError, Session};
 use glam::{DQuat, EulerRot};
 use serde::{Deserialize, Serialize};
@@ -67,6 +68,9 @@ struct ClipFile {
     version: u32,
     duration: f32,
     tracks: Vec<ClipTrack>,
+    /// Blend shape weights by node. A clip without any does not write them.
+    #[serde(default)]
+    shapes: Vec<ClipShapes>,
 }
 
 /// A validated, immutable clip payload.
@@ -74,6 +78,7 @@ struct ClipFile {
 pub struct Clip {
     duration: f32,
     tracks: Vec<ClipTrack>,
+    shapes: Vec<ClipShapes>,
 }
 
 fn invalid(message: impl Into<String>) -> SceneError {
@@ -209,9 +214,11 @@ impl Clip {
         if file.format != "rot-clip" || file.version != 1 {
             return Err(invalid("expected rot-clip version 1"));
         }
-        if file.tracks.is_empty()
-            || file.tracks.len() > MAX_CLIP_TRACKS
-            || file.tracks.iter().map(|t| t.times.len()).sum::<usize>() > MAX_CLIP_KEYS
+        let keys = file.tracks.iter().map(|track| track.times.len());
+        let keys = keys.chain(file.shapes.iter().map(|shapes| shapes.times.len()));
+        if file.tracks.is_empty() && file.shapes.is_empty()
+            || file.tracks.len() + file.shapes.len() > MAX_CLIP_TRACKS
+            || keys.sum::<usize>() > MAX_CLIP_KEYS
             || !(file.duration > 0. && file.duration <= MAX_CLIP_SECONDS)
         {
             return Err(invalid(format!(
@@ -230,9 +237,17 @@ impl Clip {
                 ));
             }
         }
+        let mut nodes = BTreeSet::new();
+        for shapes in &file.shapes {
+            shapes.validate(file.duration)?;
+            if !nodes.insert(shapes.node.as_str()) {
+                return Err(invalid("animation clip shape weights repeat a node"));
+            }
+        }
         Ok(Self {
             duration: file.duration,
             tracks: file.tracks,
+            shapes: file.shapes,
         })
     }
 
@@ -259,6 +274,17 @@ impl Clip {
                             .sum::<usize>()
                 })
                 .sum::<usize>()
+            + self.shapes.capacity() * size_of::<ClipShapes>()
+            + self
+                .shapes
+                .iter()
+                .map(ClipShapes::heap_bytes)
+                .sum::<usize>()
+    }
+
+    /// The blend shape weights it moves, by node.
+    pub fn shapes(&self) -> &[ClipShapes] {
+        &self.shapes
     }
 
     pub fn tracks(&self) -> &[ClipTrack] {

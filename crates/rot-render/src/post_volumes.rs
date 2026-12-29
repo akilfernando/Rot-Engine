@@ -161,6 +161,7 @@ mod tests {
                 material: Some("red".into()),
                 lod_levels: Vec::new(),
                 cross_fade: false,
+                shapes: Default::default(),
                 tint: [1.; 4],
                 cast_shadows: Default::default(),
                 is_static: false,

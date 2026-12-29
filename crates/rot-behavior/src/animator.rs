@@ -14,6 +14,9 @@ use rot_scene::{
 
 use super::root_motion::{ResolvedRootMotion, RootMove};
 
+#[path = "animator_shapes.rs"]
+pub(super) mod shapes;
+
 /// Runtime value stored for a single [`AnimatorParam`] during Play.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RuntimeParamValue {
@@ -514,6 +517,8 @@ pub(super) struct ResolvedComponentAnimation {
     pub(super) root_motion: Option<ResolvedRootMotion>,
     /// Clips Timelines play on this Animator, by clip ID; empty for most.
     pub(super) timeline_clips: BTreeMap<String, TimelineClipPose>,
+    /// The blend shapes its clips move; none for most.
+    pub(super) shapes: Option<Box<shapes::ResolvedShapes>>,
 }
 
 impl ResolvedComponentAnimation {
@@ -549,6 +554,9 @@ impl ResolvedComponentAnimation {
         }
         if let ResolvedAnimatorMode::StateMachine(machine) = &mut self.mode {
             machine.root_node = self.root_motion.as_ref().map(|root| root.node);
+        }
+        if let Some(shapes) = &mut self.shapes {
+            shapes.remap(remap);
         }
         let remap_tracks = |tracks: &mut Vec<(usize, usize)>| {
             tracks.retain_mut(|(_, index)| {

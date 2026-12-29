@@ -3831,3 +3831,6 @@ mod pixel_size_editor;
 
 #[path = "save_settings_editor_tests.rs"]
 mod save_settings_editor;
+
+#[path = "component_shapes_tests.rs"]
+mod component_shapes_tests;

@@ -3,6 +3,9 @@
 //! files and asserts what its README promises at a known fixed tick. The
 //! inventory of every example and the route that checks it is in
 //! `docs/REFERENCE-PROJECTS.md`.
+#[path = "blend_shapes_sample_tests.rs"]
+mod blend_shapes;
+
 use super::{step_with_input, PlayerApp};
 use rot_scene::component_scene::{ComponentScene, ScriptFile};
 use rot_scene::game_ui::UiInput;
