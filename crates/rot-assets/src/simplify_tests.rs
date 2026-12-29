@@ -57,6 +57,7 @@ fn sphere(rings: usize, segments: usize, seam: bool) -> Mesh {
         skin_joints: None,
         skin_weights: None,
         colors: None,
+        shapes: Vec::new(),
     }
 }
 
@@ -93,6 +94,7 @@ fn sheet(size: usize) -> Mesh {
         skin_joints: None,
         skin_weights: None,
         colors: Some(colors),
+        shapes: Vec::new(),
     }
 }
 
@@ -224,6 +226,7 @@ fn a_hard_edged_box_cannot_collapse_and_stops() {
         skin_joints: None,
         skin_weights: None,
         colors: None,
+        shapes: Vec::new(),
     };
     let level = simplify(&cube, 2);
     assert_eq!(triangle_count(&level), 12);

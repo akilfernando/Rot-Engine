@@ -42,6 +42,7 @@ fn scene(objects: Vec<ObjectNode>) -> ComponentScene {
             Component::UiCanvas(UiCanvas {
                 sort_order: 0,
                 reference_height: 1000.0,
+                ..Default::default()
             }),
         )],
     ));

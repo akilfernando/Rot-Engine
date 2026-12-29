@@ -1,5 +1,7 @@
 # Architecture and project decisions
 
+- [Network relevance and the fast path](2026-12-29-network-relevance-and-fast-path.md) records how P5B-289 hides far objects and uses UDP beside TCP, and why.
+
 - [Session access and Lua publication](2026-12-14-agent-consent.md) records the optional docked grant and global Lua review preference.
 
 - [Project-wide Input Actions](2026-12-10-project-wide-input-actions.md) records the approved map ownership and pre-release compatibility scope.

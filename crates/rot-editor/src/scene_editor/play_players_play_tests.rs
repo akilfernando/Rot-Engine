@@ -241,6 +241,8 @@ fn the_connection_reaches_the_editors_game_and_survives_a_restart() {
         delay_ms: 90,
         jitter_ms: 15,
         stall_percent: 1.5,
+        loss_percent: 2.0,
+        reorder_percent: 1.0,
     });
     editor.workspace.set_play_connection(&root, custom);
     rig.until(&mut editor, |_| true);
@@ -249,9 +251,11 @@ fn the_connection_reaches_the_editors_game_and_survives_a_restart() {
         (
             conditions.delay_ms,
             conditions.jitter_ms,
-            conditions.stall_percent
+            conditions.stall_percent,
+            conditions.loss_percent,
+            conditions.reorder_percent
         ),
-        (90, 15, 1.5)
+        (90, 15, 1.5, 2.0, 1.0)
     );
 
     // Play hands it to the game's worker, which gives it to the session.

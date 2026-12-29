@@ -93,6 +93,8 @@ mod ui_input_sample_tests;
 mod visual_script_test;
 #[cfg(test)]
 mod water_sample_tests;
+#[cfg(test)]
+mod world_canvas_sample_tests;
 use commands::CommandUi;
 pub use commands::{dispatch_command, CommandRequest};
 use hud_controls::HudControls;
@@ -240,6 +242,8 @@ pub struct PlayerApp {
     hud_cache: HudCache,
     ui_painter: rot_app::hud::GameUiPainter,
     ui_navigation: rot_app::GameUiNavigation,
+    /// The Canvases in the world.
+    world_ui: rot_app::GameUiWorld,
     ui_start: bool,
     host_running: bool,
     hud_controls: HudControls,
@@ -344,6 +348,7 @@ impl PlayerApp {
             hud_cache: HudCache::default(),
             ui_painter: Default::default(),
             ui_navigation: Default::default(),
+            world_ui: Default::default(),
             ui_start: false,
             host_running: false,
             hud_controls: HudControls::default(),
@@ -879,6 +884,7 @@ impl PlayerApp {
 
     /// The project's fonts for game text, in order.
     pub fn set_game_fonts(&mut self, fonts: Arc<rot_app::game_fonts::GameFonts>) {
+        self.world_ui.set_fonts(fonts.clone());
         self.ui_painter.set_fonts(fonts);
     }
 
@@ -1470,6 +1476,7 @@ impl Application for PlayerApp {
         self.cancel_hud_input();
         self.hud_controls.reset();
         self.ui_navigation = Default::default();
+        self.world_ui.start_session();
         self.ui_start = false;
         self.needs_reset = true;
         self.last_input = None;
@@ -1747,6 +1754,55 @@ impl Application for PlayerApp {
         Ok(input)
     }
 
+    fn world_ui_takes_pointer(&self) -> bool {
+        let canvases = self.content.draw_frame().ui_world();
+        self.runtime.is_some()
+            && (canvases.is_some_and(|canvases| canvases.takes_pointer())
+                || self.world_ui.owns_pointer())
+    }
+
+    fn viewport_world_ui(
+        &mut self,
+        ctx: &egui::Context,
+        rect: egui::Rect,
+        pointer: rot_app::WorldPointer<'_>,
+    ) -> Result<rot_app::GameUiInput, String> {
+        let frame = self.content.draw_frame();
+        let (Some(runtime), Some(canvases)) = (&self.runtime, frame.ui_world()) else {
+            return Ok(Default::default());
+        };
+        self.world_ui
+            .painter(ctx, Some(canvases), self.content.textures());
+        let camera = rot_app::game_ui_camera(frame, ctx);
+        let views = rot_app::game_ui_views(frame, rect, ctx.pixels_per_point(), camera);
+        let screen_ui = frame.ui().filter(|ui| ui.takes_pointer());
+        let input = self.world_ui.interact(
+            ctx,
+            canvases,
+            &views,
+            screen_ui.map(|_| &self.ui_navigation),
+            runtime.ui_session(),
+            pointer,
+        );
+        let devices = rot_scene::input::InputDevices {
+            gamepad_connected: self.gamepad_connected,
+            binding_change: None,
+            mouse_motion: [0.0; 3],
+            game_screen: self.game_screen,
+            device: None,
+        };
+        for event in &input.events {
+            self.dispatch_game_ui(event.clone(), devices.clone())?;
+        }
+        Ok(input)
+    }
+
+    fn world_ui(&mut self, ctx: &egui::Context) -> Option<rot_app::WorldUi> {
+        let canvases = self.content.draw_frame().ui_world();
+        self.world_ui
+            .painter(ctx, canvases, self.content.textures())
+    }
+
     fn take_game_ui_effect(&mut self) -> rot_scene::game_ui::UiEffect {
         let mut effect = self
             .runtime
@@ -1762,6 +1818,7 @@ impl Application for PlayerApp {
     fn cancel_viewport_input(&mut self) {
         self.cancel_hud_input();
         self.ui_navigation.cancel_input();
+        self.world_ui.cancel_input();
         self.cancel_action_input();
     }
 
@@ -4686,6 +4743,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cross_fade: false,
+                        shapes: Default::default(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -5000,6 +5058,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cross_fade: false,
+                        shapes: Default::default(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -5092,6 +5151,7 @@ return {
                         start_playback: rot_scene::component_scene::AnimatorStart::OnPlay {},
                         playback_speed: 1.0,
                         state_machine: Some(rot_scene::AnimatorStateMachine {
+                            groups: Vec::new(),
                             entry_state: "Idle".into(),
                             layers: Vec::new(),
                             parameters: std::collections::BTreeMap::from([(

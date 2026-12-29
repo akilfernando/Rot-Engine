@@ -17,7 +17,7 @@ use crate::net::{
 };
 
 /// The ID of an object with Net Sync, or an error naming `call`.
-fn synced_object(lua: &Lua, object: &Value, call: &str) -> mlua::Result<String> {
+pub(super) fn synced_object(lua: &Lua, object: &Value, call: &str) -> mlua::Result<String> {
     let id = live_object_id(lua, object, call)?;
     let snapshot = current_callback(lua)?;
     let synced = snapshot.lookup.ids.get(&id).is_some_and(|&index| {

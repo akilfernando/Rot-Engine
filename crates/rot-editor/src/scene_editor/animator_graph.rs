@@ -1,7 +1,9 @@
 //! Window → Animator: the inspected object's Animator state machine as a
 //! graph on the shared canvas. A box for each state of the Base Layer with
 //! the default state filled, an Any State box and an arrow for each
-//! transition; an overlay layer shows its one clip as one box.
+//! transition; an overlay layer shows its one clip as one box. A group of
+//! states is one box, and a double-click opens it with its path above the
+//! graph.
 //!
 //! The graph edits the same object draft as the Inspector and commits it
 //! the same way, so each graph edit is one scene Undo step and the lists
@@ -11,11 +13,15 @@
 //! parameters' live values.
 use super::component_dock::Pane;
 use super::ComponentWorkspace;
+#[path = "animator_graph_groups.rs"]
+mod groups;
 use crate::scene_editor::component_animator_rows as rows;
-use crate::scene_editor::component_inspector::{sanitize_animator_name, unique_state_name};
+use crate::scene_editor::component_field;
+use crate::scene_editor::component_inspector::sanitize_animator_name;
 use crate::scene_editor::graph_canvas::{self, Canvas, Event, Hit, Source};
 use crate::{editor_theme, strings::Text, ui_kit, ui_kit::tokens::*};
 use eframe::egui::{self, Pos2, Rect, Vec2};
+use groups::{transition_between, Level, Place};
 use rot_behavior::{AnimatorRuntimeSnapshot, RuntimeParamValue};
 use rot_scene::component_scene::Component;
 use rot_scene::{
@@ -42,20 +48,6 @@ pub(in crate::scene_editor) fn grid_position(index: usize, count: usize) -> [f32
     ]
 }
 
-/// Where each state's box starts, in graph units.
-pub(in crate::scene_editor) fn state_positions(states: &[AnimatorState]) -> Vec<Pos2> {
-    states
-        .iter()
-        .enumerate()
-        .map(|(index, state)| {
-            let [x, y] = state
-                .position
-                .unwrap_or_else(|| grid_position(index, states.len()));
-            egui::pos2(x, y)
-        })
-        .collect()
-}
-
 #[derive(Default)]
 pub(in crate::scene_editor) struct AnimatorGraph {
     canvas: Canvas,
@@ -63,8 +55,10 @@ pub(in crate::scene_editor) struct AnimatorGraph {
     component: Option<String>,
     /// The layer shown: 0 is the Base Layer, then the Animator's layers.
     pub(in crate::scene_editor) layer: usize,
-    /// The state being renamed in place, and its text.
-    renaming: Option<(usize, String, bool)>,
+    /// The group whose states are shown, or `None` for the top.
+    open: Option<String>,
+    /// The state or group being renamed in place, and its text.
+    renaming: Option<(String, String, bool)>,
     /// Where the context menu was opened, in graph units.
     menu_at: Pos2,
     /// What the last frame showed, for tests.
@@ -80,7 +74,7 @@ pub(in crate::scene_editor) struct AnimatorGraph {
 pub(in crate::scene_editor) struct Drawn {
     /// The boxes, in order.
     pub(in crate::scene_editor) boxes: Vec<String>,
-    /// The state lit as running.
+    /// The box lit as running: the state, or the group it is in.
     pub(in crate::scene_editor) lit: Option<String>,
     /// The transition a cross-fade shows on, and how far along it is.
     pub(in crate::scene_editor) blend: Option<(usize, f32)>,
@@ -90,6 +84,10 @@ pub(in crate::scene_editor) struct Drawn {
     pub(in crate::scene_editor) transition_fields: Option<usize>,
     /// The state whose fields are beside the graph.
     pub(in crate::scene_editor) state_fields: Option<String>,
+    /// The group whose fields are beside the graph.
+    pub(in crate::scene_editor) group_fields: Option<String>,
+    /// The path above the graph, the top first.
+    pub(in crate::scene_editor) path: Vec<String>,
 }
 
 /// One edit's Undo label and the state machine after it.
@@ -115,25 +113,6 @@ fn change(
     });
 }
 
-/// The transition a cross-fade into `snapshot`'s state came by.
-fn blending_transition(
-    machine: &AnimatorStateMachine,
-    snapshot: &AnimatorRuntimeSnapshot,
-) -> Option<usize> {
-    let from = snapshot.blend_from.as_deref()?;
-    let to = snapshot.current_state.as_str();
-    machine
-        .transitions
-        .iter()
-        .position(|t| t.to == to && t.from.as_deref() == Some(from))
-        .or_else(|| {
-            machine
-                .transitions
-                .iter()
-                .position(|t| t.to == to && t.from.is_none())
-        })
-}
-
 fn param_text(value: &RuntimeParamValue) -> String {
     match value {
         RuntimeParamValue::Bool(value) => value.to_string(),
@@ -152,61 +131,46 @@ fn default_text(param: &AnimatorParam) -> String {
     }
 }
 
-/// The boxes, the Any State box (last) and the transitions' arrows, with
-/// the states at `positions`.
+/// The boxes and arrows of `level`, with the boxes at `positions`.
 fn scene(
     machine: &AnimatorStateMachine,
+    level: &Level,
     positions: &[Pos2],
     editable: bool,
 ) -> graph_canvas::Scene {
     let mut scene = graph_canvas::Scene::default();
-    for (state, position) in machine.states.iter().zip(positions) {
+    for (index, (place, position)) in level.places.iter().zip(positions).enumerate() {
         scene.nodes.push(graph_canvas::Node {
             rect: Rect::from_min_size(*position, STATE_SIZE),
-            name: state.name.clone(),
-            edge_wires: editable,
-            movable: true,
+            name: level.label(machine, index),
+            edge_wires: editable && *place != Place::Up,
+            movable: matches!(place, Place::Member(_)),
         });
     }
-    scene.nodes.push(graph_canvas::Node {
-        rect: Rect::from_min_size(ANY_STATE, STATE_SIZE),
-        name: Text::AnimatorAnyState.plain().to_owned(),
-        edge_wires: editable,
-        movable: false,
-    });
-    let any = machine.states.len();
-    let index_of = |name: Option<&str>| match name {
-        None => Some(any),
-        Some(name) => machine.states.iter().position(|state| state.name == name),
-    };
-    let ends: Vec<_> = machine
-        .transitions
-        .iter()
-        .map(|t| index_of(t.from.as_deref()).zip(index_of(Some(&t.to))))
-        .collect();
-    for (index, transition) in machine.transitions.iter().enumerate() {
-        let Some((from, to)) = ends[index] else {
-            continue;
-        };
+    for (index, arrow) in level.arrows.iter().enumerate() {
         // Transitions between the same two boxes, either way, side by side.
-        let pair = (from.min(to), from.max(to));
-        let group: Vec<_> = (0..ends.len())
-            .filter(|&other| ends[other].is_some_and(|(a, b)| (a.min(b), a.max(b)) == pair))
+        let ends = |arrow: &groups::Arrow| (arrow.from.min(arrow.to), arrow.from.max(arrow.to));
+        let pair = ends(arrow);
+        let beside: Vec<_> = (0..level.arrows.len())
+            .filter(|&other| ends(&level.arrows[other]) == pair)
             .collect();
-        let slot = group.iter().position(|&other| other == index).unwrap_or(0);
-        let offset = slot as f32 - (group.len() - 1) as f32 * 0.5;
+        let slot = beside.iter().position(|&other| other == index).unwrap_or(0);
+        // As many as there are stay within the boxes' height.
+        let gap = PARALLEL_GAP.min(STATE_SIZE.y * 0.9 / beside.len() as f32);
+        let offset = slot as f32 - (beside.len() - 1) as f32 * 0.5;
         let (a, b) = (
             scene.nodes[pair.0].rect.center(),
             scene.nodes[pair.1].rect.center(),
         );
-        let side = (b - a).normalized().rot90() * offset * PARALLEL_GAP;
+        let side = (b - a).normalized().rot90() * offset * gap;
         // From edge to edge, so the arrow is not hidden under the boxes.
-        let (from_rect, to_rect) = (scene.nodes[from].rect, scene.nodes[to].rect);
+        let (from_rect, to_rect) = (scene.nodes[arrow.from].rect, scene.nodes[arrow.to].rect);
         let direction = (to_rect.center() - from_rect.center()).normalized();
         let (start, end) = (
             edge_point(from_rect, direction) + side,
             edge_point(to_rect, -direction) + side,
         );
+        let transition = &machine.transitions[arrow.transition];
         let base = Text::GraphLinkName
             .plain()
             .replace(
@@ -218,7 +182,7 @@ fn scene(
             )
             .replace("{to}", &transition.to);
         // A second transition between the same states gets a number.
-        let same = machine.transitions[..index]
+        let same = machine.transitions[..arrow.transition]
             .iter()
             .filter(|other| other.from == transition.from && other.to == transition.to)
             .count();
@@ -252,28 +216,23 @@ fn edge_point(rect: Rect, direction: Vec2) -> Pos2 {
     }
 }
 
-/// The transitions that `scene.links` draws, in its order.
-fn drawn_transitions(machine: &AnimatorStateMachine) -> Vec<usize> {
-    let known = |name: Option<&str>| {
-        name.is_none_or(|name| machine.states.iter().any(|state| state.name == name))
-    };
-    machine
-        .transitions
-        .iter()
-        .enumerate()
-        .filter(|(_, t)| known(t.from.as_deref()) && known(Some(&t.to)))
-        .map(|(index, _)| index)
-        .collect()
-}
-
 impl AnimatorGraph {
-    /// Add a state named after `clip` with its box at `at`.
-    fn add_state(machine: &mut AnimatorStateMachine, at: Pos2, clip: (String, String)) {
+    /// Add a state named after `clip` with its box at `at`, in group
+    /// `open` when one is opened. Returns its name.
+    fn add_state(
+        machine: &mut AnimatorStateMachine,
+        open: Option<&str>,
+        at: Pos2,
+        clip: (String, String),
+    ) -> String {
         let (clip, name) = clip;
-        let name = unique_state_name(&machine.states, &name);
+        let name = machine.unique_name(&sanitize_animator_name(
+            &name,
+            Text::AnimatorGraphNewState.plain(),
+        ));
         let at = at - STATE_SIZE * 0.5;
         machine.states.push(AnimatorState {
-            name,
+            name: name.clone(),
             clip,
             blend: None,
             events: Vec::new(),
@@ -281,24 +240,37 @@ impl AnimatorGraph {
             speed: 1.0,
             position: Some([at.x.round(), at.y.round()]),
         });
+        if let Some(group) = machine
+            .groups
+            .iter_mut()
+            .find(|group| Some(group.name.as_str()) == open)
+        {
+            group.members.push(name.clone());
+        }
+        name
     }
 
-    /// Add a transition from box `from` (the Any State box is last) to
-    /// state `to`. Returns its index.
-    fn connect(machine: &mut AnimatorStateMachine, from: usize, to: usize) -> Option<usize> {
-        let any = machine.states.len();
-        if to >= any || from == to || machine.transitions.len() >= MAX_ANIMATOR_TRANSITIONS {
+    /// Add a transition between two boxes of `level`. Returns its index.
+    fn connect(
+        machine: &mut AnimatorStateMachine,
+        level: &Level,
+        from: usize,
+        to: usize,
+    ) -> Option<usize> {
+        if machine.transitions.len() >= MAX_ANIMATOR_TRANSITIONS {
             return None;
         }
-        let from = (from < any).then(|| machine.states[from].name.clone());
-        let to = machine.states[to].name.clone();
-        // An Any State transition with only an exit time would fire every
-        // time the state ends; it starts on the first parameter instead.
+        let (from, to) = level.ends(machine, from, to)?;
+        // A transition from any state with only an exit time would fire
+        // every time a state ends; it starts on the first parameter instead.
+        let one_state = from
+            .as_deref()
+            .is_some_and(|from| machine.group(from).is_none());
         let condition = machine
             .parameters
             .iter()
             .next()
-            .filter(|_| from.is_none())
+            .filter(|_| !one_state)
             .map(|(name, param)| rows::default_condition_for(name, param));
         machine.transitions.push(AnimatorTransition {
             has_exit_time: condition.is_none(),
@@ -309,6 +281,47 @@ impl AnimatorGraph {
             exit_time: 1.0,
         });
         Some(machine.transitions.len() - 1)
+    }
+
+    /// Show the states of group `open`, or the top.
+    fn show_level(&mut self, open: Option<String>) {
+        self.open = open;
+        self.canvas = Canvas::default();
+        self.renaming = None;
+    }
+
+    /// The path to the opened group. A click on a step shows it.
+    fn path(&mut self, ui: &mut egui::Ui, machine: &AnimatorStateMachine) {
+        let Some(open) = self.open.clone() else {
+            return;
+        };
+        let mut steps: Vec<Option<String>> = vec![None];
+        steps.extend(
+            machine
+                .groups_around(&open)
+                .into_iter()
+                .rev()
+                .map(|group| Some(group.to_owned())),
+        );
+        let mut chosen = None;
+        for step in steps {
+            let name = step.as_deref().unwrap_or(Text::AnimatorBaseLayer.plain());
+            #[cfg(test)]
+            self.drawn.path.push(name.to_owned());
+            if ui_kit::button(ui, name)
+                .on_hover_text(Text::AnimatorGroupPathTip.plain())
+                .clicked()
+            {
+                chosen = Some(step);
+            }
+            ui.label("/");
+        }
+        ui.label(&open);
+        #[cfg(test)]
+        self.drawn.path.push(open);
+        if let Some(step) = chosen {
+            self.show_level(step);
+        }
     }
 }
 
@@ -399,6 +412,14 @@ impl ComponentWorkspace {
                 .clicked()
             {
                 graph.canvas.fit = true;
+            }
+            // An opened group that was renamed or removed shows the top.
+            let gone = |open: &String| original.group(open).is_none();
+            if graph.open.as_ref().is_some_and(gone) {
+                graph.show_level(None);
+            }
+            if graph.layer == 0 {
+                graph.path(ui, &original);
             }
         });
 
@@ -513,40 +534,65 @@ impl AnimatorGraph {
         editable: bool,
         clips: &[(String, String, f32)],
     ) -> Option<Edit> {
-        let count = machine.states.len();
-        let mut positions = state_positions(&machine.states);
-        let moved = |positions: &mut Vec<Pos2>, canvas: &Canvas| {
+        let open = self.open.clone();
+        let open = open.as_deref();
+        let level = Level::new(machine, open);
+        let moved = |level: &Level, canvas: &Canvas| {
+            let mut positions = level.positions.clone();
             if let Some(by) = canvas.moving() {
                 for &index in &canvas.nodes {
-                    if let Some(position) = positions.get_mut(index) {
-                        *position += by;
+                    if level.member(index).is_some() {
+                        positions[index] += by;
                     }
                 }
             }
+            positions
         };
-        moved(&mut positions, &self.canvas);
-        let before = scene(machine, &positions, editable);
+        let before = scene(machine, &level, &moved(&level, &self.canvas), editable);
         let (rect, response, events) =
             self.canvas
                 .begin(ui, size, &before, Text::AnimatorGraphTitle.plain());
-        let links = drawn_transitions(machine);
         let mut edit: Option<Edit> = None;
+        // Enter opens the selected group.
+        let mut opened = (self.renaming.is_none()
+            && response.has_focus()
+            && self
+                .canvas
+                .selected
+                .and_then(|index| level.member(index))
+                .is_some_and(|name| machine.group(name).is_some())
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)))
+        .then_some(self.canvas.selected)
+        .flatten();
         for event in events {
+            if let Event::DoubleClick {
+                over: Some(Hit::Node(index)),
+                ..
+            } = event
+            {
+                opened = Some(index);
+            }
             if !editable {
                 continue;
             }
             match event {
                 Event::MoveEnd(by) if by != Vec2::ZERO => {
-                    let start = state_positions(&machine.states);
-                    let selected: Vec<_> = self.canvas.nodes.iter().copied().collect();
+                    let selected = self.canvas.nodes.clone();
                     change(&mut edit, machine, Text::AnimatorGraphMoveStates, |next| {
-                        for &index in &selected {
-                            let Some(state) = next.states.get_mut(index) else {
+                        for index in selected {
+                            let to = level.positions.get(index).map(|start| *start + by);
+                            let (Some(name), Some(to)) =
+                                (level.member(index), to.filter(|to| to.is_finite()))
+                            else {
                                 continue;
                             };
-                            let to = start[index] + by;
-                            if to.is_finite() {
-                                state.position = Some([to.x.round(), to.y.round()]);
+                            let to = Some([to.x.round(), to.y.round()]);
+                            if let Some(state) = next.states.iter_mut().find(|s| s.name == name) {
+                                state.position = to;
+                            } else if let Some(group) =
+                                next.groups.iter_mut().find(|g| g.name == name)
+                            {
+                                group.position = to;
                             }
                         }
                     });
@@ -558,27 +604,37 @@ impl AnimatorGraph {
                 } => {
                     let mut added = None;
                     change(&mut edit, machine, Text::AnimatorAddTransition, |next| {
-                        added = AnimatorGraph::connect(next, from, to);
+                        added = AnimatorGraph::connect(next, &level, from, to);
                     });
                     match added {
-                        Some(link) => {
-                            let order = drawn_transitions(&edit.as_ref().expect("changed").machine);
-                            self.canvas
-                                .select_link(order.iter().position(|&t| t == link));
+                        Some(transition) => {
+                            let after =
+                                Level::new(&edit.as_ref().expect("changed").machine, open).arrows;
+                            self.canvas.select_link(
+                                after
+                                    .iter()
+                                    .position(|arrow| arrow.transition == transition),
+                            );
                         }
                         None => edit = None,
                     }
                 }
-                Event::DoubleClick { at, over: None } if count < MAX_ANIMATOR_STATES => {
+                Event::DoubleClick { at, over: None }
+                    if machine.states.len() < MAX_ANIMATOR_STATES =>
+                {
                     let clip = first_clip(clips, machine);
+                    let mut name = String::new();
                     change(&mut edit, machine, Text::AnimatorAddState, |next| {
-                        AnimatorGraph::add_state(next, at, clip);
+                        name = AnimatorGraph::add_state(next, open, at, clip);
                     });
-                    self.canvas.select_only(Some(count));
+                    self.select_named(edit.as_ref().map_or(machine, |edit| &edit.machine), &name);
                 }
                 Event::Delete => {
-                    let selection = self.canvas.nodes.clone();
-                    let link = self.canvas.link.and_then(|link| links.get(link).copied());
+                    let selection = level.members(&self.canvas.nodes);
+                    let link = self
+                        .canvas
+                        .link
+                        .and_then(|link| Some(level.arrows.get(link)?.transition));
                     change(&mut edit, machine, Text::AnimatorGraphDelete, |next| {
                         delete(next, &selection, link);
                     });
@@ -587,13 +643,13 @@ impl AnimatorGraph {
                 _ => {}
             }
         }
-        // F2 renames the selected state.
+        // F2 renames the selected state or group.
         if editable
             && response.has_focus()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F2))
         {
-            if let Some(state) = self.canvas.selected.filter(|&i| i < count) {
-                self.renaming = Some((state, machine.states[state].name.clone(), true));
+            if let Some(name) = self.canvas.selected.and_then(|i| level.member(i)) {
+                self.renaming = Some((name.to_owned(), name.to_owned(), true));
             }
         }
         if response.secondary_clicked() {
@@ -604,7 +660,9 @@ impl AnimatorGraph {
         if editable {
             response.context_menu(|ui| {
                 let target = self.canvas.context_target();
-                if let Some((label, chosen)) = self.menu(ui, machine, target, &links, clips) {
+                if let Some((label, chosen)) =
+                    self.menu(ui, machine, &level, target, clips, &mut opened)
+                {
                     change(&mut edit, machine, label, |next| *next = chosen);
                 }
             });
@@ -612,18 +670,27 @@ impl AnimatorGraph {
 
         // Paint from the machine as edited this frame.
         let shown = edit.as_ref().map_or(machine, |edit| &edit.machine);
-        let mut positions = state_positions(&shown.states);
-        moved(&mut positions, &self.canvas);
-        let after = scene(shown, &positions, editable);
-        let links = drawn_transitions(shown);
-        self.paint(ui, rect, shown, &after, &links, live);
-        let renamed = self.rename_in_place(ui, rect, shown, &after);
+        let level = Level::new(shown, open);
+        let after = scene(shown, &level, &moved(&level, &self.canvas), editable);
+        self.paint(ui, rect, shown, &level, &after, live);
+        let next_level = match opened.and_then(|index| level.places.get(index)) {
+            Some(Place::Member(name)) if shown.group(name).is_some() => Some(Some(name.clone())),
+            Some(Place::Up) => Some(
+                open.and_then(|open| shown.group_of(open))
+                    .map(str::to_owned),
+            ),
+            _ => None,
+        };
+        let renamed = self.rename_in_place(ui, rect, &level, &after);
         self.canvas.finish(ui, rect, &after);
-        if let Some((state, name)) = renamed {
+        if let Some((old, name)) = renamed {
             change(&mut edit, machine, Text::AnimatorGraphRename, |next| {
-                let name = sanitize_animator_name(&name, &next.states[state].name);
-                rows::rename_state(next, state, &name);
+                let name = sanitize_animator_name(&name, &old);
+                next.rename(&old, &name);
             });
+        }
+        if let Some(next_level) = next_level {
+            self.show_level(next_level);
         }
         #[cfg(test)]
         {
@@ -632,16 +699,53 @@ impl AnimatorGraph {
         edit
     }
 
+    /// Select the box of state or group `name` of `machine`.
+    fn select_named(&mut self, machine: &AnimatorStateMachine, name: &str) {
+        let index = Level::new(machine, self.open.as_deref()).index_of(name);
+        self.canvas.select_only(index);
+    }
+
+    /// Put the selected boxes in a new group and select it.
+    fn group_selected(
+        &mut self,
+        machine: &AnimatorStateMachine,
+        level: &Level,
+    ) -> Option<AnimatorStateMachine> {
+        let members = level.members(&self.canvas.nodes);
+        let next = grouped(machine, level, &self.canvas.nodes)?;
+        let name = next.group_of(members.first()?)?.to_owned();
+        self.select_named(&next, &name);
+        Some(next)
+    }
+
+    /// Take group `name` apart, with its states selected.
+    fn ungroup(&mut self, machine: &AnimatorStateMachine, name: &str) -> AnimatorStateMachine {
+        let mut next = machine.clone();
+        let members = machine
+            .group(name)
+            .map_or_else(Vec::new, |group| group.members.clone());
+        if next.ungroup(name) {
+            let level = Level::new(&next, self.open.as_deref());
+            self.canvas.select_only(None);
+            self.canvas.nodes = members
+                .iter()
+                .filter_map(|member| level.index_of(member))
+                .collect();
+            self.canvas.selected = self.canvas.nodes.first().copied();
+        }
+        next
+    }
+
     /// The context menu over `target`; returns the edit chosen.
     fn menu(
         &mut self,
         ui: &mut egui::Ui,
         machine: &AnimatorStateMachine,
+        level: &Level,
         target: Option<Hit>,
-        links: &[usize],
         clips: &[(String, String, f32)],
+        opened: &mut Option<usize>,
     ) -> Option<(Text, AnimatorStateMachine)> {
-        let count = machine.states.len();
         let mut next = machine.clone();
         let item = |ui: &mut egui::Ui, text: Text, tip: Text, enabled: bool| {
             ui.add_enabled(enabled, egui::Button::new(text.plain()))
@@ -649,9 +753,18 @@ impl AnimatorGraph {
                 .clicked()
         };
         match target {
-            Some(Hit::Node(state)) if state < count => {
-                let name = machine.states[state].name.clone();
-                if item(
+            Some(Hit::Node(index)) => {
+                let Some(name) = level.member(index).map(str::to_owned) else {
+                    ui.close();
+                    return None;
+                };
+                let group = machine.group(&name);
+                if group.is_some() {
+                    if item(ui, Text::ComponentOpen, Text::AnimatorGroupOpenTip, true) {
+                        *opened = Some(index);
+                        ui.close();
+                    }
+                } else if item(
                     ui,
                     Text::AnimatorGraphSetDefault,
                     Text::AnimatorGraphSetDefaultTip,
@@ -660,22 +773,57 @@ impl AnimatorGraph {
                     next.entry_state = name;
                     return Some((Text::AnimatorGraphSetDefault, next));
                 }
+                if let Some(around) = level.open.as_deref() {
+                    let around = next
+                        .groups
+                        .iter_mut()
+                        .find(|group| group.name == around)
+                        .expect("the opened group");
+                    if item(
+                        ui,
+                        Text::AnimatorGroupSetEntry,
+                        Text::AnimatorGroupEntryTip,
+                        around.entry != name,
+                    ) {
+                        around.entry = name;
+                        return Some((Text::AnimatorGroupSetEntry, next));
+                    }
+                }
                 if item(
                     ui,
                     Text::AnimatorGraphRename,
-                    Text::AnimatorGraphRenameTip,
+                    if group.is_some() {
+                        Text::AnimatorGroupRenameTip
+                    } else {
+                        Text::AnimatorGraphRenameTip
+                    },
                     true,
                 ) {
-                    self.renaming = Some((state, machine.states[state].name.clone(), true));
+                    self.renaming = Some((name.clone(), name.clone(), true));
                     ui.close();
+                }
+                if self.group_button(ui, machine, level) {
+                    if let Some(next) = self.group_selected(machine, level) {
+                        return Some((Text::AnimatorGroupSelected, next));
+                    }
+                }
+                if group.is_some()
+                    && item(ui, Text::AnimatorUngroup, Text::AnimatorUngroupTip, true)
+                {
+                    let next = self.ungroup(machine, &name);
+                    return Some((Text::AnimatorUngroup, next));
                 }
                 if item(
                     ui,
                     Text::AnimatorGraphDelete,
-                    Text::AnimatorGraphDeleteStateTip,
-                    count > 1,
+                    if group.is_some() {
+                        Text::AnimatorGroupDeleteTip
+                    } else {
+                        Text::AnimatorGraphDeleteStateTip
+                    },
+                    machine.states.len() > 1,
                 ) {
-                    delete(&mut next, &[state].into(), None);
+                    delete(&mut next, &[name], None);
                     self.canvas.select_only(None);
                     return Some((Text::AnimatorGraphDelete, next));
                 }
@@ -687,23 +835,27 @@ impl AnimatorGraph {
                     Text::AnimatorGraphDeleteTransitionTip,
                     true,
                 ) {
-                    delete(&mut next, &Default::default(), links.get(link).copied());
+                    let transition = level.arrows.get(link).map(|arrow| arrow.transition);
+                    delete(&mut next, &[], transition);
                     self.canvas.select_only(None);
                     return Some((Text::AnimatorGraphDelete, next));
                 }
-            }
-            Some(Hit::Node(_)) => {
-                ui.close();
             }
             None => {
                 if item(
                     ui,
                     Text::AnimatorAddState,
                     Text::AnimatorGraphAddStateTip,
-                    count < MAX_ANIMATOR_STATES,
+                    machine.states.len() < MAX_ANIMATOR_STATES,
                 ) {
-                    AnimatorGraph::add_state(&mut next, self.menu_at, first_clip(clips, machine));
-                    self.canvas.select_only(Some(count));
+                    let clip = first_clip(clips, machine);
+                    let name = AnimatorGraph::add_state(
+                        &mut next,
+                        level.open.as_deref(),
+                        self.menu_at,
+                        clip,
+                    );
+                    self.select_named(&next, &name);
                     return Some((Text::AnimatorAddState, next));
                 }
             }
@@ -711,23 +863,34 @@ impl AnimatorGraph {
         None
     }
 
+    /// Group Selected, off when the group would nest too deep.
+    fn group_button(
+        &self,
+        ui: &mut egui::Ui,
+        machine: &AnimatorStateMachine,
+        level: &Level,
+    ) -> bool {
+        ui.add_enabled(
+            grouped(machine, level, &self.canvas.nodes).is_some(),
+            egui::Button::new(Text::AnimatorGroupSelected.plain()),
+        )
+        .on_hover_text(Text::AnimatorGroupSelectedTip.plain())
+        .on_disabled_hover_text(Text::AnimatorGroupTooDeep.plain())
+        .clicked()
+    }
+
     /// A text field over the box being renamed. Enter or a click elsewhere
-    /// returns the state and its new name; Escape keeps the name.
+    /// returns the old and the new name; Escape keeps the name.
     fn rename_in_place(
         &mut self,
         ui: &mut egui::Ui,
         rect: Rect,
-        machine: &AnimatorStateMachine,
+        level: &Level,
         scene: &graph_canvas::Scene,
-    ) -> Option<(usize, String)> {
+    ) -> Option<(String, String)> {
         let view = self.canvas.view(rect);
-        let (state, text, first) = self.renaming.as_mut()?;
-        let state = *state;
-        let Some(node) = scene
-            .nodes
-            .get(state)
-            .filter(|_| state < machine.states.len())
-        else {
+        let (old, text, first) = self.renaming.as_mut()?;
+        let Some(node) = level.index_of(old).and_then(|index| scene.nodes.get(index)) else {
             self.renaming = None;
             return None;
         };
@@ -752,9 +915,9 @@ impl AnimatorGraph {
         }
         let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
         if response.lost_focus() || !response.has_focus() {
-            let name = text.clone();
+            let renamed = (old.clone(), text.clone());
             self.renaming = None;
-            return (!escape).then_some((state, name));
+            return (!escape).then_some(renamed);
         }
         None
     }
@@ -764,15 +927,16 @@ impl AnimatorGraph {
         ui: &mut egui::Ui,
         rect: Rect,
         machine: &AnimatorStateMachine,
+        level: &Level,
         scene: &graph_canvas::Scene,
-        links: &[usize],
         live: Option<&AnimatorRuntimeSnapshot>,
     ) {
         let painter = ui.painter_at(rect);
         let colors = editor_theme::colors(ui);
         let view = self.canvas.view(rect);
         let blend = live.and_then(|live| {
-            let transition = blending_transition(machine, live)?;
+            let from = live.blend_from.as_deref()?;
+            let transition = transition_between(machine, from, &live.current_state)?;
             Some((transition, live.blend_progress))
         });
         for (link, path) in scene.links.iter().enumerate() {
@@ -780,7 +944,7 @@ impl AnimatorGraph {
                 continue;
             };
             let (start, end) = (view.point(start), view.point(end));
-            let transition = links.get(link).copied();
+            let transition = level.arrows.get(link).map(|arrow| arrow.transition);
             let color = if self.canvas.link == Some(link) {
                 colors.accent
             } else {
@@ -799,17 +963,22 @@ impl AnimatorGraph {
             }
         }
         let font = egui::FontId::proportional((TEXT_BODY * self.canvas.zoom).max(6.0));
-        let count = machine.states.len();
+        // The box the machine, or the opened group, is entered at.
+        let start = match level.open.as_deref().and_then(|open| machine.group(open)) {
+            Some(group) => level.index_of(&group.entry),
+            None => level.holding(machine, &machine.entry_state),
+        };
+        let lit = live.and_then(|live| level.holding(machine, &live.current_state));
+        let sizes = machine.group_sizes();
         for (index, node) in scene.nodes.iter().enumerate() {
             let bounds = view.rect(node.rect);
             if !bounds.intersects(rect) {
                 continue;
             }
-            let state = machine.states.get(index);
-            let default = state.is_some_and(|state| state.name == machine.entry_state);
-            let running = state
-                .zip(live)
-                .filter(|(state, live)| state.name == live.current_state);
+            let member = level.member(index);
+            let inside = member.and_then(|name| sizes.get(name).copied());
+            let default = start == Some(index);
+            let running = live.filter(|_| lit == Some(index));
             let (fill, text) = if default {
                 (colors.primary, colors.on_primary)
             } else {
@@ -822,6 +991,18 @@ impl AnimatorGraph {
             } else {
                 egui::Stroke::new(1.0, colors.control_border)
             };
+            // A group is a stack of boxes with its number of states.
+            if inside.is_some() {
+                let behind = bounds.translate(Vec2::splat(4.0 * self.canvas.zoom));
+                let edge = egui::Stroke::new(1.0, colors.control_border);
+                painter.rect(
+                    behind,
+                    RADIUS_CONTROL,
+                    colors.raised,
+                    edge,
+                    egui::StrokeKind::Inside,
+                );
+            }
             painter.rect(
                 bounds,
                 RADIUS_CONTROL,
@@ -829,18 +1010,22 @@ impl AnimatorGraph {
                 border,
                 egui::StrokeKind::Inside,
             );
+            let label = match inside {
+                Some(states) => format!("{} ({states})", node.name),
+                None => node.name.clone(),
+            };
             painter.text(
                 bounds.center(),
                 egui::Align2::CENTER_CENTER,
-                &node.name,
+                label,
                 font.clone(),
-                if index == count {
-                    colors.secondary
-                } else {
+                if member.is_some() {
                     text
+                } else {
+                    colors.secondary
                 },
             );
-            if let Some((state, live)) = running {
+            if let Some(live) = running {
                 let progress = live.normalized_time.fract().clamp(0.0, 1.0);
                 let bar = Rect::from_min_max(
                     bounds.left_bottom() - egui::vec2(0.0, SPACE_XS),
@@ -849,10 +1034,8 @@ impl AnimatorGraph {
                 painter.rect_filled(bar, 0.0, colors.success);
                 #[cfg(test)]
                 {
-                    self.drawn.lit = Some(state.name.clone());
+                    self.drawn.lit = Some(node.name.clone());
                 }
-                #[cfg(not(test))]
-                let _ = state;
             }
         }
         if let (Some(Source::Edge(from)), Some(pointer)) = (
@@ -923,8 +1106,59 @@ impl AnimatorGraph {
         }
     }
 
-    /// The selected state's or transition's fields, the same controls as
-    /// the Inspector's lists, then the parameters.
+    /// A selected group's name, entry and commands. Returns the Undo label
+    /// of a command.
+    fn group_fields(
+        &mut self,
+        ui: &mut egui::Ui,
+        next: &mut AnimatorStateMachine,
+        name: &str,
+    ) -> Option<Text> {
+        #[cfg(test)]
+        {
+            self.drawn.group_fields = Some(name.to_owned());
+        }
+        ui_kit::section_title(ui, Text::AnimatorGroups.plain());
+        let mut typed = name.to_owned();
+        ui_kit::property_row(ui, Text::AnimatorGroupName.plain(), |ui| {
+            component_field::text(ui, &mut typed, |edit| edit)
+                .on_hover_text(Text::AnimatorGroupRenameTip.plain());
+        });
+        let typed = sanitize_animator_name(&typed, name);
+        let machine = next.clone();
+        let group = machine.group(name)?;
+        ui_kit::property_row_with_label(ui, Text::AnimatorGroupEntry.plain(), |ui, label| {
+            let mut entry = group.entry.clone();
+            egui::ComboBox::from_id_salt("animator_group_entry")
+                .selected_text(&group.entry)
+                .show_ui(ui, |ui| {
+                    for member in &group.members {
+                        ui.selectable_value(&mut entry, member.clone(), member);
+                    }
+                })
+                .response
+                .labelled_by(label)
+                .on_hover_text(Text::AnimatorGroupEntryTip.plain());
+            if let Some(group) = next.groups.iter_mut().find(|group| group.name == name) {
+                group.entry = entry;
+            }
+        });
+        if typed != name {
+            next.rename(name, &typed);
+        }
+        let mut label = None;
+        if ui_kit::button(ui, Text::AnimatorUngroup.plain())
+            .on_hover_text(Text::AnimatorUngroupTip.plain())
+            .clicked()
+        {
+            *next = self.ungroup(&machine, name);
+            label = Some(Text::AnimatorUngroup);
+        }
+        label
+    }
+
+    /// The selected state's, group's or transition's fields, the same
+    /// controls as the Inspector's lists, then the parameters.
     fn side(
         &mut self,
         ui: &mut egui::Ui,
@@ -937,10 +1171,14 @@ impl AnimatorGraph {
         let mut next = machine.clone();
         let mut label = None;
         if self.layer == 0 {
-            let links = drawn_transitions(machine);
+            let level = Level::new(machine, self.open.as_deref());
+            let selected = self.canvas.selected.and_then(|index| level.member(index));
+            let transition = self
+                .canvas
+                .link
+                .and_then(|link| Some(level.arrows.get(link)?.transition));
             ui.add_enabled_ui(editable, |ui| {
-                if let Some(transition) = self.canvas.link.and_then(|link| links.get(link).copied())
-                {
+                if let Some(transition) = transition {
                     ui_kit::section_title(ui, Text::AnimatorTransitions.plain());
                     #[cfg(test)]
                     {
@@ -956,8 +1194,7 @@ impl AnimatorGraph {
                         &format!("graph-{component_id}"),
                         transition,
                         &mut next.transitions[transition],
-                        &machine.states,
-                        &machine.parameters,
+                        machine,
                         &param_list,
                     );
                     if remove {
@@ -965,8 +1202,17 @@ impl AnimatorGraph {
                         self.canvas.select_only(None);
                         label = Some(Text::AnimatorGraphDelete);
                     }
-                } else if let Some(state) =
-                    self.canvas.selected.filter(|&s| s < machine.states.len())
+                } else if self.canvas.nodes.len() > 1 {
+                    if self.group_button(ui, machine, &level) {
+                        if let Some(grouped) = self.group_selected(machine, &level) {
+                            next = grouped;
+                            label = Some(Text::AnimatorGroupSelected);
+                        }
+                    }
+                } else if let Some(name) = selected.filter(|name| machine.group(name).is_some()) {
+                    label = self.group_fields(ui, &mut next, name);
+                } else if let Some(state) = selected
+                    .and_then(|name| machine.states.iter().position(|state| state.name == name))
                 {
                     ui_kit::section_title(ui, Text::AnimatorStates.plain());
                     #[cfg(test)]
@@ -997,6 +1243,18 @@ impl AnimatorGraph {
                     }
                 }
             });
+            // Opening a group is not an edit: it works during Play too.
+            let group = selected
+                .filter(|name| transition.is_none() && machine.group(name).is_some())
+                .filter(|_| self.canvas.nodes.len() < 2);
+            if let Some(name) = group {
+                if ui_kit::button(ui, Text::ComponentOpen.plain())
+                    .on_hover_text(Text::AnimatorGroupOpenTip.plain())
+                    .clicked()
+                {
+                    self.show_level(Some(name.to_owned()));
+                }
+            }
         }
         ui.add_space(SPACE_S);
         ui_kit::section_title(ui, Text::AnimatorParameters.plain());
@@ -1018,6 +1276,25 @@ impl AnimatorGraph {
     }
 }
 
+/// `machine` with the boxes `selected` in a new group, its box where theirs
+/// are on average; `None` when they cannot be grouped.
+fn grouped(
+    machine: &AnimatorStateMachine,
+    level: &Level,
+    selected: &std::collections::BTreeSet<usize>,
+) -> Option<AnimatorStateMachine> {
+    let members = level.members(selected);
+    let places = selected
+        .iter()
+        .filter(|&&index| level.member(index).is_some())
+        .map(|&index| level.positions[index].to_vec2());
+    let middle = places.fold(Vec2::ZERO, |sum, at| sum + at) / members.len().max(1) as f32;
+    let mut next = machine.clone();
+    let name = machine.unique_name(Text::AnimatorNewGroup.plain());
+    next.group_members(&members, &name, Some([middle.x.round(), middle.y.round()]))
+        .then_some(next)
+}
+
 /// The clip a new state plays: the first the model offers, else the first
 /// state's.
 fn first_clip(clips: &[(String, String, f32)], machine: &AnimatorStateMachine) -> (String, String) {
@@ -1032,21 +1309,16 @@ fn first_clip(clips: &[(String, String, f32)], machine: &AnimatorStateMachine) -
         })
 }
 
-/// Delete transition `link`, or the states in `states` and their
+/// Delete transition `link`, or the states and groups `names` with their
 /// transitions, keeping at least one state.
-fn delete(
-    machine: &mut AnimatorStateMachine,
-    states: &std::collections::BTreeSet<usize>,
-    link: Option<usize>,
-) {
+fn delete(machine: &mut AnimatorStateMachine, names: &[String], link: Option<usize>) {
     if let Some(link) = link.filter(|&link| link < machine.transitions.len()) {
         machine.transitions.remove(link);
         return;
     }
-    for &state in states.iter().rev() {
-        if state < machine.states.len() && machine.states.len() > 1 {
-            rows::remove_state(machine, state);
-        }
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    if !names.is_empty() && !machine.remove_named(&names) {
+        machine.remove_named(&names[1..]);
     }
 }
 

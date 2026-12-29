@@ -2557,6 +2557,8 @@ pub(crate) mod overlap;
 pub(crate) mod ragdoll;
 #[path = "physics_sound.rs"]
 mod sound;
+#[path = "physics_ui.rs"]
+mod ui;
 #[path = "physics_vehicle.rs"]
 pub(crate) mod vehicle;
 #[path = "physics_water.rs"]
@@ -2644,6 +2646,7 @@ pub(crate) mod tests {
                     material: None,
                     lod_levels: Vec::new(),
                     cross_fade: false,
+                    shapes: Default::default(),
                     cast_shadows: Default::default(),
                     is_static: false,
                 },

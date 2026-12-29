@@ -59,6 +59,7 @@ pub use draw_frame::{
 mod hierarchy;
 pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformRequest};
 mod animation;
+mod animator_groups;
 pub mod audio_mixer;
 mod authoring;
 pub mod blend_space;
@@ -119,10 +120,12 @@ pub mod post_volume;
 pub mod quality;
 pub mod ribbon;
 pub mod shadows;
+pub mod shapes;
 pub use shadows::{
     validate_shadow_distance, CastShadows, ShadowCastRows, SHADOW_DISTANCE_RANGE,
     SHADOW_FADE_FRACTION,
 };
+pub use shapes::{ClipShapes, ShapeRows, ShapeWeights, MAX_ACTIVE_SHAPES};
 pub mod audio_zone;
 pub mod baked_lighting;
 pub use baked_lighting::{
@@ -157,6 +160,7 @@ pub use animation::{
     MAX_TRANSITION_DURATION_SECS,
 };
 pub use animation::{apply_layered_motion_poses_with, AnimatorLayerBlending, LayerPoseSample};
+pub use animator_groups::{AnimatorGroup, MAX_ANIMATOR_GROUPS, MAX_ANIMATOR_GROUP_DEPTH};
 pub use material_asset::{
     MaterialSource, MAX_SHADER_PARAMETER_NAME_BYTES, MAX_SHADER_PARAMETER_VALUES,
 };

@@ -37,17 +37,18 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{self, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 /// 2 added Net Sync's `Sync` and `Owner` frames; 3 added `Spawn` and
 /// `Despawn`; 4 added `Value`; 5 added `Sync` velocities; 6 added `Ping`
-/// and `Pong`; 7 added `ObjectMsg`, `Scene`, `Loaded`, `Ready` and `Anim`.
+/// and `Pong`; 7 added `ObjectMsg`, `Scene`, `Loaded`, `Ready` and `Anim`; 8
+/// added `Show`, `Hide`, `Fast` and the datagrams of `net_fast.rs`.
 /// A game refuses a host whose `Welcome`
 /// names another protocol, and says which.
-const PROTOCOL: u32 = 7;
+const PROTOCOL: u32 = 8;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 /// Bytes read from one connection in one poll.
 const MAX_READ_PER_POLL: usize = 4 * (MAX_FRAME_BYTES + 4);
@@ -95,7 +96,16 @@ mod discovery;
 pub use discovery::{game_key, Discovery, DISCOVERY_PORT};
 #[path = "net_conditions.rs"]
 mod conditions;
-pub use conditions::{NetConditions, MAX_DELAY_MS, MAX_JITTER_MS, MAX_STALL_PERCENT, STALL_TIME};
+pub use conditions::{
+    NetConditions, MAX_DELAY_MS, MAX_JITTER_MS, MAX_LOSS_PERCENT, MAX_STALL_PERCENT, STALL_TIME,
+};
+
+#[path = "net_fast.rs"]
+mod fast;
+#[path = "net_relevance.rs"]
+mod relevance;
+use fast::{Key, Link, Settling, Update};
+use relevance::{Hidden, WireShown};
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -118,6 +128,13 @@ enum Wire {
         name: String,
         #[serde(default)]
         data: Json,
+        /// It may be lost: it goes by the fast path where that is open.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        u: bool,
+    },
+    /// The key to the fast path, from the host; see `net_fast.rs`.
+    Fast {
+        key: Key,
     },
     /// Net Sync poses: object ID, translation, quaternion x y z w; then
     /// for Dynamic bodies only, object ID, linear and angular velocity. A
@@ -126,7 +143,7 @@ enum Wire {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<u32>,
         tick: u64,
-        objects: Vec<(String, [f32; 3], [f32; 4])>,
+        objects: SyncObjects,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         velocities: SyncVelocities,
     },
@@ -159,6 +176,16 @@ enum Wire {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<u32>,
         object: String,
+    },
+    /// The host sends this game these objects again, as they are now; the
+    /// shared values that changed meanwhile follow. Only the host sends it.
+    Show {
+        objects: Vec<WireShown>,
+    },
+    /// The host sends this game nothing more about these objects until a
+    /// `Show`. Only the host sends it.
+    Hide {
+        objects: Vec<String>,
     },
     /// A shared value on object `id`, set by its controller or the host;
     /// `null` data removes it. A client leaves `from` out.
@@ -240,7 +267,7 @@ struct Spawned {
 }
 
 /// One Animator in an `Anim` frame.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct WireAnim {
     o: String,
     s: u16,
@@ -257,24 +284,27 @@ struct WireAnim {
     f: bool,
 }
 
+impl WireAnim {
+    fn of(pose: &AnimPose) -> Self {
+        Self {
+            o: pose.object.clone(),
+            s: pose.state,
+            t: pose.time,
+            l: pose.layer_time,
+            v: pose.speed,
+            b: pose.blend,
+            p: pose.params.clone(),
+            g: pose.triggers.clone(),
+            f: pose.full,
+        }
+    }
+}
+
 fn anim_wire(from: Option<u32>, tick: u64, objects: &[AnimPose]) -> Wire {
     Wire::Anim {
         from,
         tick,
-        objects: objects
-            .iter()
-            .map(|pose| WireAnim {
-                o: pose.object.clone(),
-                s: pose.state,
-                t: pose.time,
-                l: pose.layer_time,
-                v: pose.speed,
-                b: pose.blend,
-                p: pose.params.clone(),
-                g: pose.triggers.clone(),
-                f: pose.full,
-            })
-            .collect(),
+        objects: objects.iter().map(WireAnim::of).collect(),
     }
 }
 
@@ -319,13 +349,13 @@ fn sync_wire(from: Option<u32>, tick: u64, objects: &[SyncPose]) -> Wire {
 /// The velocities a `Sync` carries: object ID, linear, angular.
 type SyncVelocities = Vec<(String, [f32; 3], [f32; 3])>;
 
+/// Net Sync poses as `Wire::Sync` carries them.
+type SyncObjects = Vec<(String, [f32; 3], [f32; 4])>;
+
 /// A peer's poses, checked and normalised, or the peer is dropped. A
 /// velocity joins its object's pose; one for an object without a pose is
 /// ignored, and of two for one object the later counts.
-fn sync_poses(
-    objects: Vec<(String, [f32; 3], [f32; 4])>,
-    velocities: SyncVelocities,
-) -> Result<Vec<SyncPose>, Closed> {
+fn sync_poses(objects: SyncObjects, velocities: SyncVelocities) -> Result<Vec<SyncPose>, Closed> {
     if velocities.len() > objects.len() {
         return Err(Closed::Bad);
     }
@@ -572,6 +602,10 @@ struct Peer {
     /// The host's load this peer last reported loaded: its frames belong to
     /// that scene.
     generation: u32,
+    /// Objects it is not sent.
+    hidden: Hidden,
+    /// Its fast path, once it was given a key.
+    fast: Option<Link>,
 }
 
 struct Hosting {
@@ -588,6 +622,12 @@ struct Hosting {
     handed_from: BTreeMap<String, u32>,
     /// Shared values by object and key, with the peer that set each.
     values: BTreeMap<String, BTreeMap<String, (Json, u32)>>,
+    /// Objects not sent to everyone, which a game that joins starts without.
+    limited: BTreeSet<String>,
+    /// Where datagrams arrive, on the listener's port, if it could be had.
+    socket: Option<Arc<UdpSocket>>,
+    /// Updates sent by the fast path that TCP has yet to repeat.
+    settling: Settling,
     /// Answers searches while the session's script announces it.
     announcer: Option<discovery::Announcer>,
     /// Peers that have not yet loaded the current scene load.
@@ -613,6 +653,8 @@ enum Claim {
 impl Hosting {
     fn new(listener: TcpListener) -> Self {
         Self {
+            socket: fast::listen(&listener),
+            settling: Settling::default(),
             listener,
             peers: Vec::new(),
             next_id: HOST_ID + 1,
@@ -620,6 +662,7 @@ impl Hosting {
             owners: BTreeMap::new(),
             handed_from: BTreeMap::new(),
             values: BTreeMap::new(),
+            limited: BTreeSet::new(),
             announcer: None,
             waiting: BTreeSet::new(),
             deadline: None,
@@ -664,6 +707,8 @@ impl Hosting {
                 .insert(object.to_owned(), peer)
                 .unwrap_or(HOST_ID),
         };
+        // What the last controller sent counts no more.
+        self.settling.forget(object);
         if before != peer {
             self.handed_from.insert(object.to_owned(), before);
         }
@@ -688,10 +733,15 @@ impl Hosting {
         true
     }
 
-    /// A removed spawned object takes its values with it.
+    /// A removed spawned object takes its values and who sees it with it.
     fn forget(&mut self, object: &str) {
         self.values.remove(object);
         self.handed_from.remove(object);
+        self.limited.remove(object);
+        self.settling.forget(object);
+        for peer in &mut self.peers {
+            peer.hidden.remove(object);
+        }
     }
 }
 
@@ -705,16 +755,19 @@ fn checked_value(id: &str, key: &str, data: &Json) -> Result<(), Closed> {
 struct Joined {
     conn: Conn,
     id: Option<u32>,
+    /// The fast path to the host, once the host gave a key.
+    fast: Option<(Arc<UdpSocket>, Link)>,
+    settling: Settling,
 }
 
 #[derive(Default)]
 enum Role {
     #[default]
     Offline,
-    Host(Hosting),
+    Host(Box<Hosting>),
     /// Looking the host up and connecting, off the tick.
     Joining(Pending),
-    Client(Joined),
+    Client(Box<Joined>),
 }
 
 /// How a game reaches the host it joins: the name lookup and one
@@ -827,6 +880,9 @@ struct Events {
     /// Set while [`NetDriver::service`] reads: it reads everything that has
     /// arrived, up to `limit`, rather than a tick's worth.
     servicing: bool,
+    /// Set while datagrams are read: what does not fit a tick, or arrives
+    /// while servicing, is lost.
+    lossy: bool,
     limit: usize,
 }
 
@@ -838,6 +894,7 @@ impl Default for Events {
             spawning: 0,
             bytes: 0,
             servicing: false,
+            lossy: false,
             limit: MAX_BACKLOG_BYTES,
         }
     }
@@ -850,6 +907,9 @@ impl Events {
 
     /// An event that a frame of `size` bytes brought.
     fn push_frame(&mut self, event: NetEvent, size: usize) {
+        if self.lossy && (self.servicing || self.full()) {
+            return;
+        }
         if event.is_replication() {
             self.replication += 1;
         } else if event.is_spawning() {
@@ -980,6 +1040,8 @@ impl Wire {
                 | Self::Spawn { .. }
                 | Self::Despawn { .. }
                 | Self::Value { .. }
+                | Self::Show { .. }
+                | Self::Hide { .. }
         )
     }
 
@@ -1062,6 +1124,9 @@ impl NetDriver {
                     }
                 }
                 NetCommand::Send { to, name, payload } => self.send(to, name, payload),
+                NetCommand::SendUnreliable { to, name, payload } => {
+                    self.send_unreliable(to, name, payload);
+                }
                 NetCommand::SendTo {
                     object,
                     to,
@@ -1078,6 +1143,11 @@ impl NetDriver {
                 } => self.spawn(object, asset, pose),
                 NetCommand::Despawn { object } => self.despawn(object),
                 NetCommand::Value { object, key, value } => self.value(object, key, value),
+                NetCommand::Limit { objects } => self.limit(objects),
+                NetCommand::Show { peer, shown } => self.show(peer, &shown),
+                NetCommand::Hide { peer, objects } => self.hide(peer, &objects),
+                // The engine keeps this one.
+                NetCommand::SetVisible { .. } => {}
                 NetCommand::Prefabs(assets) => self.prefabs = assets,
                 NetCommand::LoadScene { scene } => self.load_scene(scene),
                 NetCommand::Announce(name) => self.announce(name),
@@ -1185,6 +1255,11 @@ impl NetDriver {
             host.owners.clear();
             host.handed_from.clear();
             host.values.clear();
+            host.limited.clear();
+            host.settling.clear();
+            for peer in &mut host.peers {
+                peer.hidden.clear();
+            }
             host.waiting = host
                 .peers
                 .iter()
@@ -1286,14 +1361,19 @@ impl NetDriver {
             Role::Host(mut host) => {
                 self.accept(&mut host, now);
                 self.read_peers(&mut host, now);
+                self.read_fast_peers(&mut host, now);
                 self.tend_peers(&mut host, now);
+                self.tend_fast_peers(&mut host, now);
                 self.finish_load(&mut host, now);
                 self.role = Role::Host(host);
             }
             Role::Client(mut client) => {
                 let read = self.read_host(&mut client, now);
                 match read.and_then(|()| client.conn.tend(now, client.id.is_some())) {
-                    Ok(()) => self.role = Role::Client(client),
+                    Ok(()) => {
+                        self.tend_fast_host(&mut client, now);
+                        self.role = Role::Client(client);
+                    }
                     Err(closed) => {
                         let protocol;
                         self.close(Some(match closed {
@@ -1352,15 +1432,16 @@ impl NetDriver {
     /// round-trip time and the bytes a second sent and received since the
     /// last report.
     fn measure(&mut self, now: Instant) {
-        let mut conns: Vec<(u32, &mut Conn)> = match &mut self.role {
+        let mut conns: Vec<(u32, &mut Conn, Option<&mut Link>)> = match &mut self.role {
             Role::Host(host) => host
                 .peers
                 .iter_mut()
-                .map(|peer| (peer.id, &mut peer.conn))
+                .map(|peer| (peer.id, &mut peer.conn, peer.fast.as_mut()))
                 .collect(),
-            Role::Client(Joined {
-                conn, id: Some(_), ..
-            }) => vec![(HOST_ID, conn)],
+            Role::Client(client) if client.id.is_some() => {
+                let link = client.fast.as_mut().map(|(_, link)| link);
+                vec![(HOST_ID, &mut client.conn, link)]
+            }
             _ => {
                 self.measuring = None;
                 return;
@@ -1376,13 +1457,25 @@ impl NetDriver {
         }
         let mut quality = NetQuality::default();
         let (mut sent, mut received) = (0, 0);
-        for (id, conn) in &mut conns {
+        let mut losses = Vec::new();
+        for (id, conn, link) in &mut conns {
             sent += std::mem::take(&mut conn.sent);
             received += std::mem::take(&mut conn.received);
+            if let Some(link) = link {
+                sent += std::mem::take(&mut link.bytes_sent);
+                received += std::mem::take(&mut link.bytes_received);
+                let loss = link.loss();
+                if link.is_open() {
+                    quality.fast_peers += 1;
+                    losses.extend(loss);
+                }
+            }
             if let Some(ping) = conn.ping_ms() {
                 quality.pings.push((*id, ping));
             }
         }
+        quality.loss =
+            (!losses.is_empty()).then(|| losses.iter().sum::<f64>() / losses.len() as f64);
         quality.sent_per_second = sent as f64 / seconds;
         quality.received_per_second = received as f64 / seconds;
         self.measuring = Some(now);
@@ -1415,7 +1508,7 @@ impl NetDriver {
         });
         match listener {
             Ok(listener) => {
-                self.role = Role::Host(Hosting::new(listener));
+                self.role = Role::Host(Box::new(Hosting::new(listener)));
                 self.status(NetStatus::Hosting, Some(HOST_ID), None);
             }
             Err(error) => {
@@ -1477,7 +1570,12 @@ impl NetDriver {
             Ok(Ok(stream)) => match Conn::new(stream, now) {
                 Ok(mut conn) => {
                     conn.hold = self.hold(0);
-                    return Role::Client(Joined { conn, id: None });
+                    return Role::Client(Box::new(Joined {
+                        conn,
+                        id: None,
+                        fast: None,
+                        settling: Settling::default(),
+                    }));
                 }
                 Err(error) => error,
             },
@@ -1526,6 +1624,7 @@ impl NetDriver {
                 to,
                 name,
                 data,
+                u: false,
             }),
             Role::Host(_) if self.load.loading() => self.dropped += 1,
             Role::Host(host) => {
@@ -1534,6 +1633,7 @@ impl NetDriver {
                     to: None,
                     name,
                     data,
+                    u: false,
                 };
                 if let Some(bytes) = frame(&wire) {
                     let mut dropped = Vec::new();
@@ -1546,6 +1646,26 @@ impl NetDriver {
                         drop_peer(host, &mut self.events, id);
                     }
                 }
+            }
+        }
+    }
+
+    /// Like [`Self::send`], for a message that may be lost.
+    fn send_unreliable(&mut self, to: Option<u32>, name: String, data: Json) {
+        let wire = |from| Wire::Msg {
+            from,
+            to: to.filter(|_| from.is_none()),
+            name,
+            data,
+            u: true,
+        };
+        match &self.role {
+            Role::Offline | Role::Joining(_) => {}
+            Role::Client(_) => self.message_host(&wire(None)),
+            Role::Host(_) if self.load.loading() => self.dropped += 1,
+            Role::Host(_) => {
+                let wire = wire(Some(HOST_ID));
+                self.with_host(|driver, host| driver.spread_message(host, &wire, (HOST_ID, to)));
             }
         }
     }
@@ -1577,35 +1697,21 @@ impl NetDriver {
     }
 
     fn sync(&mut self, tick: u64, objects: &[SyncPose]) {
-        match &mut self.role {
+        self.update(&Update::Sync(tick, objects));
+    }
+
+    /// This game's update of the objects it controls.
+    fn update(&mut self, update: &Update<'_>) {
+        match &self.role {
             Role::Offline | Role::Joining(_) => {}
-            Role::Client(_) => self.send_to_host(&sync_wire(None, tick, objects)),
+            Role::Client(_) => self.update_host(update),
             Role::Host(_) if self.load.loading() => {}
-            Role::Host(host) => {
-                broadcast(
-                    host,
-                    &mut self.events,
-                    &sync_wire(Some(HOST_ID), tick, objects),
-                    None,
-                );
-            }
+            Role::Host(_) => self.with_host(|driver, host| driver.spread(host, HOST_ID, update)),
         }
     }
 
     fn anim(&mut self, tick: u64, objects: &[AnimPose]) {
-        match &mut self.role {
-            Role::Offline | Role::Joining(_) => {}
-            Role::Client(_) => self.send_to_host(&anim_wire(None, tick, objects)),
-            Role::Host(_) if self.load.loading() => {}
-            Role::Host(host) => {
-                broadcast(
-                    host,
-                    &mut self.events,
-                    &anim_wire(Some(HOST_ID), tick, objects),
-                    None,
-                );
-            }
-        }
+        self.update(&Update::Anim(tick, objects));
     }
 
     /// Only a host hands out objects.
@@ -1690,6 +1796,7 @@ impl NetDriver {
     }
 
     fn flush(&mut self) {
+        self.release_fast();
         match &mut self.role {
             Role::Offline | Role::Joining(_) => {}
             Role::Client(client) => {
@@ -1758,6 +1865,8 @@ impl NetDriver {
                     id,
                     conn,
                     generation: 0,
+                    fast: None,
+                    hidden: Hidden::new(),
                 });
                 continue;
             }
@@ -1780,6 +1889,8 @@ impl NetDriver {
                 id,
                 conn,
                 generation: 0,
+                fast: None,
+                hidden: host.unseen(),
             });
             self.events.push(NetEvent::PeerJoined(id));
         }
@@ -1827,8 +1938,10 @@ impl NetDriver {
             for wire in scene_greeting(host) {
                 greeting.extend(frame(&wire).expect("small frame"));
             }
-            if let Some(conn) = host.conn(from) {
-                conn.queue(&greeting)?;
+            let unseen = host.unseen();
+            if let Some(peer) = host.peers.iter_mut().find(|peer| peer.id == from) {
+                peer.hidden = unseen;
+                peer.conn.queue(&greeting)?;
             }
             broadcast(
                 host,
@@ -1856,7 +1969,7 @@ impl NetDriver {
 }
 
 /// The frames that tell a game of the scene's spawned objects, their
-/// controllers and the shared values.
+/// controllers and the shared values of objects sent to everyone.
 fn scene_greeting(host: &Hosting) -> Vec<Wire> {
     {
         let spawns = host.spawned.iter().map(|(object, spawned)| {
@@ -1875,7 +1988,8 @@ fn scene_greeting(host: &Hosting) -> Vec<Wire> {
                 object: object.clone(),
                 peer: spawned.controller,
             });
-        let values = host.values.iter().flat_map(|(object, keys)| {
+        let sent = |(object, _): &(&String, _)| !host.limited.contains(*object);
+        let values = host.values.iter().filter(sent).flat_map(|(object, keys)| {
             keys.iter().map(|(key, (data, from))| Wire::Value {
                 from: Some(*from),
                 id: object.clone(),
@@ -1922,7 +2036,7 @@ impl NetDriver {
                 }
                 continue;
             }
-            let (to, name, data) = match wire {
+            match wire {
                 Wire::Loaded { g, error } => {
                     if error
                         .as_ref()
@@ -1931,57 +2045,22 @@ impl NetDriver {
                         return Err(Closed::Bad);
                     }
                     self.loaded(host, from, g, error, now)?;
-                    continue;
                 }
-                Wire::Msg { to, name, data, .. } => (to, name, data),
+                Wire::Msg {
+                    to, name, data, u, ..
+                } => self.peer_message(host, from, to, (name, data, u), size)?,
                 Wire::Ping { nonce } => {
                     conn.queue(&frame(&Wire::Pong { nonce }).expect("small frame"))?;
-                    continue;
                 }
-                Wire::Pong { nonce } => {
-                    conn.pong(nonce, now);
-                    continue;
-                }
-                // A client's poses of objects it controls reach the host and
-                // every other peer; the rest are ignored.
+                Wire::Pong { nonce } => conn.pong(nonce, now),
                 Wire::Sync {
                     tick,
                     objects,
                     velocities,
                     ..
-                } => {
-                    let mut objects = sync_poses(objects, velocities)?;
-                    objects.retain(|pose| host.claim(from, &pose.object) == Claim::Controls);
-                    if objects.is_empty() {
-                        continue;
-                    }
-                    let wire = sync_wire(Some(from), tick, &objects);
-                    let event = NetEvent::Sync {
-                        from,
-                        tick,
-                        objects,
-                    };
-                    self.events.push_frame(event, size);
-                    broadcast(host, &mut self.events, &wire, Some((from, None)));
-                    continue;
-                }
-                // A client's Animators of objects it controls reach the
-                // host and every other peer; the rest are ignored.
+                } => self.peer_sync(host, from, tick, (objects, velocities), size)?,
                 Wire::Anim { tick, objects, .. } => {
-                    let mut objects = anim_poses(objects)?;
-                    objects.retain(|pose| host.claim(from, &pose.object) == Claim::Controls);
-                    if objects.is_empty() {
-                        continue;
-                    }
-                    let wire = anim_wire(Some(from), tick, &objects);
-                    let event = NetEvent::Anim {
-                        from,
-                        tick,
-                        objects,
-                    };
-                    self.events.push_frame(event, size);
-                    broadcast(host, &mut self.events, &wire, Some((from, None)));
-                    continue;
+                    self.peer_anim(host, from, tick, objects, size)?;
                 }
                 Wire::Spawn {
                     object,
@@ -2098,28 +2177,101 @@ impl NetDriver {
                 }
                 // Clients never change ownership.
                 _ => return Err(Closed::Bad),
-            };
-            checked(&name, &data)?;
-            if to.is_none_or(|to| to == HOST_ID) {
-                let event = NetEvent::Message {
-                    from,
-                    name: name.clone(),
-                    payload: data.clone(),
-                };
-                self.events.push_frame(event, size);
-            }
-            if to != Some(HOST_ID) {
-                let wire = Wire::Msg {
-                    from: Some(from),
-                    to: None,
-                    name,
-                    data,
-                };
-                broadcast(host, &mut self.events, &wire, Some((from, to)));
             }
         }
         // Frames that arrived before the peer closed are still delivered.
         filled
+    }
+
+    /// A client's poses of objects it controls reach the host and every
+    /// other peer; the rest are ignored.
+    fn peer_sync(
+        &mut self,
+        host: &mut Hosting,
+        from: u32,
+        tick: u64,
+        (objects, velocities): (SyncObjects, SyncVelocities),
+        size: usize,
+    ) -> Result<(), Closed> {
+        let mut objects = sync_poses(objects, velocities)?;
+        objects.retain(|pose| host.claim(from, &pose.object) == Claim::Controls);
+        if !objects.is_empty() {
+            self.spread(host, from, &Update::Sync(tick, &objects));
+            let event = NetEvent::Sync {
+                from,
+                tick,
+                objects,
+            };
+            self.events.push_frame(event, size);
+        }
+        Ok(())
+    }
+
+    /// The same for its Animators.
+    fn peer_anim(
+        &mut self,
+        host: &mut Hosting,
+        from: u32,
+        tick: u64,
+        objects: Vec<WireAnim>,
+        size: usize,
+    ) -> Result<(), Closed> {
+        let mut objects = anim_poses(objects)?;
+        objects.retain(|pose| host.claim(from, &pose.object) == Claim::Controls);
+        if !objects.is_empty() {
+            self.spread(host, from, &Update::Anim(tick, &objects));
+            let event = NetEvent::Anim {
+                from,
+                tick,
+                objects,
+            };
+            self.events.push_frame(event, size);
+        }
+        Ok(())
+    }
+
+    /// A client's message for the host, another peer or everyone.
+    fn peer_message(
+        &mut self,
+        host: &mut Hosting,
+        from: u32,
+        to: Option<u32>,
+        (name, data, unreliable): (String, Json, bool),
+        size: usize,
+    ) -> Result<(), Closed> {
+        checked(&name, &data)?;
+        if to.is_none_or(|to| to == HOST_ID) {
+            let event = NetEvent::Message {
+                from,
+                name: name.clone(),
+                payload: data.clone(),
+            };
+            self.events.push_frame(event, size);
+        }
+        if unreliable || to != Some(HOST_ID) {
+            let wire = Wire::Msg {
+                from: Some(from),
+                to: None,
+                name,
+                data,
+                u: unreliable,
+            };
+            let route = (from, to);
+            if unreliable {
+                self.spread_message(host, &wire, route);
+            } else {
+                broadcast(host, &mut self.events, &wire, Some(route));
+            }
+        }
+        Ok(())
+    }
+
+    /// The events of one frame of `size` bytes.
+    fn push_all(&mut self, events: Vec<NetEvent>, size: usize) {
+        for (index, event) in events.into_iter().enumerate() {
+            let size = if index == 0 { size } else { 0 };
+            self.events.push_frame(event, size);
+        }
     }
 
     fn read_host(&mut self, client: &mut Joined, now: Instant) -> Result<(), Closed> {
@@ -2147,6 +2299,7 @@ impl NetDriver {
                     check_object_id(&scene).map_err(|_| Closed::Bad)?;
                     self.load.generation = g;
                     self.load.scene = scene.clone();
+                    client.settling.clear();
                     client.conn.patience = Some(now + SCENE_LOAD_TIMEOUT);
                     NetEvent::LoadScene {
                         generation: g,
@@ -2172,21 +2325,12 @@ impl NetDriver {
                 (Some(own), Wire::Left { peer }) if peer != own && peer > 0 => {
                     NetEvent::PeerLeft(peer)
                 }
-                (
-                    Some(own),
-                    Wire::Msg {
-                        from: Some(from),
-                        name,
-                        data,
-                        ..
-                    },
-                ) if from != own && from > 0 => {
-                    checked(&name, &data)?;
-                    NetEvent::Message {
-                        from,
-                        name,
-                        payload: data,
-                    }
+                (Some(_), Wire::Fast { key }) => {
+                    self.open_fast(client, &key, now)?;
+                    continue;
+                }
+                (Some(own), wire @ (Wire::Msg { .. } | Wire::Sync { .. } | Wire::Anim { .. })) => {
+                    update_event(own, wire)?
                 }
                 (
                     Some(own),
@@ -2207,39 +2351,10 @@ impl NetDriver {
                         payload: data,
                     }
                 }
-                (
-                    Some(own),
-                    Wire::Sync {
-                        from: Some(from),
-                        tick,
-                        objects,
-                        velocities,
-                    },
-                ) if from != own && from > 0 => {
-                    let objects = sync_poses(objects, velocities)?;
-                    NetEvent::Sync {
-                        from,
-                        tick,
-                        objects,
-                    }
-                }
-                (
-                    Some(own),
-                    Wire::Anim {
-                        from: Some(from),
-                        tick,
-                        objects,
-                    },
-                ) if from != own && from > 0 => {
-                    let objects = anim_poses(objects)?;
-                    NetEvent::Anim {
-                        from,
-                        tick,
-                        objects,
-                    }
-                }
                 (Some(_), Wire::Owner { object, peer }) if peer > 0 => {
                     check_object_id(&object).map_err(|_| Closed::Bad)?;
+                    // Its own last update of it counts no more.
+                    client.settling.forget(&object);
                     NetEvent::Owner { object, peer }
                 }
                 // The engine checks spawns from the host and ignores, with
@@ -2282,12 +2397,57 @@ impl NetDriver {
                         value: data,
                     }
                 }
+                (Some(_), Wire::Show { objects }) => {
+                    self.push_all(relevance::shown_events(objects)?, size);
+                    continue;
+                }
+                (Some(_), Wire::Hide { objects }) => {
+                    self.push_all(relevance::hide_events(objects)?, size);
+                    continue;
+                }
                 _ => return Err(Closed::Bad),
             };
             self.events.push_frame(event, size);
         }
         filled
     }
+}
+
+/// What a pose, Animator or message frame from the host, by either path,
+/// brings game `own`.
+fn update_event(own: u32, wire: Wire) -> Result<NetEvent, Closed> {
+    let (Wire::Msg { from, .. } | Wire::Sync { from, .. } | Wire::Anim { from, .. }) = &wire else {
+        return Err(Closed::Bad);
+    };
+    let Some(from) = from.filter(|from| *from != own && *from > 0) else {
+        return Err(Closed::Bad);
+    };
+    Ok(match wire {
+        Wire::Msg { name, data, .. } => {
+            checked(&name, &data)?;
+            NetEvent::Message {
+                from,
+                name,
+                payload: data,
+            }
+        }
+        Wire::Sync {
+            tick,
+            objects,
+            velocities,
+            ..
+        } => NetEvent::Sync {
+            from,
+            tick,
+            objects: sync_poses(objects, velocities)?,
+        },
+        Wire::Anim { tick, objects, .. } => NetEvent::Anim {
+            from,
+            tick,
+            objects: anim_poses(objects)?,
+        },
+        _ => return Err(Closed::Bad),
+    })
 }
 
 fn resolve(address: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
@@ -2299,12 +2459,24 @@ fn resolve(address: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
 }
 
 /// Sends to every peer, or with `route = (from, to)` to every peer but the
-/// sender, or only to `to`. Peers that cannot take it are dropped.
+/// sender, or only to `to`, each without the objects it is not sent. Peers
+/// that cannot take it are dropped.
 fn broadcast(
     host: &mut Hosting,
     events: &mut Events,
     wire: &Wire,
     route: Option<(u32, Option<u32>)>,
+) {
+    broadcast_to(host, events, wire, route, |_| true);
+}
+
+/// [`broadcast`] to the peers that `which` picks.
+fn broadcast_to(
+    host: &mut Hosting,
+    events: &mut Events,
+    wire: &Wire,
+    route: Option<(u32, Option<u32>)>,
+    which: impl Fn(&Peer) -> bool,
 ) {
     let Some(bytes) = frame(wire) else {
         return;
@@ -2316,12 +2488,17 @@ fn broadcast(
     let dropped: Vec<u32> = host
         .peers
         .iter_mut()
+        .filter(|peer| which(peer))
         .filter(|peer| to_admitting || !admitting.contains(&peer.id))
         .filter(|peer| match route {
             None => true,
             Some((from, to)) => peer.id != from && to.is_none_or(|to| to == peer.id),
         })
-        .filter_map(|peer| peer.conn.queue(&bytes).is_err().then_some(peer.id))
+        .filter_map(|peer| {
+            let own = relevance::without_hidden(wire, &peer.hidden)?;
+            let bytes = own.as_ref().unwrap_or(&bytes);
+            peer.conn.queue(bytes).is_err().then_some(peer.id)
+        })
         .collect();
     host.admitting = admitting;
     for id in dropped {
@@ -2392,3 +2569,10 @@ mod anim_tests;
 #[cfg(test)]
 #[path = "net_conditions_tests.rs"]
 mod conditions_tests;
+
+#[cfg(test)]
+#[path = "net_measure_tests.rs"]
+mod measure_tests;
+#[cfg(test)]
+#[path = "net_session_tests.rs"]
+mod session_tests;

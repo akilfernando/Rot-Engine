@@ -631,8 +631,9 @@ and choose it in each object's **Layer** row. Then select the camera and
 untick the layer under **Culling Layers**. The camera, its **Viewport**
 region, its **Render Texture** and **Camera Preview** stop drawing those
 objects, their shadows and their particles.
-Other cameras and the **Scene** view still draw them. Lights, the Canvas
-and debug shapes are never hidden; a hidden object's own light still
+Other cameras and the **Scene** view still draw them. A World Canvas is
+hidden with its object's layer. Lights, the screen's Canvas and debug
+shapes are never hidden; a hidden object's own light still
 shines. To keep a light off some objects, see
 [Light only some objects](look.md#light-only-some-objects).
 

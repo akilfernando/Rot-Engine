@@ -72,6 +72,12 @@ The editor's Play and the shipped player run the same runtime.
   `SpriteFrame` side table only while a cell or flip differs; the draw
   plan's own table holds non-zero Sorting Orders. The renderer sorts
   blended draws by Sorting Order, then depth.
+- **World Canvas:** `rot-scene/src/game_ui_world.rs` keeps Canvases in the
+  world in a plan of their own, with each object's place in the draw frame.
+  `rot-render/src/world_ui.rs` has egui's renderer paint each into a cell of
+  a mipmapped texture, only when its content changes, and draws the cells as
+  quads sorted with the blended draws. Meshes in a pass with depth were
+  measured too: no mipmaps, no fractional clips, and other blending.
 - **Water:** `rot-scene/src/water.rs` lowers a surface to the built-in
   Plane with a blended material carrying the engine's own material
   shader (`WATER_SHADER`, one source for every water; values are
@@ -131,7 +137,22 @@ The editor's Play and the shipped player run the same runtime.
   objects. `rot-behavior/src/net_value.rs` is `host.net.set_value` and
   `value`; values live in `NetState` and the host driver keeps the
   session's table, who controls each object, and replays the values
-  after the spawns. The driver's `PROTOCOL` (7) changes with any frame.
+  after the spawns. The driver's `PROTOCOL` (8) changes with any frame.
+  Net Sync's Send To is `rot-behavior/src/net_relevance.rs`, another child
+  of `net_sync.rs`: after a tick commits, the host's engine decides which
+  objects each game is sent and stages `Limit`, `Show` and `Hide`; the
+  driver (`rot-app/src/net_relevance.rs`) leaves the rest out of each
+  peer's frames. A client keeps what it was told in `NetState::told` and
+  switches those objects off through the tick's staged enabled flags;
+  `NetHidden` holds the flag scripts set, which the slot keeps until the
+  object is shown.
+  `rot-app/src/net_fast.rs` is the second path: Net Sync's `Sync` and
+  `Anim` and unreliable messages as UDP datagrams on the listener's port
+  number, per peer, once a key sent by TCP and a probe, reply, probe
+  exchange show it works; TCP otherwise. Its module comment lists what a
+  datagram must pass. `Settling` repeats each object's last update by TCP,
+  so a lost datagram never leaves an object behind, and an update that TCP
+  delivers late is merged by its owner's tick in the engine.
   Each side pings each of its connections once a second (`Ping`/`Pong`),
   closes one silent for `IDLE_TIMEOUT` (5 s) as if its socket had closed,
   and once a second hands the engine a `NetEvent::Quality` with each

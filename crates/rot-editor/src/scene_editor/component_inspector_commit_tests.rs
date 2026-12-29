@@ -1054,6 +1054,7 @@ fn animator_threshold_keeps_order_and_escape_discards_input() {
                 start_playback: AnimatorStart::default(),
                 playback_speed: 1.0,
                 state_machine: Some(AnimatorStateMachine {
+                    groups: Vec::new(),
                     entry_state: "Locomotion".into(),
                     parameters: [("speed".into(), AnimatorParam::Float { default: 0.0 })].into(),
                     states: vec![AnimatorState {
@@ -1145,6 +1146,7 @@ fn animator_layers_share_keyboard_history_and_scene_save() {
                 start_playback: AnimatorStart::default(),
                 playback_speed: 1.0,
                 state_machine: Some(AnimatorStateMachine {
+                    groups: Vec::new(),
                     entry_state: "Run".into(),
                     parameters: [("gesture".into(), AnimatorParam::Float { default: 1.0 })].into(),
                     states: vec![AnimatorState {
@@ -3564,6 +3566,7 @@ fn animator_two_parameter_positions_commit_one_step_and_refuse_a_taken_position(
                 start_playback: AnimatorStart::default(),
                 playback_speed: 1.0,
                 state_machine: Some(AnimatorStateMachine {
+                    groups: Vec::new(),
                     entry_state: "Move".into(),
                     parameters: [
                         ("move_x".into(), AnimatorParam::Float { default: 0.0 }),
@@ -3677,6 +3680,7 @@ fn animator_additive_layer_reference_time_commits_one_step_and_saves() {
                 start_playback: AnimatorStart::default(),
                 playback_speed: 1.0,
                 state_machine: Some(AnimatorStateMachine {
+                    groups: Vec::new(),
                     entry_state: "Idle".into(),
                     parameters: [("unused".into(), AnimatorParam::Float { default: 0.0 })].into(),
                     states: vec![AnimatorState {
@@ -3827,3 +3831,6 @@ mod pixel_size_editor;
 
 #[path = "save_settings_editor_tests.rs"]
 mod save_settings_editor;
+
+#[path = "component_shapes_tests.rs"]
+mod component_shapes_tests;

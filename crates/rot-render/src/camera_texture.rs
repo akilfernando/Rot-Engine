@@ -57,6 +57,7 @@ impl TexturePackets {
                     shader_time: navigation.shader_time,
                     quality: navigation.quality,
                     lod_switching: navigation.lod_switching,
+                    world_ui: navigation.world_ui.clone(),
                     ..Default::default()
                 };
                 let scene = camera_presentation::scene_packet(
@@ -467,6 +468,7 @@ pub(crate) mod tests {
                 material: Some(id.into()),
                 lod_levels: Vec::new(),
                 cross_fade: false,
+                shapes: Default::default(),
                 tint: [1.; 4],
                 cast_shadows: Default::default(),
                 is_static: false,

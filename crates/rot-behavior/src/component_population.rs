@@ -159,14 +159,25 @@ impl Engine {
                     }
                     resolved
                 });
-                let resolved = ResolvedComponentAnimation {
+                let mut resolved = ResolvedComponentAnimation {
                     object_id: object.id.clone(),
                     component_id: component.id.clone(),
                     button,
                     mode,
                     root_motion,
                     timeline_clips,
+                    shapes: None,
                 };
+                resolved.shapes = animator::shapes::ResolvedShapes::resolve(
+                    &resolved,
+                    binding,
+                    &animator::shapes::ShapeScene {
+                        scene,
+                        indices: object_indices,
+                        parents: &hierarchy.parents,
+                        meshes: &self.collision_meshes,
+                    },
+                );
                 let state =
                     RuntimeAnimatorState::from_resolved(&resolved, f64::from(*playback_speed));
                 animations.push(resolved);

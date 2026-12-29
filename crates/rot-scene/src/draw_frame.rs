@@ -199,6 +199,9 @@ pub struct RuntimeVisualOverrides {
     /// Transform cameras' clip planes and orthographic sizes.
     pub camera_lenses: BTreeMap<String, CameraLensOverride>,
     pub ui: Arc<BTreeMap<String, crate::game_ui::UiOverride>>,
+    /// Blend shape weights of Mesh Renderers whose shapes the game moved:
+    /// every weight of the renderer, in place of the scene's.
+    pub shapes: BTreeMap<String, Arc<crate::ShapeWeights>>,
 }
 
 impl RuntimeVisualOverrides {
@@ -209,6 +212,7 @@ impl RuntimeVisualOverrides {
             && self.camera_fovs.is_empty()
             && self.camera_lenses.is_empty()
             && self.ui.is_empty()
+            && self.shapes.is_empty()
     }
 }
 
@@ -228,6 +232,8 @@ pub struct SceneDrawFrame {
     ui_fit: Option<Arc<crate::game_ui::fit::UiFitPlan>>,
     /// Present when a Canvas element follows an object this frame.
     ui_follow: Option<Arc<crate::game_ui::follow::UiFollowFrame>>,
+    /// Present when a Canvas is in the world.
+    ui_world: Option<Arc<crate::game_ui::world::UiWorldFrame>>,
     audio: Option<Arc<crate::component_audio::AudioFrame>>,
     /// What the tick worked out from how sources and the listener moved;
     /// present while a source uses it.
@@ -283,6 +289,7 @@ impl SceneDrawFrame {
             ui: None,
             ui_fit: None,
             ui_follow: None,
+            ui_world: None,
             audio: None,
             audio_motion: None,
             particles: None,
@@ -320,6 +327,7 @@ impl SceneDrawFrame {
             ui: None,
             ui_fit: None,
             ui_follow: None,
+            ui_world: None,
             audio: None,
             audio_motion: None,
             particles: None,
@@ -523,6 +531,40 @@ impl SceneDrawFrame {
         self.ui_follow.as_ref()
     }
 
+    /// The Canvases in the world; none in a scene without one. See
+    /// [`crate::game_ui::world`].
+    pub fn ui_world(&self) -> Option<&Arc<crate::game_ui::world::UiWorldFrame>> {
+        self.ui_world.as_ref()
+    }
+
+    /// Whether `find` holds for the Canvas on screen or for one in the world.
+    pub fn any_ui(&self, find: impl Fn(&crate::game_ui::UiFrame) -> bool) -> bool {
+        self.ui().is_some_and(&find)
+            || self
+                .ui_world()
+                .is_some_and(|world| world.shown().any(|(index, ..)| find(&world.ui(index))))
+    }
+
+    /// Change the Canvases in the world, when there are any.
+    fn edit_ui_world(&mut self, edit: impl FnOnce(&mut crate::game_ui::world::UiWorldFrame)) {
+        if let Some(world) = &mut self.ui_world {
+            edit(Arc::make_mut(world));
+        }
+    }
+
+    /// What may stand between the camera and a Canvas in the world.
+    pub fn set_ui_blocker(
+        &mut self,
+        blocker: Option<Arc<dyn crate::game_ui::world::UiRayBlocker>>,
+    ) {
+        self.edit_ui_world(|world| world.blocker = blocker);
+    }
+
+    fn with_ui_world(mut self, world: Option<Arc<crate::game_ui::world::UiWorldFrame>>) -> Self {
+        self.ui_world = world;
+        self
+    }
+
     fn with_ui_follow(
         mut self,
         follow: Option<Arc<crate::game_ui::follow::UiFollowFrame>>,
@@ -554,6 +596,7 @@ impl SceneDrawFrame {
         if let Some(ui) = &mut self.ui {
             ui.overrides = Arc::clone(overrides);
         }
+        self.edit_ui_world(|world| world.overrides = Arc::clone(overrides));
         self
     }
 
@@ -571,6 +614,10 @@ impl SceneDrawFrame {
                 ui.language = Arc::clone(language);
             }
         }
+        self.edit_ui_world(|world| {
+            world.strings = Arc::clone(strings);
+            world.language = Arc::clone(language);
+        });
     }
 
     /// Give the frame's Canvas what its `{action:jump}` places show.
@@ -580,6 +627,7 @@ impl SceneDrawFrame {
                 ui.prompts = Arc::clone(prompts);
             }
         }
+        self.edit_ui_world(|world| world.prompts = Arc::clone(prompts));
     }
 
     pub fn is_component_frame(&self) -> bool {
@@ -967,6 +1015,8 @@ pub struct HierarchyDraw {
     lod_rows: MeshLodRows,
     foliage_rows: FoliageRows,
     shadow_rows: crate::ShadowCastRows,
+    /// Rows that play a blend shape; empty while all rest.
+    shape_rows: crate::ShapeRows,
     /// Static Mesh Renderer rows and their baked light; empty without one.
     static_rows: crate::StaticRows,
 }
@@ -1047,6 +1097,7 @@ impl HierarchyDraw {
             lod_rows: MeshLodRows::default(),
             foliage_rows: FoliageRows::default(),
             shadow_rows: Default::default(),
+            shape_rows: Default::default(),
             static_rows: Default::default(),
         }
     }
@@ -1125,6 +1176,11 @@ impl HierarchyDraw {
         &self.shadow_rows
     }
 
+    /// The shape weights of rows that play one; empty while all rest.
+    pub fn shape_rows(&self) -> &crate::ShapeRows {
+        &self.shape_rows
+    }
+
     pub fn static_rows(&self) -> &crate::StaticRows {
         &self.static_rows
     }
@@ -1152,6 +1208,7 @@ impl HierarchyDraw {
             lod_rows: MeshLodRows::default(),
             foliage_rows: FoliageRows::default(),
             shadow_rows: Default::default(),
+            shape_rows: Default::default(),
             static_rows: Default::default(),
         }
     }
@@ -1183,6 +1240,7 @@ impl HierarchyDraw {
             lod_rows,
             foliage_rows,
             shadow_rows: Default::default(),
+            shape_rows: Default::default(),
             static_rows: Default::default(),
         }
     }
@@ -1190,6 +1248,12 @@ impl HierarchyDraw {
     /// Rows that do not cast, or cast without being drawn.
     pub fn with_shadow_rows(mut self, rows: crate::ShadowCastRows) -> Self {
         self.shadow_rows = rows;
+        self
+    }
+
+    /// Rows that play a blend shape.
+    pub fn with_shape_rows(mut self, rows: crate::ShapeRows) -> Self {
+        self.shape_rows = rows;
         self
     }
 
@@ -1389,6 +1453,8 @@ pub struct ComponentDrawPlan {
     foliage_rows: FoliageRows,
     /// Renderer rows that do not cast or are not drawn; empty at defaults.
     shadow_rows: crate::ShadowCastRows,
+    /// Renderer rows that play a blend shape; empty while all rest.
+    shape_rows: crate::ShapeRows,
     /// Static renderer rows; empty in a scene without one.
     static_rows: crate::StaticRows,
     skin_bindings: Vec<SkinBinding>,
@@ -1417,6 +1483,7 @@ pub struct ComponentDrawPlan {
     ui: Option<Arc<crate::game_ui::UiDrawPlan>>,
     ui_fit: Option<Arc<crate::game_ui::fit::UiFitPlan>>,
     ui_follow: Option<Arc<crate::game_ui::follow::UiFollowPlan>>,
+    ui_world: Option<Arc<crate::game_ui::world::UiWorldPlan>>,
     audio: Option<crate::component_audio::AudioPlan>,
     /// Authored Sorting Orders; none when every sprite's is 0.
     sprites: Option<Arc<crate::sprite::SpriteFrame>>,
@@ -1609,6 +1676,7 @@ impl ComponentDrawPlan {
         let mut draw_skins = Vec::new();
         let mut lod_rows = Vec::new();
         let mut shadow_rows = Vec::new();
+        let mut shape_rows = Vec::new();
         let mut static_rows = crate::StaticRowsBuilder::new(scene.baked_lighting.as_ref());
         let mut skin_bindings = Vec::new();
         let mut light_owners = Vec::new();
@@ -1779,6 +1847,7 @@ impl ComponentDrawPlan {
                         material,
                         lod_levels,
                         cross_fade,
+                        shapes,
                         cast_shadows,
                         is_static,
                     } => {
@@ -1798,6 +1867,7 @@ impl ComponentDrawPlan {
                             base.objects.len(),
                             *cast_shadows,
                         );
+                        crate::ShapeRows::set_row(&mut shape_rows, base.objects.len(), shapes);
                         draw.material.clone_from(material);
                         match geometry {
                             Geometry::Cube => {}
@@ -2056,7 +2126,7 @@ impl ComponentDrawPlan {
             }
         }
         base.lighting.validate_clustered()?;
-        let ui = crate::game_ui::UiDrawPlan::new(scene, hierarchy);
+        let (ui, ui_world) = crate::game_ui::UiDrawPlan::plans(scene, hierarchy);
         Ok(Self {
             base_scene: Arc::new(base),
             draw_owners,
@@ -2066,6 +2136,7 @@ impl ComponentDrawPlan {
             lod_rows: MeshLodRows::new(lod_rows),
             foliage_rows: FoliageRows::new(foliage_rows),
             shadow_rows: crate::ShadowCastRows::new(shadow_rows),
+            shape_rows: crate::ShapeRows::new(shape_rows),
             static_rows: static_rows.finish(),
             skin_bindings,
             light_owners,
@@ -2097,6 +2168,7 @@ impl ComponentDrawPlan {
                 crate::game_ui::follow::UiFollowPlan::new(scene, hierarchy, plan).map(Arc::new)
             }),
             ui,
+            ui_world,
             audio: crate::component_audio::AudioPlan::new(scene, hierarchy),
             sprites: crate::sprite::SpriteFrame::with_material_orders(
                 crate::sprite::SpriteFrame::with_tilemap_orders(
@@ -2492,6 +2564,7 @@ impl ComponentDrawPlan {
         } else {
             Vec::new()
         };
+        let mut kept = None;
         let (draw_scene, matrices, lod_rows, foliage_rows, shadow_rows, static_rows) =
             if needs_mesh_scene {
                 let mut custom_scene = (*self.base_scene).clone();
@@ -2574,13 +2647,15 @@ impl ComponentDrawPlan {
                     }
                 }
                 custom_scene.objects = kept_objects;
+                let static_rows = self.static_rows.kept(&kept_slots);
+                kept = Some(kept_slots);
                 (
                     Arc::new(custom_scene),
                     matrices,
                     MeshLodRows::new(lod_rows),
                     FoliageRows::new(foliage_rows),
                     crate::ShadowCastRows::new(shadow_rows),
-                    self.static_rows.kept(&kept_slots),
+                    static_rows,
                 )
             } else {
                 let mut matrices = Vec::with_capacity(self.draw_owners.len());
@@ -2671,6 +2746,11 @@ impl ComponentDrawPlan {
                             foliage_rows,
                         )
                         .with_shadow_rows(shadow_rows)
+                        .with_shape_rows(self.shape_rows.played(
+                            &self.draw_component_ids,
+                            &overrides.shapes,
+                            kept.as_deref(),
+                        ))
                         .with_static_rows(static_rows),
                         scene,
                         world,
@@ -2691,6 +2771,11 @@ impl ComponentDrawPlan {
                 self.ui_follow
                     .as_ref()
                     .and_then(|plan| plan.frame(world, Some(effective), &overrides.ui)),
+            )
+            .with_ui_world(
+                self.ui_world
+                    .as_ref()
+                    .map(|plan| plan.frame(world, Some(effective), &overrides.ui)),
             )
             .with_sprites(self.sprites.clone())
             .with_meshes(&self.generated(world)),
@@ -2772,6 +2857,7 @@ impl ComponentDrawPlan {
                             self.foliage_rows.clone(),
                         )
                         .with_shadow_rows(self.shadow_rows.clone())
+                        .with_shape_rows(self.shape_rows.clone())
                         .with_static_rows(self.static_rows.clone()),
                         scene,
                         world,
@@ -2791,6 +2877,11 @@ impl ComponentDrawPlan {
                 self.ui_follow
                     .as_ref()
                     .and_then(|plan| plan.frame(world, None, &BTreeMap::new())),
+            )
+            .with_ui_world(
+                self.ui_world
+                    .as_ref()
+                    .map(|plan| plan.frame(world, None, &Arc::default())),
             )
             .with_sprites(self.sprites.clone())
             .with_meshes(&self.generated(world)),
@@ -2906,6 +2997,7 @@ mod tests {
                 material: None,
                 lod_levels: vec![lod.clone()],
                 cross_fade: true,
+                shapes: Default::default(),
                 cast_shadows: Default::default(),
                 is_static: false,
             },
@@ -3018,6 +3110,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cross_fade: false,
+                        shapes: Default::default(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -3345,6 +3438,7 @@ mod tests {
                             material: None,
                             lod_levels: Vec::new(),
                             cross_fade: false,
+                            shapes: Default::default(),
                             cast_shadows: Default::default(),
                             is_static: false,
                         },

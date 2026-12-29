@@ -13,6 +13,8 @@ pub mod follow;
 pub mod prompt;
 #[path = "game_ui_rich.rs"]
 pub mod rich;
+#[path = "game_ui_world.rs"]
+pub mod world;
 
 pub const MAX_UI_TEXT_BYTES: usize = 16 * 1024;
 /// Longest localization key, in bytes.
@@ -23,6 +25,10 @@ pub const MAX_UI_KEY_BYTES: usize = 128;
 pub struct UiCanvas {
     pub sort_order: i32,
     pub reference_height: f32,
+    /// Present when its Space is World: a surface of a size in metres at its
+    /// object, instead of the whole screen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub world: Option<world::UiWorldCanvas>,
 }
 
 impl Default for UiCanvas {
@@ -30,6 +36,7 @@ impl Default for UiCanvas {
         Self {
             sort_order: 0,
             reference_height: 1080.0,
+            world: None,
         }
     }
 }
@@ -1066,10 +1073,18 @@ pub(crate) fn validate_ui(
     let mut kinds = [0usize; 10];
     for item in components {
         let (kind, valid) = match &item.kind {
-            Component::UiCanvas(value) => (
-                0,
-                canvas_allowed && (1.0..=16384.0).contains(&value.reference_height),
-            ),
+            Component::UiCanvas(value) => {
+                if value.world.as_ref().is_some_and(|world| !world.is_valid()) {
+                    return Err(SceneError::Invalid(format!(
+                        "Canvas {} in the world needs a size of 0.01 to 100 metres, 1 to 8192 pixels per metre and a reach of 0 to 1000 metres.",
+                        item.id
+                    )));
+                }
+                (
+                    0,
+                    canvas_allowed && (1.0..=16384.0).contains(&value.reference_height),
+                )
+            }
             Component::UiRect(value) => {
                 if let Some(follow) = &value.follow {
                     // A missing object is not refused: the element hides,
@@ -1327,10 +1342,20 @@ pub struct UiDrawPlan {
 }
 
 impl UiDrawPlan {
-    /// One layer per enabled canvas at any depth whose whole chain of parents
-    /// is enabled, by sort order and then object index. A canvas fills the
-    /// screen; its parents' transforms do not move it.
+    /// The canvases on screen of [`Self::plans`].
+    #[cfg(test)]
     pub(crate) fn new(scene: &ComponentScene, hierarchy: &ObjectHierarchy) -> Option<Arc<Self>> {
+        Self::plans(scene, hierarchy).0
+    }
+
+    /// One layer per enabled canvas at any depth whose whole chain of parents
+    /// is enabled, by sort order and then object index. A canvas on screen
+    /// fills it; its parents' transforms do not move it. Canvases in the
+    /// world come apart from those, each in a plan of its own.
+    pub(crate) fn plans(
+        scene: &ComponentScene,
+        hierarchy: &ObjectHierarchy,
+    ) -> (Option<Arc<Self>>, Option<Arc<world::UiWorldPlan>>) {
         let mut roots: Vec<_> = scene
             .objects
             .iter()
@@ -1349,7 +1374,7 @@ impl UiDrawPlan {
             })
             .collect();
         if roots.is_empty() {
-            return None;
+            return (None, None);
         }
         roots.sort_by_key(|(root, canvas)| (canvas.sort_order, *root));
         let mut children = vec![Vec::new(); scene.objects.len()];
@@ -1360,7 +1385,10 @@ impl UiDrawPlan {
         }
         let mut layers = Vec::new();
         let mut has_buttons = false;
+        let mut world = Vec::new();
         for (index, canvas) in roots {
+            let screen_buttons = has_buttons;
+            has_buttons = false;
             let mut rows = Vec::new();
             // Per row: its Layout Group and how far its next child starts.
             let mut layouts: Vec<Option<(UiLayout, f32, String)>> = Vec::new();
@@ -1521,21 +1549,36 @@ impl UiDrawPlan {
                     }
                 });
             }
-            if !rows.is_empty() {
-                layers.push(UiLayer {
-                    canvas: scene.objects[index].id.clone(),
-                    order: index,
-                    reference_height: canvas.reference_height,
-                    rows,
-                });
+            let layer = (!rows.is_empty()).then(|| UiLayer {
+                canvas: scene.objects[index].id.clone(),
+                order: index,
+                reference_height: canvas.reference_height,
+                rows,
+            });
+            if canvas.world.is_some() {
+                world.extend(layer.map(|layer| {
+                    let plan = Self {
+                        layers: vec![layer],
+                        has_buttons,
+                    };
+                    (canvas, plan)
+                }));
+                has_buttons = screen_buttons;
+            } else {
+                layers.extend(layer);
+                has_buttons |= screen_buttons;
             }
         }
-        (!layers.is_empty()).then(|| {
+        let screen = (!layers.is_empty()).then(|| {
             Arc::new(Self {
                 layers,
                 has_buttons,
             })
-        })
+        });
+        let world = (!world.is_empty())
+            .then(|| world::UiWorldPlan::new(scene, world))
+            .flatten();
+        (screen, world)
     }
 }
 

@@ -4,6 +4,26 @@ use crate::component_scene::{Component, ComponentInstance};
 use crate::SceneError;
 use serde::{Deserialize, Serialize};
 
+/// Which games in a session are sent an object, chosen by the host for each
+/// game. The host itself and the game that controls the object always have it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SendTo {
+    /// Every game.
+    #[default]
+    Everyone,
+    /// Games that control an object within `near_distance` of this one.
+    Near,
+    /// Only the game that controls it.
+    OwnerOnly,
+}
+
+impl SendTo {
+    fn is_everyone(&self) -> bool {
+        *self == Self::Everyone
+    }
+}
+
 /// Sends an object's position and rotation from the game that owns it to
 /// every other game in the session. Defaults follow Unity's
 /// NetworkTransform where they apply.
@@ -18,6 +38,17 @@ pub struct NetSync {
     /// parameters. Off unless set, and not written when off.
     #[serde(skip_serializing_if = "is_false")]
     pub sync_animator: bool,
+    /// Which games are sent the object. Not written for Everyone.
+    #[serde(skip_serializing_if = "SendTo::is_everyone")]
+    pub send_to: SendTo,
+    /// With Near, how close an object a game controls must be, in world
+    /// units. Written only when it is not the default.
+    #[serde(skip_serializing_if = "is_default_distance")]
+    pub near_distance: f32,
+}
+
+fn is_default_distance(value: &f32) -> bool {
+    *value == NetSync::DEFAULT_NEAR_DISTANCE
 }
 
 fn is_false(value: &bool) -> bool {
@@ -30,6 +61,8 @@ impl Default for NetSync {
             send_rate: 20,
             interpolate: true,
             sync_animator: false,
+            send_to: SendTo::Everyone,
+            near_distance: Self::DEFAULT_NEAR_DISTANCE,
         }
     }
 }
@@ -37,6 +70,9 @@ impl Default for NetSync {
 impl NetSync {
     pub const MIN_SEND_RATE: u32 = 1;
     pub const MAX_SEND_RATE: u32 = 60;
+    pub const DEFAULT_NEAR_DISTANCE: f32 = 50.0;
+    pub const MIN_NEAR_DISTANCE: f32 = 1.0;
+    pub const MAX_NEAR_DISTANCE: f32 = 10_000.0;
 
     pub fn validate(&self, component_id: &str) -> Result<(), SceneError> {
         if !(Self::MIN_SEND_RATE..=Self::MAX_SEND_RATE).contains(&self.send_rate) {
@@ -44,6 +80,13 @@ impl NetSync {
                 "NetSync {component_id} send rate must be {}..={} per second",
                 Self::MIN_SEND_RATE,
                 Self::MAX_SEND_RATE
+            )));
+        }
+        if !(Self::MIN_NEAR_DISTANCE..=Self::MAX_NEAR_DISTANCE).contains(&self.near_distance) {
+            return Err(SceneError::Invalid(format!(
+                "NetSync {component_id} near distance must be {}..={}",
+                Self::MIN_NEAR_DISTANCE,
+                Self::MAX_NEAR_DISTANCE
             )));
         }
         Ok(())
@@ -196,5 +239,48 @@ mod tests {
             .iter()
             .flat_map(|object| &object.components)
             .any(|component| component.kind == Component::NetSync(on.clone())));
+    }
+
+    #[test]
+    fn send_to_is_written_only_when_it_is_not_everyone() {
+        let text = |value: NetSync| {
+            let mut bytes = Vec::new();
+            scene_with(vec![part("sync", Component::NetSync(value))])
+                .write_json(&mut bytes)
+                .unwrap();
+            String::from_utf8(bytes).unwrap()
+        };
+        let plain = text(NetSync::default());
+        assert!(!plain.contains("send_to") && !plain.contains("near_distance"));
+        let near = NetSync {
+            send_to: SendTo::Near,
+            near_distance: 30.0,
+            ..NetSync::default()
+        };
+        let written = text(near.clone());
+        assert!(written.contains(r#""send_to": "near""#), "{written}");
+        assert!(written.contains(r#""near_distance": 30.0"#), "{written}");
+        let read = ComponentScene::read_json(written.as_bytes()).unwrap();
+        assert!(read
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .any(|component| component.kind == Component::NetSync(near.clone())));
+        let owner = text(NetSync {
+            send_to: SendTo::OwnerOnly,
+            ..NetSync::default()
+        });
+        assert!(owner.contains(r#""send_to": "owner_only""#), "{owner}");
+        assert!(!owner.contains("near_distance"), "{owner}");
+        for distance in [0.0, -1.0, 10_001.0, f32::NAN, f32::INFINITY] {
+            let bad = scene_with(vec![part(
+                "sync",
+                Component::NetSync(NetSync {
+                    near_distance: distance,
+                    ..near.clone()
+                }),
+            )]);
+            assert!(bad.validate().is_err(), "{distance}");
+        }
     }
 }

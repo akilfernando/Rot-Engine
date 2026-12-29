@@ -957,7 +957,9 @@ and nothing changes. `host.save.objects` cannot run inside `on_save`.
 
 ### Networking
 
-One running game hosts a session and others join it over TCP. The host is
+One running game hosts a session and others join it over TCP. Net Sync's
+updates and unreliable messages use UDP on the same port number where it
+works. The host is
 peer 1 and gives each game that joins the next number. Messages go through
 the host, which passes them on to everyone else or to the one peer named.
 
@@ -968,7 +970,7 @@ the host, which passes them on to everyone else or to the one peer named.
 | `host.net.leave()` | Stages leaving the session, or closing it on the host. |
 | `host.net.announce(name)` | While hosting, answers searches from copies of the same game on the local network with `name`, 1 to 48 bytes of text. `nil` stops. Call it after `host.net.host`, in the same tick or later; leaving or losing the session stops it. An error on a game that is joining or connected. |
 | `host.net.search([seconds])` | Stages a search of the local network for announcing hosts of the same game, for 0.5 to 10 seconds (default 2). Each host found raises `net_found` once, then `net_search_done` follows. A second call restarts the search. |
-| `host.net.send(name [, payload [, peer]])` | Stages a message to every other peer, or to one peer ID. Names are 1 to 64 bytes. |
+| `host.net.send(name [, payload [, peer [, options]]])` | Stages a message to every other peer, or to one peer ID. Names are 1 to 64 bytes. `options` is `nil` or `{unreliable = true}`: the message then goes by UDP where that works, may be lost, and is dropped when a newer one overtook it. One over about 1,100 bytes as JSON, or to a game UDP does not reach, goes by TCP as usual. A paused game does not keep it. |
 | `host.net.send_to(object, name [, payload [, peer]])` | Stages a message to the scripts on `object` in every other game, or in one peer's; they receive it as `on_net_message`. In a session the object must have **Net Sync** in the scene or come from `host.net.spawn`, so its ID is the same in every game; any other object is an error. Any game may message any such object. Names, payloads and limits are those of `host.net.send`, and the two share the 256 calls a tick. Outside a session it sends nothing. |
 | `host.net.load_scene(scene)` | Host only; elsewhere an error. Takes every game in the session to a scene from Scenes in Build, named as for `host.load_scene`, and keeps the session. Games name it to each other by its scene ID, so every game's Scenes in Build must list it. After the tick commits, each game hears `net_scene_loading` as the last event of a tick and loads the scene before its next one. Net-spawned objects, shared values and owners end with the old scene: the host owns every Net Sync object of the new one. The host hears `net_scene_ready` or `net_scene_failed` for each game, and every game hears `net_scene_loaded` when all have loaded or 30 seconds have passed. A game that cannot load the scene leaves the session with the reason and plays on alone. One load at a time: a call while one runs is ignored with a warning. `host.load_scene` still leaves the session. |
 | `host.net.status()` | Returns `"offline"`, `"hosting"`, `"joining"` or `"connected"`. |
@@ -978,11 +980,12 @@ the host, which passes them on to everyone else or to the one peer named.
 | `host.net.play_players` | A number: how many players the editor's Play started, 1 to 4. 1 in an ordinary game. Read-only and fixed for the run. |
 | `host.net.server` | A Boolean, not a function: `true` in a game started with `rot-player --server`, which has no window, no GPU and no sound device and hosts from its first tick; `false` everywhere else. Read-only and fixed for the run. |
 | `host.net.ping([peer])` | Returns the round-trip time to a peer in milliseconds, the median of the last eight pings, or `nil` before the first answer. A host measures each client; a client measures only the host (peer 1), so another client's ping is `nil`. Without an argument: a client's ping to the host, or a host's mean over its clients. Updated about once a second. |
-| `host.net.stats()` | Returns `{role, peers, ping_ms, sent_per_second, received_per_second, dropped}`: `role` is `"host"`, `"client"` (joining or connected) or `"offline"`, `peers` counts the other games, `ping_ms` is `host.net.ping()`, the rates are bytes a second over the last second, and `dropped` counts the messages this game dropped in this session: object messages for an object it has not got with Net Sync or from `host.net.spawn`, and messages sent from a scene the session was leaving. |
+| `host.net.stats()` | Returns `{role, peers, ping_ms, sent_per_second, received_per_second, dropped, path, loss}`: `role` is `"host"`, `"client"` (joining or connected) or `"offline"`, `peers` counts the other games, `ping_ms` is `host.net.ping()`, the rates are bytes a second over the last second, and `dropped` counts the messages this game dropped in this session: object messages for an object it has not got with Net Sync or from `host.net.spawn`, and messages sent from a scene the session was leaving. `path` is how this game's updates go out, `"udp"`, `"tcp"` or on a host with both `"mixed"`, and `nil` before the first measurement. `loss` is the per cent of the UDP datagrams sent to this game that did not arrive over the last 5 seconds, or `nil` while none are. |
 | `host.net.spawn(prefab, pose)` | Spawns a prefab from a Script property in every game and returns its Object, like `host.spawn` without a parent. In a session its ID is `rot-net-{peer}-{n}` in every game, and so are its children's and components' IDs. This game controls it: with **Net Sync** it sends its pose. Outside a session it is `host.spawn`. Up to 64 a tick, and 1,024 spawned objects alive in a session. |
 | `host.net.set_owner(object, peer)` | Host only. Stages handing a scene object with **Net Sync**, or an object from `host.net.spawn`, to a peer in the session, or back to the host with `1`. That game then sends its position and rotation. |
 | `host.net.owner(object)` | Returns the peer that owns a Net Sync object while hosting or connected, else `nil`. The host owns every one until it hands it out. |
 | `host.net.is_owner(object)` | Returns `true` when this game decides where the object is: it owns it, there is no session, or the object has no Net Sync. |
+| `host.net.set_visible(object, peer, visible)` | Host only. Stages whether a peer in the session gets an object with **Net Sync**: `true` always, `false` never, `nil` as its **Send To** says. The game that controls the object always gets it, and so does the host: naming peer `1` is an error. Lasts until the object, the peer, the scene or the session goes. |
 | `host.net.set_value(object, key, value)` | Stages a shared value on an object with **Net Sync**. Only the game that controls the object may set it; elsewhere it is an error naming the controlling peer. `key` is 1 to 32 bytes. `value` is `nil` (removes the key), a Boolean, a finite number, a string up to 256 bytes or a list of 1 to 4 numbers. An object holds up to 16 values. Setting the value it already has sends nothing. |
 | `host.net.value(object, key)` | Returns a shared value of an object with **Net Sync**, or `nil`. Includes this callback's own staged `set_value`. |
 
@@ -1024,6 +1027,17 @@ leaves, its objects return to the host. Net Sync traffic does not count
 against the 256 events or calls a tick. Events a failed tick never handled
 wait for the next tick; past 1,024 of them the oldest are dropped, keeping
 the session state they describe.
+
+Net Sync's **Send To** decides which games the host sends an object to:
+Everyone, Near (an enabled object that game controls is within **Near
+Distance**, or it controls none) or Owner Only. In a game that is not sent
+it, the object is hidden: switched off with everything under it, so that
+`on_disable` runs and it gets no pose, Animator, `net_value` or
+`on_net_message`. `host.find`, `host.net.owner` and `host.net.value` still
+work, the last with the last value received. `Object.enabled` and
+`Object:set_enabled` use the object's own flag, which applies when it comes
+back; `on_enable` then runs, and `net_value` is raised for each value that
+changed.
 
 Searching uses UDP port 47,777. A search sends a small request three times,
 300 ms apart, to the IPv4 broadcast address and to `127.0.0.1`. Only hosts
@@ -1453,12 +1467,23 @@ and erase stored placements in the [terrain guide](guide/physics.md#paint-foliag
 | `MeshRenderer:set_material_value(name, value)` | Stages a value for this renderer alone: other renderers using the material and the material file are unchanged. Names: `tint` and `emission_color` (`{r, g, b}` in `[0, 1]`), `opacity` (`[0, 1]`, Blend or Mask materials only), `emission_intensity` (`[0, 1000]`), `metallic` and `occlusion_strength` (`[0, 1]`), `roughness` (`[0, 1]`, Nonmetallic surfaces only), `normal_scale` (`[0, 2]`), `uv_tiling` and `uv_offset` (`{x, y}`), and the material's shader or graph parameters by name (a number, or a table of the parameter's 2 to 4 numbers). Other names and wrong types raise an error naming the value and what it accepts. Values stay across a swap and apply to the new material. Maps, the shader, its switches and the alpha mode cannot be changed. |
 | `MeshRenderer:material_value(name)` | The value after the last tick: this renderer's own when set, else its material's. |
 | `MeshRenderer:reset_material_values()` | Stages a return to the material's own values. |
+| `MeshRenderer:set_shape(name, weight)` | Stages the weight of the mesh's blend shape with that name, kept from 0 (at rest) to 1. A name the mesh does not have, or a weight that is not finite, raises an error. |
+| `MeshRenderer:shape(name)` | The weight after the last tick, whether the scene, a clip or a script set it. A name the mesh does not have raises an error. |
+| `MeshRenderer:shape_names()` | A sequence of the names of the mesh's blend shapes, empty when it has none. |
 | `MeshRenderer:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 A renderer with its own values draws its own copy of its material, so it
 is no longer batched with renderers that share the material. At most
 4,096 renderers hold their own values at once. The end of Play and a scene
 load return every renderer to its saved material.
+
+A weight a script sets wins over the clips for that tick. While an Animator
+plays a clip with a track for the same shape, the clip moves it again on
+the next tick, so set it in every `on_update` that should hold it. A shape
+no clip moves keeps the weight until a script changes it. Each surface of
+a model with several materials is a Mesh Renderer of its own: set the shape
+on each. The end of Play returns the saved weights, and
+[`host.save.objects`](#save-data) does not keep them.
 
 ### Save data
 
@@ -2323,6 +2348,10 @@ destroyed. Following moves only what is drawn: `position` still reads and
 sets the offset from the followed point. To place an element with your
 own rules, use `Camera:world_to_screen`.
 
+On a World Canvas, `set_screen_position` counts pixels of the canvas's own
+picture, from its top left, and a followed element stays where its Rect
+Transform puts it.
+
 `set_position` and `set_size` also stop a running change of that value.
 A timed change takes 0 to 3600 seconds; 0 sets the value at once. The
 ease is `"linear"` (the default), `"smooth"` or `"step"`, as on Timeline
@@ -2773,6 +2802,73 @@ State and parameter methods require an active Animator with an authored state ma
 | `Animator:set_trigger(name)` | Sets a Trigger parameter. |
 | `Animator:reset_trigger(name)` | Clears a Trigger parameter. |
 | `Animator:play(state [, crossfade])` | Plays the named state with a crossfade in `[0, 10]` seconds. The default is `0`. |
+| `Animator:play_from_pose([state [, seconds]])` | Starts the Animator from the pose its bones have now and blends to `state` (the entry state when omitted) over `seconds` in `[0, 10]`, `0.5` when omitted. It also switches the Animator on, so it works after `enabled = false`, and on an Animator that is running. See [Get up from a pose](#get-up-from-a-pose). |
+| `Animator:body_pose([object])` | Where the character's body is as the tick began, as a table `{position, ground, rotation, side, lying}`. See [Get up from a pose](#get-up-from-a-pose). |
+
+#### Get up from a pose
+
+A script gets a [ragdoll](guide/physics.md#get-up-again) up in one tick:
+
+```lua
+local animator = host.self:component("Animator")
+local body = animator:body_pose()
+if body.ground then
+    host.self:set_transform({
+        translation = body.ground, rotation = body.rotation, scale = {1, 1, 1},
+    })
+    for _, id in ipairs(bones) do
+        host.find(id):component("RigidBody").body_type = "kinematic"
+    end
+    animator:play_from_pose(body.side == "back" and "Get Up Back" or "Get Up Front", 0.5)
+end
+```
+
+`body_pose` returns, in world space:
+
+- `position`: the hips.
+- `ground`: the first solid straight below the hips within 100 units, not
+  counting the character's own colliders; `nil` over nothing.
+- `rotation`: an upright rotation for the object that turns it the way the
+  body would face standing up. Pass the object the script moves when it is a
+  parent of the Animator's; the default is the Animator's object.
+- `side`: `"back"` when the body's front is turned up, else `"front"`.
+- `lying`: whether the body leans more than 45 degrees.
+
+The hips, spine and upper legs are found by the names Create Ragdoll knows,
+and the front is read from the pose the scene places them in. Without a hips
+bone the topmost Rigid Body below the Animator stands in for it, and without
+both upper legs the front is the object's `+Z`. With neither a hips bone nor
+a Rigid Body the call raises an error. It counts as one physics query.
+
+`play_from_pose` captures the pose last drawn, whether the Animator, physics
+or a script made it, for every bone the clips move and every object below
+the Animator with a Kinematic Rigid Body. That tick draws the same pose
+again. Then each bone keeps what it had over the clip's first pose, and that
+fades to nothing over `seconds`, so no bone turns faster than 180 degrees
+over the blend on top of the clip's own motion, and the last frame is the
+clip's. The order of the calls in the tick does not matter. Bones stay where
+they lie when the object above them moves in the same tick; move it in the
+same tick or before, since a later move takes the body along. If the topmost
+body below the Animator is still Dynamic after the tick, the Console says
+so, because physics keeps the character limp.
+
+While it blends:
+
+- `enabled = false` ends the blend where it is, so a character can go limp
+  again at any time. In one tick, the last of the two calls wins.
+- Another `play_from_pose` starts again from the pose reached.
+- `play`, parameters and transitions work as usual under the blend.
+- At time scale 0 it holds. When its object is disabled the Animator carries
+  on unseen, and so does the blend.
+- A saved game holds no Animator pose, and a loaded scene starts its
+  Animators from their entry states.
+- Two Bone IK and Look At come back over the same time.
+
+An unknown state, one for an Animator without a state machine, or seconds
+outside the range raise an error. An Animator that plays one clip on a
+button cannot start this way. In `on_start` there is no pose yet and the
+state starts at once. In a network session the blend shows only in the game
+that calls it; with **Sync Animator** on, other games see the state change.
 
 ### Two Bone IK
 

@@ -30,7 +30,10 @@ pub const TEXTURE_WIDTH: usize = 4096;
 pub struct MeshDigests(HashMap<usize, (Option<Arc<Mesh>>, Arc<str>)>);
 
 impl MeshDigests {
-    fn get(&mut self, mesh: MeshRef<'_>) -> Arc<str> {
+    fn get(&mut self, mesh: &MeshRef<'_>) -> Arc<str> {
+        if let MeshRef::Posed(mesh) = mesh {
+            return mesh_digest(mesh).into();
+        }
         let key = mesh.as_ref() as *const Mesh as usize;
         if let Some((_, digest)) = self.0.get(&key) {
             return Arc::clone(digest);
@@ -38,7 +41,7 @@ impl MeshDigests {
         let digest: Arc<str> = Arc::from(mesh_digest(mesh.as_ref()));
         let keep = match mesh {
             MeshRef::Shared(mesh) => Some(Arc::clone(mesh)),
-            MeshRef::Static(_) => None,
+            MeshRef::Static(_) | MeshRef::Posed(_) => None,
         };
         self.0.insert(key, (keep, Arc::clone(&digest)));
         digest
@@ -51,10 +54,12 @@ impl MeshDigests {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum MeshRef<'a> {
     Shared(&'a Arc<Mesh>),
     Static(&'static Mesh),
+    /// A copy with the renderer's blend shapes played.
+    Posed(Arc<Mesh>),
 }
 
 impl MeshRef<'_> {
@@ -62,6 +67,7 @@ impl MeshRef<'_> {
         match self {
             Self::Shared(mesh) => mesh,
             Self::Static(mesh) => mesh,
+            Self::Posed(mesh) => mesh,
         }
     }
 }
@@ -176,6 +182,13 @@ pub fn collect<'a>(
         if object.mesh.as_deref().is_some_and(excluded) {
             continue;
         }
+        let mesh = match draw.posed(index, mesh.as_ref()) {
+            Some(vertices) => MeshRef::Posed(Arc::new(Mesh {
+                vertices,
+                ..mesh.as_ref().clone()
+            })),
+            None => mesh,
+        };
         let material = object
             .material
             .as_ref()
@@ -220,7 +233,7 @@ pub fn collect<'a>(
             // Shadows Only: blocks the lights, not the view.
             pieces.push(Piece {
                 component: Arc::clone(&row.component),
-                digest: digests.get(mesh),
+                digest: digests.get(&mesh),
                 mesh,
                 matrix,
                 color: Vec3::ZERO,
@@ -235,7 +248,7 @@ pub fn collect<'a>(
         }
         pieces.push(Piece {
             component: Arc::clone(&row.component),
-            digest: digests.get(mesh),
+            digest: digests.get(&mesh),
             vertex_colors: mesh.as_ref().colors.is_some(),
             mesh,
             matrix,

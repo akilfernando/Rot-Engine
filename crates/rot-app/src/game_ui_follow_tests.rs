@@ -72,6 +72,7 @@ fn scene(eye: [f32; 3], cart: [f32; 3], follow: Option<UiFollow>) -> ComponentSc
             vec![Component::UiCanvas(UiCanvas {
                 sort_order: 0,
                 reference_height: 360.0,
+                ..Default::default()
             })],
         ),
         object(

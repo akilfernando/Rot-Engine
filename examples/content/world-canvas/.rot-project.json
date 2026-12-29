@@ -1,0 +1,17 @@
+{
+  "game_identity": { "id": "205a53478ad0dd65e5ff3dc074b787c5" },
+  "startup_scene": {
+    "file": "world-canvas.scene.json",
+    "scene_id": "world-canvas"
+  },
+  "scenes_in_build": [
+    {
+      "file": "world-canvas.scene.json",
+      "scene_id": "world-canvas"
+    }
+  ],
+  "player": {
+    "title": "World Canvas",
+    "product_version": "1.0.0"
+  }
+}

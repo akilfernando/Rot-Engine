@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use mlua::{AnyUserData, Lua, Table};
-use rot_scene::component_scene::ComponentScene;
+use rot_scene::component_scene::{ComponentScene, ObjectNode};
 
 use crate::component_topology::{ObjectSession, TopologyEdits, MAX_RUNTIME_ROWS};
 use crate::lua_component::{
@@ -180,6 +180,7 @@ pub(super) fn log_warnings(logs: &mut Vec<crate::ScriptLog>, warnings: Vec<Strin
 /// Queues what other games spawned and removed this tick beside the
 /// scripts' own edits. A spawn this game cannot create is skipped with a
 /// warning instead of failing the tick.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn receive(
     topology: &mut TopologyEdits,
     actions: &[SpawnAction],
@@ -187,6 +188,10 @@ pub(super) fn receive(
     scene: &ComponentScene,
     indices: &HashMap<String, usize>,
     warnings: &mut Vec<String>,
+    // Whether a new object starts hidden here, and where each that does
+    // goes with the enabled flag it would have had.
+    starts_hidden: impl Fn(&ObjectNode) -> bool,
+    hidden: &mut Vec<(String, bool)>,
 ) {
     let mut live_rows = None;
     for action in actions {
@@ -202,7 +207,7 @@ pub(super) fn receive(
                     ));
                     continue;
                 }
-                let instance = match session.spawn_prefab_as(
+                let mut instance = match session.spawn_prefab_as(
                     asset,
                     object,
                     pose.clone(),
@@ -235,6 +240,12 @@ pub(super) fn receive(
                         "Skipped a network spawn of prefab {asset:?}: the runtime population is full"
                     ));
                     continue;
+                }
+                if let Some(root) = instance.objects.first_mut() {
+                    if starts_hidden(root) {
+                        hidden.push((root.id.clone(), root.enabled));
+                        root.enabled = false;
+                    }
                 }
                 topology.spawn_prefab(instance);
             }

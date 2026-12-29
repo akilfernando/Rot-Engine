@@ -682,7 +682,10 @@ joint's limits are measured from the pose the scene places both bones in.
 A script makes the character go limp with `animator.enabled = false` and
 `body.body_type = "dynamic"` on each bone, in one tick; see
 [Make a ragdoll](physics.md#make-a-ragdoll). `behavior_runtime_step` and
-`behavior_runtime_inspect` show where the bones come to rest.
+`behavior_runtime_inspect` show where the bones come to rest. To get it up
+again, the script places the character with `animator:body_pose()`, sets the
+bodies back to `kinematic` and calls `animator:play_from_pose(state, 0.5)`,
+in one tick; see [Get up again](physics.md#get-up-again).
 
 ## Make a car
 

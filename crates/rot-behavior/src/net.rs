@@ -122,6 +122,13 @@ pub enum NetCommand {
         name: String,
         payload: Json,
     },
+    /// `host.net.send` with `unreliable`: like `Send`, but it may be lost,
+    /// or dropped for a newer one, rather than hold up anything.
+    SendUnreliable {
+        to: Option<u32>,
+        name: String,
+        payload: Json,
+    },
     /// A message for the scripts on `object` in the other games: an object
     /// whose ID is the same in every game. `to: None` reaches every other
     /// peer.
@@ -172,6 +179,31 @@ pub enum NetCommand {
     LoadScene {
         scene: String,
     },
+    /// The host found objects whose Net Sync is not sent to everyone: each
+    /// game but the one that controls it starts with it hidden. Staged by
+    /// the engine, before the [`Self::Show`] and [`Self::Hide`] of its tick.
+    Limit {
+        objects: Vec<String>,
+    },
+    /// The host lets `peer` see objects again, as they are now. Staged by
+    /// the engine; the driver adds the shared values that changed meanwhile.
+    Show {
+        peer: u32,
+        shown: Vec<Shown>,
+    },
+    /// The host stops sending `peer` these objects, which it hides.
+    Hide {
+        peer: u32,
+        objects: Vec<String>,
+    },
+    /// `host.net.set_visible`: always send `peer` an object, never send it,
+    /// or with `None` go by its Net Sync again. The engine keeps it; a
+    /// driver never gets one.
+    SetVisible {
+        object: String,
+        peer: u32,
+        visible: Option<bool>,
+    },
     /// The prefab assets this scene can spawn. The engine stages it before a
     /// `Host`, so the host can check what clients spawn.
     Prefabs(Arc<BTreeSet<String>>),
@@ -193,6 +225,17 @@ pub struct SyncPose {
     pub translation: [f32; 3],
     pub rotation: [f32; 4],
     pub velocity: Option<([f32; 3], [f32; 3])>,
+}
+
+/// An object as a game that starts seeing it finds it, from the peer that
+/// controls it. The ticks are that peer's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shown {
+    pub from: u32,
+    pub tick: u64,
+    pub pose: SyncPose,
+    /// Its Animator, with every parameter, when it is synced.
+    pub anim: Option<(u64, AnimPose)>,
 }
 
 /// A parameter value in an `Anim` update. The receiving Animator reads a
@@ -266,6 +309,14 @@ pub enum NetEvent {
         from: u32,
         tick: u64,
         objects: Vec<AnimPose>,
+    },
+    /// The host lets this game see an object again. Never delivered to
+    /// scripts.
+    Show(Shown),
+    /// The host stops sending this game an object: it is hidden here, with
+    /// everything below it, until a `Show`. Never delivered to scripts.
+    Hide {
+        object: String,
     },
     /// `from` spawned a prefab as `object`. Never delivered to scripts.
     Spawn {
@@ -341,7 +392,11 @@ impl NetEvent {
     pub fn is_replication(&self) -> bool {
         matches!(
             self,
-            Self::Sync { .. } | Self::Owner { .. } | Self::Anim { .. }
+            Self::Sync { .. }
+                | Self::Owner { .. }
+                | Self::Anim { .. }
+                | Self::Show(_)
+                | Self::Hide { .. }
         )
     }
 
@@ -355,6 +410,14 @@ impl NetEvent {
     }
 }
 
+/// 128 bits from the system's random number source, for a session's keys;
+/// `None` when it has none to give.
+pub fn random_key() -> Option<[u8; 16]> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(bytes)
+}
+
 /// How well this game's direct connections are doing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NetQuality {
@@ -364,6 +427,11 @@ pub struct NetQuality {
     /// Bytes this game sent and received a second, over the last second.
     pub sent_per_second: f64,
     pub received_per_second: f64,
+    /// Peers this game sends poses to by the fast path (UDP) rather than TCP.
+    pub fast_peers: usize,
+    /// The share, 0 to 1, of what they sent by it that did not arrive here;
+    /// `None` without one.
+    pub loss: Option<f64>,
 }
 
 /// A session at a glance: what `host.net.stats()` returns and the Stats
@@ -378,6 +446,11 @@ pub struct NetStats {
     pub ping_ms: Option<f64>,
     pub sent_per_second: f64,
     pub received_per_second: f64,
+    /// How poses go out: `"udp"`, `"tcp"`, or on a host `"mixed"`; `None`
+    /// before the first measurement.
+    pub path: Option<&'static str>,
+    /// Per cent of the UDP datagrams sent here that did not arrive.
+    pub loss: Option<f64>,
 }
 
 impl NetStats {
@@ -391,7 +464,7 @@ impl NetStats {
     }
 
     /// The Stats overlay's Network row, such as "Host · 3 peers · 24 ms ·
-    /// 1.8 kB/s"; none while offline.
+    /// 1.8 kB/s · UDP · 2% lost"; none while offline.
     pub fn row(&self) -> Option<String> {
         let role = match self.status {
             NetStatus::Offline => return None,
@@ -412,6 +485,15 @@ impl NetStats {
             rate if rate < 1_000_000.0 => format!(" · {:.1} kB/s", rate / 1.0e3),
             rate => format!(" · {:.1} MB/s", rate / 1.0e6),
         };
+        row += match self.path {
+            Some("udp") => " · UDP",
+            Some("tcp") => " · TCP",
+            Some(_) => " · UDP and TCP",
+            None => "",
+        };
+        if let Some(loss) = self.loss {
+            row += &format!(" · {loss:.0}% lost");
+        }
         Some(row)
     }
 }
@@ -458,6 +540,11 @@ pub(crate) struct NetState {
     /// Shared values by object and key, at most [`MAX_VALUES_PER_OBJECT`]
     /// each. Only objects with Net Sync hold them.
     pub(crate) values: Arc<BTreeMap<String, BTreeMap<String, Json>>>,
+    /// On a client, the objects the host said it shows (`true`) or hides
+    /// here. Only shared objects are kept, so the host cannot grow it.
+    pub(crate) told: Arc<BTreeMap<String, bool>>,
+    /// On the host, `host.net.set_visible` by object and peer.
+    pub(crate) forced: Arc<BTreeMap<String, BTreeMap<u32, bool>>>,
     /// The driver's last measure of the session's connections.
     pub(crate) quality: NetQuality,
     /// Object messages dropped in this session because this game has no
@@ -485,7 +572,15 @@ impl NetState {
             }
             _ => None,
         };
+        // The first measurement has a ping.
+        let path = (self.live() && !pings.is_empty()).then(|| match self.quality.fast_peers {
+            0 => "tcp",
+            fast if self.status == NetStatus::Connected || fast >= pings.len() => "udp",
+            _ => "mixed",
+        });
         NetStats {
+            path,
+            loss: self.quality.loss.map(|loss| loss * 100.0),
             status: self.status,
             peers: self.peers.len(),
             ping_ms,
@@ -540,6 +635,43 @@ impl NetState {
             .is_none_or(|owner| Some(owner) == self.id)
     }
 
+    /// Whether this game is not being sent `object`, and so hides it.
+    /// `limited` is whether its Net Sync is sent to fewer than everyone:
+    /// such an object starts hidden. The game that controls it, and the
+    /// host, never hide it.
+    pub(crate) fn hides(&self, object: &str, limited: bool) -> bool {
+        self.status == NetStatus::Connected
+            && !self.is_owner(object)
+            && !self.told.get(object).copied().unwrap_or(!limited)
+    }
+
+    fn tell(&mut self, object: &str, shown: bool) {
+        if self.shared_object(object) && self.told.get(object) != Some(&shown) {
+            Arc::make_mut(&mut self.told).insert(object.to_owned(), shown);
+        }
+    }
+
+    /// Keeps `host.net.set_visible` for `peer`, or with `None` forgets it.
+    fn force(&mut self, object: &str, peer: u32, visible: Option<bool>) {
+        let forced = Arc::make_mut(&mut self.forced);
+        match visible {
+            Some(visible) => {
+                forced
+                    .entry(object.to_owned())
+                    .or_default()
+                    .insert(peer, visible);
+            }
+            None => {
+                if let Some(peers) = forced.get_mut(object) {
+                    peers.remove(&peer);
+                    if peers.is_empty() {
+                        forced.remove(object);
+                    }
+                }
+            }
+        }
+    }
+
     /// A shared value of `object`.
     pub(crate) fn value(&self, object: &str, key: &str) -> Option<&Json> {
         self.values.get(object)?.get(key)
@@ -563,8 +695,14 @@ impl NetState {
         }
     }
 
-    /// Drops the values of an object that is gone.
-    fn forget_values(&mut self, object: &str) {
+    /// Drops the values and the visibility of an object that is gone.
+    fn forget_object(&mut self, object: &str) {
+        if self.told.contains_key(object) {
+            Arc::make_mut(&mut self.told).remove(object);
+        }
+        if self.forced.contains_key(object) {
+            Arc::make_mut(&mut self.forced).remove(object);
+        }
         if self.values.contains_key(object) {
             Arc::make_mut(&mut self.values).remove(object);
         }
@@ -604,6 +742,8 @@ impl NetState {
                 self.owners.clear();
                 self.quality = NetQuality::default();
                 self.dropped_messages = 0;
+                self.told = Arc::default();
+                self.forced = Arc::default();
                 if !self.values.is_empty() {
                     self.values = Arc::default();
                 }
@@ -629,13 +769,29 @@ impl NetState {
                 // A peer's objects return to the host when it leaves.
                 self.owners.retain(|_, owner| owner != peer);
                 self.quality.pings.retain(|(id, _)| id != peer);
+                if self.forced.values().any(|peers| peers.contains_key(peer)) {
+                    let forced = Arc::make_mut(&mut self.forced);
+                    forced.retain(|_, peers| {
+                        peers.remove(peer);
+                        !peers.is_empty()
+                    });
+                }
             }
             NetEvent::Quality(quality) => {
                 if self.live() {
                     self.quality = quality.clone();
                 }
             }
-            NetEvent::Owner { object, peer } => self.set_owner(object, *peer),
+            NetEvent::Owner { object, peer } => {
+                self.set_owner(object, *peer);
+                // A game always has what it controls, and keeps it when
+                // control moves on until the host says otherwise.
+                if Some(*peer) == self.id {
+                    self.tell(object, true);
+                }
+            }
+            NetEvent::Show(shown) => self.tell(&shown.pose.object, true),
+            NetEvent::Hide { object } => self.tell(object, false),
             NetEvent::Spawn {
                 from,
                 object,
@@ -672,7 +828,7 @@ impl NetState {
                     return;
                 }
                 Arc::make_mut(&mut self.spawned).remove(object);
-                self.forget_values(object);
+                self.forget_object(object);
                 actions.push(SpawnAction::Destroy(object.clone()));
             }
             NetEvent::Value {
@@ -836,6 +992,33 @@ impl NetSession {
     /// The prefab assets the scene can spawn, which peers may spawn too.
     pub(crate) fn set_spawnable(&mut self, assets: BTreeSet<String>) {
         Arc::make_mut(&mut self.state).spawnable = Arc::new(assets);
+    }
+
+    /// What this game hides, with the events of the next tick when this pass
+    /// is one (`advance`); `None` in every game but a client that is not
+    /// sent some object.
+    pub(crate) fn hidden(
+        &self,
+        world: &crate::component_runtime::ComponentWorld,
+        advance: bool,
+    ) -> Option<crate::net_sync::NetHidden> {
+        let connected = self.state.status == NetStatus::Connected;
+        let changes = advance
+            && self
+                .inbox
+                .iter()
+                .any(|event| matches!(event, NetEvent::Status { .. }));
+        if world.net_sync.is_empty() || !(connected || changes) {
+            return None;
+        }
+        let state = if advance {
+            self.view().state
+        } else {
+            Arc::clone(&self.state)
+        };
+        world
+            .net_sync
+            .hidden(&state, &world.scene, &world.object_indices)
     }
 
     /// Whether objects can be spawned in this scene's sessions.
@@ -1019,6 +1202,7 @@ impl NetSession {
         }
         let mut hosts = false;
         let mut values = false;
+        let mut forces = false;
         for command in &writes.commands {
             match command {
                 NetCommand::Owner { object, peer } => {
@@ -1035,6 +1219,9 @@ impl NetSession {
                             },
                         );
                     }
+                    if state.status == NetStatus::Connected {
+                        state.tell(object, true);
+                    }
                     if let Some((_, number)) = parse_net_object_id(object) {
                         state.next_spawn = state.next_spawn.max(number);
                     }
@@ -1043,12 +1230,22 @@ impl NetSession {
                     if self.state.spawned.contains_key(object) {
                         let state = Arc::make_mut(&mut self.state);
                         Arc::make_mut(&mut state.spawned).remove(object);
-                        state.forget_values(object);
+                        state.forget_object(object);
                     }
                 }
                 NetCommand::Value { object, key, value } => {
                     values = true;
                     Arc::make_mut(&mut self.state).set_value(object, key, value);
+                }
+                NetCommand::SetVisible {
+                    object,
+                    peer,
+                    visible,
+                } => {
+                    forces = true;
+                    if self.state.shared_object(object) {
+                        Arc::make_mut(&mut self.state).force(object, *peer, *visible);
+                    }
                 }
                 NetCommand::Host { .. } => hosts = true,
                 _ => {}
@@ -1059,6 +1256,12 @@ impl NetSession {
             writes
                 .commands
                 .retain(|command| !matches!(command, NetCommand::Value { .. }));
+        }
+        // The engine acts on these itself, after the tick.
+        if forces {
+            writes
+                .commands
+                .retain(|command| !matches!(command, NetCommand::SetVisible { .. }));
         }
         if !hosts || self.state.spawnable.is_empty() {
             self.push(writes.commands);
@@ -1084,6 +1287,29 @@ impl NetSession {
             })
             .cloned()
             .collect()
+    }
+
+    /// Which games the host shows objects to. A game handed an object that
+    /// was hidden from it hears of the object before it controls it, so it
+    /// never sends the pose it last had: such an object has its own `Show`.
+    pub(crate) fn push_relevance(&mut self, commands: Vec<NetCommand>) {
+        let mut rest = Vec::with_capacity(commands.len());
+        for command in commands {
+            let handed = match &command {
+                NetCommand::Show { peer, shown } if shown.len() == 1 => {
+                    self.outbox.iter().position(|queued| {
+                        matches!(queued, NetCommand::Owner { object, peer: to }
+                            if to == peer && *object == shown[0].pose.object)
+                    })
+                }
+                _ => None,
+            };
+            match handed {
+                Some(index) => self.outbox.insert(index, command),
+                None => rest.push(command),
+            }
+        }
+        self.push(rest);
     }
 
     /// Commands staged once a tick has committed, such as Net Sync poses.
@@ -1361,6 +1587,7 @@ mod tests {
             ping_ms,
             sent_per_second: rate / 2.0,
             received_per_second: rate / 2.0,
+            ..NetStats::default()
         };
         let row = |stats: NetStats| stats.row();
         assert_eq!(
@@ -1379,6 +1606,21 @@ mod tests {
             row(stats(NetStatus::Connected, 2, Some(140.0), 2_500_000.0)).as_deref(),
             Some("Client · 2 peers · 140 ms · 2.5 MB/s")
         );
+        let by = |path, loss| NetStats {
+            path: Some(path),
+            loss,
+            ..stats(NetStatus::Connected, 1, Some(3.2), 512.0)
+        };
+        for (stats, end) in [
+            (by("tcp", None), " · TCP"),
+            (by("udp", Some(2.4)), " · UDP · 2% lost"),
+            (by("mixed", None), " · UDP and TCP"),
+        ] {
+            assert_eq!(
+                row(stats),
+                Some(format!("Client · 1 peer · 3 ms · 512 B/s{end}"))
+            );
+        }
         assert_eq!(
             row(stats(NetStatus::Joining, 0, None, 0.0)).as_deref(),
             Some("Joining")

@@ -174,7 +174,7 @@ fn editor_play_upgrades_a_save_and_notices_one_changed_by_hand() {
         .unwrap()
         .observe()
         .unwrap()
-        .set_game_identity(super::project_startup::GameIdentity::fresh().unwrap())
+        .set_game_identity(crate::scene_editor::project_startup::GameIdentity::fresh().unwrap())
         .unwrap();
     editor.player_settings_changed();
     let third = play(&mut rig, &mut editor, "Coins 700 version 2");

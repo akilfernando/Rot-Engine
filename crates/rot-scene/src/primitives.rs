@@ -72,6 +72,7 @@ fn cube() -> Mesh {
         skin_joints: None,
         skin_weights: None,
         colors: None,
+        shapes: Vec::new(),
     }
 }
 
@@ -95,6 +96,7 @@ fn plane() -> Mesh {
         skin_joints: None,
         skin_weights: None,
         colors: None,
+        shapes: Vec::new(),
     }
 }
 
@@ -157,6 +159,7 @@ fn cylinder() -> Mesh {
         skin_joints: None,
         skin_weights: None,
         colors: None,
+        shapes: Vec::new(),
     }
 }
 
@@ -204,6 +207,7 @@ fn triangular_prism() -> Mesh {
         skin_joints: None,
         skin_weights: None,
         colors: None,
+        shapes: Vec::new(),
     }
 }
 
@@ -323,6 +327,7 @@ fn revolve(rows: &[Row]) -> Mesh {
         skin_joints: None,
         skin_weights: None,
         colors: None,
+        shapes: Vec::new(),
     }
 }
 

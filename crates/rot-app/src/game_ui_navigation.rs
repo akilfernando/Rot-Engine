@@ -21,6 +21,8 @@ mod dropdown;
 #[cfg(test)]
 #[path = "game_ui_input_field_tests.rs"]
 mod input_field_tests;
+#[path = "game_ui_world_navigation.rs"]
+mod world;
 pub(crate) use dropdown::ListGeometry;
 
 /// Whether an input field has the keyboard in this pass. True for the frame
@@ -244,6 +246,10 @@ pub struct GameUiNavigation {
     selecting: bool,
     /// Where each input field's text was last drawn, by owner.
     field_views: std::cell::RefCell<HashMap<String, FieldView>>,
+    /// A Canvas in the world: only the pointer reaches it.
+    world: bool,
+    /// In the world: where each row that draws something shows.
+    drawn: Vec<Rect>,
 }
 
 #[derive(Default)]
@@ -662,7 +668,8 @@ impl GameUiNavigation {
     /// its echoes of what was sent are expected, any other change is a
     /// script's and replaces the typed text.
     fn sync_typing(&mut self) {
-        let shown = self.focus.as_deref().and_then(|owner| {
+        let typed = self.focus.as_deref().filter(|_| !self.world);
+        let shown = typed.and_then(|owner| {
             let hit = self
                 .hits
                 .iter()
@@ -842,7 +849,7 @@ impl GameUiNavigation {
     }
 
     pub(crate) fn focused(&self, button: &ButtonEntry) -> bool {
-        !self.pointer_mode && self.focus.as_deref() == Some(&button.owner)
+        !self.pointer_mode && !self.world && self.focus.as_deref() == Some(&button.owner)
     }
 
     pub(crate) fn tint(&self, frame: &UiFrame, button: &ButtonEntry) -> [f32; 4] {
@@ -871,6 +878,7 @@ impl GameUiNavigation {
     ) {
         self.hits.clear();
         self.views.clear();
+        self.drawn.clear();
         self.screen = Some(screen.intersect(clip));
         let mut canvases = HashSet::new();
         let mut newly_enabled = None;
@@ -912,6 +920,9 @@ impl GameUiNavigation {
                         .and_then(|index| self.row_cuts[index])
                         .map_or(clip, |cut| cut.intersect(clip));
                     let fixed = cutter.and_then(|index| self.row_fixed[index]);
+                    if self.world && opacity > 0.0 && !row.elements.is_empty() {
+                        self.drawn.push(rect.intersect(cut));
+                    }
                     let (own_view, own_cut, own_fixed) = if let Some(scroll) = &row.scroll {
                         let (area, _, limit) = scroll_view(scroll, rect, scale, 0.0);
                         // Whatever clips the group clips its viewport and its bar.
@@ -988,7 +999,7 @@ impl GameUiNavigation {
             }
         }
         self.canvases = canvases;
-        if let Some(owner) = newly_enabled {
+        if let Some(owner) = newly_enabled.filter(|_| !self.world) {
             self.focus = Some(owner);
             self.pointer_mode = false;
         }
@@ -1005,7 +1016,7 @@ impl GameUiNavigation {
             self.focus = self
                 .hits
                 .iter()
-                .find(|row| row.enabled)
+                .find(|row| row.enabled && !self.world)
                 .map(|row| row.owner.clone());
         }
         if !self

@@ -221,6 +221,7 @@ fn a_busy_connection_is_never_dropped() {
         to: None,
         name: "m".into(),
         data: Json::Null,
+        u: false,
     })
     .unwrap();
     for _ in 0..10 {

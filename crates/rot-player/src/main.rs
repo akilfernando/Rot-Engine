@@ -43,7 +43,9 @@ Usage: rot-player [OPTIONS]
                         computer only; 0.0.0.0 for other computers too)
   --net-delay MS        Delay what this game sends, 0–500
   --net-jitter MS       Add a random delay up to this, 0–500
-  --net-stall PERCENT   The chance each send stalls 300 ms, 0–10. These three
+  --net-stall PERCENT   The chance each send stalls 300 ms, 0–10
+  --net-loss PERCENT    The chance a UDP datagram is lost, 0–50
+  --net-reorder PERCENT The chance later ones overtake it, 0–50. These five
                         test a slow connection: a Development Build or a
                         player of editor Play only
   --title-suffix TEXT   Add \" - TEXT\" to the window title
@@ -78,28 +80,41 @@ struct Options {
     server: bool,
     port: Option<u16>,
     address: Option<String>,
-    /// `--net-delay`, `--net-jitter` and `--net-stall`, as given.
+    /// `--net-delay` and the other test conditions, as given.
     net_delay: Option<u32>,
     net_jitter: Option<u32>,
     net_stall: Option<f32>,
+    net_loss: Option<f32>,
+    net_reorder: Option<f32>,
 }
 
 impl Options {
     fn net_conditions(&self) -> Option<Result<rot_app::NetConditions, String>> {
-        if self.net_delay.is_none() && self.net_jitter.is_none() && self.net_stall.is_none() {
+        if self.net_delay.is_none()
+            && self.net_jitter.is_none()
+            && self.net_stall.is_none()
+            && self.net_loss.is_none()
+            && self.net_reorder.is_none()
+        {
             return None;
         }
-        Some(rot_app::NetConditions::new(
+        let conditions = rot_app::NetConditions::new(
             self.net_delay.unwrap_or(0),
             self.net_jitter.unwrap_or(0),
             self.net_stall.unwrap_or(0.0),
-        ))
+        );
+        Some(conditions.and_then(|conditions| {
+            conditions.with_loss(
+                self.net_loss.unwrap_or(0.0),
+                self.net_reorder.unwrap_or(0.0),
+            )
+        }))
     }
 }
 
 /// Why a game that is not a Development Build refuses the test conditions.
 const NOT_DEVELOPMENT: &str =
-    "--net-delay, --net-jitter and --net-stall need a Development Build of this game.";
+    "--net-delay, --net-jitter, --net-stall, --net-loss and --net-reorder need a Development Build of this game.";
 
 /// The most players an editor Play starts, the editor included.
 const MAX_PLAY_PLAYERS: u8 = 4;
@@ -130,7 +145,8 @@ fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>,
             "--debug-draw" => options.debug_draw = true,
             "--mute" => options.mute = true,
             "--server" => options.server = true,
-            "--port" | "--address" | "--net-delay" | "--net-jitter" | "--net-stall" => {
+            "--port" | "--address" | "--net-delay" | "--net-jitter" | "--net-stall"
+            | "--net-loss" | "--net-reorder" => {
                 let value = args
                     .next()
                     .ok_or_else(|| format!("{arg} requires a value. See --help."))?;
@@ -151,14 +167,17 @@ fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>,
                         };
                         slot.replace(millis).is_some()
                     }
-                    _ => options
-                        .net_stall
-                        .replace(
-                            value
-                                .parse()
-                                .map_err(|_| "--net-stall needs a per cent, 0–10.")?,
-                        )
-                        .is_some(),
+                    _ => {
+                        let (slot, most) = match arg.as_str() {
+                            "--net-stall" => (&mut options.net_stall, 10),
+                            "--net-loss" => (&mut options.net_loss, 50),
+                            _ => (&mut options.net_reorder, 50),
+                        };
+                        let percent = value
+                            .parse()
+                            .map_err(|_| format!("{arg} needs a per cent, 0–{most}."))?;
+                        slot.replace(percent).is_some()
+                    }
                 };
                 if repeated {
                     return Err(format!("Use one {arg}."));
@@ -284,7 +303,7 @@ fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>,
         conditions?;
         if options.headless && options.play.is_none() {
             return Err(
-                "--net-delay, --net-jitter and --net-stall need a game that networks: a native window, --server or --play-player."
+                "--net-delay and the other test conditions need a game that networks: a native window, --server or --play-player."
                     .into(),
             );
         }
@@ -1197,6 +1216,9 @@ mod tests {
             vec!["--net-jitter", "-1"],
             vec!["--net-stall", "10.5"],
             vec!["--net-stall", "x"],
+            vec!["--net-loss", "51"],
+            vec!["--net-reorder", "NaN"],
+            vec!["--net-loss", "1", "--net-loss", "2"],
             vec!["--net-delay", "10", "--net-delay", "20"],
             vec!["--headless", "--net-delay", "10"],
             vec!["--play-check", "--net-delay", "10"],
@@ -1205,6 +1227,14 @@ mod tests {
         }
         let message = options(&["--server", "--ticks", "20000"]).err().unwrap();
         assert!(message.contains("runs until stopped"), "{message}");
+        let lossy = options(&["--server", "--net-loss", "2", "--net-reorder", "1.5"])
+            .unwrap()
+            .unwrap();
+        let conditions = lossy.net_conditions().unwrap().unwrap();
+        assert_eq!(
+            (conditions.loss_percent, conditions.reorder_percent),
+            (2.0, 1.5)
+        );
         let slow = options(&["--server", "--net-delay", "120", "--net-stall", "0.5"])
             .unwrap()
             .unwrap();

@@ -56,7 +56,7 @@ impl Runtime {
             &mut self.draw_frame,
             &mut self.source_audio,
         );
-        if self.draw_frame.ui().is_some() {
+        if self.draw_frame.ui().is_some() || self.draw_frame.ui_world().is_some() {
             let prompts = self.scene_flow.ui_prompts(&self.input_bindings);
             self.draw_frame.set_ui_prompts(prompts);
         }

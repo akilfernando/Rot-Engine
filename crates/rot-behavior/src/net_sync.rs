@@ -18,11 +18,16 @@ use rot_scene::component_scene::{Component, ComponentScene};
 use rot_scene::net_sync::NetSync;
 use rot_scene::Transform;
 
-use crate::net::{NetCommand, NetEvent, NetState, NetView, SyncPose, HOST_PEER, MAX_SYNC_OBJECTS};
+use crate::net::{
+    NetCommand, NetEvent, NetState, NetView, Shown, SyncPose, HOST_PEER, MAX_SYNC_OBJECTS,
+};
 use crate::physics::{BodyVelocity, PhysicsState};
 
 #[path = "net_anim.rs"]
 mod anim;
+#[path = "net_relevance.rs"]
+mod relevance;
+pub(crate) use relevance::{NetHidden, RelevanceTick};
 
 /// Received poses kept per object.
 const RING: usize = 8;
@@ -44,6 +49,29 @@ struct Snapshot {
     velocity: Option<BodyVelocity>,
 }
 
+impl Snapshot {
+    /// A checked pose that arrived at `at`, sent at its sender's tick `sent`.
+    fn of(pose: &SyncPose, at: u64, sent: u64) -> Self {
+        let [x, y, z, w] = pose.rotation.map(f64::from);
+        Self {
+            at,
+            sent,
+            translation: DVec3::from_array(pose.translation.map(f64::from)),
+            rotation: DQuat::from_xyzw(x, y, z, w).normalize(),
+            velocity: pose.velocity,
+        }
+    }
+
+    /// The local position and Euler rotation to write into a transform.
+    fn local(translation: DVec3, rotation: DQuat) -> ([f32; 3], [f32; 3]) {
+        let (z, y, x) = rotation.to_euler(EulerRot::ZYX);
+        (
+            translation.as_vec3().to_array(),
+            [x as f32, y as f32, z as f32],
+        )
+    }
+}
+
 /// Poses from one peer, oldest first.
 #[derive(Clone, Debug, Default)]
 struct Ring {
@@ -52,6 +80,15 @@ struct Ring {
 }
 
 impl Ring {
+    /// Only the pose an object is shown again at, so it does not slide there
+    /// from where it was hidden.
+    fn shown(shown: &Shown, now: u64) -> Self {
+        Self {
+            from: shown.from,
+            snapshots: [Snapshot::of(&shown.pose, now, shown.tick)].into(),
+        }
+    }
+
     fn push(&mut self, from: u32, snapshot: Snapshot) {
         if from != self.from {
             self.snapshots.clear();
@@ -129,6 +166,26 @@ struct Slot {
     ring: Ring,
     sent: Option<Sent>,
     anim: anim::AnimSlot,
+    /// While this game hides the object, the enabled flag scripts gave it.
+    hidden: Option<bool>,
+    /// On the host, whether each other game is sent it, by rising peer.
+    sent_to: Vec<(u32, bool)>,
+    /// On the host, the driver knows it is not sent to everyone.
+    limit_told: bool,
+}
+
+impl Slot {
+    fn new(id: String) -> Self {
+        Self {
+            id,
+            ring: Ring::default(),
+            sent: None,
+            anim: anim::AnimSlot::default(),
+            hidden: None,
+            sent_to: Vec::new(),
+            limit_told: false,
+        }
+    }
 }
 
 /// The Net Sync objects in the population: the scene's, and those spawned
@@ -137,6 +194,8 @@ struct Slot {
 pub(crate) struct NetSyncRuntime {
     slots: Vec<Slot>,
     index: Arc<HashMap<String, usize>>,
+    /// On the host, each slot's owner when Near was last measured.
+    measured_for: Vec<Option<u32>>,
 }
 
 /// What a tick reads.
@@ -197,12 +256,7 @@ impl NetSyncRuntime {
                     .iter()
                     .any(|component| matches!(component.kind, Component::NetSync(_)))
             })
-            .map(|object| Slot {
-                id: object.id.clone(),
-                ring: Ring::default(),
-                sent: None,
-                anim: anim::AnimSlot::default(),
-            })
+            .map(|object| Slot::new(object.id.clone()))
             .collect();
         let index = slots
             .iter()
@@ -211,6 +265,7 @@ impl NetSyncRuntime {
             .collect();
         Self {
             slots,
+            measured_for: Vec::new(),
             index: Arc::new(index),
         }
     }
@@ -291,17 +346,18 @@ impl NetSyncRuntime {
                                 self.slots[slot].ring.clone()
                             }
                         });
-                        let [x, y, z, w] = pose.rotation.map(f64::from);
-                        ring.push(
-                            *from,
-                            Snapshot {
-                                at: tick.now,
-                                sent: *sent,
-                                translation: DVec3::from_array(pose.translation.map(f64::from)),
-                                rotation: DQuat::from_xyzw(x, y, z, w).normalize(),
-                                velocity: pose.velocity,
-                            },
-                        );
+                        ring.push(*from, Snapshot::of(pose, tick.now, *sent));
+                    }
+                }
+                // An object starts over from the pose it is shown at.
+                NetEvent::Show(shown) => {
+                    if let Some(&slot) = self.index.get(&shown.pose.object) {
+                        rings.insert(slot, Ring::shown(shown, tick.now));
+                    }
+                }
+                NetEvent::Hide { object } => {
+                    if let Some(&slot) = self.index.get(object) {
+                        rings.insert(slot, Ring::default());
                     }
                 }
                 NetEvent::PeerLeft(_)
@@ -354,15 +410,28 @@ impl NetSyncRuntime {
                 else {
                     continue;
                 };
-                let translation = translation.as_vec3().to_array();
-                let (z, y, x) = rotation.to_euler(EulerRot::ZYX);
-                let rotation = [x as f32, y as f32, z as f32];
+                let (translation, rotation) = Snapshot::local(translation, rotation);
                 let current = &staged.as_deref().unwrap_or(tick.committed)[index];
                 if current.translation.map(f32::to_bits) == translation.map(f32::to_bits)
                     && current.rotation.map(f32::to_bits) == rotation.map(f32::to_bits)
                 {
                     continue;
                 }
+                let transforms = staged.get_or_insert_with(|| tick.committed.to_vec());
+                transforms[index].translation = translation;
+                transforms[index].rotation = rotation;
+                writes.moved = true;
+            }
+            // An object shown again takes its place at once, also when it
+            // now belongs to this game, which carries on from there.
+            for slot in relevance::shown_slots(self, tick.view) {
+                let (Some(&index), Some(newest)) = (
+                    tick.indices.get(&self.slots[slot].id),
+                    rings.get(&slot).and_then(|ring| ring.snapshots.back()),
+                ) else {
+                    continue;
+                };
+                let (translation, rotation) = Snapshot::local(newest.translation, newest.rotation);
                 let transforms = staged.get_or_insert_with(|| tick.committed.to_vec());
                 transforms[index].translation = translation;
                 transforms[index].rotation = rotation;
@@ -418,6 +487,8 @@ impl NetSyncRuntime {
             for slot in &mut self.slots {
                 slot.ring = Ring::default();
                 slot.sent = None;
+                slot.sent_to.clear();
+                slot.limit_told = false;
             }
         }
         for (slot, ring) in writes.rings {

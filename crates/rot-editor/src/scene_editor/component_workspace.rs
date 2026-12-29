@@ -43,6 +43,8 @@ mod component_markers;
 pub(super) mod component_particles;
 #[path = "component_post_volume.rs"]
 pub(super) mod component_post_volume;
+#[path = "component_world_canvas.rs"]
+pub(super) mod component_world_canvas;
 
 #[path = "component_camera.rs"]
 pub(super) mod component_camera;
@@ -222,12 +224,14 @@ mod component_asset_several;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_import_scale.rs"]
 pub(super) mod component_import_scale;
-#[cfg(any(target_os = "linux", windows))]
 #[path = "component_model_lods.rs"]
 pub(super) mod component_model_lods;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_model_retarget.rs"]
 pub(super) mod component_model_retarget;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_model_shapes.rs"]
+mod component_model_shapes;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_project_uses.rs"]
 pub(super) mod component_project_uses;
@@ -847,6 +851,8 @@ pub(super) struct ComponentWorkspace {
     preview: Result<rot_render::component_preview::ComponentPreview, rot_scene::SceneError>,
     preview_world: Vec<DMat4>,
     component_markers: component_markers::Guides,
+    /// Paints the Canvases in the world that the Scene view shows.
+    scene_canvases: rot_app::GameUiWorld,
     particle_preview: component_particles::ScenePreview,
     sprite_preview: sprite_preview::ScenePreview,
     line_preview: component_ribbons::LinePreview,
@@ -984,6 +990,7 @@ pub(super) struct ComponentWorkspace {
     draw_camera_preview: bool,
     camera_preview: component_camera::CameraPreview,
     material_preview: component_material::Preview,
+    model_shapes: component_model_shapes::Preview,
     open_path: Option<String>,
     project_switch: Option<ProjectSwitch>,
     new_scene: Option<component_new_scene::NewScene>,
@@ -1426,6 +1433,7 @@ impl ComponentWorkspace {
             workspace: Workspace::detached(),
             meshes,
             textures,
+            scene_canvases: Default::default(),
             navigation: rot_render::NavigationOptions {
                 wording: &crate::strings::VIEWPORT,
                 show_editor_grid: true,
@@ -1505,6 +1513,7 @@ impl ComponentWorkspace {
             draw_camera_preview: false,
             camera_preview: Default::default(),
             material_preview: Default::default(),
+            model_shapes: Default::default(),
             open_path: None,
             project_switch: None,
             new_scene: None,
@@ -3562,6 +3571,7 @@ impl ComponentWorkspace {
                     material: None,
                     lod_levels: Vec::new(),
                     cross_fade: false,
+                    shapes: Default::default(),
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -4181,6 +4191,7 @@ impl ComponentWorkspace {
         ui.menu_button(Text::UiMenu.plain(), |ui| {
             for action in [
                 Action::CreateCanvas,
+                Action::CreateWorldCanvas,
                 Action::CreateUiText,
                 Action::CreateUiImage,
                 Action::CreateUiButton,
@@ -4789,6 +4800,7 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::CreateCanvas
+            | Action::CreateWorldCanvas
             | Action::CreateUiText
             | Action::CreateUiImage
             | Action::CreateUiButton
@@ -5244,6 +5256,9 @@ impl ComponentWorkspace {
     fn viewport(&mut self, ui: &mut egui::Ui, blocked: bool) -> Option<PaintedViewport> {
         let ctx = ui.ctx().clone();
         let frame = self.runtime.displayed_frame().cloned();
+        if let Some(fonts) = self.world_canvas_fonts() {
+            self.scene_canvases.set_fonts(fonts);
+        }
         let scene = if let Some(frame) = &frame {
             frame.scene.as_ref()
         } else {
@@ -5470,6 +5485,7 @@ impl ComponentWorkspace {
             None
         };
         surface.set_preview_shader_values(self.shader_values.shown());
+        surface.set_preview_shape(super::component_shapes::held(ui.ctx()));
         surface.set_preview_particles(component_ribbons::with_lines(particles, lines));
         let preview = if frame.is_some() {
             None
@@ -5526,6 +5542,17 @@ impl ComponentWorkspace {
                 )
             },
         );
+        let canvases = match preview {
+            Some(preview) => preview.ui_world(),
+            None => frame
+                .as_ref()
+                .and_then(|frame| frame.draw_frame.as_ref())
+                .and_then(rot_scene::SceneDrawFrame::ui_world),
+        }
+        .cloned();
+        self.navigation.world_ui =
+            self.scene_canvases
+                .painter(ui.ctx(), canvases.as_ref(), &self.textures);
         let interaction = if let Some(preview) = preview {
             preview.render(
                 ui,
@@ -5607,6 +5634,11 @@ impl ComponentWorkspace {
         }
         if editing {
             self.draw_selected_link_guides(ui, &interaction);
+        }
+        if let Some(canvases) = canvases.as_deref().filter(|_| editing) {
+            component_world_canvas::draw_outlines(ui, &interaction, canvases, |id| {
+                self.selection.contains(id)
+            });
         }
         #[cfg(any(target_os = "linux", windows))]
         if editing {
@@ -6673,6 +6705,7 @@ impl ComponentWorkspace {
                             | Action::Redo
                             | Action::CreateEmpty
                             | Action::CreateCanvas
+                            | Action::CreateWorldCanvas
                             | Action::CreateUiText
                             | Action::CreateUiImage
                             | Action::CreateUiButton
@@ -8051,6 +8084,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cross_fade: false,
+                        shapes: Default::default(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -10165,6 +10199,7 @@ mod tests {
                         material: Some("m1".into()),
                         lod_levels: Vec::new(),
                         cross_fade: false,
+                        shapes: Default::default(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },

@@ -45,6 +45,8 @@ pub enum Kind {
     Sky,
     Grid,
     Particles,
+    /// A Canvas in the world.
+    WorldUi,
     Fullscreen,
     Dispatch,
 }

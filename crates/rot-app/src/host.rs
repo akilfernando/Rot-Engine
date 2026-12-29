@@ -825,7 +825,9 @@ impl<A: Application> Host<A> {
                 .app()
                 .game_ui_session()
                 .is_some_and(|ui| ui.menu_enabled || ui.paused);
-        let buffered = native_pointer || game_ui || self.runtime.app().buffered_viewport_input();
+        let world_ui = self.runtime.app().world_ui_takes_pointer();
+        let buffered =
+            native_pointer || game_ui || world_ui || self.runtime.app().buffered_viewport_input();
         let first_buffered_pass =
             !buffered || self.last_buffered_frame != Some(ctx.cumulative_frame_nr());
         if buffered && first_buffered_pass {
@@ -852,7 +854,7 @@ impl<A: Application> Host<A> {
         if !buffered {
             self.route_keyboard(ctx);
         }
-        if first_buffered_pass && !native_pointer && !game_ui {
+        if first_buffered_pass && !native_pointer && !game_ui && !world_ui {
             if let Some(elapsed) = input_time {
                 let advanced = self.runtime.advance(elapsed).map(|_| ());
                 self.report(advanced);
@@ -993,6 +995,28 @@ impl<A: Application> Host<A> {
                     claim_game_ui |= game_input.keyboard || game_input.pointer
                         || (auto_focus && !ownership.keyboard && !ownership.pointer);
                 }
+                if world_ui {
+                    let free = self.error.is_none()
+                        && ctx.input(|input| input.focused)
+                        && !egui::Popup::is_any_open(ctx)
+                        && ctx.memory(|memory| memory.top_modal_layer().is_none())
+                        && !ownership.pointer
+                        && !self.runtime.app().binding_capture_active();
+                    let pointer = if !free {
+                        crate::WorldPointer::None
+                    } else if grabbed {
+                        crate::WorldPointer::Locked(&mut self.native_action_input)
+                    } else {
+                        crate::WorldPointer::Free
+                    };
+                    match self.runtime.app_mut().viewport_world_ui(ctx, surface.rect, pointer) {
+                        Ok(input) => {
+                            game_input.pointer |= input.pointer;
+                            claim_game_ui |= input.pointer;
+                        }
+                        Err(error) => self.report(Err(error)),
+                    }
+                }
                 self.game_ui_needs_focus &= !claim_game_ui;
                 let effect = self.runtime.app_mut().take_game_ui_effect();
                 if effect.start { self.runtime.set_running(true); }
@@ -1023,12 +1047,13 @@ impl<A: Application> Host<A> {
                     }
                     self.last_buffered_input_frame = Some(frame);
                 }
-                if (native_pointer || game_ui) && first_buffered_pass {
+                if (native_pointer || game_ui || world_ui) && first_buffered_pass {
                     if let Some(elapsed) = input_time {
                         let advanced = self.runtime.advance(elapsed).map(|_| ());
                         self.report(advanced);
                     }
                 }
+                self.navigation.world_ui = self.runtime.app_mut().world_ui(ctx);
                 let (viewport, split) = {
                     let app = self.runtime.app();
                     let content = app.content();

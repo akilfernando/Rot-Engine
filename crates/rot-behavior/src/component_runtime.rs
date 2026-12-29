@@ -30,13 +30,14 @@ use super::animator::{
     self, AnimatorRuntimeSnapshot, LiveAnimatorParamPatch, ResolvedAnimatorMode,
     ResolvedComponentAnimation, RuntimeAnimatorState, RuntimeParamValue,
 };
+use super::animator_from_pose::{self, FromPose, Request as FromPoseRequest};
 use super::component_topology::{ObjectSession, Population, TopologyEdits};
 use super::lua_component::{
     self, CallbackContext, CallbackWrites, CoroutineScheduler, CurrentCallback, EventBus,
     Lifecycle, Module, ModuleProbe, Modules, ObjectLookup, ScriptCalls, SlotMeta,
 };
 use super::navigation::{NavAgentSlot, NavRuntime, NavTick};
-use super::net_sync::{NetSyncRuntime, NetSyncTick};
+use super::net_sync::{NetSyncRuntime, NetSyncTick, RelevanceTick};
 use super::particles::{self, ParticleRuntime};
 use super::physics::{CollisionLayers, LayerOverrides, PhysicsState};
 use super::root_motion::{self, RootMotionWrites};
@@ -248,6 +249,11 @@ impl RebuiltPopulation {
                 ));
                 animation.remap_objects(remap);
             }
+            for state in &mut world.animator_states {
+                if let Some(from_pose) = &mut state.from_pose {
+                    from_pose.remap(remap);
+                }
+            }
             retain_animation_rows(Arc::make_mut(&mut world.animations), &keep_animators);
             retain_animation_rows(&mut world.animator_states, &keep_animators);
             if !animation_starts.is_empty() {
@@ -361,6 +367,18 @@ impl RebuiltPopulation {
 }
 
 /// Whether an Animator's component is still present and enabled.
+/// How much of a pose solved over its Animator an object takes while that
+/// Animator blends from a captured pose; 1 otherwise.
+fn animators_ease(states: &[RuntimeAnimatorState]) -> impl Fn(usize) -> f64 + '_ {
+    |object| {
+        states
+            .iter()
+            .filter_map(|state| state.from_pose.as_ref())
+            .find(|from_pose| from_pose.holds(object))
+            .map_or(1.0, FromPose::alpha)
+    }
+}
+
 fn animator_enabled(
     scene: &ComponentScene,
     indices: &HashMap<String, usize>,
@@ -445,8 +463,13 @@ impl ComponentWorld {
                 .is_some_and(|p| p.borrow().has_simulation() || p.borrow().holds_breaks())
     }
 
-    /// Lay the Timelines' screen fade on the draw frame, after a tick.
+    /// Lay the Timelines' screen fade on the draw frame, after a tick, and
+    /// what stands in front of its Canvases in the world.
     fn publish_fade(&self, frame: &mut rot_scene::SceneDrawFrame) {
+        if let Some(canvases) = frame.ui_world().cloned() {
+            let physics = self.physics.as_ref().map(|physics| physics.borrow());
+            frame.set_ui_blocker(physics.and_then(|physics| physics.ui_blocker(&canvases)));
+        }
         frame.set_screen_fade(self.timeline.screen_fade(&self.scene, |owner| {
             self.visual_overrides
                 .object_enabled
@@ -539,6 +562,51 @@ impl ComponentWorld {
         Ok((world, rotations, draw))
     }
 
+    /// Enter the requested state from the pose last drawn, leaving that
+    /// pose in `local`.
+    fn play_from_pose(
+        &self,
+        animation: &ResolvedComponentAnimation,
+        state: &mut RuntimeAnimatorState,
+        request: FromPoseRequest,
+        (scene, hierarchy): (&ComponentScene, &ObjectHierarchy),
+        drawn_index: impl Fn(usize) -> Option<usize>,
+        local: &mut [Transform],
+    ) -> Result<(), Diagnostic> {
+        let entry = match &animation.mode {
+            ResolvedAnimatorMode::StateMachine(machine) => machine.entry_state,
+            ResolvedAnimatorMode::SingleClip { .. } => 0,
+        };
+        animator::apply_play_state(state, request.state.unwrap_or(entry), 0.0);
+        let drawn = animator_from_pose::Drawn {
+            local: &self.local_transforms,
+            parents: &self.hierarchy.parents,
+        };
+        let from_pose = animator_from_pose::begin(
+            animation,
+            request.seconds,
+            (scene, hierarchy),
+            &drawn,
+            drawn_index,
+            local,
+            |local| {
+                let authored: Vec<_> = scene
+                    .objects
+                    .iter()
+                    .map(|object| object.transform.clone())
+                    .collect();
+                sample_initial_animations(
+                    std::slice::from_ref(animation),
+                    std::slice::from_ref(state),
+                    &authored,
+                    local,
+                )
+            },
+        )?;
+        state.from_pose = from_pose;
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn rebuild_population(
         &self,
@@ -551,6 +619,7 @@ impl ComponentWorld {
         session: &Rc<ObjectSession>,
         slots: &Arc<Vec<SlotMeta>>,
         revision: u64,
+        from_pose: &BTreeMap<String, FromPoseRequest>,
     ) -> Result<Option<RebuiltPopulation>, Diagnostic> {
         let base_scene = scene_with_enabled.as_ref().unwrap_or(&self.scene);
         let base_hierarchy = if scene_with_enabled.is_some() {
@@ -763,6 +832,18 @@ impl ComponentWorld {
                 &mut local,
             )?;
         }
+        for (animation, state) in spawned_animations.iter().zip(&mut spawned_animator_states) {
+            if let Some(request) = from_pose.get(&animation.component_id) {
+                self.play_from_pose(
+                    animation,
+                    state,
+                    *request,
+                    (&scene, &hierarchy),
+                    |index| self.object_indices.get(&scene.objects[index].id).copied(),
+                    &mut local,
+                )?;
+            }
+        }
         let mut world = Vec::new();
         let mut rotations = Vec::new();
         scene
@@ -906,6 +987,7 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
             || ov.material.is_some()
             || ov.material_values.is_some()
     });
+    overrides.shapes.retain(|id, _| lookup.contains_mesh(id));
     if overrides.ui.keys().any(|id| !lookup.contains_ui(id)) {
         Arc::make_mut(&mut overrides.ui).retain(|id, _| lookup.contains_ui(id));
     }
@@ -921,6 +1003,7 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
 fn has_visual_writes(writes: &CallbackWrites) -> bool {
     !writes.lights.is_empty()
         || !writes.meshes.is_empty()
+        || !writes.shapes.is_empty()
         || !writes.ui.is_empty()
         || !writes.cameras.fovs.is_empty()
         || !writes.cameras.lenses.is_empty()
@@ -1008,6 +1091,10 @@ fn build_trial_overrides(
                 entry.material_values = (!values.is_empty()).then(|| Arc::clone(values));
                 visual_changed = true;
             }
+        }
+        if let Some(lookup) = lookup.filter(|_| !writes.shapes.is_empty()) {
+            writes.shapes.write_over(&mut next.shapes, &lookup.scene);
+            visual_changed = true;
         }
         for (id, changes) in &writes.ui {
             if !contains(ObjectLookup::contains_ui, id) {
@@ -1132,6 +1219,9 @@ fn switched_on_animators(
     }
     found
 }
+
+/// No `play_from_pose` calls this tick.
+static EMPTY_FROM_POSE: BTreeMap<String, FromPoseRequest> = BTreeMap::new();
 
 fn scene_with_write_toggles(
     base_scene: &ComponentScene,
@@ -1874,6 +1964,10 @@ impl Engine {
                 let Some(&index) = world.object_indices.get(object_id) else {
                     continue;
                 };
+                // A hidden object takes it when the session shows it again.
+                if world.net_sync.hidden_enabled(object_id).is_some() {
+                    continue;
+                }
                 if next_scene.objects[index].enabled != enabled {
                     next_scene.objects[index].enabled = enabled;
                     colliders_dirty = true;
@@ -2009,7 +2103,14 @@ impl Engine {
                             physics_dirty = true;
                         }
                     }
-                    Component::MeshRenderer { geometry, .. } => {
+                    Component::MeshRenderer {
+                        geometry, shapes, ..
+                    } => {
+                        if let (Some(held), Component::MeshRenderer { shapes: before, .. }) =
+                            (next_overrides.shapes.get_mut(&updated.id), &existing.kind)
+                        {
+                            animator::shapes::follow_edit(Arc::make_mut(held), before, shapes);
+                        }
                         if matches!(&existing.kind, Component::MeshRenderer { geometry: previous, .. } if previous != geometry)
                             && world.colliders.iter().any(|slot| {
                                 slot.owner_index == index
@@ -2315,6 +2416,7 @@ impl Engine {
             let mut scratch = world.pose_scratch.borrow_mut();
             let mut dirty_animators = vec![false; world.animations.len()];
             let mut dirty_transitions = vec![false; world.animations.len()];
+            let mut played = animator::shapes::ShapeSet::default();
             for param_patch in &patch.animator_params {
                 let comp_id = param_patch.component_id();
                 let Some(idx) = world
@@ -2400,6 +2502,7 @@ impl Engine {
                 let target = staged_local
                     .get_or_insert_with(|| world.spare_local.clone_from(&world.local_transforms));
                 if let ResolvedAnimatorMode::StateMachine(sm) = &world.animations[idx].mode {
+                    states[idx].step_from_pose(0.0, target);
                     animator::sample_state_machine(
                         sm,
                         &states[idx],
@@ -2414,10 +2517,27 @@ impl Engine {
                             &error.to_string(),
                         )
                     })?;
+                    states[idx].apply_from_pose(target);
                     sm.touched_objects.iter().for_each(|&obj| {
                         transformed_owners.push(obj);
                     });
+                    if let Some(shapes) = &world.animations[idx].shapes {
+                        let scene = staged_scene.as_ref().unwrap_or(&world.scene);
+                        shapes.play(
+                            &world.animations[idx],
+                            &states[idx],
+                            None,
+                            scene,
+                            &mut played,
+                        );
+                    }
                 }
+            }
+            if !played.is_empty() {
+                let scene = staged_scene.as_ref().unwrap_or(&world.scene);
+                let overrides =
+                    staged_overrides.get_or_insert_with(|| world.visual_overrides.as_ref().clone());
+                played.write_over(&mut overrides.shapes, scene);
             }
         }
         for (component_id, looping, speed) in &animator_updates {
@@ -2466,6 +2586,11 @@ impl Engine {
                     looks: None,
                     physics: physics.as_deref(),
                     dt: 0.0,
+                    ease: &animators_ease(
+                        staged_animator_states
+                            .as_deref()
+                            .unwrap_or(&world.animator_states),
+                    ),
                 },
                 |owner| hierarchy.effectively_enabled[owner],
                 &mut staged_local,
@@ -2649,6 +2774,9 @@ impl Engine {
             world_mut.two_bone_ik = ik;
         }
         let _ = animator_updates;
+        for (object, &enabled) in &patch.object_enabled {
+            world_mut.net_sync.set_hidden_enabled(object, enabled);
+        }
         if !script_prop_updates.is_empty() {
             let authoring_mut = Arc::make_mut(&mut runtime.authoring);
             for update in &script_prop_updates {
@@ -3150,6 +3278,9 @@ impl Engine {
                     &modules.lookup.session,
                     &modules.lookup.slots,
                     runtime.draw_frame.scene().revision,
+                    writes
+                        .as_ref()
+                        .map_or(&EMPTY_FROM_POSE, |writes| &writes.animators_from_pose),
                 )
                 .map_err(|mut error| {
                     if let Some((source, path)) = error
@@ -3992,6 +4123,26 @@ impl Engine {
                         )
                     })?;
             }
+            // Nothing is drawn yet: a call here is a plain start.
+            if let Some(writes) = &mut reset_writes {
+                for (id, request) in std::mem::take(&mut writes.animators_from_pose) {
+                    let row = animations.iter().position(|a| a.component_id == id);
+                    if row.is_none() {
+                        // The start switches it on.
+                        let request = FromPoseRequest {
+                            seconds: 0.0,
+                            ..request
+                        };
+                        writes.animators_from_pose.insert(id, request);
+                    } else if let (Some(animator_index), Some(state_index)) = (row, request.state) {
+                        writes.animator_writes.push(animator::AnimatorWrite::Play {
+                            animator_index,
+                            state_index,
+                            crossfade: 0.0,
+                        });
+                    }
+                }
+            }
             if let Some(writes) = reset_writes
                 .as_ref()
                 .filter(|w| !w.animator_writes.is_empty())
@@ -4238,6 +4389,7 @@ impl Engine {
                         looks: reset_writes.as_ref().map(|writes| &writes.look_at),
                         physics: physics.as_deref(),
                         dt: 0.0,
+                        ease: &|_| 1.0,
                     },
                     |owner| world.hierarchy.effectively_enabled[owner],
                     &mut staged,
@@ -4282,6 +4434,9 @@ impl Engine {
                     &modules.lookup.session,
                     &modules.lookup.slots,
                     revision,
+                    reset_writes
+                        .as_ref()
+                        .map_or(&EMPTY_FROM_POSE, |writes| &writes.animators_from_pose),
                 )? {
                     self.check_cancelled()?;
                     if let Some(spawned) = &rebuilt.spawned_scripts {
@@ -4891,6 +5046,8 @@ impl Engine {
         } else {
             vec![None; world.animations.len()]
         };
+        // Objects the session's host does not send this game are off here.
+        let mut net_hidden = runtime.scene_flow.net.hidden(world, advance);
         let mut staged_state = if world.has_state_scripts {
             Some(runtime.state.clone())
         } else {
@@ -4933,6 +5090,12 @@ impl Engine {
         if let Some(anim_states) = staged_animator_states.as_mut().filter(|_| simulate) {
             let mut scratch = world.pose_scratch.borrow_mut();
             for (index, animation) in world.animations.iter().enumerate() {
+                if net_hidden.as_ref().is_some_and(|hidden| {
+                    let owner = world.object_indices.get(&animation.object_id);
+                    owner.is_some_and(|&owner| hidden.covers(owner, &world.hierarchy.parents))
+                }) {
+                    continue;
+                }
                 match &animation.mode {
                     ResolvedAnimatorMode::SingleClip {
                         clip,
@@ -4957,6 +5120,7 @@ impl Engine {
                         single_clip_times[index] = Some(st.state_time);
                         let transforms = staged_transforms
                             .get_or_insert_with(|| world.local_transforms.as_ref().clone());
+                        st.step_from_pose(dt, transforms);
                         clip.apply_indexed(
                             resolved_tracks,
                             *looping,
@@ -4971,6 +5135,7 @@ impl Engine {
                             )
                         })?;
                         animator::hold_single_clip_root(animation, st, transforms);
+                        st.apply_from_pose(transforms);
                         if let Some(root) = animation
                             .root_motion
                             .as_ref()
@@ -5005,6 +5170,7 @@ impl Engine {
                         })?;
                         let transforms = staged_transforms
                             .get_or_insert_with(|| world.local_transforms.as_ref().clone());
+                        st.step_from_pose(dt, transforms);
                         animator::sample_state_machine(
                             sm,
                             st,
@@ -5019,6 +5185,7 @@ impl Engine {
                                 &error.to_string(),
                             )
                         })?;
+                        st.apply_from_pose(transforms);
                     }
                     ResolvedAnimatorMode::StateMachine(sm) => {
                         let st = &mut anim_states[index];
@@ -5045,6 +5212,7 @@ impl Engine {
                         }
                         let transforms = staged_transforms
                             .get_or_insert_with(|| world.local_transforms.as_ref().clone());
+                        st.step_from_pose(dt, transforms);
                         animator::sample_state_machine(
                             sm,
                             st,
@@ -5059,6 +5227,7 @@ impl Engine {
                                 &error.to_string(),
                             )
                         })?;
+                        st.apply_from_pose(transforms);
                     }
                 }
             }
@@ -5208,8 +5377,12 @@ impl Engine {
             callback.stage_writes(|writes| {
                 let timeline =
                     timeline_writes.stage(writes, &world.scene, &world.hierarchy.parents);
-                root_writes.stage(writes) | timeline
+                let hidden = net_hidden
+                    .as_mut()
+                    .is_some_and(|hidden| hidden.stage(&mut writes.object_enabled));
+                root_writes.stage(writes) | timeline | hidden
             });
+            callback.begin_net_hidden(net_hidden.take());
         }
         if let (Some(modules), Some(callback)) = (modules.as_deref_mut(), callback.as_ref()) {
             if !modules.pending_spawn_start.is_empty() {
@@ -5919,6 +6092,7 @@ impl Engine {
             rumble,
             scene_writes,
         ) = if let Some(cb) = callback {
+            net_hidden = cb.take_net_hidden();
             let has_external_xform = flushed_for_trees || cb.has_pending_transforms();
             let writes = cb.finish_writes(&world.local_transforms, &mut staged_transforms);
             let topology = cb.take_topology();
@@ -5949,6 +6123,10 @@ impl Engine {
                     let mut staged = timeline_writes.staged(&world.scene, &world.hierarchy.parents);
                     if !root_writes.is_empty() {
                         root_writes.stage(staged.get_or_insert_with(Default::default));
+                    }
+                    if let Some(hidden) = &mut net_hidden {
+                        let writes = staged.get_or_insert_with(Default::default);
+                        hidden.stage(&mut writes.object_enabled);
                     }
                     staged
                 },
@@ -6112,6 +6290,7 @@ impl Engine {
                             if let Some(time) = single_clip_times[idx] {
                                 let transforms = staged_transforms
                                     .get_or_insert_with(|| world.local_transforms.as_ref().clone());
+                                anim_states[idx].step_from_pose(0.0, transforms);
                                 clip.apply_indexed(
                                     resolved_tracks,
                                     *looping,
@@ -6130,6 +6309,7 @@ impl Engine {
                                     &anim_states[idx],
                                     transforms,
                                 );
+                                anim_states[idx].apply_from_pose(transforms);
                             }
                         }
                         ResolvedAnimatorMode::StateMachine(sm) => {
@@ -6139,6 +6319,7 @@ impl Engine {
                             if anim_states[idx].started {
                                 let transforms = staged_transforms
                                     .get_or_insert_with(|| world.local_transforms.as_ref().clone());
+                                anim_states[idx].step_from_pose(0.0, transforms);
                                 animator::sample_state_machine(
                                     sm,
                                     &anim_states[idx],
@@ -6153,11 +6334,43 @@ impl Engine {
                                         &error.to_string(),
                                     )
                                 })?;
+                                anim_states[idx].apply_from_pose(transforms);
                             }
                         }
                     }
                 }
             }
+        }
+        // Running Animators that start again from the pose they are in.
+        // One that is off starts in the rebuild that switches it on.
+        let from_pose = writes
+            .as_ref()
+            .map_or(&EMPTY_FROM_POSE, |writes| &writes.animators_from_pose);
+        for (id, request) in from_pose {
+            let row = world
+                .animations
+                .iter()
+                .position(|animation| animation.component_id == *id);
+            let (Some(idx), Some(anim_states)) = (row, staged_animator_states.as_mut()) else {
+                continue;
+            };
+            if follows(idx) {
+                anim_warnings.push(format!(
+                    "{}: Animator writes are ignored while another game controls it \
+                     with Sync Animator; check host.net.is_owner first",
+                    world.animations[idx].object_id
+                ));
+                continue;
+            }
+            world.play_from_pose(
+                &world.animations[idx],
+                &mut anim_states[idx],
+                *request,
+                (&world.scene, &world.hierarchy),
+                Some,
+                staged_transforms.get_or_insert_with(|| world.local_transforms.as_ref().clone()),
+            )?;
+            force_resync = true;
         }
         if !writes.as_ref().is_none_or(|w| w.animator_writes.is_empty()) {
             force_resync = true;
@@ -6177,6 +6390,11 @@ impl Engine {
                     looks: writes.as_ref().map(|writes| &writes.look_at),
                     physics: physics.as_deref(),
                     dt: elapsed,
+                    ease: &animators_ease(
+                        staged_animator_states
+                            .as_deref()
+                            .unwrap_or(&world.animator_states),
+                    ),
                 },
                 object_enabled,
                 &mut staged_transforms,
@@ -6192,18 +6410,31 @@ impl Engine {
             camera_switch,
             world.draw_plan.has_camera_areas(),
         );
+        // The blend shapes Animators play; a weight a script set goes over.
+        let played = staged_animator_states
+            .as_ref()
+            .filter(|_| {
+                simulate
+                    || writes
+                        .as_ref()
+                        .is_some_and(|w| !w.animator_writes.is_empty())
+            })
+            .and_then(|states| {
+                world.play_shapes(states, &single_clip_times, &timeline_writes.clips)
+            });
+        let shown_overrides = played.as_ref().unwrap_or(&world.visual_overrides);
         let (mut trial_overrides_owned, visual_changed) = if let Some(writes) = writes.as_ref() {
             // Without scripts only a Timeline's keyed values write here.
             let lookup = modules.as_ref().map(|modules| &*modules.lookup);
             if lookup.is_some() || has_visual_writes(writes) {
                 let (next_overrides, changed) =
-                    build_trial_overrides(&world.visual_overrides, Some(writes), lookup);
+                    build_trial_overrides(shown_overrides, Some(writes), lookup);
                 (Some(next_overrides), changed)
             } else {
-                (None, false)
+                (played, false)
             }
         } else {
-            (None, false)
+            (played, false)
         };
         let layer_overrides = stage_layer_overrides(
             &world.scene,
@@ -6220,6 +6451,7 @@ impl Engine {
         let breaks_land = !break_plan.is_empty();
         let mut net_warnings = anim_warnings;
         net_warnings.append(&mut break_warnings);
+        let mut spawned_hidden = Vec::new();
         let pre_commit: Result<_, Diagnostic> = (|| {
             let trial_overrides = trial_overrides_owned
                 .as_ref()
@@ -6239,6 +6471,12 @@ impl Engine {
                     &world.scene,
                     &world.object_indices,
                     &mut net_warnings,
+                    |root| {
+                        net_view
+                            .as_ref()
+                            .is_some_and(|view| NetSyncRuntime::starts_hidden(&view.state, root))
+                    },
+                    &mut spawned_hidden,
                 );
                 world.rebuild_population(
                     self,
@@ -6252,6 +6490,7 @@ impl Engine {
                     &session,
                     &slots,
                     runtime.draw_frame.scene().revision,
+                    from_pose,
                 )?
             } else {
                 None
@@ -6260,6 +6499,7 @@ impl Engine {
             // A script's Game UI Follow needs the world positions, as a tint does.
             let mesh_tint_changed = trial_overrides_owned.as_ref().is_some_and(|next| {
                 next.meshes != world.visual_overrides.meshes
+                    || next.shapes != world.visual_overrides.shapes
                     || ui_follow_changed(&next.ui, &world.visual_overrides.ui)
             });
             let staged_frames =
@@ -6364,6 +6604,19 @@ impl Engine {
                     })
                 })
                 .transpose()?;
+            for id in from_pose.keys() {
+                let (scene, hierarchy) = rebuilt
+                    .as_ref()
+                    .map_or((&world.scene, &world.hierarchy), |population| {
+                        (&population.scene, &population.hierarchy)
+                    });
+                if let Some((owner, body)) = animator_from_pose::still_limp(scene, hierarchy, id) {
+                    net_warnings.push(format!(
+                        "{owner}: play_from_pose: the Rigid Body on {body} is still Dynamic, \
+                         so it stays limp; set its body_type to \"kinematic\""
+                    ));
+                }
+            }
             self.check_cancelled()?;
             let observations = queries.map_or_else(Vec::new, |queries| queries.observations.take());
             Ok((
@@ -6436,6 +6689,15 @@ impl Engine {
                 .pending
                 .extend(writes.timeline_commands.iter().cloned());
         }
+        // By ID, as the population may change below.
+        let hidden_objects: Option<Vec<(String, bool)>> =
+            (net_hidden.is_some() || !spawned_hidden.is_empty()).then(|| {
+                let after = net_hidden.iter().flat_map(|hidden| &hidden.after);
+                after
+                    .map(|(&index, &own)| (world_mut.scene.objects[index].id.clone(), own))
+                    .chain(std::mem::take(&mut spawned_hidden))
+                    .collect()
+            });
         // Keep the last published draw frame until post-physics validation succeeds.
         let mut staged_draw = None;
         let topology_changed = rebuilt.is_some();
@@ -6775,6 +7037,10 @@ impl Engine {
             runtime.scene_flow.begin_game_var_tick();
             runtime.last_step_commit_revision = Some(commit_revision);
         }
+        let arrivals = net_view
+            .as_ref()
+            .filter(|view| net_active && !view.spawns.is_empty())
+            .cloned();
         if let Some(mut view) = net_view {
             net_warnings.extend(view.warnings.iter().cloned());
             if net_messages_dropped > 0 {
@@ -6793,13 +7059,62 @@ impl Engine {
                 .net
                 .retain_values(|object| net_sync.contains(object));
         }
+        if let Some(hidden) = hidden_objects {
+            world_mut.net_sync.commit_hidden(&hidden);
+        }
+        if advance && !net_active && topology_changed {
+            // Before any game joins, so that one that does starts without
+            // what it is not sent.
+            let limits = world_mut.net_sync.limits(
+                runtime.scene_flow.net.state(),
+                &world_mut.scene,
+                &world_mut.object_indices,
+            );
+            runtime.scene_flow.net.push(limits.into_iter().collect());
+        }
         if net_active && advance {
             let joined = staged_net_sync.as_ref().is_some_and(|writes| writes.joined);
             if let Some(writes) = staged_net_sync {
                 world_mut.net_sync.commit(writes);
             }
+            let anim_follow = staged_anim_follow.is_some();
             if let Some(follow) = staged_anim_follow {
                 world_mut.net_sync.commit_animators(follow);
+            }
+            if let Some(view) = arrivals {
+                world_mut.net_sync.arrive(&view, next);
+            }
+            // The host's word on who is sent what goes ahead of the poses.
+            let limits = world_mut.net_sync.limits(
+                runtime.scene_flow.net.state(),
+                &world_mut.scene,
+                &world_mut.object_indices,
+            );
+            runtime.scene_flow.net.push(limits.into_iter().collect());
+            let physics = world_mut.physics.as_ref().map(|physics| physics.borrow());
+            let relevance = world_mut.net_sync.relevance(
+                &RelevanceTick {
+                    state: runtime.scene_flow.net.state(),
+                    now: next,
+                    fixed_dt: unscaled_dt,
+                    scene: &world_mut.scene,
+                    indices: &world_mut.object_indices,
+                    parents: &world_mut.hierarchy.parents,
+                    enabled: &world_mut.hierarchy.effectively_enabled,
+                    committed: &world_mut.local_transforms,
+                    world: &world_mut.world_matrices,
+                    animations: &world_mut.animations,
+                    animator_states: &world_mut.animator_states,
+                },
+                |owner| {
+                    physics
+                        .as_ref()
+                        .and_then(|physics| physics.simulated_velocity(owner))
+                },
+            );
+            drop(physics);
+            runtime.scene_flow.net.push_relevance(relevance);
+            if anim_follow {
                 let sends = world_mut.net_sync.animator_sends(
                     runtime.scene_flow.net.state(),
                     next,
@@ -8076,6 +8391,7 @@ mod tests {
                 material: None,
                 lod_levels: Vec::new(),
                 cross_fade: false,
+                shapes: Default::default(),
                 cast_shadows: Default::default(),
                 is_static: false,
             },
@@ -8302,6 +8618,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cross_fade: false,
+                        shapes: Default::default(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -8541,6 +8858,7 @@ mod tests {
                     material: None,
                     lod_levels: Vec::new(),
                     cross_fade: false,
+                    shapes: Default::default(),
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -8907,6 +9225,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cross_fade: false,
+                        shapes: Default::default(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -8951,6 +9270,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cross_fade: false,
+                        shapes: Default::default(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -9035,6 +9355,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cross_fade: false,
+                        shapes: Default::default(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -9112,6 +9433,7 @@ mod tests {
                     material: None,
                     lod_levels: Vec::new(),
                     cross_fade: false,
+                    shapes: Default::default(),
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -9155,6 +9477,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cross_fade: false,
+                        shapes: Default::default(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -9168,6 +9491,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cross_fade: false,
+                        shapes: Default::default(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -9335,6 +9659,7 @@ mod tests {
                     material: None,
                     lod_levels: Vec::new(),
                     cross_fade: false,
+                    shapes: Default::default(),
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -9359,6 +9684,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cross_fade: false,
+                        shapes: Default::default(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -9400,6 +9726,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cross_fade: false,
+                        shapes: Default::default(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -9472,6 +9799,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cross_fade: false,
+                        shapes: Default::default(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },

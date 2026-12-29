@@ -97,9 +97,11 @@ fn extra_players_get_the_connection_as_flags() {
         [
             &args[at("--net-delay")],
             &args[at("--net-jitter")],
-            &args[at("--net-stall")]
+            &args[at("--net-stall")],
+            &args[at("--net-loss")],
+            &args[at("--net-reorder")]
         ],
-        ["120", "40", "0.5"]
+        ["120", "40", "0.5", "0.5", "0.5"]
     );
     assert_eq!(args[at("--play-player")], "3");
 }

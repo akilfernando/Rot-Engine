@@ -262,6 +262,7 @@ impl LookAtRuntime {
         writes: Option<&Writes>,
         dt: f64,
         enabled: &dyn Fn(usize) -> bool,
+        ease: &dyn Fn(usize) -> f64,
         staged: &mut Option<Vec<Transform>>,
     ) -> Staged {
         let writes = writes.filter(|writes| !writes.is_empty());
@@ -350,6 +351,8 @@ impl LookAtRuntime {
                     next.aims.insert(look.id.clone(), now);
                 }
             }
+            let shown = ease(look.bone);
+            let now = now.map(|angle| angle * shown);
             let (solved_bone, solved_neck) = if now == [0.0, 0.0] {
                 animated.clone()
             } else {

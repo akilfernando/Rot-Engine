@@ -687,6 +687,7 @@ pub(crate) fn build_sm_scene(
             start_playback: AnimatorStart::OnPlay {},
             playback_speed: 1.0,
             state_machine: Some(AnimatorStateMachine {
+                groups: Vec::new(),
                 layers: Vec::new(),
                 entry_state: "Idle".into(),
                 parameters: BTreeMap::from([
@@ -842,6 +843,7 @@ pub(crate) fn build_sm_scene(
                 material: None,
                 lod_levels: Vec::new(),
                 cross_fade: false,
+                shapes: Default::default(),
                 cast_shadows: Default::default(),
                 is_static: false,
             },
@@ -1442,6 +1444,9 @@ fn lua_animator_handle_parameters_triggers_play_and_atomic_rollback() {
         x_before_fail
     );
 }
+
+#[path = "animator_groups_tests.rs"]
+mod animator_groups_tests;
 
 #[path = "animator_layer_tests.rs"]
 mod animator_layer_tests;

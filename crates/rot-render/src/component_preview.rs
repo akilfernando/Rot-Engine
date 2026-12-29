@@ -53,6 +53,9 @@ pub struct ComponentPreview {
     foliage_rows: rot_scene::foliage::FoliageRows,
     /// Cast Shadows other than On, as in the Play draw plan.
     shadow_rows: rot_scene::ShadowCastRows,
+    shape_rows: rot_scene::ShapeRows,
+    /// The row of each Mesh Renderer with an imported mesh, by component.
+    mesh_rows: Arc<BTreeMap<String, usize>>,
     /// Static Mesh Renderers and their baked lighting, as in the Play draw plan.
     static_rows: rot_scene::StaticRows,
     skin: Option<Box<PreviewSkin>>,
@@ -82,6 +85,8 @@ pub struct ComponentPreview {
     /// What the Path Meshes among them are made from; none without one.
     path_meshes: Option<Box<PreviewPathMeshes>>,
     cameras: Option<Arc<PreviewCameras>>,
+    /// Canvases in the world, where their objects are now.
+    ui_world: Option<Arc<rot_scene::game_ui::world::UiWorldFrame>>,
     static_hud: Option<Arc<(rot_scene::hud::Hud, rot_scene::hud::ResolvedHud)>>,
 }
 
@@ -295,6 +300,20 @@ impl ComponentPreview {
         Ok(())
     }
 
+    /// Show one blend shape of a Mesh Renderer at this weight.
+    pub fn set_shape(&mut self, component: &str, name: &str, weight: f32) {
+        if let Some(&row) = self.mesh_rows.get(component) {
+            self.shape_rows = self.shape_rows.with_weight(row, name, weight);
+        }
+    }
+
+    /// The weight one blend shape of a Mesh Renderer is shown at.
+    pub fn shape(&self, component: &str, name: &str) -> f32 {
+        let row = self.mesh_rows.get(component);
+        row.and_then(|&row| self.shape_rows.row(row))
+            .map_or(0.0, |weights| weights.get(name))
+    }
+
     pub fn light_budget_exceeded(&self) -> bool {
         self.light_budget_exceeded
     }
@@ -310,6 +329,12 @@ impl ComponentPreview {
             || !self.light_probe_volume_owners.is_empty()
             || self.post_volumes.is_some()
             || self.path_meshes.is_some()
+            || self.ui_world.is_some()
+    }
+
+    /// Canvases in the world, where their objects are now.
+    pub fn ui_world(&self) -> Option<&Arc<rot_scene::game_ui::world::UiWorldFrame>> {
+        self.ui_world.as_ref()
     }
 
     /// Lay Path Meshes with Follow Ground on the terrains among `meshes`,
@@ -402,6 +427,9 @@ impl ComponentPreview {
             .take_while(|(_, &index)| index == owner)
         {
             place(&mut self.light_probe_volumes[first + slot].world);
+        }
+        if let Some(canvases) = &mut self.ui_world {
+            Arc::make_mut(canvases).move_object(owner, &mut place);
         }
         let Some(volumes) = self.post_volumes.as_deref_mut() else {
             return;
@@ -531,6 +559,7 @@ impl ComponentPreview {
             matrices: Some(&self.matrices),
             lod_rows: (!self.lod_rows.is_empty()).then_some(&self.lod_rows),
             shadow_rows: (!self.shadow_rows.is_empty()).then_some(&self.shadow_rows),
+            shape_rows: (!self.shape_rows.is_empty()).then_some(&self.shape_rows),
             static_rows: Some(&self.static_rows).filter(|rows| rows.has_baked()),
             foliage: self.foliage_rows.as_slice(),
             generated: &self.generated,
@@ -564,6 +593,8 @@ impl ComponentPreview {
             object_layers: self.object_layers.as_deref(),
             hidden_layers: 0,
             snaps_to_pixels: false,
+            ui_world: self.ui_world.as_ref(),
+            world_ui: None,
         }
     }
 
@@ -648,6 +679,28 @@ pub fn framed_camera_in_frame<'a>(
     )
 }
 
+/// The corners of the box around what a frame draws at rest.
+pub(super) fn drawn_bounds(
+    frame: &rot_scene::SceneDrawFrame,
+    meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+) -> Option<(Vec3, Vec3)> {
+    let mut found: Option<(Vec3, Vec3)> = None;
+    for (object, matrix) in DrawScene::from_frame(frame).ordinary_objects() {
+        let mut add = |point: Vec3| {
+            let point = matrix.transform_point3(point);
+            let (low, high) = found.unwrap_or((point, point));
+            found = Some((low.min(point), high.max(point)));
+        };
+        match super::object_mesh(object, meshes) {
+            Some(mesh) => mesh.vertices.iter().for_each(|v| add(v.position.into())),
+            None => [-0.5, 0.5]
+                .into_iter()
+                .for_each(|side| add(Vec3::splat(side))),
+        }
+    }
+    found.filter(|(low, high)| low.is_finite() && high.is_finite())
+}
+
 /// The nearest visible surface under `position` in a running frame, as
 /// the Scene view draws it in Play (the editor's Measure tool).
 pub fn surface_at_in_frame(
@@ -688,6 +741,10 @@ fn framed_camera_in<'a>(
     let mut points = lights
         .chain(draw.lod_fit_points(meshes, included))
         .chain(draw.foliage_fit_points(meshes, included))
+        .chain(super::world_ui::fit_points(
+            draw.ui_world.map(|frame| &**frame),
+            |object| mesh_owner_ids.contains(object),
+        ))
         .peekable();
     if objects.peek().is_none() && points.peek().is_none() {
         return None;
@@ -856,6 +913,13 @@ impl ComponentPreview {
             .preview_sprite
             .take()
             .map(|(material, draw)| self.sprites_with(material, draw));
+        let shapes = surface
+            .preview_shape
+            .take()
+            .and_then(|(component, name, weight)| {
+                let row = *self.mesh_rows.get(&component)?;
+                Some(self.shape_rows.with_weight(row, &name, weight))
+            });
         let draw = self.draw_scene();
         super::render_draw_scene(
             ui,
@@ -863,6 +927,7 @@ impl ComponentPreview {
                 particles: particles.as_ref(),
                 shader_values: shader_values.as_deref(),
                 sprites: sprites.as_ref().or(draw.sprites),
+                shape_rows: shapes.as_ref().or(draw.shape_rows),
                 ..draw
             },
             selected,
@@ -1042,6 +1107,8 @@ pub fn project_editor_keeping_lights(
     let mut vertex_rows = Vec::new();
     let mut lod_rows = Vec::new();
     let mut shadow_rows = Vec::new();
+    let mut shape_rows = Vec::new();
+    let mut mesh_rows = BTreeMap::new();
     let mut static_rows =
         rot_scene::StaticRowsBuilder::new(component_scene.baked_lighting.as_ref());
     let mut draw_skins = Vec::new();
@@ -1130,6 +1197,7 @@ pub fn project_editor_keeping_lights(
                     cross_fade,
                     cast_shadows,
                     is_static,
+                    shapes,
                 } => {
                     let mut draw = Object::cube(object.id.clone(), Some(object.name.clone()));
                     draw.transform = object.transform.clone();
@@ -1155,8 +1223,12 @@ pub fn project_editor_keeping_lights(
                     match geometry {
                         Geometry::Cube => {}
                         Geometry::Primitive { shape } => draw.primitive = Some(*shape),
-                        Geometry::Imported { asset } => draw.mesh = Some(asset.clone()),
+                        Geometry::Imported { asset } => {
+                            draw.mesh = Some(asset.clone());
+                            mesh_rows.insert(component.id.clone(), scene.objects.len());
+                        }
                     }
+                    rot_scene::ShapeRows::set_row(&mut shape_rows, scene.objects.len(), shapes);
                     // A Path Mesh is drawn in place of the Geometry.
                     if let Some(made) = made {
                         draw.primitive = None;
@@ -1439,6 +1511,8 @@ pub fn project_editor_keeping_lights(
             lod_rows: rot_scene::MeshLodRows::new(lod_rows),
             foliage_rows: rot_scene::foliage::FoliageRows::new(foliage_rows),
             shadow_rows: rot_scene::ShadowCastRows::new(shadow_rows),
+            shape_rows: rot_scene::ShapeRows::new(shape_rows),
+            mesh_rows: Arc::new(mesh_rows),
             static_rows: static_rows.finish(),
             skin,
             probe_owners,
@@ -1465,6 +1539,11 @@ pub fn project_editor_keeping_lights(
             ),
             generated,
             path_meshes,
+            ui_world: rot_scene::game_ui::world::UiWorldFrame::authored(
+                component_scene,
+                &hierarchy,
+                &world,
+            ),
             cameras: (selection.is_some() || camera_outputs.is_some()).then(|| {
                 Arc::new(PreviewCameras {
                     transform: transform_camera,
@@ -1931,6 +2010,7 @@ mod tests {
             skin_ranges: &[],
             lod_rows: None,
             shadow_rows: None,
+            shape_rows: None,
             static_rows: None,
             foliage: &[],
             generated: &rot_scene::tilemap::GeneratedMeshes::NONE,
@@ -1955,6 +2035,8 @@ mod tests {
             object_layers: None,
             hidden_layers: 0,
             snaps_to_pixels: false,
+            ui_world: None,
+            world_ui: None,
         };
         let meshes = BTreeMap::new();
         let camera = super::super::Camera::fit_objects(draw.objects(), &meshes, 1.0).unwrap();
@@ -2099,6 +2181,7 @@ mod tests {
                             material: None,
                             lod_levels: Vec::new(),
                             cross_fade: false,
+                            shapes: Default::default(),
                             cast_shadows: Default::default(),
                             is_static: false,
                         },

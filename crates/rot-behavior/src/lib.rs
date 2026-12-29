@@ -69,6 +69,8 @@ use spatial_host::{
 };
 pub use spatial_host::{validate_kinematic_component_scene, QueryObservation, QueryResult};
 mod animator;
+mod animator_body;
+mod animator_from_pose;
 pub use animator::{AnimatorRuntimeSnapshot, LiveAnimatorParamPatch, RuntimeParamValue};
 mod component_runtime;
 mod debug_draw;
@@ -664,6 +666,9 @@ impl Runtime {
     fn object_enabled(&self, object_id: &str) -> Option<bool> {
         let world = self.component_world.as_ref()?;
         let &index = world.object_indices.get(object_id)?;
+        if let Some(own) = world.net_sync.hidden_enabled(object_id) {
+            return Some(own);
+        }
         Some(
             world
                 .visual_overrides
@@ -729,6 +734,12 @@ impl Runtime {
         let mut scene = (*world.scene).clone();
         for (object, transform) in scene.objects.iter_mut().zip(world.local_transforms.iter()) {
             object.transform = transform.clone();
+        }
+        // An object the session hides keeps the flag its scripts gave it.
+        for (object, own) in world.net_sync.hidden_objects() {
+            if let Some(&index) = world.object_indices.get(object) {
+                scene.objects[index].enabled = own;
+            }
         }
         let overrides = &world.visual_overrides;
         if !overrides.is_empty() {
@@ -2761,6 +2772,8 @@ mod additive_scene_tests;
 #[cfg(test)]
 mod animation_player_tests;
 #[cfg(test)]
+mod animator_shapes_tests;
+#[cfg(test)]
 mod audio_filter_tests;
 #[cfg(test)]
 mod audio_snapshot_tests;
@@ -2810,6 +2823,8 @@ mod navigation_tests;
 mod net_anim_tests;
 #[cfg(test)]
 mod net_message_tests;
+#[cfg(test)]
+mod net_relevance_tests;
 #[cfg(test)]
 mod net_scene_tests;
 #[cfg(test)]
@@ -3449,6 +3464,9 @@ mod input_tests {
     }
 }
 
+#[cfg(test)]
+#[path = "game_ui_world_script_tests.rs"]
+mod game_ui_world_script_tests;
 #[cfg(test)]
 mod lifecycle_tests;
 #[cfg(test)]

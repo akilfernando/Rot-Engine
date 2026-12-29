@@ -265,7 +265,7 @@ Physics,Shared friction and bounce assets with combine rules,Physic Material,Phy
 Physics,See colliders and contacts while playing,Physics Debugger,Show Collision,common,done,
 Physics,A ragdoll from a rigged character,Ragdoll Wizard,Physics Asset,common,done,P5B-111
 Physics,A drivable wheeled vehicle,Wheel Collider,Chaos Vehicles,common,done,Ray-cast wheels with an engine torque curve and up to 8 gears and a handbrake (P5B-115 and 224)
-Physics,Blend from a ragdoll back to animation; partial ragdolls,,Physical Animation,advanced,none,P5B-282 planned
+Physics,Blend from a ragdoll back to animation; partial ragdolls,,Physical Animation,advanced,partial,play_from_pose blends out of a ragdoll (P5B-282); a partly loose ragdoll is not built
 Physics,Cloth,Cloth component,Chaos Cloth,advanced,none,
 Physics,Breakable objects,,Chaos Destruction,advanced,done,A Breakable turns into pieces when hit; Create Pieces cuts a convex mesh; joints break past a limit (P5B-275)
 Physics,Wind and force volumes,Wind Zone,Physics Volume and fields,advanced,partial,Force Volume pushes and drags Dynamic bodies in a box (P5B-250); wind reaches foliage only and has no volume
@@ -288,8 +288,8 @@ Animation,Keyframe an object's properties into a reusable clip,Animation window,
 Animation,Bend an arm or leg to reach a target,Two Bone IK Constraint,Two Bone IK node,common,done,P5B-109
 Animation,Plant feet on uneven ground,Foot IK,Foot Placement node,advanced,done,Stick to Ground on Two Bone IK finds the ground and lowers the hips (P5B-252); no foot locking
 Animation,Turn the head toward a target,Multi-Aim Constraint,Look At node,advanced,done,Look At turns a bone to a target within limits with a neck share (P5B-252); not seen by a person
-Animation,Animate faces with blend shapes,Blend Shapes,Morph Targets,advanced,none,Import omits morph target weights; P5B-274 planned
-Animation,Group states into nested state machines,Sub-State Machine,Nested State Machine,advanced,none,P5B-282 planned
+Animation,Animate faces with blend shapes,Blend Shapes,Morph Targets,advanced,done,glTF shapes with sliders and clips and Lua; not from FBX and not on a Timeline (P5B-274)
+Animation,Group states into nested state machines,Sub-State Machine,Nested State Machine,advanced,done,Groups in the Animator graph with an entry and shared transitions; base layer only (P5B-282)
 Audio,Import sound files and preview them,AudioClip,Sound Wave,common,done,"WAV, OGG, MP3, FLAC; scripting.md"
 Audio,Play a sound from an object,Audio Source,Audio Component,common,done,
 Audio,Loop ambience and start it automatically,"Loop, Play On Awake","Looping, Auto Activate",common,done,Loop and Play On Start
@@ -351,7 +351,7 @@ Game UI,"Animate UI elements, such as a fade or slide in",Animator on UI,Widget 
 Game UI,Style a single text with mixed colors or bold words,Rich Text tags,Rich Text Block,advanced,done,Rich Text tags for bold italic colour and size in one Text (P5B-253); bold needs a Bold Font
 Game UI,Size an element to fit its content,Content Size Fitter,Size To Content,advanced,done,Fit Width and Fit Height size a Text and with Size Parent its button (P5B-253); Texts only
 Game UI,Clip children to any panel's bounds,RectMask2D,Clip to Bounds,advanced,done,Clip Children on any Rect Transform cuts drawing and clicks and nests with scrolling lists (P5B-264)
-Game UI,Show UI in the 3D world such as a bar over a character,World Space Canvas,Widget Component,advanced,partial,Follow keeps an element over an object with no script (P5B-264); hiding by walls is planned in P5B-283
+Game UI,Show UI in the 3D world such as a bar over a character,World Space Canvas,Widget Component,advanced,done,Canvas Space World with depth and Face Camera and pointer presses; no pad focus on it (P5B-283)
 Cameras,Place a perspective camera and set field of view and clip planes,Camera,Camera Component,common,done,
 Cameras,Use an orthographic camera,Orthographic projection,Orthographic projection mode,common,done,
 Cameras,Zoom by changing field of view from script,Camera.fieldOfView,Set Field Of View,common,done,Camera:set_fov
@@ -579,9 +579,9 @@ Networking,Find games over the internet through lobbies,Lobby service,Online Sub
 Networking,Connect players behind home routers through a relay,Relay service,,common,none,No NAT traversal (networking.md)
 Networking,Run a headless dedicated server,Dedicated Server build target,Dedicated server target,advanced,done,rot-player --server hosts with no window or devices until stopped (P5B-251); the host is still a player
 Networking,Predict local movement and correct it from the server,Client-side prediction,Character Movement prediction,advanced,none,follow-ups.csv: left out
-Networking,Send fast unreliable traffic,Unreliable RPC delivery,Unreliable RPCs,advanced,none,P5B-289 planned
+Networking,Send fast unreliable traffic,Unreliable RPC delivery,Unreliable RPCs,advanced,done,Poses and unreliable messages by UDP with TCP as fallback; not encrypted; only run on one machine (P5B-289)
 Networking,Encrypt session traffic,Unity Transport DTLS,,advanced,none,follow-ups.csv: left out
-Networking,Limit which objects each player receives,NetworkObject visibility,Net relevancy,advanced,none,P5B-289 planned
+Networking,Limit which objects each player receives,NetworkObject visibility,Net relevancy,advanced,done,Send To Near with a distance; set_visible in Lua; no lower rate far away (P5B-289)
 Networking,Simulate lag and packet loss while testing,Network Simulator,Network Emulation,advanced,done,A Connection choice beside Players adds delay jitter and stalls (P5B-251); TCP so no real loss or reordering
 2D,Place a sprite in the scene,Sprite Renderer,Paper2D Sprite Actor,common,done,Object → 2D → Sprite; guide/scene.md
 2D,Cut a sprite sheet into frames,Sprite Editor: Slice,Extract Sprites,common,done,Sprite Editor cuts by grid or alpha islands or by hand; each frame has a pivot (P5B-209)

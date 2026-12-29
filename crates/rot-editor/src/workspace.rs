@@ -248,6 +248,7 @@ pub(super) enum Action {
     ImportPackage,
     CreateEmpty,
     CreateCanvas,
+    CreateWorldCanvas,
     CreateUiText,
     CreateUiImage,
     CreateUiButton,
@@ -357,7 +358,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 157 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 158 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -427,6 +428,7 @@ impl Action {
         Self::ImportPackage,
         Self::CreateEmpty,
         Self::CreateCanvas,
+        Self::CreateWorldCanvas,
         Self::CreateUiText,
         Self::CreateUiImage,
         Self::CreateUiButton,
@@ -594,6 +596,7 @@ impl Action {
             Self::ImportPackage => Text::LabelImportPackage.plain(),
             Self::CreateEmpty => Text::LabelCreateEmpty.plain(),
             Self::CreateCanvas => Text::UiCanvas.plain(),
+            Self::CreateWorldCanvas => Text::UiWorldCanvas.plain(),
             Self::CreateUiText => Text::UiCaption.plain(),
             Self::CreateUiImage => Text::UiImage.plain(),
             Self::CreateUiButton => Text::UiButton.plain(),
@@ -761,6 +764,7 @@ impl Action {
             Self::ImportPackage => "Import asset package",
             Self::CreateEmpty => "Create empty",
             Self::CreateCanvas => "Create Canvas",
+            Self::CreateWorldCanvas => "Create World Canvas",
             Self::CreateUiText => "Create UI Text",
             Self::CreateUiImage => "Create UI Image",
             Self::CreateUiButton => "Create UI Button",
@@ -1272,6 +1276,7 @@ impl Default for Preferences {
                         Action::CreatePhysicsSprite,
                         Action::Create2dCamera,
                         Action::CreateCanvas,
+                        Action::CreateWorldCanvas,
                         Action::CreateUiText,
                         Action::CreateUiImage,
                         Action::CreateUiButton,
