@@ -10,6 +10,10 @@
 //! A Dynamic body is simulated only by the game that controls it; every
 //! other game drives it to the received pose (`physics_net.rs`). Its
 //! `Sync` carries its velocity too, which it keeps when control moves here.
+//!
+//! With **Host Decides** the host sends the object's pose whoever controls
+//! it, and the game that controls it moves it by its script's `on_predict`
+//! instead of the received poses (`component_predict.rs`).
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -81,7 +85,8 @@ struct Ring {
 
 impl Ring {
     /// Only the pose an object is shown again at, so it does not slide there
-    /// from where it was hidden.
+    /// from where it was hidden. The pose is `shown.from`'s, with that game's
+    /// tick: another one that moves the object by now counts its own ticks.
     fn shown(shown: &Shown, now: u64) -> Self {
         Self {
             from: shown.from,
@@ -172,6 +177,8 @@ struct Slot {
     sent_to: Vec<(u32, bool)>,
     /// On the host, the driver knows it is not sent to everyone.
     limit_told: bool,
+    /// On the host, whether the driver last heard that the host decides.
+    decides_told: bool,
 }
 
 impl Slot {
@@ -184,6 +191,7 @@ impl Slot {
             hidden: None,
             sent_to: Vec::new(),
             limit_told: false,
+            decides_told: false,
         }
     }
 }
@@ -221,7 +229,7 @@ pub(crate) struct NetSyncWrites {
     pub(crate) moved: bool,
 }
 
-fn net_sync_of(scene: &ComponentScene, index: usize) -> Option<&NetSync> {
+pub(crate) fn net_sync_of(scene: &ComponentScene, index: usize) -> Option<&NetSync> {
     scene.objects[index]
         .components
         .iter()
@@ -231,9 +239,28 @@ fn net_sync_of(scene: &ComponentScene, index: usize) -> Option<&NetSync> {
         })
 }
 
+fn sync_at<'a>(
+    scene: &'a ComponentScene,
+    indices: &HashMap<String, usize>,
+    id: &str,
+) -> Option<&'a NetSync> {
+    net_sync_of(scene, *indices.get(id)?)
+}
+
 /// Ticks between sends at `rate` per second.
 pub(crate) fn interval_ticks(rate: u32, fixed_dt: f64) -> u64 {
     ((1.0 / (f64::from(rate.max(1)) * fixed_dt)).round() as u64).max(1)
+}
+
+/// The peer that decides where an object is: its owner, or with **Host
+/// Decides** the host.
+fn mover(state: &NetState, sync: Option<&NetSync>, id: &str) -> Option<u32> {
+    let owner = state.owner(id)?;
+    Some(if sync.is_some_and(|sync| sync.host_decides) {
+        HOST_PEER
+    } else {
+        owner
+    })
 }
 
 fn rotation_quat(rotation: [f32; 3]) -> DQuat {
@@ -309,11 +336,13 @@ impl NetSyncRuntime {
         tick: &NetSyncTick<'_>,
         staged: &mut Option<Vec<Transform>>,
         object_enabled: impl Fn(usize) -> bool,
+        plays: impl Fn(&str) -> bool,
     ) -> Option<NetSyncWrites> {
         if self.slots.is_empty() {
             return None;
         }
         let state = &tick.view.state;
+        let mover = |id: &str| mover(state, sync_at(tick.scene, tick.indices, id), id);
         let mut writes = NetSyncWrites::default();
         let mut rings: HashMap<usize, Ring> = HashMap::new();
         for event in tick.view.events.iter() {
@@ -335,8 +364,8 @@ impl NetSyncRuntime {
                         let Some(&slot) = self.index.get(&pose.object) else {
                             continue;
                         };
-                        // Only the owner this game knows moves an object.
-                        if state.owner(&pose.object) != Some(*from) {
+                        // Only the peer this game knows to decide moves it.
+                        if mover(&pose.object) != Some(*from) {
                             continue;
                         }
                         let ring = rings.entry(slot).or_insert_with(|| {
@@ -368,6 +397,8 @@ impl NetSyncRuntime {
                 | NetEvent::SceneFailed { .. }
                 | NetEvent::SceneLoaded { .. }
                 | NetEvent::Dropped(_)
+                | NetEvent::Input { .. }
+                | NetEvent::Answer { .. }
                 | NetEvent::Anim { .. }
                 | NetEvent::Owner { .. }
                 | NetEvent::Spawn { .. }
@@ -381,10 +412,10 @@ impl NetSyncRuntime {
         }
         if state.live() {
             for (slot_index, slot) in self.slots.iter().enumerate() {
-                let Some(owner) = state.owner(&slot.id) else {
+                let Some(mover) = mover(&slot.id) else {
                     continue;
                 };
-                if Some(owner) == state.id {
+                if Some(mover) == state.id || plays(&slot.id) {
                     continue;
                 }
                 let ring = match rings.get(&slot_index) {
@@ -392,7 +423,7 @@ impl NetSyncRuntime {
                     None if writes.reset => continue,
                     None => &slot.ring,
                 };
-                if ring.from != owner {
+                if ring.from != mover {
                     continue;
                 }
                 let Some(&index) = tick.indices.get(&slot.id) else {
@@ -451,6 +482,7 @@ impl NetSyncRuntime {
         &self,
         state: &NetState,
         staged: Option<&NetSyncWrites>,
+        scene: &ComponentScene,
         indices: &HashMap<String, usize>,
         physics: &mut PhysicsState,
     ) {
@@ -462,9 +494,8 @@ impl NetSyncRuntime {
             let Some(&index) = indices.get(&slot.id) else {
                 continue;
             };
-            let driven = state
-                .owner(&slot.id)
-                .is_some_and(|owner| Some(owner) != state.id);
+            let driven = mover(state, net_sync_of(scene, index), &slot.id)
+                .is_some_and(|mover| Some(mover) != state.id);
             let velocity = (!driven)
                 .then(|| {
                     staged
@@ -489,6 +520,7 @@ impl NetSyncRuntime {
                 slot.sent = None;
                 slot.sent_to.clear();
                 slot.limit_told = false;
+                slot.decides_told = false;
             }
         }
         for (slot, ring) in writes.rings {
@@ -524,14 +556,12 @@ impl NetSyncRuntime {
         let refresh = ((1.0 / fixed_dt).round() as u64).max(1);
         let mut poses = Vec::new();
         for slot in &mut self.slots {
-            if state.owner(&slot.id) != state.id {
+            let sync = sync_at(scene, indices, &slot.id);
+            if mover(state, sync, &slot.id) != state.id {
                 slot.sent = None;
                 continue;
             }
-            let Some(&index) = indices.get(&slot.id) else {
-                continue;
-            };
-            let Some(sync) = net_sync_of(scene, index) else {
+            let Some((&index, sync)) = indices.get(&slot.id).zip(sync) else {
                 continue;
             };
             if !object_enabled(index) {

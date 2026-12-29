@@ -1454,6 +1454,8 @@ pub(super) struct Module {
     pub(super) on_save_edited: Option<Function>,
     /// `on_beat(transform, properties, bar, beat, host)`.
     on_beat: Option<Function>,
+    /// The script has an `on_predict`, which `lua_predict.rs` loads apart.
+    predicts: bool,
     pub(super) host: Table,
     pub(super) props: Table,
     /// What other scripts reach through `Script:call` and `Script.properties`.
@@ -1499,6 +1501,9 @@ impl Module {
         self.on_particle_hit.is_some()
     }
 
+    pub(super) fn predicts(&self) -> bool {
+        self.predicts
+    }
     pub(super) fn carry_callback(&self) -> Option<&Function> {
         self.on_carry.as_ref()
     }
@@ -7152,6 +7157,7 @@ impl Engine {
             let on_load: Option<Function> = module.raw_get("on_load")?;
             let on_save_edited: Option<Function> = module.raw_get("on_save_edited")?;
             let on_beat: Option<Function> = module.raw_get("on_beat")?;
+            let predicts = module.raw_get::<Option<Function>>("on_predict")?.is_some();
             let functions = script_calls::offered_functions(&self.lua, module)?;
             if start.is_none()
                 && on_enable.is_none()
@@ -7177,6 +7183,7 @@ impl Engine {
                 && on_load.is_none()
                 && on_save_edited.is_none()
                 && on_beat.is_none()
+                && !predicts
                 && functions.is_none()
             {
                 return Ok(None);
@@ -7196,6 +7203,9 @@ impl Engine {
             )?;
             let call =
                 script_calls::CallTarget::new(functions, host.clone(), props.clone(), on_save);
+            if predicts {
+                self.predicts.set(true);
+            }
             Ok(Some(Module {
                 start,
                 on_enable,
@@ -7221,6 +7231,7 @@ impl Engine {
                 on_load,
                 on_save_edited,
                 on_beat,
+                predicts,
                 host,
                 props,
                 call,

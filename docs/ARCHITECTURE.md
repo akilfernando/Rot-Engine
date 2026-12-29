@@ -169,6 +169,15 @@ The editor's Play and the shipped player run the same runtime.
   datagram must pass. `Settling` repeats each object's last update by TCP,
   so a lost datagram never leaves an object behind, and an update that TCP
   delivers late is merged by its owner's tick in the engine.
+  Net Sync's Host Decides makes the host the one that sends an object's
+  pose; the game that controls it sends `Input` and gets `Answer`, both by
+  the fast path (`rot-app/src/net_predict.rs`). `component_predict.rs` runs
+  each object's `on_predict` after coroutines, in the role the session
+  gives this game; `lua_predict.rs` is the environment a run gets, loaded
+  anew each time; `predict_net.rs` holds the host's queue and allowance,
+  the playing game's history and the glide; `net_predict.rs` holds the
+  forms of state and input; `physics_predict.rs` the read-only move and
+  ray.
   Each side pings each of its connections once a second (`Ping`/`Pong`),
   closes one silent for `IDLE_TIMEOUT` (5 s) as if its socket had closed,
   and once a second hands the engine a `NetEvent::Quality` with each

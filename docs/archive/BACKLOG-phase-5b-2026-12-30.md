@@ -1,0 +1,69 @@
+# Phase 5B packages completed to 2026-12-30
+
+Moved from [Backlog](../BACKLOG.md#done) to keep it under its size limit. The package number follows each outcome. Nothing here was re-run.
+
+- Debugger step into and out, watches: 219.
+- Vehicle engine curve, gears and handbrake: 224.
+- Saving and restoring level objects: 225.
+- Runtime objects in the Hierarchy: 226.
+- Visual Script access to every runtime field: 232.
+- Prefab Variants with any field and added or removed components: 231.
+- Decal normal maps, roughness and metallic: 227.
+- A kept object's sound across a scene change: 236.
+- Animator state machine graph on a canvas shared with the Material Graph: 234.
+- Timeline tracks for every field a script can set: 233.
+- Play with several players from the editor: 242.
+- Memory snapshots by asset with a comparison: 239.
+- A normal map for each painted terrain layer: 228.
+- A Timeline file's keys edited in the Timeline pane: 230.
+- Notes, labels and drawing in script Inspectors and panels: 241.
+- A Light Probe Volume for moving objects: 229.
+- The editor's Profiler attached to a running Development Build: 240.
+- Branches, loops and helper functions in a material shader: 237.
+- Any simple opaque mesh hides what is behind it: 243.
+- A behaviour tree graph and tasks written in Lua: 246.
+- A full-screen effect that reads depth for a scene or camera or volume: 238.
+- The Scene and Game views in their own windows: 248.
+- Baked lighting for each texel of a surface: 247.
+- A volume that pushes the bodies inside it: 250.
+- Bus ducking and mix snapshots: 249.
+- A slow test connection and a server with no window: 251.
+- Look At and feet that find the ground: 252.
+- Rich Text and a Text that sizes its box: 253.
+- Script timing markers and typed commands: 254.
+- A Path and a camera that rides it: 255.
+- Animated tiles: 256.
+- Doppler and Occlusion on Audio Sources: 258.
+- Pixel Size and Snap to Pixels: 257.
+- Remembered and saved Scene views and Measure: 259.
+- A test language, numbers by language and the localization Check list: 261.
+- Hierarchy order by name and Inspector search: 260.
+- Target Group, Fit Group and Confine To: 262.
+- Clip Children and UI that follows an object: 264.
+- Timeline fades, effect starts and nested Timelines: 263.
+- Input prompts that follow the player's device: 265.
+- Save upgrades, noticing edited saves and a save writer thread: 266.
+- AI view cones, hearing and spot scoring: 267.
+- Components added and removed while the game runs: 268.
+- Lights limited to chosen layers: 269.
+- Changing an instance's prefab and applying to a chosen one: 270.
+- Asset labels and bulk import settings: 271.
+- Build configurations and editor scripts from the command line: 276.
+- Breakable objects and joints: 275.
+- Shared shader values and switches: 272.
+- Assets by language, dates and money: 278.
+- Visual Script calls and breakpoints: 279.
+- Terrain holes and roads: 277.
+- Child objects added or removed on an instance: 281.
+- Fades between levels of detail: 273.
+- State groups and getting up: 282.
+- A Canvas in the 3D world: 283.
+- Blend shapes: 274.
+- Fast network traffic and relevance: 289.
+- Sounds on the beat: 286.
+- Area lights and cookies: 280.
+- Terrain stamps, noise and erosion: 288.
+- Several scenes open together: 290.
+- Mesh particles and lens flares: 284.
+- Touch and phone preview: 293.
+- Host-decided movement: 295.

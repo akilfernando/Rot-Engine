@@ -91,3 +91,31 @@ commands with `rot_tools` and inspect `topic:components` for component shapes.
    any new camera framing. Reset and repeat the same input to compare
    displacement. On Windows, use **File → Save** in the editor. On Linux,
    an app can read `scene_persistence_inspect` before `scene_save`.
+
+## Play it with others
+
+In a network session the starter moves the player in the game that controls
+it, and every other game believes it. To let the host decide instead, and
+still move at the key press, replace the script's text with this one and
+turn on **Host Decides** on the player's **Net Sync**. It walks the same way.
+[Let the host decide where a player is](networking.md#let-the-host-decide-where-a-player-is)
+says what else changes; the main difference is that this step goes through
+Dynamic Rigid Bodies.
+
+```lua
+return {
+    properties = { speed = 3.0 },
+
+    on_predict = function(state, input, dt, host)
+        -- Clamp the planar input length so diagonals keep the same top speed.
+        local x, z = input.move_x, input.move_z
+        local length = math.max(1, math.sqrt(x * x + z * z))
+        local travel = math.max(0, host.properties.speed) * dt / length
+
+        -- Use the controller's ground snap, and descend while airborne.
+        local down = state.grounded and 0 or -4 * dt
+        local moved = host.move(state, {x * travel, down, z * travel})
+        state.grounded = moved and moved.grounded
+    end,
+}
+```
