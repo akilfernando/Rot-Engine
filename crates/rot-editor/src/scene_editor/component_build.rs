@@ -3865,6 +3865,10 @@ mod material_function_build_test;
 mod physics_material_build_test;
 
 #[cfg(test)]
+#[path = "component_build/road_build_test.rs"]
+mod road_build_test;
+
+#[cfg(test)]
 #[path = "component_build/editor_scripts_test.rs"]
 mod editor_scripts_test;
 

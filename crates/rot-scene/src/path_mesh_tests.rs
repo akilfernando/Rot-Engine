@@ -33,6 +33,7 @@ fn over(
             .enumerate()
             .map(|(index, &(mesh, _))| PlannedGround {
                 owner: first + index,
+                asset: format!("terrain-{index}").into(),
                 mesh: Arc::clone(mesh),
                 grid: height_grid(mesh).expect("a terrain is a height grid"),
             })
@@ -755,6 +756,55 @@ fn a_draw_plan_shows_the_made_mesh_and_makes_it_again_only_when_it_must() {
     let frame = off.build_frame(&scene, &world, &rotations).unwrap();
     assert!(frame.generated_meshes().is_empty());
     assert!(frame.scene().objects[1].mesh.is_none());
+}
+
+#[test]
+fn the_line_to_level_a_terrain_to_is_in_its_own_space() {
+    let terrain = hills();
+    let meshes = MeshMap::from([("hills".to_owned(), Arc::new(terrain.to_mesh().unwrap()))]);
+    let level = |scene: &ComponentScene, meshes: &MeshMap, owner: usize| {
+        let hierarchy = scene.validate().unwrap();
+        level_line(
+            scene,
+            &hierarchy.parents,
+            &hierarchy.effectively_enabled,
+            meshes,
+            &scene.world_matrices_in(&hierarchy).unwrap(),
+            owner,
+        )
+    };
+    // Following the ground: the terrain's own heights, evened out.
+    let mut scene = scene();
+    let followed = level(&scene, &meshes, 1).unwrap();
+    assert_eq!(followed.asset, "hills");
+    assert_eq!((followed.scale, followed.square), ([1.0, 1.0], 0.5));
+    for [x, y, z] in &followed.line {
+        let ground = terrain.height_at_point(*x, *z).unwrap();
+        assert!((y - ground).abs() < 0.8, "{x} {z}: {y} {ground}");
+    }
+    assert!((followed.line[0][0] + 20.0).abs() < 1e-4);
+    assert!((followed.line.last().unwrap()[0] - 20.0).abs() < 1e-4);
+
+    // Not following it: the path's height, on a moved and stretched terrain.
+    if let Component::PathMesh(mesh) = &mut scene.objects[1].components[1].kind {
+        mesh.follow_ground = false;
+    }
+    scene.objects[0].transform.translation = [4.0, 1.0, 0.0];
+    scene.objects[0].transform.scale = [2.0, 4.0, 1.0];
+    let straight = level(&scene, &meshes, 1).unwrap();
+    assert_eq!((straight.scale, straight.square), ([2.0, 1.0], 1.0));
+    assert!((straight.line[0][0] + 12.0).abs() < 1e-4);
+    assert!(straight.line.iter().all(|at| (at[1] - 2.0).abs() < 1e-4));
+
+    scene.objects[0].transform.rotation = [0.2, 0.0, 0.0];
+    assert_eq!(level(&scene, &meshes, 1).unwrap_err(), LevelError::Tilted);
+    scene.objects[0].transform.rotation = [0.0; 3];
+    scene.objects[0].transform.translation = [500.0, 0.0, 0.0];
+    let away = level(&scene, &meshes, 1).unwrap_err();
+    assert_eq!(away, LevelError::NoTerrain);
+    let none = level(&scene, &MeshMap::new(), 1).unwrap_err();
+    assert_eq!(none, LevelError::NoTerrain);
+    assert_eq!(level(&scene, &meshes, 5).unwrap_err(), LevelError::NoMesh);
 }
 
 #[test]

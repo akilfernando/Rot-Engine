@@ -1206,3 +1206,12 @@ Physics,not verified,"The cost of 1, 10 and 50 crates breaking at once was measu
 Physics,left out,"Create Pieces drops vertex colours, takes only the first Mesh Renderer, refuses concave meshes and leaves its mesh file in Assets after Undo",P5B-275,package,open
 Physics,left out,"There is no MCP command for Create Pieces, as there is none for Create Ragdoll",P5B-275,small,open
 Physics,flaw,"The mesh file Create Pieces saves has every piece at its own centre, so its Assets thumbnail shows a heap; the prefab lays them out",P5B-275,small,open
+"Terrain, foliage, water",not verified,"Nobody has cut a hole with the brush, made a road, moved its points or flattened ground under it by hand; tests and driven screenshots only",P5B-277,user,open
+"Terrain, foliage, water",left out,"Plants already painted stay where they are when a hole is cut under them, so they float over it",P5B-277,small,open
+"Terrain, foliage, water",left out,"A Path Mesh is not baked: lightmaps leave it out both as a surface that takes light and as one that casts shadow",P5B-277,package,open
+"Terrain, foliage, water",left out,"Navigation keeps the road it was built from when a script moves path points in Play; the drawing and the collider follow",P5B-277,small,open
+"Terrain, foliage, water",left out,"Lua and Visual Script cannot read or change a Path Mesh's settings in Play; only its path points can move",P5B-277,small,open
+"Terrain, foliage, water",left out,"Follow Ground lies on terrains only, not on models or boxes, and a road cannot bank in its bends",P5B-277,small,open
+"Terrain, foliage, water",left out,"Flatten Along Path has no MCP operation; a connected app can level with terrain_sculpt strokes",P5B-277,small,open
+"Terrain, foliage, water",not verified,"Moving a point of a 588 metre road every tick in Play cost 158 ms a tick in a debug build under load; no release timing was taken",P5B-277,small,open
+"Terrain, foliage, water",left out,"Path Mesh has no junctions between roads, and Flatten Along Path levels only the one terrain under most of the road",P5B-277,package,open

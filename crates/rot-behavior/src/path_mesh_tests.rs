@@ -195,6 +195,45 @@ fn a_road_follows_a_point_a_script_moves_and_what_stands_on_it_rides() {
 }
 
 #[test]
+fn a_point_a_script_turns_off_leaves_the_road_and_its_collider() {
+    // Without its middle point the road is a level line between the others.
+    let mut objects = road(
+        "road",
+        json!({"width": 4.0, "height_offset": 0.0}),
+        &[[0.0, 0.0, -20.0], [0.0, 3.0, 0.0], [0.0, 0.0, 20.0]],
+    );
+    objects.push(object(
+        "switch",
+        None,
+        [50.0, 0.0, 0.0],
+        [0.0; 3],
+        json!([script("switch", "off")]),
+    ));
+    objects.push(ball("ball", [0.0, 3.5, 0.0]));
+    let scene = read(
+        objects,
+        &[(
+            "off",
+            r#"return { on_update = function(_, _, _, host)
+                if host.time() > 0.5 then host.find("road-1"):set_enabled(false) end
+            end }"#,
+        )],
+    );
+    let mut engine = engine();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    assert!((drawn_top(&runtime, "road") - 3.0).abs() < 0.02);
+    for _ in 0..120 {
+        engine.step(&mut runtime).unwrap();
+    }
+    assert!(drawn_top(&runtime, "road").abs() < 1e-6);
+    let ball = height(&runtime, "ball");
+    assert!(
+        (0.1..0.6).contains(&ball),
+        "the ball came down with it: {ball}"
+    );
+}
+
+#[test]
 fn a_car_drives_along_a_road_that_bends_and_climbs() {
     let points = [
         [0.0, 0.0, 20.0],

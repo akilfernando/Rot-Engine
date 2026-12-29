@@ -21,6 +21,10 @@ use crate::tilemap::GeneratedMeshes;
 use crate::SceneError;
 
 pub use crate::path_mesh_build::MAX_RINGS;
+pub use level::{level_line, LevelError, LevelLine};
+
+#[path = "path_level.rs"]
+mod level;
 
 /// The settings of a mesh made along a path.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -191,6 +195,7 @@ const KEPT: usize = 64;
 #[derive(Clone, Debug)]
 struct PlannedGround {
     owner: usize,
+    asset: Arc<str>,
     mesh: Arc<Mesh>,
     grid: Arc<HeightGrid>,
 }
@@ -358,6 +363,7 @@ fn grounds(scene: &ComponentScene, enabled: &[bool], meshes: &MeshMap) -> Vec<Pl
             if let Some(grid) = height_grid(mesh) {
                 found.push(PlannedGround {
                     owner,
+                    asset: Arc::from(asset.as_str()),
                     mesh: Arc::clone(mesh),
                     grid,
                 });

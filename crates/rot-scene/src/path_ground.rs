@@ -48,6 +48,11 @@ pub(crate) fn height_grid(mesh: &Arc<Mesh>) -> Option<Arc<HeightGrid>> {
 }
 
 impl HeightGrid {
+    /// How far apart the samples are along X and Z.
+    pub(crate) fn step(&self) -> [f32; 2] {
+        self.step.map(|step| step as f32)
+    }
+
     fn find(mesh: &Mesh) -> Option<Self> {
         let at = |index: usize| mesh.vertices[index].position;
         let count = mesh.vertices.len();

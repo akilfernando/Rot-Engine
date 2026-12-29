@@ -94,11 +94,7 @@ impl ComponentWorkspace {
     /// The asset worker wrote a stroke: give it one step in the shared
     /// history, named for what it did, and credit the AI app that sent it.
     pub(super) fn record_terrain_stroke(&mut self, stroke: TerrainStroke) {
-        let label = if stroke.paint {
-            Text::HistoryPaintTerrain
-        } else {
-            Text::TerrainSculpt
-        };
+        let label = stroke.label;
         let revision = self.session.revision();
         let edit = ProjectFileEdit::Terrain {
             path: stroke.source.to_string_lossy().into_owned(),
@@ -132,7 +128,7 @@ impl ComponentWorkspace {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::ComponentWorkspace;
     use crate::scene_editor::project_assets::FileAction;
     use crate::workspace::{Action, Workspace};
@@ -147,7 +143,7 @@ mod tests {
     /// The middle sample of a 129 by 129 terrain.
     const MIDDLE: usize = 64 * 129 + 64;
 
-    fn editor(root: &Path) -> ComponentWorkspace {
+    pub(in crate::scene_editor::component_workspace) fn editor(root: &Path) -> ComponentWorkspace {
         let path = root.join("scene.scene.json");
         ComponentScene::from_legacy(&Session::new(Scene::empty("terrain")).unwrap())
             .unwrap()
@@ -159,7 +155,7 @@ mod tests {
         editor
     }
 
-    fn wait(
+    pub(in crate::scene_editor::component_workspace) fn wait(
         editor: &mut ComponentWorkspace,
         ctx: &eframe::egui::Context,
         what: &str,
@@ -175,7 +171,10 @@ mod tests {
     }
 
     /// Create > 3D Object > Terrain, waited out: the new object's mesh asset.
-    fn create(editor: &mut ComponentWorkspace, ctx: &eframe::egui::Context) -> String {
+    pub(in crate::scene_editor::component_workspace) fn create(
+        editor: &mut ComponentWorkspace,
+        ctx: &eframe::egui::Context,
+    ) -> String {
         wait(editor, ctx, "assets never loaded", &|editor| {
             !editor.assets_loading()
         });

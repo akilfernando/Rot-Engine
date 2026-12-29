@@ -177,6 +177,8 @@ mod component_pieces;
 mod component_placement;
 #[path = "component_ragdoll.rs"]
 mod component_ragdoll;
+#[path = "component_road.rs"]
+mod component_road;
 #[path = "component_two_d.rs"]
 mod component_two_d;
 #[path = "component_version_control.rs"]
@@ -3477,6 +3479,13 @@ impl ComponentWorkspace {
             self.error = result.err().map(|error| error.to_string());
             return;
         }
+        if action == Action::CreateRoad {
+            self.error = self
+                .create_road(parent)
+                .err()
+                .map(|error| error.to_string());
+            return;
+        }
         if let Some(result) = self.create_two_d(action, parent.clone()) {
             self.error = result.err().map(|error| error.to_string());
             return;
@@ -4125,6 +4134,7 @@ impl ComponentWorkspace {
                 Action::CreateWater,
                 Action::CreateTerrain,
                 Action::CreateDecal,
+                Action::CreateRoad,
             ] {
                 self.menu_action(ui, action);
             }
@@ -4639,6 +4649,13 @@ impl ComponentWorkspace {
                 self.open_create_pieces();
                 return Handled::Done;
             }
+            #[cfg(target_os = "linux")]
+            Action::FlattenAlongPath => {
+                self.flatten_along_path();
+                return Handled::Done;
+            }
+            #[cfg(not(target_os = "linux"))]
+            Action::FlattenAlongPath => return Handled::Package("not available on this platform"),
             Action::GroupSelection => {
                 self.group_selection_from_ui(None);
                 return Handled::Done;
@@ -4769,6 +4786,7 @@ impl ComponentWorkspace {
             | Action::CreateSprite
             | Action::CreateWater
             | Action::CreateDecal
+            | Action::CreateRoad
             | Action::CreatePhysicsSprite
             | Action::Create2dCamera
             | Action::CreateTilemap
@@ -6624,6 +6642,7 @@ impl ComponentWorkspace {
                             | Action::CreateSprite
                             | Action::CreateWater
                             | Action::CreateDecal
+                            | Action::CreateRoad
                             | Action::CreatePhysicsSprite
                             | Action::Create2dCamera
                             | Action::CreateTilemap
@@ -6718,6 +6737,7 @@ impl ComponentWorkspace {
                                 Action::ExportPackage
                                     | Action::ImportPackage
                                     | Action::CreateTerrain
+                                    | Action::FlattenAlongPath
                             )
                         || cfg!(any(target_os = "linux", windows))
                             && matches!(
@@ -6778,6 +6798,7 @@ impl ComponentWorkspace {
                             || self.play_from_view_refusal().is_none())
                         && (action != Action::CreateRagdoll || self.ragdoll_root().is_some())
                         && (action != Action::CreatePieces || self.pieces_target().is_some())
+                        && (action != Action::FlattenAlongPath || self.flatten_target().is_some())
                         && (action != Action::SaveAsPrefab
                             || self.can_save_as_prefab(false) && self.selected_index.is_some())
                         && (action != Action::ClearPlaySaveData || self.can_clear_play_save_data())

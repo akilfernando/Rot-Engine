@@ -439,8 +439,12 @@ A **Path Mesh** makes a road, a track, a kerb or a wall along the
 **Tint** and **Cast Shadows** work as usual. **Static** and the levels of
 detail do nothing on it.
 
-On an object with a Path, add **Path Mesh** and **Mesh Renderer** from
-**Component**, and a **Collider** with the **Mesh** shape to stand on it.
+**Object → 3D Object → Road Along Path** makes all of it in one Undo step: a
+smooth Path with three points, a Path Mesh that follows the ground, a dark
+grey Mesh Renderer and a Mesh Collider. Move the points with the Move tool,
+duplicate one to add another, and reorder them in the Hierarchy. On a path
+you already have, add **Path Mesh** and **Mesh Renderer** from **Component**,
+and a **Collider** with the **Mesh** shape to stand on it.
 
 | Setting | What it does |
 | --- | --- |
@@ -453,9 +457,9 @@ On an object with a Path, add **Path Mesh** and **Mesh Renderer** from
 Corners keep the road's width without folding. The outer edge of a sharp
 corner is cut short at twice the half width, and a turn of 150 degrees or
 more starts a new piece. A closed path has no seam: its texture is
-stretched a little so that a whole number of copies fits. The road stays
-level across, so it does not bank in a bend, and very long paths get fewer
-points; the Inspector says so.
+stretched a little so that a whole number of copies fits. A road
+never banks in a bend: across, it is level, or as the ground is with Follow
+Ground. Very long paths get fewer points; the Inspector says so.
 
 **What counts as ground.** Only terrains do: the enabled Mesh Renderers of
 enabled objects that show a `.terrain`, wherever they stand and however they
@@ -476,6 +480,16 @@ ground it was built from, as with any other moved scenery.
 
 A connected AI app adds one with `scene_components_edit`, `type:
 "path_mesh"`, beside a `path` and a `mesh_renderer`.
+
+**Component → Flatten Along Path** (Linux) levels the terrain under the
+selected road and blends it back over half the road's width, in one Undo
+step. A road that follows the ground gets its own height, evened out; one
+that does not brings the ground up or down to the path. It changes the one
+terrain under most of the road, which may be moved, turned about Y or scaled
+but not tilted. Paint and holes stay.
+
+The [Hill Road sample](../../examples/content/hill-road/README.md) has a car
+driving round a closed road over hills, beside a hole into a cellar.
 
 ## Frame several objects with one camera
 

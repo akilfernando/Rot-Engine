@@ -68,6 +68,7 @@ pub mod fixtures;
 mod import_scale_tests;
 pub mod runtime_fields;
 mod terrain;
+mod terrain_path;
 mod texture;
 #[cfg(test)]
 mod texture_settings_tests;
@@ -98,6 +99,7 @@ pub use terrain::{
     publish_project_terrain, read_project_terrain, Terrain, TerrainBrush, TerrainBrushMode,
     MAX_TERRAIN_SAMPLES, MAX_TERRAIN_STROKE, TERRAIN_EXTENT,
 };
+pub use terrain_path::{TerrainPath, MAX_TERRAIN_PATH};
 pub use texture::cooked as cooked_texture;
 pub use texture::{
     cooked::{texture_build_cost, TextureBuildCost, Uncompressed},

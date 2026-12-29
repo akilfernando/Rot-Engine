@@ -401,8 +401,9 @@ impl ComponentPicker {
                     edit.request_focus();
                     enter_script_picker = true;
                 }
-                // Component > Create Ragdoll, on an Animator's object, and
-                // Create Pieces, on one with a mesh.
+                // Component > Create Ragdoll, on an Animator's object,
+                // Create Pieces, on one with a mesh, and Flatten Along Path,
+                // on one with a Path Mesh.
                 if label == Text::ComponentMenu {
                     let has = |wanted: fn(&Component) -> bool| {
                         owner.components.iter().any(|part| wanted(&part.kind))
@@ -417,7 +418,14 @@ impl ComponentPicker {
                         (
                             Text::LabelCreatePieces,
                             Action::CreatePieces,
-                            has(|part| matches!(part, Component::MeshRenderer { .. })),
+                            has(|part| matches!(part, Component::MeshRenderer { .. }))
+                                && !has(|part| matches!(part, Component::PathMesh(_))),
+                        ),
+                        (
+                            Text::PathMeshFlatten,
+                            Action::FlattenAlongPath,
+                            cfg!(target_os = "linux")
+                                && has(|part| matches!(part, Component::PathMesh(_))),
                         ),
                     ] {
                         if !offered || !name.plain().to_ascii_lowercase().contains(&search) {
