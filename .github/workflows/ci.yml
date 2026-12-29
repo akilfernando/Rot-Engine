@@ -212,6 +212,9 @@ jobs:
           grep -Fq 'create_terrain_places_a_flat_terrain_with_a_collider_as_one_undo_step ... ok' "$log"
           grep -Fq 'flatten_along_path_levels_the_ground_under_a_road_in_one_undo_step ... ok' "$log"
           grep -Fq 'the_scene_view_shows_the_stroke_until_the_written_mesh_replaces_it ... ok' "$log"
+          cargo test -p rot-assets --locked --lib terrain::shape | tee "$log"
+          grep -Fq 'every_shape_gives_the_pinned_heights_on_every_machine ... ok' "$log"
+          grep -Fq 'erosion_moves_soil_and_keeps_its_total ... ok' "$log"
           cargo test -p rot-editor --locked prefab_attachment
           cargo test -p rot-editor --locked animation_clip_attachment
           cargo test -p rot-support --locked held_file | tee "$log"

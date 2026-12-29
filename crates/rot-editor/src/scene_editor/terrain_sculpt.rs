@@ -82,6 +82,9 @@ fn mode_label(mode: TerrainBrushMode) -> &'static str {
         TerrainBrushMode::Flatten => Text::TerrainSculptFlatten,
         TerrainBrushMode::Paint { .. } => Text::TerrainSculptPaint,
         TerrainBrushMode::Hole { .. } => Text::TerrainSculptHole,
+        TerrainBrushMode::Noise(_) | TerrainBrushMode::Stamp(_) | TerrainBrushMode::Erode(_) => {
+            Text::TerrainSculpt
+        }
     }
     .plain()
 }
@@ -249,7 +252,10 @@ impl Tool {
                 | TerrainBrushMode::Flatten
                 | TerrainBrushMode::Paint { .. } => self.blend,
                 // Whole squares: no strength to choose.
-                TerrainBrushMode::Hole { .. } => 1.0,
+                TerrainBrushMode::Hole { .. }
+                | TerrainBrushMode::Noise(_)
+                | TerrainBrushMode::Stamp(_)
+                | TerrainBrushMode::Erode(_) => 1.0,
             },
             height: self.height,
         }
@@ -348,7 +354,10 @@ impl Tool {
                             TerrainBrushMode::Smooth
                             | TerrainBrushMode::Flatten
                             | TerrainBrushMode::Paint { .. } => Some((&mut self.blend, 0.01, 1.0)),
-                            TerrainBrushMode::Hole { .. } => None,
+                            TerrainBrushMode::Hole { .. }
+                            | TerrainBrushMode::Noise(_)
+                            | TerrainBrushMode::Stamp(_)
+                            | TerrainBrushMode::Erode(_) => None,
                         };
                         if let Some((strength, speed, most)) = strength {
                             ui.add(

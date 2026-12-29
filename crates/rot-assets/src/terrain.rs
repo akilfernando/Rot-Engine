@@ -21,6 +21,13 @@ const VERSION: u32 = 1;
 /// written as version 1, byte for byte as before holes existed.
 const HOLES_VERSION: u32 = 2;
 
+#[path = "terrain_shape.rs"]
+mod shape;
+pub use shape::{
+    ShapedTerrain, TerrainErosion, TerrainJoin, TerrainNoise, TerrainPaintRules, TerrainPicture,
+    TerrainProgress, TerrainShape, TerrainStamp, MAX_TERRAIN_EROSION_PASSES,
+};
+
 #[path = "terrain_holes.rs"]
 mod holes;
 
@@ -373,7 +380,7 @@ impl Terrain {
 }
 
 /// What a brush does to the heights under it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TerrainBrushMode {
     /// Lift the centre by `strength` units.
     Raise,
@@ -388,6 +395,13 @@ pub enum TerrainBrushMode {
     Paint { layer: u8 },
     /// Cut whole grid squares out of the ground, or `fill` them again.
     Hole { fill: bool },
+    /// Raise hills of layered noise, up to `strength` units at the centre.
+    Noise(TerrainNoise),
+    /// Press a grey picture into the ground, `strength` units high. The
+    /// picture itself is given beside the brushes.
+    Stamp(TerrainStamp),
+    /// Wear the ground down by one pass.
+    Erode(TerrainErosion),
 }
 
 impl TerrainBrushMode {
@@ -413,10 +427,13 @@ impl TerrainBrushMode {
             Self::Paint { .. } => "paint",
             Self::Hole { fill: false } => "hole",
             Self::Hole { fill: true } => "fill_hole",
+            Self::Noise(_) => "noise",
+            Self::Stamp(_) => "stamp",
+            Self::Erode(_) => "erode",
         }
     }
 
-    /// The mode a name stands for; Paint starts on the base layer.
+    /// The mode a name stands for, with the settings it starts with.
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
@@ -427,6 +444,11 @@ impl TerrainBrushMode {
     /// Whether the mode paints layers instead of moving heights.
     pub fn paints(self) -> bool {
         matches!(self, Self::Paint { .. })
+    }
+
+    /// Whether the mode is one of the shapes: noise, a stamp or erosion.
+    pub fn shapes(self) -> bool {
+        matches!(self, Self::Noise(_) | Self::Stamp(_) | Self::Erode(_))
     }
 
     /// Whether the mode cuts or fills holes.
@@ -443,8 +465,8 @@ pub struct TerrainBrush {
     /// Where the brush lands, in the terrain's own X and Z.
     pub center: [f32; 2],
     pub radius: f32,
-    /// Units of height for Raise and Lower; 0 to 1 for Smooth, Flatten and
-    /// Paint. Hole takes whole squares and does not use it.
+    /// Units of height for Raise, Lower, Noise and Stamp; 0 to 1 for Smooth,
+    /// Flatten, Paint and Erode. Hole takes whole squares and does not use it.
     pub strength: f32,
     /// The height Flatten moves toward.
     pub height: f32,
@@ -454,7 +476,10 @@ impl TerrainBrush {
     pub fn validate(&self) -> Result<(), AssetError> {
         let blend = matches!(
             self.mode,
-            TerrainBrushMode::Smooth | TerrainBrushMode::Flatten | TerrainBrushMode::Paint { .. }
+            TerrainBrushMode::Smooth
+                | TerrainBrushMode::Flatten
+                | TerrainBrushMode::Paint { .. }
+                | TerrainBrushMode::Erode(_)
         );
         if let TerrainBrushMode::Paint { layer } = self.mode {
             if layer >= TerrainBrushMode::LAYERS {
@@ -469,10 +494,10 @@ impl TerrainBrush {
             || !(0.0..=*TERRAIN_EXTENT.end()).contains(&self.height)
         {
             return Err(error(
-                "a terrain brush needs a finite centre, a radius in 0.01..=10000, a strength above 0 (at most 1 for smooth, flatten and paint) and a height in 0..=10000",
+                "a terrain brush needs a finite centre, a radius in 0.01..=10000, a strength above 0 (at most 1 for smooth, flatten, paint and erode) and a height in 0..=10000",
             ));
         }
-        Ok(())
+        shape::validate_mode(&self.mode)
     }
 }
 
@@ -659,6 +684,15 @@ impl Terrain {
     /// Every stamp is checked before any is applied. Returns whether any
     /// stored height or weight changed.
     pub fn sculpt_stroke(&mut self, brushes: &[TerrainBrush]) -> Result<bool, AssetError> {
+        self.sculpt_stroke_with(brushes, None)
+    }
+
+    /// [`Self::sculpt_stroke`], with the picture its Stamp brushes press.
+    pub fn sculpt_stroke_with(
+        &mut self,
+        brushes: &[TerrainBrush],
+        picture: Option<&TerrainPicture>,
+    ) -> Result<bool, AssetError> {
         if !(1..=MAX_TERRAIN_STROKE).contains(&brushes.len()) {
             return Err(error(format!(
                 "a terrain stroke holds 1 to {MAX_TERRAIN_STROKE} stamps"
@@ -669,15 +703,27 @@ impl Terrain {
         }
         let mut changed = false;
         for brush in brushes {
-            changed |= self.sculpt(brush)?;
+            changed |= self.sculpt_with(brush, picture)?;
         }
         Ok(changed)
     }
 
     /// Apply one stamp. Returns whether any stored height or weight changed.
     pub fn sculpt(&mut self, brush: &TerrainBrush) -> Result<bool, AssetError> {
+        self.sculpt_with(brush, None)
+    }
+
+    /// [`Self::sculpt`], with the picture a Stamp brush presses.
+    pub fn sculpt_with(
+        &mut self,
+        brush: &TerrainBrush,
+        picture: Option<&TerrainPicture>,
+    ) -> Result<bool, AssetError> {
         self.validate()?;
         brush.validate()?;
+        if brush.mode.shapes() {
+            return self.shape_stamp(brush, picture);
+        }
         if let TerrainBrushMode::Hole { fill } = brush.mode {
             return self.cut(brush, fill);
         }
@@ -742,7 +788,10 @@ impl Terrain {
                         *share = painted;
                         continue;
                     }
-                    TerrainBrushMode::Hole { .. } => unreachable!("cut above"),
+                    TerrainBrushMode::Hole { .. }
+                    | TerrainBrushMode::Noise(_)
+                    | TerrainBrushMode::Stamp(_)
+                    | TerrainBrushMode::Erode(_) => unreachable!("done above"),
                 };
                 let stored = (next.clamp(0.0, self.height) / unit).round() as u16;
                 changed |= stored != self.heights[index];
