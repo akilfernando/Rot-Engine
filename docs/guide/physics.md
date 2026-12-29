@@ -83,14 +83,11 @@ also when its object is switched off and on.
 A **Breakable** swaps its object for a prefab of pieces when something hits
 it hard enough: a crate, a pot, a window.
 
-1. Make the pieces: an empty object with a child for each piece, laid out as
-   the whole object is and centred on the empty object. Give each child a
-   **Rigid Body** with its share of the mass and a **Collider**. Drag the
-   empty object into **Assets** to make a prefab, then delete it from the
-   scene.
-2. Select the whole object, which needs a **Collider**, and choose
-   **Add Component → Breakable**.
-3. Set **Strength** and pick the prefab as **Pieces**.
+1. Select the object, which needs a **Mesh Renderer** and a **Collider**, and
+   choose **Component → Create Pieces**.
+2. Choose how many **Pieces**, 4 to 32, and a **Seed**: the same seed cuts the
+   same pieces. Select **Create**.
+3. Set **Strength** on the **Breakable** the object now has.
 
 **Strength** is the hardest push one contact may give it in one tick: a mass
 times the speed it loses. A 2 kg ball that stops from 10 units a second
@@ -117,6 +114,27 @@ but not one that leads back to the same prefab.
 
 Scripts on the object hear `on_break` first and can break it themselves with
 `break_now`; see [Breakable](../LUA-API.md#breakable).
+
+### What Create Pieces makes
+
+**Create Pieces** cuts the mesh of the object's first Mesh Renderer at the
+size it has in the scene and saves two files in Assets: the pieces' meshes,
+such as `Crate Pieces.glb`, and `Crate Pieces.prefab`. Each piece has a
+Rigid Body with its share of the object's mass (1 kg a piece without one),
+a convex Collider and two Mesh Renderers: the first keeps the object's
+material, and the second, for the cut faces, has a **Material** of its own
+to set. A third Mesh Renderer, switched off, holds the Collider's shape.
+Undo takes back the prefab and the Breakable; the mesh file stays in Assets.
+
+The mesh must be closed and convex, as a box, cylinder or sphere is, with up
+to 5,000 triangles; otherwise the window says what is wrong. Vertex colours
+are not kept.
+
+You can also make the pieces by hand: an empty object with a child for each
+piece, laid out as the whole object is and centred on the empty object. Give
+each child a **Rigid Body** and a **Collider**, drag the empty object into
+**Assets** to make a prefab, delete it from the scene, and pick the prefab as
+**Pieces** on a **Breakable**.
 
 ## Freeze axes
 

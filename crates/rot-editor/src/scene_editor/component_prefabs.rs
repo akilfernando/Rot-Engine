@@ -6,7 +6,9 @@ use rot_assets::PrefabFile;
 #[cfg(any(target_os = "linux", windows))]
 use rot_assets::{AssetStatus, ProjectFileIssue};
 use rot_scene::{
-    component_scene::{PrefabFields, PrefabFileEdit, PrefabLibrary, PrefabProperty, PrefabSource},
+    component_scene::{
+        ObjectNode, PrefabFields, PrefabFileEdit, PrefabLibrary, PrefabProperty, PrefabSource,
+    },
     SceneError,
 };
 use std::collections::BTreeMap;
@@ -682,6 +684,32 @@ impl ComponentWorkspace {
         }
         self.refresh();
         Ok(id)
+    }
+
+    /// Save a new prefab file and change `object` in the same Undo step.
+    pub(super) fn publish_prefab_with(
+        &mut self,
+        object: ObjectNode,
+        asset: String,
+        path: String,
+        source: &PrefabSource,
+    ) -> Result<(), SceneError> {
+        let root = project_directory(&self.path);
+        let files = &self.prefab_files;
+        let mut published = None;
+        let revision = self.session.revision();
+        self.session
+            .put_object_with_prefab(revision, object, asset, path, source, |edit| {
+                published = Some(publish(root, files, edit)?);
+                Ok(())
+            })?;
+        self.session
+            .label_edit(revision, Text::LabelCreatePieces.plain());
+        if let Some(edit) = published {
+            self.accept_prefab_edit(edit);
+        }
+        self.refresh();
+        Ok(())
     }
 
     pub(super) fn place_prefab(

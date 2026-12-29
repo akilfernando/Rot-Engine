@@ -23,6 +23,7 @@ use rot_scene::{
     SceneError, Transform,
 };
 use std::collections::HashMap;
+use std::sync::{Arc, Weak};
 
 #[derive(Default)]
 pub(super) struct CameraPreview {
@@ -39,6 +40,9 @@ struct PreviewSource {
 
 struct PreviewPlan {
     source: PreviewSource,
+    /// The scene of Play the plan was made from. Play makes a new one when
+    /// objects come or go; the weak reference keeps its address its own.
+    live: Option<Weak<ComponentScene>>,
     hierarchy: ObjectHierarchy,
     plan: ComponentDrawPlan,
     authored: Option<AuthoredPreview>,
@@ -95,6 +99,7 @@ impl PreviewPlan {
         };
         Ok(Self {
             source,
+            live: None,
             hierarchy,
             plan,
             authored,
@@ -202,12 +207,14 @@ impl ComponentWorkspace {
                 plan.sample = None;
             }
         }
-        if preview
-            .plan
-            .as_ref()
-            .is_none_or(|plan| plan.source != source)
-        {
+        let live = frame.and_then(|frame| frame.component_scene.as_ref());
+        if preview.plan.as_ref().is_none_or(|plan| {
+            plan.source != source || plan.live.as_ref().map(Weak::as_ptr) != live.map(Arc::as_ptr)
+        }) {
             preview.plan = PreviewPlan::build(source, scene, &self.physics_settings).ok();
+            if let Some(plan) = &mut preview.plan {
+                plan.live = live.map(Arc::downgrade);
+            }
         }
         let Some((pose, draw)) = preview
             .plan

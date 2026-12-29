@@ -647,6 +647,12 @@ Undo step. The result names the texture and counts the renderers and
 vertices. It fails as stale if the scene or project assets change during
 the bake. Bake Light Probes afterwards so they capture the baked room.
 
+## Make an object break
+
+There is no MCP command for **Component → Create Pieces**; ask the creator
+to choose it on the object, or build a prefab with a `rigid_body` and a
+`collider` on each piece and name it as `pieces` on a `breakable`.
+
 ## Make a ragdoll
 
 There is no MCP command for **Component → Create Ragdoll**; ask the

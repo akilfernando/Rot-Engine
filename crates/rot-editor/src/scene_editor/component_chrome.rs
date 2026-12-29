@@ -320,8 +320,8 @@ impl ComponentWorkspace {
                         )
                     }) {
                         self.add_component(kind);
-                    } else if self.component_menu_picker.take_ragdoll() {
-                        self.command_from_ui(ui.ctx(), Action::CreateRagdoll);
+                    } else if let Some(action) = self.component_menu_picker.take_tool() {
+                        self.command_from_ui(ui.ctx(), action);
                     } else if self.draft.is_none() {
                         ui.add_enabled(
                             false,

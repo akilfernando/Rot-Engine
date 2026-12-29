@@ -954,6 +954,37 @@ impl ComponentSession {
         self.put_objects_with_materials(expected, objects, BTreeMap::new())
     }
 
+    /// Save a new prefab file and change an object, which may refer to it,
+    /// in one step. The publisher runs after scene validation.
+    pub fn put_object_with_prefab(
+        &mut self,
+        expected: u64,
+        object: ObjectNode,
+        asset: String,
+        path_hint: String,
+        source: &PrefabSource,
+        publish: impl FnOnce(&PrefabFileEdit) -> Result<(), SceneError>,
+    ) -> Result<u64, SceneError> {
+        self.check_revision(expected)?;
+        let index = self
+            .scene
+            .objects
+            .iter()
+            .position(|existing| existing.id == object.id)
+            .ok_or(SceneError::Conflict)?;
+        let file = PrefabFileEdit {
+            asset,
+            path_hint,
+            before: None,
+            after: Some(source.bytes()?.into()),
+        };
+        self.commit_edit(
+            [SceneChange::Replace { index, object }],
+            Some(file),
+            publish,
+        )
+    }
+
     /// Commit a hierarchy and its new material copies together.
     pub fn put_objects_with_materials(
         &mut self,
@@ -2640,6 +2671,16 @@ impl ComponentSession {
         &mut self,
         changes: impl IntoIterator<Item = SceneChange>,
     ) -> Result<u64, SceneError> {
+        self.commit_edit(changes, None, no_prefab_publisher)
+    }
+
+    /// An authored edit, with a prefab file written in the same step.
+    fn commit_edit(
+        &mut self,
+        changes: impl IntoIterator<Item = SceneChange>,
+        file: Option<PrefabFileEdit>,
+        publish: impl FnOnce(&PrefabFileEdit) -> Result<(), SceneError>,
+    ) -> Result<u64, SceneError> {
         let mut changes: Vec<_> = changes.into_iter().collect();
         // Removing a component drops the Timeline entries that name it.
         if !changes.iter().any(|change| {
@@ -2674,7 +2715,7 @@ impl ComponentSession {
         } else if !self.scene.prefabs.is_empty() {
             changes.extend(self.prefab_object_edits(&changes)?);
         }
-        self.commit_with_file(changes, None, no_prefab_publisher)
+        self.commit_with_file(changes, file, publish)
     }
 
     /// Whether `changes` add or remove objects: what a Prefab Variant draft

@@ -28,6 +28,7 @@ pub mod cook_cache;
 pub mod music;
 use audio::SOUND_CACHE_VERSION;
 mod fbx;
+pub mod fracture;
 mod glb;
 mod glb_catalog;
 mod glb_lod;
