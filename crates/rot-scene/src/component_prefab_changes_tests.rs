@@ -639,18 +639,14 @@ fn a_placed_prefab_records_the_same_three_kinds_and_reverts_and_applies_them() {
 }
 
 #[test]
-fn a_variant_still_refuses_a_child_object_and_says_only_that() {
+fn a_variant_still_refuses_to_move_its_bases_part_and_names_the_base() {
     let library = project();
     let mut draft = ComponentSession::prefab_draft(file(&library, "fire"));
     draft.set_variant_base_name("Stall");
-    let expected = "A Prefab Variant cannot add or remove child objects. Open Stall for that.";
-    let mut child = named(draft.scene(), "Sign").clone();
-    child.id = "added".into();
-    child.components.clear();
-    let error = draft.put_object(0, child).unwrap_err().to_string();
-    assert!(error.ends_with(expected), "{error}");
     let sign = named(draft.scene(), "Sign").id.clone();
-    let error = draft.remove_object(0, &sign).unwrap_err().to_string();
-    assert!(error.ends_with(expected), "{error}");
+    let lamp = named(draft.scene(), "Lamp").id.clone();
+    let error = draft.reparent(0, &sign, Some(&lamp)).unwrap_err();
+    let error = error.to_string();
+    assert!(error.contains("Stall"), "{error}");
     assert_eq!(draft.revision(), 0);
 }

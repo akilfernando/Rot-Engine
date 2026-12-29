@@ -117,8 +117,8 @@ fn the_sample_variant_lists_a_changed_range_an_added_and_a_removed_component() {
         editor.command(Action::Undo);
         assert_eq!(editor.session.scene(), &changed, "{}", row.label);
     }
-    // In the variant the Inspector adds a component; a child object is
-    // still refused, and the message says only that.
+    // In the variant the Inspector adds a component, and the Hierarchy a
+    // child object.
     let bowl = child_named(&editor, &root, "Bowl");
     let bowl = editor.session.scene().objects[bowl].id.clone();
     editor.select(Some(bowl));
@@ -127,13 +127,9 @@ fn the_sample_variant_lists_a_changed_range_an_added_and_a_removed_component() {
     assert!(labels(&editor, &root).contains(&"Bowl · Audio Source · Added".to_owned()));
     let before = editor.session.scene().clone();
     editor.create(Action::CreateCube, Some(root.clone()));
-    let error = editor.error.clone().unwrap_or_default();
-    assert!(
-        error.ends_with(
-            ": A Prefab Variant cannot add or remove child objects. Open Brazier for that."
-        ),
-        "{error}"
-    );
+    assert!(editor.error.is_none(), "{:?}", editor.error);
+    assert!(labels(&editor, &root).contains(&"Cube · Added".to_owned()));
+    editor.command(Action::Undo);
     assert_eq!(editor.session.scene(), &before);
 }
 
@@ -301,13 +297,14 @@ fn mcp_component_edits_make_each_kind_on_a_placed_prefab_and_in_a_variant() {
         for property in ["\"field\"", "\"added\"", "\"removed\""] {
             assert!(overrides.contains(property), "{inspected}");
         }
-        // A child object is still refused through MCP, with only that said.
+        // A child object goes on it the same way.
         let child = serde_json::json!({
             "expected_session_token": "session",
             "expected_revision": editor.session.revision().to_string(),
             "object_id": "extra", "parent_id": root, "name": "Extra",
         });
-        let refused = editor.ai_command("session", "scene_create", &child);
-        assert_eq!(refused["ok"], false, "{refused}");
+        let made = editor.ai_command("session", "scene_create", &child);
+        assert_eq!(made["ok"], true, "{made}");
+        assert!(labels(&editor, &root).contains(&"Extra · Added".to_owned()));
     }
 }

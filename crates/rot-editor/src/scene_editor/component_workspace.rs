@@ -2819,7 +2819,10 @@ impl ComponentWorkspace {
         revision: u64,
         ids: &[&str],
     ) -> Result<u64, SceneError> {
-        self.session.remove_subtrees(revision, ids)
+        let along = self.session.added_children_deleted_with(ids);
+        let next = self.session.remove_subtrees(revision, ids)?;
+        self.warn_deleted_children(&along);
+        Ok(next)
     }
 
     pub(super) fn history_step(

@@ -657,6 +657,9 @@ impl TopologyEdits {
         if removed_count > 0 {
             sever_destroyed_references(&mut scene);
         }
+        // Prefab links are editing metadata, unpacked when their objects
+        // change.
+        scene.unpack_changed_prefabs();
         let changed_by = changes.binding.clone();
         changes.apply(&mut scene);
         Ok(Some(Population {
@@ -674,13 +677,6 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
         .iter()
         .map(|object| object.id.clone())
         .collect();
-    // Prefab links are editing metadata. Unpack a link when any of its parts is removed.
-    scene.prefabs.retain(|_, instance| {
-        instance
-            .parts
-            .values()
-            .all(|part| live.contains(&part.object))
-    });
     let components = || scene.objects.iter().flat_map(|object| &object.components);
     let live_components: HashSet<_> =
         if components().any(|component| matches!(component.kind, Component::Timeline(_))) {
