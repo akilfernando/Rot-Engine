@@ -3016,14 +3016,7 @@ impl ComponentWorkspace {
                 }
             }
             for component in &object.components {
-                if let Component::Foliage(foliage) = &component.kind {
-                    self.validate_foliage_mesh_assignment(
-                        before,
-                        component,
-                        foliage,
-                        asset_revision,
-                    )?;
-                }
+                self.validate_drawn_mesh(before, component, asset_revision)?;
                 // Play refuses a follow camera whose look action is missing
                 // or a Button; refuse the edit that would cause it.
                 if let Component::Camera {

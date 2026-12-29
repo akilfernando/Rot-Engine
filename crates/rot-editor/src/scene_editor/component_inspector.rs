@@ -1672,6 +1672,20 @@ pub(super) fn components(
                     component: &component.id,
                     objects: scene_objects,
                 },
+                Some(&mut |ui, geometry, material| {
+                    mesh_reveal = mesh_fields(
+                        ui,
+                        geometry,
+                        material,
+                        meshes,
+                        assets,
+                        asset_browser,
+                        materials,
+                        material_files,
+                        allow_mesh_reveal,
+                    )
+                    .or(mesh_reveal.take());
+                }),
             ),
             Component::Tilemap(value) => super::component_workspace::component_tilemap::fields(
                 ui,

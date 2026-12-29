@@ -632,24 +632,18 @@ fn check_assets(snapshot: &CallbackSnapshot, component: &Component) -> Result<()
     if let Some(message) = session.carried_assets().missing(component) {
         return Err(message);
     }
-    match component {
-        Component::MeshRenderer {
-            geometry,
-            material: Some(id),
-            ..
-        } => {
-            let loaded = |material: &&rot_scene::OpaqueMaterial| {
-                !material.has_any_texture() || session.carried_assets().materials.contains(id)
-            };
-            let material = scene.materials.get(id).filter(loaded).ok_or_else(|| {
-                format!(
-                    "\"{id}\" is not a material in this game; assign it to an \"asset\" script \
-                     property so Play and the build include it"
-                )
-            })?;
-            let Geometry::Imported { asset } = geometry else {
-                return Ok(());
-            };
+    // A Mesh Renderer, or a Particle System that Renders As Mesh.
+    if let Some((geometry, Some(id), _)) = component.render_geometry() {
+        let loaded = |material: &&rot_scene::OpaqueMaterial| {
+            !material.has_any_texture() || session.carried_assets().materials.contains(id)
+        };
+        let material = scene.materials.get(id).filter(loaded).ok_or_else(|| {
+            format!(
+                "\"{id}\" is not a material in this game; assign it to an \"asset\" script \
+                 property so Play and the build include it"
+            )
+        })?;
+        if let Geometry::Imported { asset } = geometry {
             let has_uvs = session
                 .meshes
                 .get(asset)
@@ -660,6 +654,8 @@ fn check_assets(snapshot: &CallbackSnapshot, component: &Component) -> Result<()
                 ));
             }
         }
+    }
+    match component {
         Component::Collider {
             material: Some(id), ..
         } if !scene.physics_materials.contains_key(id) => {

@@ -211,7 +211,7 @@ pub fn validate_edited_object<'a>(
 
 fn without_material(component: &ComponentInstance) -> ComponentInstance {
     let mut component = component.clone();
-    if let Component::MeshRenderer { material, .. } = &mut component.kind {
+    if let Some(material) = component.kind.render_material_mut() {
         *material = None;
     }
     component
@@ -322,19 +322,25 @@ impl CarriedAssets {
                     )
                 })
         };
+        let mesh = component
+            .render_geometry()
+            .and_then(|(geometry, _, lod_levels)| {
+                std::iter::once(geometry)
+                    .chain(lod_levels.iter().map(|level| &level.geometry))
+                    .find_map(|geometry| match geometry {
+                        Geometry::Imported { asset } if !self.meshes.contains(asset) => {
+                            Some(format!(
+                                "mesh \"{asset}\" is not loaded: nothing in this scene or its \
+                                 prefabs draws it"
+                            ))
+                        }
+                        _ => None,
+                    })
+            });
+        if mesh.is_some() {
+            return mesh;
+        }
         match component {
-            Component::MeshRenderer {
-                geometry,
-                lod_levels,
-                ..
-            } => std::iter::once(geometry)
-                .chain(lod_levels.iter().map(|level| &level.geometry))
-                .find_map(|geometry| match geometry {
-                    Geometry::Imported { asset } if !self.meshes.contains(asset) => Some(format!(
-                        "mesh \"{asset}\" is not loaded: nothing in this scene or its prefabs draws it"
-                    )),
-                    _ => None,
-                }),
             Component::SpriteRenderer(sprite) => picture(&sprite.texture),
             Component::ParticleSystem(system) => picture(&system.texture),
             Component::Light {

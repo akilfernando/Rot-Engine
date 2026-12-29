@@ -31,6 +31,27 @@ pub(super) fn validate(clip: &ObjectClip) -> Result<(), String> {
     Ok(())
 }
 
+/// A material or imported mesh a component draws, from this project.
+fn drawn(component: &Component) -> Option<String> {
+    let (geometry, material, lod_levels) = component.render_geometry()?;
+    if let Some(id) = material {
+        return Some(
+            Text::ObjectPasteClearDependency
+                .plain()
+                .replace("{field}", Text::ObjectPasteMaterial.plain())
+                .replace("{id}", id),
+        );
+    }
+    std::iter::once(geometry)
+        .chain(lod_levels.iter().map(|level| &level.geometry))
+        .find_map(|geometry| match geometry {
+            Geometry::Imported { asset } => {
+                Some(Text::ObjectPasteImportedMesh.plain().replace("{id}", asset))
+            }
+            Geometry::Cube | Geometry::Primitive { .. } => None,
+        })
+}
+
 fn unsupported(
     component: &Component,
     ids: &HashSet<&str>,
@@ -72,7 +93,8 @@ fn unsupported(
         Component::ParticleSystem(particles) => particles
             .texture
             .as_ref()
-            .map(|id| clear(id, Text::ObjectPasteParticleTexture)),
+            .map(|id| clear(id, Text::ObjectPasteParticleTexture))
+            .or_else(|| drawn(component)),
         Component::UiImage(image) => image
             .texture
             .as_ref()
@@ -128,20 +150,7 @@ fn unsupported(
         }
         Component::Animator { .. } => Some(remove(Text::ComponentAnimator)),
         Component::Script { .. } => Some(remove(Text::ComponentScript)),
-        Component::MeshRenderer { .. } | Component::Foliage(_) => {
-            let (geometry, material, lod_levels) = component.render_geometry().expect("renderer");
-            if let Some(id) = material {
-                return Some(clear(id, Text::ObjectPasteMaterial));
-            }
-            std::iter::once(geometry)
-                .chain(lod_levels.iter().map(|level| &level.geometry))
-                .find_map(|geometry| match geometry {
-                    Geometry::Imported { asset } => {
-                        Some(Text::ObjectPasteImportedMesh.plain().replace("{id}", asset))
-                    }
-                    Geometry::Cube | Geometry::Primitive { .. } => None,
-                })
-        }
+        Component::MeshRenderer { .. } | Component::Foliage(_) => drawn(component),
         Component::Joint { connected_body, .. } => connected_body
             .as_deref()
             .and_then(|id| outside(id, Text::ObjectPasteJointTarget)),

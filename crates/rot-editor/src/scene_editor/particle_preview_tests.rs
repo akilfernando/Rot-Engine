@@ -329,3 +329,84 @@ fn the_size_curve_toggle_is_one_undo_step_and_disables_start_and_end() {
     rig.editor.command(Action::Redo);
     assert!(rig.system().size_curve.is_some());
 }
+
+/// The middle of the drawn text `label`, the last one drawn when several are.
+fn drawn_at(rig: &mut Rig, label: &str) -> Option<egui::Pos2> {
+    rig.frame(vec![])
+        .iter()
+        .rev()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == label => {
+                Some(text.galley.rect.translate(text.pos.to_vec2()).center())
+            }
+            _ => None,
+        })
+}
+
+#[test]
+fn render_as_mesh_is_one_undo_step_and_the_preview_throws_meshes() {
+    let mut rig = Rig::new(drops());
+    let revision = rig.editor.session.revision();
+    let renderer = drawn_at(&mut rig, Text::ParticleRenderer.plain()).expect("Renderer section");
+    rig.click(renderer);
+    assert!(drawn_at(&mut rig, Text::UiTexture.plain()).is_some());
+    let billboard = drawn_at(&mut rig, Text::ParticleBillboard.plain()).expect("Render As");
+    rig.click(billboard);
+    let mesh = drawn_at(&mut rig, Text::ParticleMesh.plain()).expect("the Mesh choice");
+    rig.click(mesh);
+    assert_eq!(rig.editor.session.revision(), revision + 1, "one step");
+    assert_eq!(rig.system().mesh, Some(Default::default()));
+    // The mesh's own rows take the place of the picture's.
+    assert!(drawn_at(&mut rig, Text::UiTexture.plain()).is_none());
+    for row in [
+        Text::ComponentGeometry,
+        Text::CastShadows,
+        Text::ParticleTumble,
+    ] {
+        assert!(drawn_at(&mut rig, row.plain()).is_some(), "{}", row.plain());
+    }
+    let tumble = rig.rect(Text::ParticleTumble).expect("Tumble");
+    rig.click(tumble.center());
+    assert!(!rig.system().mesh.unwrap().tumble);
+    rig.editor.command(Action::Undo);
+    let started = std::time::Instant::now();
+    while rig.editor.particle_preview.meshes().is_empty() {
+        assert!(started.elapsed().as_secs() < 60, "no mesh was previewed");
+        rig.run_for(0.05);
+    }
+    assert_eq!(rig.editor.particle_preview.meshes().len(), 50);
+    assert!(rig.editor.particle_preview.positions().is_empty());
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.system().mesh, None);
+}
+
+#[test]
+fn mcp_refuses_a_particle_mesh_the_project_does_not_have() {
+    let mut rig = Rig::new(drops());
+    rig.editor.assets = Some(rot_assets::AssetStore::open(rig._dir.path()).unwrap());
+    let mut put = |mesh: serde_json::Value| {
+        let revision = rig.editor.session.revision().to_string();
+        let assets = rig.editor.assets.as_ref().unwrap().revision().to_string();
+        rig.editor.ai_command(
+            "session",
+            "scene_components_edit",
+            &serde_json::json!({
+                "expected_session_token": "session",
+                "expected_revision": revision,
+                "expected_asset_revision": assets,
+                "edits": [{"operation": "replace", "object_id": "emitter", "component": {
+                    "id": "drops", "enabled": true, "type": "particle_system", "mesh": mesh,
+                }}],
+            }),
+        )
+    };
+    let refused = put(serde_json::json!({"geometry": {"type": "imported", "asset": "rock"}}));
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert_eq!(refused["error"]["code"], "mesh_unavailable", "{refused}");
+    let refused = put(serde_json::json!({"material": "stone"}));
+    assert_eq!(refused["ok"], false, "{refused}");
+    let sphere = serde_json::json!({"geometry": {"type": "primitive", "shape": "sphere"}});
+    let changed = put(sphere);
+    assert_eq!(changed["ok"], true, "{changed}");
+    assert!(rig.system().mesh.is_some());
+}

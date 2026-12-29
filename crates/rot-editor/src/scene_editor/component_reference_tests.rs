@@ -481,6 +481,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             w("spin", &[T::ParticleSpin, T::ParticleMin, T::ParticleMax], MAIN),
             w("random_spin_direction", &[T::ParticleSpinDirection], MAIN),
             w("trail", &[T::ParticleTrails, T::ParticleTrailTime, T::ParticleTrailWidth, T::ParticleTrailFade], RENDERER),
+            w("mesh", &[T::ParticleRenderAs, T::ParticleBillboard, T::ParticleMesh, T::ComponentGeometry, T::ComponentMaterial, T::CastShadows, T::ParticleTumble], RENDERER),
             w("noise", &[T::ParticleNoiseEnabled, T::ParticleNoiseStrength, T::ParticleNoiseFrequency, T::ParticleNoiseScroll], "the Noise section is open"),
             w("sub_emitters", &[T::ParticleAddSubEmitter, T::ParticleSubTrigger, T::ParticleSubDeath, T::ParticleCollision, T::ParticleSubTarget, T::ParticleCount], "the Sub Emitters section is open"),
         ],

@@ -2027,7 +2027,8 @@ callback commits, and the getter reads the state at callback start.
 | `ParticleSystem:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 The system's Max Particles and the scene-wide safety ceiling of 1,000,000
-live particles apply to both scripted and automatic emission. Emission
+live particles apply to both scripted and automatic emission. Systems that
+draw meshes also share a limit of 20,000 live particles a scene. Emission
 time and particle ages use scaled simulation time. Explicit calls can
 emit during a paused UI callback. Particles a script emits fire the
 system's sub emitters like any others. Scripts get no callback when a

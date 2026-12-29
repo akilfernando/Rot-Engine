@@ -1,7 +1,8 @@
 # Add particle effects
 
 A **Particle System** emits many small billboards for smoke, sparks, dust,
-rain and similar effects.
+rain and similar effects, or many small lit meshes for rubble, shells and
+leaves.
 
 ## Look at the fountain
 
@@ -124,6 +125,46 @@ Python standard library.
    from time zero. Use **Play** to see the effect with the rest of the
    game. Temporary changes made in **Play Values** can be applied to the
    scene from the Inspector.
+
+## Throw meshes
+
+Under **Renderer**, set **Render As** to **Mesh** to draw each particle as
+a mesh in place of a billboard. The particles are lit and take material
+shaders as any object does. AI apps set the system's `mesh` field.
+
+1. Choose the mesh and the material as on a **Mesh Renderer**. One material
+   draws the whole mesh, and a mesh with several materials uses it for each
+   of its parts. A mesh the project no longer has draws as a cube.
+2. Turn off **Cast Shadows** for small or far pieces to save time.
+3. With **Tumble** on, each piece starts turned at random and **Start
+   Rotation** and **Spin** turn it about an axis of its own. Off, every
+   piece starts as it was modelled and turns about its up axis. The turns
+   are the same on every run, in Play, the preview and a built game.
+
+**Start Size**, **Size over Lifetime** and **Size Curve** multiply the
+mesh's own size, and **Color over Lifetime** multiplies the material's
+colour. Colour fades with transparency only when the material's surface
+type is Blend; with another material, shrink the pieces to end them.
+**Collide With World** treats a piece as a ball half its size across, so
+model the mesh about 1 unit wide.
+
+- **Texture**, the sheet fields and **Blend** belong to billboards and are
+  hidden or have no effect on meshes. **Trails** still draw behind each
+  piece, in **Blend**.
+- A Blend material sorts each piece from far to near with glass and other
+  blended objects, and casts no shadow.
+- A scene draws at most 20,000 mesh particles at once. While that many are
+  alive, systems that draw meshes emit no more, and the Console says so
+  once. Billboards are not counted.
+- Pieces are not objects: they cannot be clicked in the Scene view, and
+  baked light, baked reflections and light probes leave them out. They have
+  no LODs, skins or blend shapes.
+- Under **Motion Blur** and **TAA** each piece moves by its own path. A
+  material that moves vertices, or a Blend one, gives no motion of its own.
+- A saved game does not hold particles, meshes or billboards.
+
+A scene with a system set to Mesh needs this version of the editor: an
+older one refuses to open it and names the field.
 
 ## Draw lines and trails
 

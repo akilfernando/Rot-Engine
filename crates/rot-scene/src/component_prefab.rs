@@ -1172,6 +1172,11 @@ impl PrefabSource {
                         for sub in &mut system.sub_emitters {
                             sub.target = scene_id(&sub.target)?;
                         }
+                        if let Some(id) =
+                            system.mesh.as_mut().and_then(|mesh| mesh.material.as_mut())
+                        {
+                            *id = instance.materials[id].clone();
+                        }
                     }
                     Component::Timeline(timeline) => {
                         for id in timeline.object_ids_mut() {
@@ -1520,32 +1525,26 @@ impl PrefabSource {
             }
         }
         for component in objects.iter().flat_map(|object| &object.components) {
-            match &component.kind {
-                Component::MeshRenderer {
-                    material: Some(id), ..
-                }
-                | Component::Foliage(crate::foliage::Foliage {
-                    material: Some(id), ..
-                }) => {
-                    let material = scene.materials.get(id).ok_or_else(|| {
-                        SceneError::Invalid(format!("Missing prefab material {id}."))
-                    })?;
-                    materials
-                        .entry(id.clone())
-                        .or_insert_with(|| material.clone());
-                }
-                Component::Script {
-                    binding,
-                    source_kind: None,
-                    ..
-                } => {
-                    let id = &binding.source_id;
-                    let source = scene.sources.get(id).ok_or_else(|| {
-                        SceneError::Invalid(format!("Missing prefab script source {id}."))
-                    })?;
-                    sources.entry(id.clone()).or_insert_with(|| source.clone());
-                }
-                _ => {}
+            if let Some((_, Some(id), _)) = component.kind.render_geometry() {
+                let material = scene
+                    .materials
+                    .get(id)
+                    .ok_or_else(|| SceneError::Invalid(format!("Missing prefab material {id}.")))?;
+                materials
+                    .entry(id.clone())
+                    .or_insert_with(|| material.clone());
+            }
+            if let Component::Script {
+                binding,
+                source_kind: None,
+                ..
+            } = &component.kind
+            {
+                let id = &binding.source_id;
+                let source = scene.sources.get(id).ok_or_else(|| {
+                    SceneError::Invalid(format!("Missing prefab script source {id}."))
+                })?;
+                sources.entry(id.clone()).or_insert_with(|| source.clone());
             }
         }
         Self::from_document(ComponentScene {

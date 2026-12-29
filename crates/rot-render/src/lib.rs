@@ -75,6 +75,7 @@ mod object_motion_probe;
 mod occlusion;
 #[cfg(test)]
 mod occlusion_probe;
+mod particle_meshes;
 #[cfg(test)]
 mod particle_probe;
 mod particles;
@@ -3982,6 +3983,7 @@ fn render_draw_scene_to(
         && output.is_window()
         && scene.objects.is_empty()
         && particles.is_none()
+        && groups.is_empty()
         && draw.ui_world.is_none()
         && draw.debug_shapes.is_none()
         && scene.display.is_legacy()
@@ -4411,11 +4413,14 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     let resolved_materials =
         shader_variant::resolved_materials(&scene.materials, draw.shader_values);
     let mut grouped = BTreeMap::new();
+    // Particles drawn as meshes have rows after the plan's.
+    let plan_rows = draw.scene.objects.len();
+    let particle_frame = draw.particles.map(Arc::as_ref);
     // Motion vectors key each row and, like capture, need the row each
     // instance came from.
-    let mut velocity = draw
-        .motion_vectors
-        .then(|| post_velocity::RowsBuilder::new(draw.scene.objects.len()));
+    let mut velocity = draw.motion_vectors.then(|| {
+        post_velocity::RowsBuilder::new(plan_rows + particle_meshes::rows(particle_frame))
+    });
     let track = CAPTURE || velocity.is_some();
     // With no materials every binding is the same, single-sided and opaque.
     // Dropping those constant fields preserves the full key's sort order.
@@ -4438,7 +4443,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             -world_pos.dot(eye_vec)
         }
     };
-    let make_instance = |object: &Object,
+    let make_instance = |mut color: [f32; 4],
                          matrix: Mat4,
                          skin_range: (u32, u32),
                          material: Option<&rot_scene::OpaqueMaterial>,
@@ -4446,7 +4451,6 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                          base_color: [f32; 4],
                          is_selected: bool| {
         let (matrix, normal) = instance_matrices(matrix);
-        let mut color = object.color;
         if is_selected {
             for channel in &mut color[..3] {
                 *channel = (*channel * 0.65 + 0.35).min(1.0);
@@ -4848,7 +4852,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 visible && !selected.is_empty() && selected.contains(&object.id.as_str());
             base_color[3] = if is_selected { 0.35 } else { 0.0 };
             let mut instance = make_instance(
-                object,
+                object.color,
                 matrix,
                 skin_range,
                 material,
@@ -4971,6 +4975,140 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 }
             }
         }
+    }
+    // Particles drawn as meshes: the same groups, batched by system.
+    let skips = |owner: &str| draw.skips(owner);
+    for (system, particles, first_row) in particle_meshes::systems(particle_frame, plan_rows, skips)
+    {
+        let look = &*system.draw;
+        let mesh = look.mesh.as_deref().and_then(|id| meshes.get(id));
+        let key = mesh.and(look.mesh.as_deref());
+        let imported = look.mesh.is_some();
+        let material = look.material.as_ref().and_then(|id| {
+            resolved_materials
+                .get(id.as_str())
+                .or_else(|| scene.materials.get(id))
+        });
+        let alpha_mode = material.map_or(rot_scene::AlphaMode::Opaque, |m| m.alpha_mode);
+        let blend = alpha_mode == rot_scene::AlphaMode::Blend;
+        let casts = look.cast_shadows && !blend;
+        let double_sided = material.is_some_and(|material| material.double_sided);
+        let binding = draw_material_binding(imported, mesh, material);
+        let [r, g, b] = material.map_or([1.0; 3], |material| material.tint);
+        let mut like = make_instance(
+            [1.0; 4],
+            Mat4::IDENTITY,
+            (0, 0),
+            material,
+            &binding,
+            [r, g, b, 0.0],
+            false,
+        );
+        if let (Some(layers), Some(owner)) = (draw.object_layers, system.owner_id.as_deref()) {
+            let flag = &mut like.normal[2][3];
+            *flag = light_layers::tag(*flag, layers.layer_of(owner));
+        }
+        let bounds = match (key, mesh, look.primitive) {
+            (Some(id), Some(mesh), _) => mesh_bounds
+                .entry(id)
+                .or_insert_with(|| frustum::mesh_local_bounds(mesh))
+                .unwrap_or(primitives::CUBE_BOUNDS),
+            (_, _, Some(primitive)) => primitives::builtin_bounds(primitive),
+            _ => primitives::CUBE_BOUNDS,
+        };
+        let vertex_pad = material.map_or(0.0, material_shader::vertex_reach);
+        let velocity_key = particle_meshes::key(system);
+        let mut batch = particle_meshes::Batch::default();
+        for (index, particle) in particles.iter().enumerate() {
+            let row = first_row + index;
+            let model = particle_meshes::matrix(particle);
+            if let Some(velocity) = velocity.as_mut().filter(|_| !blend && vertex_pad == 0.0) {
+                velocity.record_hashed(row, velocity_key, particle.id, model, (0, 0));
+            }
+            let visible = particle_meshes::in_view(frustum.as_ref(), model, bounds, vertex_pad);
+            if visible {
+                triangles += mesh.map_or(12, |mesh| mesh.indices.len() as u64 / 3);
+            } else {
+                culled_objects += 1;
+                if !shadow_enabled || !casts {
+                    continue;
+                }
+            }
+            let instance = particle_meshes::instance(&like, particle, model);
+            if blend {
+                blended.push((
+                    0,
+                    transparent_depth(Vec3::from_array(particle.position)),
+                    row,
+                    key,
+                    look.primitive,
+                    binding,
+                    double_sided,
+                    mesh,
+                    instance,
+                ));
+            } else if visible {
+                batch.visible.push(instance);
+                if track {
+                    batch.visible_rows.push(row);
+                }
+            } else {
+                batch.hidden.push(instance);
+                if track {
+                    batch.hidden_rows.push(row);
+                }
+            }
+        }
+        if batch.is_empty() {
+            continue;
+        }
+        let group_key = (
+            key,
+            look.primitive,
+            binding,
+            double_sided,
+            alpha_mode,
+            casts,
+        );
+        if track {
+            let (visible, hidden) = source_groups
+                .as_mut()
+                .expect("armed draw sources")
+                .entry((None, group_key))
+                .or_default();
+            visible.append(&mut batch.visible_rows);
+            hidden.append(&mut batch.hidden_rows);
+        }
+        let create = || {
+            (
+                make_group(
+                    key,
+                    look.primitive,
+                    binding,
+                    double_sided,
+                    alpha_mode,
+                    mesh,
+                    casts,
+                ),
+                Vec::new(),
+                Vec::new(),
+            )
+        };
+        let entry = if no_materials {
+            unbound_groups
+                .entry((key, look.primitive, casts))
+                .or_insert_with(create)
+        } else {
+            grouped.entry(group_key).or_insert_with(create)
+        };
+        if baked_texels.is_some() {
+            entry.2.resize(
+                entry.0.instances.len() + batch.visible.len(),
+                static_light::Row::NONE,
+            );
+        }
+        entry.0.instances.append(&mut batch.visible);
+        entry.1.append(&mut batch.hidden);
     }
     let mut offset = 0;
     let mut finish_group =
@@ -5148,24 +5286,27 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         let mut used = 0usize;
         let mut sources = Vec::new();
         for index in order {
-            let object = &objects[index];
+            let (owner, material) = match objects.get(index) {
+                Some(object) => (object.id.as_str(), object.material.as_deref()),
+                None => particle_meshes::owner(particle_frame, index - plan_rows).map_or(
+                    ("", None),
+                    |system| {
+                        let owner = system.owner_id.as_deref().unwrap_or_default();
+                        (owner, system.draw.material.as_deref())
+                    },
+                ),
+            };
             used = used.saturating_add(
                 std::mem::size_of::<frame_debugger::InstanceSource>()
-                    + object.id.len()
-                    + object.material.as_ref().map_or(0, String::len),
+                    + owner.len()
+                    + material.map_or(0, str::len),
             );
             if used > 4 * 1024 * 1024 {
                 break;
             }
             sources.push(frame_debugger::InstanceSource {
-                object: intern
-                    .entry(&object.id)
-                    .or_insert_with(|| object.id.as_str().into())
-                    .clone(),
-                material: object
-                    .material
-                    .as_deref()
-                    .map(|id| intern.entry(id).or_insert_with(|| id.into()).clone()),
+                object: intern.entry(owner).or_insert_with(|| owner.into()).clone(),
+                material: material.map(|id| intern.entry(id).or_insert_with(|| id.into()).clone()),
             });
         }
         Some(Arc::from(sources))
