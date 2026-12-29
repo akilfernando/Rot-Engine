@@ -71,6 +71,8 @@ pub struct ComponentPreview {
     post_volumes: Option<Box<PreviewVolumes>>,
     /// Lens Flares that show something; none in a scene without one.
     flares: Option<Box<PreviewFlares>>,
+    /// Waters with Underwater on; none in a scene without one.
+    waters: Option<Box<PreviewWaters>>,
     /// Cameras whose Post-processing is not Scene, for the camera feeds the
     /// Scene view shows; the Scene view's own camera never takes one.
     camera_looks: Option<Arc<[rot_scene::camera_post::CameraLook]>>,
@@ -107,6 +109,62 @@ struct PreviewFlares {
     worlds: Vec<DMat4>,
     /// Sorted owner indices parallel to both.
     owners: Vec<usize>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct PreviewWaters {
+    /// Each Water with its object's ID and where the object is now.
+    placed: Vec<(Arc<str>, rot_scene::water::Water, DMat4)>,
+    /// Sorted owner indices parallel to `placed`.
+    owners: Vec<usize>,
+    /// Those with a space under them.
+    drawn: Vec<rot_scene::water_volume::DrawWater>,
+}
+
+impl PreviewWaters {
+    fn of(
+        scene: &ComponentScene,
+        hierarchy: &rot_scene::component_scene::ObjectHierarchy,
+        hidden: &BTreeSet<String>,
+        world: &[DMat4],
+    ) -> Option<Box<Self>> {
+        let mut preview = Self::default();
+        for (owner, object) in scene.objects.iter().enumerate() {
+            if !hierarchy.effectively_enabled[owner] || hidden.contains(&object.id) {
+                continue;
+            }
+            for part in object.components.iter().filter(|part| part.enabled) {
+                let Component::Water(water) = &part.kind else {
+                    continue;
+                };
+                if water.underwater {
+                    (preview.placed).push((object.id.as_str().into(), water.clone(), world[owner]));
+                    preview.owners.push(owner);
+                }
+            }
+        }
+        preview.resolve();
+        (!preview.placed.is_empty()).then(|| Box::new(preview))
+    }
+
+    fn resolve(&mut self) {
+        self.drawn = (self.placed.iter())
+            .filter_map(|(id, water, world)| {
+                rot_scene::water_volume::DrawWater::resolve(id, water, *world)
+            })
+            .collect();
+    }
+
+    fn move_object(&mut self, owner: usize, mut place: impl FnMut(&mut DMat4)) {
+        let mut moved = false;
+        for (slot, _) in (self.owners.iter().enumerate()).filter(|(_, &index)| index == owner) {
+            place(&mut self.placed[slot].2);
+            moved = true;
+        }
+        if moved {
+            self.resolve();
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -373,6 +431,7 @@ impl ComponentPreview {
             || !self.light_probe_volume_owners.is_empty()
             || self.post_volumes.is_some()
             || self.flares.is_some()
+            || self.waters.is_some()
             || self.path_meshes.is_some()
             || self.ui_world.is_some()
     }
@@ -475,6 +534,9 @@ impl ComponentPreview {
         }
         if let Some(canvases) = &mut self.ui_world {
             Arc::make_mut(canvases).move_object(owner, &mut place);
+        }
+        if let Some(waters) = self.waters.as_deref_mut() {
+            waters.move_object(owner, &mut place);
         }
         if let Some(preview) = self.flares.as_deref_mut() {
             for (slot, _) in
@@ -638,6 +700,7 @@ impl ComponentPreview {
                 .as_deref()
                 .map_or(&[], |volumes| volumes.frames.as_slice()),
             flares: (self.flares.as_deref()).map_or(&[], |preview| preview.flares.as_slice()),
+            waters: (self.waters.as_deref()).map_or(&[], |preview| preview.drawn.as_slice()),
             camera_looks: self.camera_looks.as_deref().unwrap_or_default(),
             camera_post: None,
             camera_key: 0,
@@ -1524,6 +1587,7 @@ pub fn project_editor_keeping_lights(
     }
     scene.lighting.validate_clustered()?;
     let flares = PreviewFlares::of(component_scene, &hierarchy, hidden, &world, &scene.lighting);
+    let waters = PreviewWaters::of(component_scene, &hierarchy, hidden, &world);
     let skin = if skin_bindings.is_empty() {
         None
     } else {
@@ -1596,6 +1660,7 @@ pub fn project_editor_keeping_lights(
                 })
             }),
             flares,
+            waters,
             camera_looks: rot_scene::camera_post::camera_looks(component_scene),
             camera_culling: rot_scene::camera_culling::camera_culling(component_scene),
             object_layers: None,
@@ -2101,6 +2166,7 @@ mod tests {
             post_process: None,
             post_volumes: &[],
             flares: &[],
+            waters: &[],
             camera_looks: &[],
             camera_post: None,
             camera_key: 0,

@@ -272,6 +272,50 @@ fn vertex_offset(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, wa
 /// One shared source, so every water surface compiles one shader.
 static SHADER: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from(WATER_SHADER));
 
+/// [`WATER_SHADER`] for a Water with Underwater on, whose surface shows from
+/// both sides. From above it is the same. From below there is no ground to
+/// see: it is clear overhead, takes the shallow colour toward the horizon,
+/// and its ripples lean the other way with the turned normal.
+static TWO_SIDED_SHADER: LazyLock<Arc<str>> = LazyLock::new(|| {
+    let mut source = WATER_SHADER.to_owned();
+    for (from, to) in [
+        (
+            "    return select(water, mix(water, foam, white), white > 0.0);",
+            "    let seen = select(water, base, view_direction(world).y < 0.0);
+    return select(seen, mix(seen, foam, white), white > 0.0);",
+        ),
+        (
+            "    let faded = base * edge * edge * (3.0 - 2.0 * edge);",
+            "    let toward = view_direction(world).y;
+    let clear = select(1.0, 1.0 - 0.85 * smoothstep(0.35, 0.8, -toward), toward < 0.0);
+    let faded = base * clear * edge * edge * (3.0 - 2.0 * edge);",
+        ),
+        (
+            "    return base - vec3<f32>(rise.x, 0.0, rise.y);",
+            "    return base - select(1.0, -1.0, base.y < 0.0) * vec3<f32>(rise.x, 0.0, rise.y);",
+        ),
+    ] {
+        assert_eq!(source.matches(from).count(), 1, "{from}");
+        source = source.replace(from, to);
+    }
+    Arc::from(source)
+});
+
+/// Whether `source` is the engine's water, for either side.
+pub fn is_water_shader(source: &str) -> bool {
+    source == WATER_SHADER || source == &**TWO_SIDED_SHADER
+}
+
+/// The three waves as [`Water::height_at`] adds them up at one moment, a
+/// column for each wave: the sum of `height * sin(x * by_x + z * by_z + phase)`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WaveSum {
+    pub height: [f32; 3],
+    pub by_x: [f32; 3],
+    pub by_z: [f32; 3],
+    pub phase: [f32; 3],
+}
+
 /// Grid cells across the shortest of the three waves, along each side.
 const CELLS_PER_WAVE: f32 = 4.0;
 
@@ -445,7 +489,12 @@ impl Water {
             response: MaterialResponse::Dielectric {
                 roughness: (1.0 - self.smoothness).clamp(0.08, 1.0),
             },
-            surface_shader: Some(Arc::clone(&SHADER)),
+            surface_shader: Some(Arc::clone(if self.underwater {
+                &TWO_SIDED_SHADER
+            } else {
+                &SHADER
+            })),
+            double_sided: self.underwater,
             material_graph: None,
             shader_parameters: BTreeMap::from([
                 ("deep".to_owned(), [r, g, b, 0.0]),
@@ -512,6 +561,26 @@ impl Water {
             sum += height * wave.height * phase.sin();
         }
         sum
+    }
+
+    /// The waves of [`Self::height_at`] at `time`, for a shader to add up.
+    pub fn wave_sum(&self, time: f32) -> WaveSum {
+        let [height, length, speed, direction] = self.wave_parameter();
+        let k = WAVES
+            .each_ref()
+            .map(|wave| std::f32::consts::TAU / (length * wave.length).max(MIN_WAVE_LENGTH));
+        let turn = WAVES
+            .each_ref()
+            .map(|wave| (direction + wave.turn).sin_cos());
+        WaveSum {
+            height: WAVES.each_ref().map(|wave| height * wave.height),
+            by_x: std::array::from_fn(|i| k[i] * turn[i].1),
+            by_z: std::array::from_fn(|i| k[i] * turn[i].0),
+            // One turn is enough of it, and keeps its digits.
+            phase: std::array::from_fn(|i| {
+                (WAVES[i].phase - k[i] * speed * WAVES[i].speed * time) % std::f32::consts::TAU
+            }),
+        }
     }
 }
 

@@ -39,6 +39,44 @@ fn the_water_shader_passes_the_material_shader_contract() {
         .all(|name| declared.iter().any(|(declared, _)| declared == name)));
 }
 
+/// Underwater draws both sides of the surface with a shader of its own; with
+/// it off the material is the one from before, shader and all.
+#[test]
+fn only_water_seen_from_below_takes_the_two_sided_shader() {
+    let off = Water {
+        depth: 3.0,
+        underwater_visibility: 4.0,
+        ..Water::default()
+    };
+    assert_eq!(off.material(), Water::default().material());
+    assert!(!off.material().double_sided);
+    let source = off.material().surface_shader.unwrap();
+    assert_eq!(&*source, WATER_SHADER);
+    let on = Water {
+        underwater: true,
+        ..Water::default()
+    }
+    .material();
+    assert!(on.double_sided);
+    let source = on.surface_shader.as_deref().unwrap();
+    assert_ne!(source, WATER_SHADER);
+    validate_surface_shader(source).unwrap();
+    assert_eq!(
+        surface_shader_parameters(source).unwrap(),
+        surface_shader_parameters(WATER_SHADER).unwrap()
+    );
+    // It is still the engine's water: tall waves are not held to a
+    // creator's limit.
+    let tall = Water {
+        underwater: true,
+        wave_height: 40.0,
+        ..Water::default()
+    };
+    assert_eq!(crate::material_shader::vertex_reach(&tall.material()), 40.0);
+    assert!(rot_scene::water::is_water_shader(source));
+    assert!(!rot_scene::water::is_water_shader("fn surface() {}"));
+}
+
 /// Values of the straight-line functions the contract allows: a scalar is
 /// one number, a vector its components.
 type Value = Vec<f32>;

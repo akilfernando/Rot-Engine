@@ -569,6 +569,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
     let first = SceneCallback {
         motion: None,
         flares: None,
+        underwater: None,
         velocity: None,
         fixed_size: None,
         particles: None,
@@ -634,6 +635,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
     let second = SceneCallback {
         motion: None,
         flares: None,
+        underwater: None,
         velocity: None,
         particles: None,
         background: None,
@@ -808,6 +810,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
     let retained = SceneCallback {
         motion: None,
         flares: None,
+        underwater: None,
         velocity: None,
         size: egui::vec2(63., 63.),
         shadow: None,
@@ -821,6 +824,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
     let pending = SceneCallback {
         motion: None,
         flares: None,
+        underwater: None,
         velocity: None,
         display: rot_scene::DisplayProfile::SurfaceHdr { exposure_stops: 4. },
         receipt: FrameReceipt::default(),
@@ -1082,6 +1086,7 @@ fn verify_asset_submission_backpressure(
         SceneCallback {
             motion: None,
             flares: None,
+            underwater: None,
             velocity: None,
             fixed_size: None,
             particles: None,

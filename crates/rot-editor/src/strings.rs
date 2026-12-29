@@ -3242,6 +3242,7 @@ editor_text! {
     FrameDebugDofComposite => "Depth of Field Combine",
     FrameDebugMotionBlur => "Motion Blur",
     FrameDebugVelocity => "Velocity",
+    FrameDebugUnderwater => "Underwater",
     FrameDebugTemporalAa => "Temporal AA",
     FrameDebugExposure => "Auto Exposure",
     FrameDebugFlares => "Lens Flares",

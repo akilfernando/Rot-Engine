@@ -159,6 +159,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
         let callback = SceneCallback {
             motion: None,
             flares: None,
+            underwater: None,
             velocity: None,
             fixed_size: None,
             particles: None,

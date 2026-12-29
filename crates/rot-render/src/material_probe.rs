@@ -889,6 +889,7 @@ pub(super) fn verify_lighting(device: &wgpu::Device, queue: &wgpu::Queue, mut r:
         let callback = SceneCallback {
             motion: None,
             flares: None,
+            underwater: None,
             velocity: None,
             particles: None,
             background: None,
@@ -1379,6 +1380,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
             let callback = SceneCallback {
                 motion: None,
                 flares: None,
+                underwater: None,
                 velocity: None,
                 fixed_size: None,
                 particles: None,
@@ -1901,6 +1903,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
         let callback = SceneCallback {
             motion: None,
             flares: None,
+            underwater: None,
             velocity: None,
             particles: None,
             background: None,
@@ -2233,6 +2236,7 @@ fn verify_sky_and_ibl(device: &wgpu::Device, queue: &wgpu::Queue) {
             let callback = SceneCallback {
                 motion: None,
                 flares: None,
+                underwater: None,
                 velocity: None,
                 particles: None,
                 background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),
@@ -2641,6 +2645,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
         let callback = SceneCallback {
             motion: None,
             flares: None,
+            underwater: None,
             velocity: None,
             particles: None,
             background: None,
@@ -2856,6 +2861,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
         let callback = SceneCallback {
             motion: None,
             flares: None,
+            underwater: None,
             velocity: None,
             particles: None,
             background: None,
@@ -3284,6 +3290,7 @@ fn verify_frustum_and_dirty_instancing(device: &wgpu::Device, queue: &wgpu::Queu
         let callback = SceneCallback {
             motion: None,
             flares: None,
+            underwater: None,
             velocity: None,
             particles: None,
             background: None,

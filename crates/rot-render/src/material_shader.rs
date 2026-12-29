@@ -868,7 +868,7 @@ fn vertex_call(checked: &Checked, source: &str, head: &str, time: &str) -> Optio
 /// [`MAX_VERTEX_OFFSET`], or the tallest Wave Height for the engine's
 /// water, whose waves lift its surface by up to their height.
 fn vertex_bound(source: &str) -> f32 {
-    if source == rot_scene::water::WATER_SHADER {
+    if rot_scene::water::is_water_shader(source) {
         rot_scene::water::Water::MAX_WAVE_HEIGHT
     } else {
         MAX_VERTEX_OFFSET
@@ -883,7 +883,7 @@ pub(crate) fn vertex_reach(material: &rot_scene::OpaqueMaterial) -> f32 {
     let Some(source) = material.surface_shader.as_deref() else {
         return 0.0;
     };
-    if source == rot_scene::water::WATER_SHADER {
+    if rot_scene::water::is_water_shader(source) {
         let waves = material.shader_parameters.get("waves");
         return waves.map_or(0.0, |waves| waves[0].clamp(0.0, vertex_bound(source)));
     }

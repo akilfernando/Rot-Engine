@@ -219,8 +219,9 @@ Open **GPU Passes** to see the selected frame's GPU time for each render
 pass, in the order the frame ran them: **Shadows** (every cascade and the
 local shadow atlas together), **Light Clusters**, **Scene Color** (opaque
 and transparent draws together), **Selection Mask**, **Velocity**,
-**Temporal AA**, **Ambient Occlusion** (with its blur), **Depth of Field**,
-**Motion Blur**, **Auto Exposure** and **Bloom**. A pass the frame did not
+**Underwater**, **Temporal AA**, **Ambient Occlusion** (with its blur, and
+before Underwater when both run), **Depth of Field**, **Motion Blur**, **Auto
+Exposure**, **Lens Flares** and **Bloom**. A pass the frame did not
 run is not listed. The names match the Frame Debugger's. Each time runs
 from the pass's first GPU timestamp to its last, so the list adds up to
 about the frame's GPU span, not to GPU Scene, which stops at Scene Color.
