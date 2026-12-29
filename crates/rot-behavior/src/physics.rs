@@ -1,6 +1,6 @@
 //! Rapier3D physics core, queries, events, joints, and character controller.
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use glam::{DMat4, DQuat, DVec3, EulerRot};
 use rapier3d_f64::control::{
@@ -25,9 +25,11 @@ use rapier3d_f64::pipeline::{
     QueryFilter, QueryPipeline,
 };
 use rapier3d_f64::prelude::{ActiveCollisionTypes, SoftBodySet, SoftBodyTearEvent};
+use rot_assets::Mesh;
 use rot_scene::component_scene::{
     Component, ComponentScene, JointKind, ObjectHierarchy, ObjectNode,
 };
+use rot_scene::path_mesh::PlannedPathMesh;
 use rot_scene::physics_material::{collider_surface, ColliderSurface, CombineRule};
 use rot_scene::physics_settings::{LayerAssignment, PhysicsSettings};
 use rot_scene::{ColliderRole, ResolvedShape, RigidBodyType, Transform};
@@ -187,6 +189,17 @@ struct MeshColliderSlot {
     offset: [f32; 3],
     convex: bool,
     basis: DMat4,
+    /// The Path Mesh it is made from, and the mesh made last.
+    path: Option<(PlannedPathMesh, Arc<Mesh>)>,
+}
+
+/// A Mesh collider's shape before it joins the world.
+struct CookedMesh {
+    pose: Pose,
+    basis: DMat4,
+    convex: bool,
+    shape: SharedShape,
+    path: Option<(PlannedPathMesh, Arc<Mesh>)>,
 }
 
 #[derive(Clone, Debug)]
@@ -759,15 +772,28 @@ impl PhysicsState {
             }
         }
 
-        let mut cooked_meshes = HashMap::<usize, (Pose, DMat4, bool, SharedShape)>::new();
+        let mut cooked_meshes = HashMap::<usize, CookedMesh>::new();
         let mut non_sensor_counts = vec![0usize; authored_bodies.len()];
         for (index, slot) in colliders.iter().enumerate() {
             if let rot_scene::ColliderShape::Mesh { convex } = slot.collider.shape {
                 let owner = slot.owner_index;
-                let Some(mesh) = scene.objects[owner]
-                    .collider_geometry()
-                    .and_then(|geometry| collider_mesh(geometry, meshes))
-                else {
+                // A Path Mesh is solid as it is drawn, in place of a Geometry.
+                let path = PlannedPathMesh::of_object(
+                    scene,
+                    &hierarchy.parents,
+                    &hierarchy.effectively_enabled,
+                    meshes,
+                    owner,
+                )
+                .map(|planned| {
+                    let made = Arc::clone(&planned.made(world_matrices).mesh);
+                    (planned, made)
+                });
+                let Some(mesh) = path.as_ref().map(|(_, made)| made.as_ref()).or_else(|| {
+                    scene.objects[owner]
+                        .collider_geometry()
+                        .and_then(|geometry| collider_mesh(geometry, meshes))
+                }) else {
                     continue;
                 };
                 let convex = convex
@@ -782,7 +808,16 @@ impl PhysicsState {
                 let Some(shape) = cook_mesh(mesh, basis, convex) else {
                     continue;
                 };
-                cooked_meshes.insert(index, (pose, basis, convex, shape));
+                cooked_meshes.insert(
+                    index,
+                    CookedMesh {
+                        pose,
+                        basis,
+                        convex,
+                        shape,
+                        path,
+                    },
+                );
             }
             if slot.collider.enabled && slot.collider.role == ColliderRole::Blocker {
                 if let Some(body_idx) = attached_owner_to_body[slot.owner_index] {
@@ -862,10 +897,14 @@ impl PhysicsState {
         for (index, slot) in colliders.iter().enumerate() {
             let (collider_pose, builder, mesh) =
                 if matches!(slot.collider.shape, rot_scene::ColliderShape::Mesh { .. }) {
-                    let Some((pose, basis, convex, shape)) = cooked_meshes.remove(&index) else {
+                    let Some(cooked) = cooked_meshes.remove(&index) else {
                         continue;
                     };
-                    (pose, ColliderBuilder::new(shape), Some((basis, convex)))
+                    (
+                        cooked.pose,
+                        ColliderBuilder::new(cooked.shape),
+                        Some((cooked.basis, cooked.convex, cooked.path)),
+                    )
                 } else {
                     let collider_transform = world_collider_transform(
                         &local[slot.owner_index],
@@ -971,7 +1010,7 @@ impl PhysicsState {
                 }
                 handle
             };
-            if let Some((basis, convex)) = mesh {
+            if let Some((basis, convex, path)) = mesh {
                 mesh_colliders.push(MeshColliderSlot {
                     owner: slot.owner_index,
                     handle,
@@ -980,6 +1019,7 @@ impl PhysicsState {
                     offset: slot.collider.offset,
                     convex,
                     basis,
+                    path,
                 });
             }
             if let Some(side) = slot.one_way {
@@ -1814,7 +1854,15 @@ impl PhysicsState {
             }
         }
         for slot in &mut self.mesh_colliders {
-            if !changed_owners.contains(&slot.owner) {
+            // A Path Mesh changes with its points and its ground too.
+            let remade = slot.path.as_mut().is_some_and(|(planned, made)| {
+                if !changed_owners.iter().any(|&owner| planned.reads(owner)) {
+                    return false;
+                }
+                let next = Arc::clone(&planned.made(world_matrices).mesh);
+                !Arc::ptr_eq(&std::mem::replace(made, Arc::clone(&next)), &next)
+            });
+            if !remade && !changed_owners.contains(&slot.owner) {
                 continue;
             }
             let (pose, basis) = mesh_pose_and_transform(
@@ -1825,12 +1873,17 @@ impl PhysicsState {
             let Some(collider) = self.world.colliders.get_mut(slot.handle) else {
                 continue;
             };
-            if !slot.basis.abs_diff_eq(basis, 1.0e-8) {
-                let Some(shape) = scene.objects[slot.owner]
-                    .collider_geometry()
-                    .and_then(|geometry| collider_mesh(geometry, meshes))
-                    .and_then(|mesh| cook_mesh(mesh, basis, slot.convex))
-                else {
+            if remade || !slot.basis.abs_diff_eq(basis, 1.0e-8) {
+                let mesh = slot
+                    .path
+                    .as_ref()
+                    .map(|(_, made)| made.as_ref())
+                    .or_else(|| {
+                        scene.objects[slot.owner]
+                            .collider_geometry()
+                            .and_then(|geometry| collider_mesh(geometry, meshes))
+                    });
+                let Some(shape) = mesh.and_then(|mesh| cook_mesh(mesh, basis, slot.convex)) else {
                     continue;
                 };
                 collider.set_shape(shape);

@@ -124,6 +124,7 @@ pub(super) fn visit(kind: &mut Component, each: &mut dyn FnMut(Named)) {
         | Component::Breakable(_)
         | Component::AnimationPlayer(_)
         | Component::Path(_)
+        | Component::PathMesh(_)
         | Component::MeshRenderer { .. }
         | Component::Light { .. }
         | Component::Collider { .. }
@@ -140,6 +141,7 @@ fn names_nothing(kind: &Component) -> bool {
             | Component::Foliage(_)
             | Component::MeshRenderer { .. }
             | Component::Path(_)
+            | Component::PathMesh(_)
             | Component::Collider { .. }
             | Component::Light { .. }
     )

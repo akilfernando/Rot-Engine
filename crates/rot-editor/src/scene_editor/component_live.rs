@@ -298,6 +298,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::Breakable(_), Component::Breakable(_))
             | (Component::AnimationPlayer(_), Component::AnimationPlayer(_))
             | (Component::Path(_), Component::Path(_))
+            | (Component::PathMesh(_), Component::PathMesh(_))
             | (Component::TargetGroup(_), Component::TargetGroup(_))
             | (Component::UiCanvas(_), Component::UiCanvas(_))
             | (Component::UiRect(_), Component::UiRect(_))
@@ -586,6 +587,9 @@ pub(super) fn show(
                             | Component::AnimationPlayer(_)
                             | Component::Path(_)
                             | Component::TargetGroup(_) => {}
+                            Component::PathMesh(mesh) => {
+                                super::component_path_mesh::numbers(ui, mesh);
+                            }
                             Component::ForceVolume(volume) => {
                                 super::component_force_volume::fields(ui, volume);
                             }

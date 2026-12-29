@@ -113,8 +113,8 @@ pub(super) struct TerrainStroke {
     pub(super) source: PathBuf,
     pub(super) before: std::sync::Arc<[u8]>,
     pub(super) after: std::sync::Arc<[u8]>,
-    /// Every stamp painted a layer; none moved the ground.
-    pub(super) paint: bool,
+    /// What the step on Undo is called.
+    pub(super) label: crate::strings::Text,
 }
 
 /// What Create Terrain may be told. Anything left out takes its default:
@@ -194,6 +194,11 @@ pub(super) enum FileAction {
     SculptTerrain {
         source: PathBuf,
         brushes: Vec<rot_assets::TerrainBrush>,
+    },
+    /// Level a `.terrain` along a line with one write, as a stroke is.
+    LevelTerrain {
+        source: PathBuf,
+        path: rot_assets::TerrainPath,
     },
     /// Replace a `.vscript` with text that compiles, then reimport it.
     WriteVisualScript {
@@ -879,6 +884,7 @@ fn run(
                     &job.action,
                     FileAction::Reimport(_)
                         | FileAction::SculptTerrain { .. }
+                        | FileAction::LevelTerrain { .. }
                         | FileAction::WriteVisualScript { .. }
                 );
                 let move_source = match &job.action {
@@ -1563,15 +1569,32 @@ fn file_action(
 ) -> Result<PathBuf, String> {
     let root = store.root();
     match action {
-        FileAction::SculptTerrain { source, brushes } => {
+        FileAction::SculptTerrain { .. } | FileAction::LevelTerrain { .. } => {
+            use crate::strings::Text;
+            type Change =
+                Box<dyn FnOnce(&mut rot_assets::Terrain) -> Result<bool, rot_assets::AssetError>>;
+            let (source, label, change): (PathBuf, Text, Change) = match action {
+                FileAction::LevelTerrain { source, path } => (
+                    source,
+                    Text::PathMeshFlatten,
+                    Box::new(move |terrain| terrain.level_along(&path)),
+                ),
+                FileAction::SculptTerrain { source, brushes } => (
+                    source,
+                    // Every stamp painted a layer; none moved the ground.
+                    if brushes.iter().all(|brush| brush.mode.paints()) {
+                        Text::HistoryPaintTerrain
+                    } else {
+                        Text::TerrainSculpt
+                    },
+                    Box::new(move |terrain| terrain.sculpt_stroke(&brushes)),
+                ),
+                _ => unreachable!("matched above"),
+            };
             let relative = source.to_str().ok_or("Asset path must be Unicode.")?;
             let (mut terrain, before) = rot_assets::read_project_terrain(root, relative)
                 .map_err(|error| error.to_string())?;
-            let paint = brushes.iter().all(|brush| brush.mode.paints());
-            if !terrain
-                .sculpt_stroke(&brushes)
-                .map_err(|error| error.to_string())?
-            {
+            if !change(&mut terrain).map_err(|error| error.to_string())? {
                 return Err(crate::strings::Text::TerrainSculptNothing.plain().into());
             }
             let after = terrain.to_bytes().map_err(|error| error.to_string())?;
@@ -1584,7 +1607,7 @@ fn file_action(
                 source: source.clone(),
                 before: before.into(),
                 after: after.into(),
-                paint,
+                label,
             });
             Ok(source)
         }
@@ -3647,6 +3670,7 @@ mod tests {
             rows: 9,
             heights: vec![0; 81],
             weights: None,
+            holes: None,
         };
         let file = root.join("Assets/Field.terrain");
         let first = flat.to_bytes().unwrap();
@@ -3703,7 +3727,7 @@ mod tests {
         let stroke = sculpted.terrain_stroke.expect("the stroke is reported");
         assert_eq!(stroke.source, Path::new("Assets/Field.terrain"));
         assert_eq!((&*stroke.before, &*stroke.after), (&*first, &*second));
-        assert!(!stroke.paint);
+        assert_eq!(stroke.label, crate::strings::Text::TerrainSculpt);
 
         // A stamp that reaches nothing says so and changes nothing.
         let missed = run(&snapshot, stamp([100.0, 0.0]));
@@ -3737,7 +3761,10 @@ mod tests {
             },
         );
         assert!(painted.errors.is_empty(), "{:?}", painted.errors);
-        assert!(painted.terrain_stroke.expect("reported").paint);
+        assert_eq!(
+            painted.terrain_stroke.expect("reported").label,
+            crate::strings::Text::HistoryPaintTerrain
+        );
     }
 
     #[test]
@@ -3752,6 +3779,7 @@ mod tests {
             rows: 9,
             heights: vec![0; 81],
             weights: None,
+            holes: None,
         };
         let file = root.join("Assets/Field.terrain");
         let first = flat.to_bytes().unwrap();

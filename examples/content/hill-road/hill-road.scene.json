@@ -1,0 +1,1342 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "hill-road",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            40.0,
+            44.0
+          ],
+          "rotation": [
+            -0.76,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 42.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.75,
+            -0.6,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.97,
+              0.9
+            ],
+            "intensity": 1.1,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "ground",
+        "name": "Ground",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "asset-277a40ad0c0de0f000000001"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "grass"
+          },
+          {
+            "id": "ground-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "mesh"
+            }
+          }
+        ]
+      },
+      {
+        "id": "road",
+        "name": "Road",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "road-path",
+            "enabled": true,
+            "type": "path",
+            "smooth": true,
+            "closed": true
+          },
+          {
+            "id": "road-path-mesh",
+            "enabled": true,
+            "type": "path_mesh",
+            "width": 5.0,
+            "thickness": 0.4,
+            "uv_length": 4.0,
+            "follow_ground": true,
+            "height_offset": 0.12
+          },
+          {
+            "id": "road-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "road"
+          },
+          {
+            "id": "road-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "mesh"
+            }
+          }
+        ]
+      },
+      {
+        "id": "road-point-1",
+        "name": "Point 1",
+        "enabled": true,
+        "parent": "road",
+        "transform": {
+          "translation": [
+            10.0,
+            0.0,
+            -20.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "road-point-2",
+        "name": "Point 2",
+        "enabled": true,
+        "parent": "road",
+        "transform": {
+          "translation": [
+            -6.0,
+            0.0,
+            -18.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "road-point-3",
+        "name": "Point 3",
+        "enabled": true,
+        "parent": "road",
+        "transform": {
+          "translation": [
+            -18.0,
+            0.0,
+            -8.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "road-point-4",
+        "name": "Point 4",
+        "enabled": true,
+        "parent": "road",
+        "transform": {
+          "translation": [
+            -10.0,
+            0.0,
+            6.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "road-point-5",
+        "name": "Point 5",
+        "enabled": true,
+        "parent": "road",
+        "transform": {
+          "translation": [
+            -2.0,
+            0.0,
+            18.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "road-point-6",
+        "name": "Point 6",
+        "enabled": true,
+        "parent": "road",
+        "transform": {
+          "translation": [
+            12.0,
+            0.0,
+            25.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "road-point-7",
+        "name": "Point 7",
+        "enabled": true,
+        "parent": "road",
+        "transform": {
+          "translation": [
+            26.0,
+            0.0,
+            16.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "road-point-8",
+        "name": "Point 8",
+        "enabled": true,
+        "parent": "road",
+        "transform": {
+          "translation": [
+            25.0,
+            0.0,
+            2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "road-point-9",
+        "name": "Point 9",
+        "enabled": true,
+        "parent": "road",
+        "transform": {
+          "translation": [
+            22.0,
+            0.0,
+            -12.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "cellar",
+        "name": "Cellar",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            8.0,
+            0.0,
+            -4.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "cellar-floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": "cellar",
+        "transform": {
+          "translation": [
+            0.0,
+            -3.25,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            9.0,
+            0.5,
+            9.0
+          ]
+        },
+        "components": [
+          {
+            "id": "cellar-floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.45,
+              0.3,
+              1.0
+            ]
+          },
+          {
+            "id": "cellar-floor-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "cellar-north",
+        "name": "North Wall",
+        "enabled": true,
+        "parent": "cellar",
+        "transform": {
+          "translation": [
+            0.0,
+            -1.6,
+            -4.25
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            9.0,
+            2.8,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "cellar-north-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.42,
+              0.38,
+              0.34,
+              1.0
+            ]
+          },
+          {
+            "id": "cellar-north-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "cellar-south",
+        "name": "South Wall",
+        "enabled": true,
+        "parent": "cellar",
+        "transform": {
+          "translation": [
+            0.0,
+            -1.6,
+            4.25
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            9.0,
+            2.8,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "cellar-south-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.42,
+              0.38,
+              0.34,
+              1.0
+            ]
+          },
+          {
+            "id": "cellar-south-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "cellar-west",
+        "name": "West Wall",
+        "enabled": true,
+        "parent": "cellar",
+        "transform": {
+          "translation": [
+            -4.25,
+            -1.6,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            2.8,
+            8.0
+          ]
+        },
+        "components": [
+          {
+            "id": "cellar-west-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.42,
+              0.38,
+              0.34,
+              1.0
+            ]
+          },
+          {
+            "id": "cellar-west-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "cellar-east",
+        "name": "East Wall",
+        "enabled": true,
+        "parent": "cellar",
+        "transform": {
+          "translation": [
+            4.25,
+            -1.6,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            2.8,
+            8.0
+          ]
+        },
+        "components": [
+          {
+            "id": "cellar-east-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.42,
+              0.38,
+              0.34,
+              1.0
+            ]
+          },
+          {
+            "id": "cellar-east-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "hole-ball",
+        "name": "Hole Ball",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            8.0,
+            6.0,
+            -4.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.4,
+            1.4,
+            1.4
+          ]
+        },
+        "components": [
+          {
+            "id": "hole-ball-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              0.9,
+              0.2,
+              0.15,
+              1.0
+            ]
+          },
+          {
+            "id": "hole-ball-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.5
+            }
+          },
+          {
+            "id": "hole-ball-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "linear_damping": 0.4,
+            "angular_damping": 3.0
+          }
+        ]
+      },
+      {
+        "id": "ground-ball",
+        "name": "Ground Ball",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.0,
+            6.0,
+            3.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.4,
+            1.4,
+            1.4
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-ball-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              0.15,
+              0.35,
+              0.9,
+              1.0
+            ]
+          },
+          {
+            "id": "ground-ball-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.5
+            }
+          },
+          {
+            "id": "ground-ball-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "linear_damping": 0.4,
+            "angular_damping": 20.0
+          }
+        ]
+      },
+      {
+        "id": "walker",
+        "name": "Walker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            1.7,
+            -4.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.8,
+            1.8,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.95,
+              0.45,
+              0.15,
+              1.0
+            ]
+          },
+          {
+            "id": "walker-nav",
+            "enabled": true,
+            "type": "nav_agent",
+            "speed": 4.0,
+            "stopping_distance": 0.2,
+            "radius": 0.4,
+            "max_slope_degrees": 45.0
+          },
+          {
+            "id": "walker-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "walker",
+              "source_id": "asset-277a40ad0c0de0f000000005",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "car",
+        "name": "Car",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.0,
+            2.2,
+            -19.6
+          ],
+          "rotation": [
+            0.0,
+            1.5707963267948966,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "car-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "mass": 1000.0,
+            "linear_damping": 1.0
+          },
+          {
+            "id": "car-box",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.9,
+                0.3,
+                2.0
+              ]
+            }
+          },
+          {
+            "id": "car-vehicle",
+            "enabled": true,
+            "type": "vehicle",
+            "wheels": [
+              {
+                "object": "wheel-fl",
+                "position": [
+                  -0.8,
+                  0.0,
+                  -1.3
+                ],
+                "steers": true
+              },
+              {
+                "object": "wheel-fr",
+                "position": [
+                  0.8,
+                  0.0,
+                  -1.3
+                ],
+                "steers": true
+              },
+              {
+                "object": "wheel-rl",
+                "position": [
+                  -0.8,
+                  0.0,
+                  1.3
+                ],
+                "drives": true
+              },
+              {
+                "object": "wheel-rr",
+                "position": [
+                  0.8,
+                  0.0,
+                  1.3
+                ],
+                "drives": true
+              }
+            ]
+          },
+          {
+            "id": "car-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "car",
+              "source_id": "asset-277a40ad0c0de0f000000004",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "car-shell",
+        "name": "Body",
+        "enabled": true,
+        "parent": "car",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.7,
+            0.6,
+            4.0
+          ]
+        },
+        "components": [
+          {
+            "id": "car-shell-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.8,
+              0.1,
+              0.08,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "car-cabin",
+        "name": "Cabin",
+        "enabled": true,
+        "parent": "car",
+        "transform": {
+          "translation": [
+            0.0,
+            0.5,
+            0.3
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.4,
+            0.5,
+            1.9
+          ]
+        },
+        "components": [
+          {
+            "id": "car-cabin-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.12,
+              0.14,
+              0.18,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "wheel-fl",
+        "name": "Front Left Wheel",
+        "enabled": true,
+        "parent": "car",
+        "transform": {
+          "translation": [
+            -0.8,
+            -0.3,
+            -1.3
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            1.5707963267948966
+          ],
+          "scale": [
+            0.7,
+            0.25,
+            0.7
+          ]
+        },
+        "components": [
+          {
+            "id": "wheel-fl-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [
+              0.05,
+              0.05,
+              0.05,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "wheel-fr",
+        "name": "Front Right Wheel",
+        "enabled": true,
+        "parent": "car",
+        "transform": {
+          "translation": [
+            0.8,
+            -0.3,
+            -1.3
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            1.5707963267948966
+          ],
+          "scale": [
+            0.7,
+            0.25,
+            0.7
+          ]
+        },
+        "components": [
+          {
+            "id": "wheel-fr-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [
+              0.05,
+              0.05,
+              0.05,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "wheel-rl",
+        "name": "Rear Left Wheel",
+        "enabled": true,
+        "parent": "car",
+        "transform": {
+          "translation": [
+            -0.8,
+            -0.3,
+            1.3
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            1.5707963267948966
+          ],
+          "scale": [
+            0.7,
+            0.25,
+            0.7
+          ]
+        },
+        "components": [
+          {
+            "id": "wheel-rl-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [
+              0.05,
+              0.05,
+              0.05,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "wheel-rr",
+        "name": "Rear Right Wheel",
+        "enabled": true,
+        "parent": "car",
+        "transform": {
+          "translation": [
+            0.8,
+            -0.3,
+            1.3
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            1.5707963267948966
+          ],
+          "scale": [
+            0.7,
+            0.25,
+            0.7
+          ]
+        },
+        "components": [
+          {
+            "id": "wheel-rr-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [
+              0.05,
+              0.05,
+              0.05,
+              1.0
+            ]
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.06,
+      0.08,
+      0.1
+    ],
+    "ambient": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.08
+    },
+    "gameplay_camera": "camera-camera",
+    "display": {
+      "type": "surface_hdr",
+      "exposure_stops": 0.0
+    },
+    "sky": {
+      "zenith": [
+        0.1,
+        0.28,
+        0.72
+      ],
+      "horizon": [
+        0.58,
+        0.74,
+        0.9
+      ],
+      "ground": [
+        0.14,
+        0.12,
+        0.1
+      ],
+      "intensity": 1.0
+    },
+    "materials": {
+      "grass": {
+        "name": "Grass",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "base_color_texture": "asset-277a40ad0c0de0f000000002",
+        "uv_tiling": [
+          12.0,
+          12.0
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.95
+        }
+      },
+      "road": {
+        "name": "Road",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "base_color_texture": "asset-277a40ad0c0de0f000000003",
+        "uv_tiling": [
+          1.0,
+          1.0
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.85
+        }
+      }
+    }
+  }
+}

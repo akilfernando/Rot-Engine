@@ -141,6 +141,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::Breakable(_) => AddComponent::Breakable,
         Component::AnimationPlayer(_) => AddComponent::AnimationPlayer,
         Component::Path(_) => AddComponent::Path,
+        Component::PathMesh(_) => AddComponent::PathMesh,
         Component::TargetGroup(_) => AddComponent::TargetGroup,
         Component::ParticleSystem(_) => AddComponent::ParticleSystem,
         Component::SpriteRenderer(_) => AddComponent::SpriteRenderer,

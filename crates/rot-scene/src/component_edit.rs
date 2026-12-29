@@ -121,6 +121,7 @@ impl Keep {
             | Component::CameraArea(_)
             | Component::AnimationPlayer(_)
             | Component::Path(_)
+            | Component::PathMesh(_)
             | Component::Camera { .. }
             | Component::Animator { .. }
             | Component::Script { .. }

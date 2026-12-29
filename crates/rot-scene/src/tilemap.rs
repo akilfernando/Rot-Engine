@@ -964,6 +964,13 @@ impl GeneratedMeshes {
     pub fn is_empty(&self) -> bool {
         self.0.is_none()
     }
+
+    /// These and `more`, which take the place of any with the same ID.
+    pub(crate) fn with(&self, more: impl IntoIterator<Item = (String, Arc<Mesh>)>) -> Self {
+        let mut meshes = self.0.as_deref().cloned().unwrap_or_default();
+        meshes.extend(more);
+        Self::new(meshes)
+    }
 }
 
 #[cfg(test)]

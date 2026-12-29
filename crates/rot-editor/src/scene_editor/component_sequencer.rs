@@ -164,7 +164,10 @@ impl Sequencer {
         let shown = timeline.clone();
         self.seconds = self.seconds.clamp(0., f64::from(timeline.duration));
         let tick = rot_behavior::DEFAULT_FIXED_TICK.as_secs_f64();
-        if !timeline.clips.is_empty() {
+        let grounded = scene.objects.iter().any(|object| {
+            rot_scene::path_mesh::of(&object.components).is_some_and(|(_, mesh)| mesh.follow_ground)
+        });
+        if grounded || !timeline.clips.is_empty() {
             self.prepared_assets = Some(assets_revision);
         }
         // A model's clips are project assets: each is decoded once here.
@@ -174,6 +177,9 @@ impl Sequencer {
         };
         match TimelinePreview::new(scene, &timeline, tick).and_then(|mut evaluator| {
             evaluator.load_clips(&load);
+            if let Some(assets) = assets.filter(|_| grounded) {
+                evaluator.set_meshes(std::sync::Arc::new(assets.mesh_snapshots()));
+            }
             let sample = evaluator.sample(self.seconds)?;
             Ok(Prepared {
                 owner_index,

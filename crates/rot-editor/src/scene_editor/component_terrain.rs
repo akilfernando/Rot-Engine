@@ -94,11 +94,7 @@ impl ComponentWorkspace {
     /// The asset worker wrote a stroke: give it one step in the shared
     /// history, named for what it did, and credit the AI app that sent it.
     pub(super) fn record_terrain_stroke(&mut self, stroke: TerrainStroke) {
-        let label = if stroke.paint {
-            Text::HistoryPaintTerrain
-        } else {
-            Text::TerrainSculpt
-        };
+        let label = stroke.label;
         let revision = self.session.revision();
         let edit = ProjectFileEdit::Terrain {
             path: stroke.source.to_string_lossy().into_owned(),
@@ -132,7 +128,7 @@ impl ComponentWorkspace {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::ComponentWorkspace;
     use crate::scene_editor::project_assets::FileAction;
     use crate::workspace::{Action, Workspace};
@@ -147,7 +143,7 @@ mod tests {
     /// The middle sample of a 129 by 129 terrain.
     const MIDDLE: usize = 64 * 129 + 64;
 
-    fn editor(root: &Path) -> ComponentWorkspace {
+    pub(in crate::scene_editor::component_workspace) fn editor(root: &Path) -> ComponentWorkspace {
         let path = root.join("scene.scene.json");
         ComponentScene::from_legacy(&Session::new(Scene::empty("terrain")).unwrap())
             .unwrap()
@@ -159,7 +155,7 @@ mod tests {
         editor
     }
 
-    fn wait(
+    pub(in crate::scene_editor::component_workspace) fn wait(
         editor: &mut ComponentWorkspace,
         ctx: &eframe::egui::Context,
         what: &str,
@@ -175,7 +171,10 @@ mod tests {
     }
 
     /// Create > 3D Object > Terrain, waited out: the new object's mesh asset.
-    fn create(editor: &mut ComponentWorkspace, ctx: &eframe::egui::Context) -> String {
+    pub(in crate::scene_editor::component_workspace) fn create(
+        editor: &mut ComponentWorkspace,
+        ctx: &eframe::egui::Context,
+    ) -> String {
         wait(editor, ctx, "assets never loaded", &|editor| {
             !editor.assets_loading()
         });
@@ -347,6 +346,65 @@ mod tests {
             other.to_bytes().unwrap(),
             "the file is left as it was"
         );
+    }
+
+    #[test]
+    fn a_hole_stroke_is_one_undo_step_and_undo_gives_the_first_file_and_mesh_back() {
+        use rot_assets::{TerrainBrush, TerrainBrushMode};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut editor = editor(root);
+        let ctx = eframe::egui::Context::default();
+        let asset = create(&mut editor, &ctx);
+        let file = root.join("Assets/Terrain.terrain");
+        let flat = std::fs::read(&file).unwrap();
+        let mesh = |editor: &ComponentWorkspace| {
+            editor.assets.as_ref().unwrap().mesh_snapshots()[&asset].clone()
+        };
+        let whole = mesh(&editor);
+        let steps = editor.session.history_position().0;
+        let stroke = |editor: &mut ComponentWorkspace, fill| {
+            let catalog = editor.assets.as_ref().unwrap().state_identity();
+            let stamp = |x| TerrainBrush {
+                mode: TerrainBrushMode::Hole { fill },
+                center: [x, 0.0],
+                radius: 2.0,
+                strength: 1.0,
+                height: 0.0,
+            };
+            editor.submit_asset_action(
+                catalog,
+                FileAction::SculptTerrain {
+                    source: "Assets/Terrain.terrain".into(),
+                    brushes: vec![stamp(0.0), stamp(1.0), stamp(2.0)],
+                },
+            );
+            wait(editor, &ctx, "the stroke never landed", &|editor| {
+                editor.asset_import.is_none()
+            });
+        };
+        stroke(&mut editor, false);
+        let holed = std::fs::read(&file).unwrap();
+        assert!(rot_assets::Terrain::parse(&holed).unwrap().holes.is_some());
+        wait(&mut editor, &ctx, "the hole never drew", &|editor| {
+            mesh(editor).indices.len() < whole.indices.len()
+        });
+        assert_eq!(editor.session.history_position().0, steps + 1);
+
+        editor.command(Action::Undo);
+        assert_eq!(std::fs::read(&file).unwrap(), flat);
+        wait(&mut editor, &ctx, "Undo never filled the mesh", &|editor| {
+            mesh(editor) == whole
+        });
+        editor.command(Action::Redo);
+        assert_eq!(std::fs::read(&file).unwrap(), holed);
+        wait(&mut editor, &ctx, "Redo never cut the mesh", &|editor| {
+            mesh(editor).indices.len() < whole.indices.len()
+        });
+        // Filling with the brush gives back the same bytes as Undo.
+        stroke(&mut editor, true);
+        assert_eq!(std::fs::read(&file).unwrap(), flat);
+        assert_eq!(editor.session.history_position().0, steps + 2);
     }
 
     #[test]

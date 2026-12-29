@@ -431,6 +431,66 @@ objects. It puts a camera on it by replacing the Camera with its
 complete `view`, adding `path: {object, position, target, offset,
 damping}`.
 
+## Make a road along a path
+
+A **Path Mesh** makes a road, a track, a kerb or a wall along the
+[Path](#move-a-camera-along-a-path) on the same object. The object's first
+**Mesh Renderer** draws it in place of its own **Geometry**, so **Material**,
+**Tint** and **Cast Shadows** work as usual. **Static** and the levels of
+detail do nothing on it.
+
+**Object → 3D Object → Road Along Path** makes all of it in one Undo step: a
+smooth Path with three points, a Path Mesh that follows the ground, a dark
+grey Mesh Renderer and a Mesh Collider. Move the points with the Move tool,
+duplicate one to add another, and reorder them in the Hierarchy. On a path
+you already have, add **Path Mesh** and **Mesh Renderer** from **Component**,
+and a **Collider** with the **Mesh** shape to stand on it.
+
+| Setting | What it does |
+| --- | --- |
+| **Width** | Metres from edge to edge, 0.05 to 100. |
+| **Thickness** | Metres from the top down to the underside, up to 50. 0 makes a sheet with a top only, which is not seen or stood on from below. |
+| **Texture Length** | Metres of path one copy of the material's texture covers. The texture goes once across the width. |
+| **Follow Ground** | Lies on the terrain under the path, at the middle and at both edges. |
+| **Height Offset** | Metres above the ground, or above the path without Follow Ground. A little keeps the ground from showing through. |
+
+Corners keep the road's width without folding. The outer edge of a sharp
+corner is cut short at twice the half width, and a turn of 150 degrees or
+more starts a new piece. A closed path has no seam: its texture is
+stretched a little so that a whole number of copies fits. A road
+never banks in a bend: across, it is level, or as the ground is with Follow
+Ground. Very long paths get fewer points; the Inspector says so.
+
+**What counts as ground.** Only terrains do: the enabled Mesh Renderers of
+enabled objects that show a `.terrain`, wherever they stand and however they
+are turned or scaled. Boxes, models, water and other roads do not. Where
+two terrains overlap the road takes the higher. Over a [hole](terrain.md#cut-holes)
+or past the edge of a terrain it runs straight from the ground on one side
+to the ground on the other, so it bridges the gap; with no terrain at all it
+keeps the path's own height. A coarse terrain can still show through a road
+between its samples: raise **Height Offset**.
+
+A **Mesh Collider** on the object uses the road as it is drawn, so cars and
+characters drive and walk on it, and [navigation](physics.md) treats it as
+ground. The road is made again when a point, the path or a terrain changes,
+at most once a frame, and is the same in the editor, Play and a built game.
+In Play a script can move the points: the road and its collider follow in
+the same tick, at a cost that grows with its length. Navigation keeps the
+ground it was built from, as with any other moved scenery.
+
+A connected AI app adds one with `scene_components_edit`, `type:
+"path_mesh"`, beside a `path` and a `mesh_renderer`.
+
+**Component → Flatten Along Path** (Linux) levels the terrain under the
+selected road and blends it back over half the road's width, in one Undo
+step. A road that follows the ground gets its own height, evened out; one
+that does not brings the ground up or down to the path. It changes the one
+terrain under most of the road, which may be moved, turned about Y or scaled
+but not tilted. Paint and holes stay.
+
+The [Hill Road sample](../../examples/content/hill-road/README.md) has a car
+driving round a closed road over hills, beside a hole into a cellar.
+
 ## Frame several objects with one camera
 
 A **Target Group** stands for several objects, like Unity's Cinemachine

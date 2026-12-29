@@ -1225,3 +1225,14 @@ Visual scripting,not verified,"Nobody has called a Lua function from a Visual Sc
 Visual scripting,left out,"Breakpoints never stop in On Start or on_start before its first wait, as Play starts with stops off (decision 0024); the mark's tip says so",P5B-279,package,open
 Visual scripting,not verified,"The Visual Script Save that carries breakpoints to moved actions has a second path off Linux; the hosted Windows job now runs its test",P5B-279,hardware,done
 Visual scripting,left out,"The dialog cannot switch a breakpoint off without removing it, or name the object a stop is on; the Script Debugger does the first",P5B-279,small,open
+"Terrain, foliage, water",not verified,"Nobody has cut a hole with the brush, made a road, moved its points or flattened ground under it by hand; tests and driven screenshots only",P5B-277,user,open
+"Terrain, foliage, water",left out,"Plants already painted stay where they are when a hole is cut under them, so they float over it",P5B-277,small,open
+"Terrain, foliage, water",left out,"A Path Mesh is not baked: lightmaps leave it out both as a surface that takes light and as one that casts shadow",P5B-277,package,open
+"Terrain, foliage, water",left out,"Navigation keeps the road it was built from when a script moves path points in Play; the drawing and the collider follow",P5B-277,small,open
+"Terrain, foliage, water",left out,"Lua and Visual Script cannot read or change a Path Mesh's settings in Play; only its path points can move",P5B-277,small,open
+"Terrain, foliage, water",left out,"Follow Ground lies on terrains only, not on models or boxes, and a road cannot bank in its bends",P5B-277,small,open
+"Terrain, foliage, water",left out,"Flatten Along Path has no MCP operation; a connected app can level with terrain_sculpt strokes",P5B-277,small,open
+"Terrain, foliage, water",not verified,"Moving a point of a 588 metre road every tick in Play cost 158 ms a tick in a debug build under load; no release timing was taken",P5B-277,small,open
+"Terrain, foliage, water",left out,"Path Mesh has no junctions between roads, and Flatten Along Path levels only the one terrain under most of the road",P5B-277,package,open
+"Terrain, foliage, water",flaw,"Beside a Path Mesh the Mesh Renderer still shows its unused Geometry, such as Cube, and lets it be changed; nothing says the road replaces it",P5B-277,small,open
+"Terrain, foliage, water",flaw,"While a terrain is selected its Collider wireframe covers the ground, so it is hard to see what a sculpt or Hole stroke does",P5B-277,small,open

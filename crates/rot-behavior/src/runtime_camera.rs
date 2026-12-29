@@ -91,7 +91,8 @@ impl CameraReload {
                 &world.object_indices,
                 revision,
                 &Default::default(),
-            )?;
+            )?
+            .with_ground(&scene, &world.hierarchy, &world.collision_meshes);
             (Arc::new(scene), Arc::new(plan))
         };
         let draw = draw_plan.build_frame_with_overrides(
