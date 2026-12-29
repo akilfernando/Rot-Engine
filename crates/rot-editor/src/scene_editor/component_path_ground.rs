@@ -7,10 +7,11 @@ use std::sync::Arc;
 impl ComponentWorkspace {
     /// Lay Path Meshes with Follow Ground on the terrains as they are now.
     pub(super) fn ground_preview(&mut self) {
+        let scene = self.open_scenes.projected(self.session.scene());
         if let Ok(preview) = &mut self.preview {
             // Only a missing parent fails here, and the preview has refused
             // such a scene already.
-            let _ = preview.set_ground(self.session.scene(), &self.meshes);
+            let _ = preview.set_ground(scene, &self.meshes);
         }
     }
 

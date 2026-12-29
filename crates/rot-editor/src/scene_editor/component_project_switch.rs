@@ -30,7 +30,7 @@ impl ComponentWorkspace {
         if back {
             return None;
         }
-        if !self.session.is_dirty() && candidate.is_some() {
+        if !self.any_unsaved_scene() && candidate.is_some() {
             return candidate;
         }
         switch.candidate = candidate;
@@ -45,6 +45,11 @@ impl ComponentWorkspace {
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
                 ui.heading(Text::ComponentUnsaved.plain());
+                if !self.open_scenes.is_empty() {
+                    for file in self.unsaved_scenes() {
+                        ui.label(file);
+                    }
+                }
                 let result = ui
                     .horizontal_wrapped(|ui| {
                         let cancel = ui.button(Text::ComponentCancel.plain()).clicked();

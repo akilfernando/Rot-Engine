@@ -137,7 +137,7 @@ impl ComponentWorkspace {
         if draft.requested {
             guard_requested_input(ctx, opening_requested);
         }
-        let dirty = !draft.save_as && self.session.is_dirty();
+        let dirty = !draft.save_as && self.any_unsaved_scene();
         let response = egui::Modal::new(egui::Id::unique("component_new_scene"))
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
@@ -174,6 +174,11 @@ impl ComponentWorkspace {
                     ui.weak(Text::SceneVariantCurrentEdits.plain());
                 } else if dirty {
                     ui.weak(Text::NewSceneUnsaved.plain());
+                    if !self.open_scenes.is_empty() {
+                        for file in self.unsaved_scenes() {
+                            ui.label(file);
+                        }
+                    }
                 }
                 if let Some(error) = draft.error.as_ref() {
                     ui.colored_label(editor_theme::colors(ui).error, error);
@@ -254,6 +259,7 @@ impl ComponentWorkspace {
         let mut scene = self.session.scene().clone();
         scene.id = new_scene_id();
         let sibling = project.prepare_scene(filename, &scene)?.publish()?;
+        self.keep_open_scenes_for(&sibling.path);
         Ok(self.open_published_sibling(sibling))
     }
 
@@ -305,6 +311,13 @@ impl ComponentWorkspace {
     }
 
     fn save_before_new_scene(&mut self) -> Result<(), String> {
+        if !self.open_scenes.is_empty() {
+            return if self.save_open_scenes() {
+                Ok(())
+            } else {
+                Err(self.error.take().unwrap_or_default())
+            };
+        }
         #[cfg(unix)]
         let sequence = self.next_save_sequence().map_err(|(_, message)| message)?;
         let saved = self

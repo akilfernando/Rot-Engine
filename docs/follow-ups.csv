@@ -1303,3 +1303,11 @@ Lighting and shadows,flaw,"After Bake Lighting some boxes (light-shapes' Wall Ne
 "Terrain, foliage, water",left out,"An AI app's whole-terrain erosion shows no progress and cannot be cancelled except by closing the project; it is bounded at 50 passes",P5B-288,small,open
 "Terrain, foliage, water",left out,"Create Terrain in an image's Asset Actions is Linux only; Windows has Assets > Create > Terrain from Selected Image",P5B-288,small,open
 "Terrain, foliage, water",flaw,"A brush stroke made straight after a quick Undo and Redo can be refused with Another asset operation is waiting, and the stroke is lost",P5B-288,small,open
+Hierarchy,not verified,"Nobody has used several open scenes by hand: opening one beside, changing scenes, moving objects, Save All Scenes and Play",P5B-290,user,open
+Hierarchy,not verified,"Several open scenes were never run on Windows; the file check, Save All Scenes and the recovery records have tests there",P5B-290,hardware,open
+Hierarchy,left out,"The Scene view does not draw the lights, probes, baked light, cameras and particles of the scenes beside the active one",P5B-290,package,open
+Hierarchy,left out,"An object dropped on another open scene always goes to its top; it cannot be dropped on an object there",P5B-290,small,open
+Hierarchy,left out,"Applying a prefab in one scene ends the Undo steps of another open scene that has an instance, when that scene becomes active",P5B-290,small,open
+Hierarchy,left out,"An AI app cannot open a scene beside the active one, change the active one or move objects between two",P5B-290,small,open
+Scenes and game flow,left out,"References between scenes, and light or navigation baked over several open scenes",P5B-290,package,open
+Scenes and game flow,left out,"Extra players and Play Checks do not load the scenes open beside the active one",P5B-290,small,open

@@ -225,6 +225,7 @@ impl ComponentWorkspace {
         if self.prefab_files != accepted {
             self.prefab_generation = self.prefab_generation.wrapping_add(1);
             self.prefab_files = accepted;
+            self.open_scenes.linked_files_changed = true;
         }
         self.prefab_refresh_pending = true;
     }
@@ -333,6 +334,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn accept_prefab_edit(&mut self, edit: PrefabFileEdit) {
+        self.open_scenes.linked_files_changed = true;
         self.prefab_generation = self.prefab_generation.wrapping_add(1);
         if let Some(bytes) = edit.after {
             let file = PrefabFile::from_bytes(edit.asset.clone(), edit.path_hint, bytes);

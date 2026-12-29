@@ -274,6 +274,14 @@ object with a light, `{"search":"tag:enemy"}` every object tagged `enemy`,
 and `{"search":"t:collider door"}` objects with a collider whose name or
 ID contains `door`. [Find objects by type or tag](scene.md#find-objects-by-type-or-tag)
 
+## Work with several scenes open
+
+An app works with the active scene only. While other scenes are open beside
+it, the first `scene_inspect` page lists them as `open_scenes`, each with its
+file name and whether it has unsaved changes. Ask the creator to make another
+one active; the app then has to inspect the scene again.
+[Open several scenes together](scene.md#open-several-scenes-together)
+
 ## Try and undo a change
 
 1. Ask the app to inspect the scene and add an object named **Guide Cube**.

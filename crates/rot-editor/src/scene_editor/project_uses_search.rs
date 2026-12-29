@@ -42,7 +42,7 @@ impl ProjectUses {
         }
     }
 
-    fn gap(&mut self, file: impl Into<String>, why: impl ToString) {
+    pub(in crate::scene_editor) fn gap(&mut self, file: impl Into<String>, why: impl ToString) {
         if self.unreadable.len() >= MAX_ROWS {
             self.truncated = true;
             return;

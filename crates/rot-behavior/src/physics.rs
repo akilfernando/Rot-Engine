@@ -2604,6 +2604,7 @@ pub(crate) mod tests {
             objects: Vec::new(),
             prefabs: BTreeMap::new(),
             runtime_prefabs: BTreeMap::new(),
+            open_parts: Vec::new(),
             materials: BTreeMap::new(),
             display: DisplayProfile::default(),
             background: None,

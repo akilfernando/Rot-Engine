@@ -3951,6 +3951,9 @@ mod cook_test;
 pub(super) mod play_players_test;
 
 #[cfg(test)]
+#[path = "component_build/open_scenes_play_test.rs"]
+mod open_scenes_play_test;
+#[cfg(test)]
 #[path = "component_build/scene_part_test.rs"]
 mod scene_part_test;
 

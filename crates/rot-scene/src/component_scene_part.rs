@@ -99,6 +99,7 @@ pub fn scene_part_document(
         objects,
         prefabs: BTreeMap::new(),
         runtime_prefabs: BTreeMap::new(),
+        open_parts: Vec::new(),
         materials: scene.materials,
         display: Default::default(),
         background: None,

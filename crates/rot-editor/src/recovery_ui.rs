@@ -162,6 +162,23 @@ impl RecoveryUi {
         value.refresh();
         value
     }
+    /// Keeps the record of another open scene, in the same folder.
+    pub fn for_another_scene(&self) -> Self {
+        let mut value = Self::disabled();
+        value.store.clone_from(&self.store);
+        value.context.clone_from(&self.context);
+        value
+    }
+    /// The Recovery window belongs to the editor window, not to the scene
+    /// whose record this keeps: `next` shows it from now on.
+    pub fn hand_window_to(&mut self, next: &mut Self) {
+        next.candidates = std::mem::take(&mut self.candidates);
+        next.open = std::mem::take(&mut self.open);
+        next.focused = std::mem::take(&mut self.focused);
+        next.preparing_component = std::mem::take(&mut self.preparing_component);
+        next.notice = std::mem::take(&mut self.notice);
+        next.set_warning(std::mem::take(&mut self.warning));
+    }
     pub fn refresh(&mut self) {
         if let Some(store) = &self.store {
             match store.scan() {

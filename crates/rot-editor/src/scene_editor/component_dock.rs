@@ -1646,9 +1646,10 @@ impl ComponentWorkspace {
         });
         let mut rename_step = RenameStep::FocusLost;
         let mut rename = None;
+        let (root_label, root_tip) = self.scene_root_label();
         let root = ui
-            .selectable_label(self.selection.is_empty(), Text::ComponentSceneRoot.plain())
-            .on_hover_text(Text::HierarchySceneRootTip.plain());
+            .selectable_label(self.selection.is_empty(), root_label)
+            .on_hover_text(root_tip);
         if self.rows.is_empty() && !self.runtime_rows.active() {
             ui.weak(Text::EmptyHierarchy.plain());
         }
@@ -1663,6 +1664,7 @@ impl ComponentWorkspace {
         let mut grouped = None;
         let mut grounded = None;
         let mut duplicated = None;
+        let mut to_scene = None;
         let mut prefab = None;
         let mut view_change = None;
         let mut toggle = None;
@@ -1672,6 +1674,10 @@ impl ComponentWorkspace {
         let revision = self.session.revision();
         let mut moved = hierarchy_drop(ui, &root, None, revision, &self.selection, by_name);
         let mut scroll = egui::ScrollArea::vertical().id_salt("hierarchy_tree");
+        if self.lists_open_scenes() {
+            let available = ui.available_height();
+            scroll = scroll.max_height(available - self.open_scenes_height(available));
+        }
         let reveal = self
             .hierarchy_search_reveal
             .take()
@@ -2108,6 +2114,9 @@ impl ComponentWorkspace {
                             if action_menu_item(ui, &self.workspace, Action::Duplicate, !blocked) {
                                 duplicated = Some(object.id.clone());
                             }
+                            if let Some(number) = self.move_to_scene_menu(ui, blocked) {
+                                to_scene = Some((number, object.id.clone()));
+                            }
                             if ui
                                 .add(
                                     egui::Button::new(Action::Frame.label())
@@ -2145,6 +2154,7 @@ impl ComponentWorkspace {
         });
         self.hierarchy_clipboard_focus = clipboard_focus;
         ui.spacing_mut().item_spacing.y = item_spacing;
+        self.open_scenes_ui(ui, blocked);
         if name_click.is_some() {
             self.hierarchy_name_click = name_click;
         }
@@ -2193,6 +2203,8 @@ impl ComponentWorkspace {
             self.group_selection_from_ui(Some(&id));
         } else if let Some(id) = grounded {
             self.ground_from_ui(Some(&id));
+        } else if let Some((number, id)) = to_scene {
+            self.move_to_scene(number, Some(&id));
         } else if let Some(id) = duplicated {
             self.duplicate_from_ui(Some(&id));
         } else if let Some(index) = select_and_frame {

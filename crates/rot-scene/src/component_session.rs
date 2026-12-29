@@ -17,6 +17,9 @@ mod prefab_children_apply;
 #[path = "component_prefab_swap.rs"]
 mod prefab_swap;
 pub use prefab_swap::{PrefabChange, PrefabDrop, PrefabDropChange};
+#[path = "component_scene_move.rs"]
+mod scene_move;
+pub use scene_move::{plan_scene_move, step_scene_move, Crossing, MoveStep, SceneMove};
 
 use super::references::{visit, Named};
 use super::{
@@ -212,6 +215,8 @@ struct HistoryEntry {
     /// script run can have several.
     prefab_files: Vec<PrefabFileEdit>,
     project_file: Option<ProjectFileEdit>,
+    /// Set when another open scene holds the other half of this step.
+    moved: Option<scene_move::MoveHalf>,
 }
 
 /// Who committed a transaction to the scene's shared history.
@@ -747,6 +752,13 @@ impl ComponentSession {
 
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Count on from past `revision`, so that no revision this document or
+    /// the one edited before it had names its state now. The scene, its
+    /// Undo steps and whether it is saved stay.
+    pub fn continue_past(&mut self, revision: u64) {
+        self.revision = self.revision.max(revision).saturating_add(1);
     }
 
     fn retained_huds(&self) -> impl Iterator<Item = &crate::hud::Hud> {
@@ -2847,6 +2859,7 @@ impl ComponentSession {
                 .map(PrefabFileEdit::inverse)
                 .collect(),
             project_file: project.map(ProjectFileEdit::inverse),
+            moved: None,
         });
         self.redo.clear();
         if marks_scene_dirty {
@@ -3005,10 +3018,20 @@ impl ComponentSession {
         &mut self,
         expected: u64,
         undo: bool,
-        mut publish: impl FnMut(&PrefabFileEdit) -> Result<String, SceneError>,
+        publish: impl FnMut(&PrefabFileEdit) -> Result<String, SceneError>,
         publish_project: impl FnOnce(&ProjectFileEdit) -> Result<(), SceneError>,
     ) -> Result<u64, SceneError> {
         self.check_revision(expected)?;
+        self.check_move(undo)?;
+        self.step_history(undo, publish, publish_project)
+    }
+
+    fn step_history(
+        &mut self,
+        undo: bool,
+        mut publish: impl FnMut(&PrefabFileEdit) -> Result<String, SceneError>,
+        publish_project: impl FnOnce(&ProjectFileEdit) -> Result<(), SceneError>,
+    ) -> Result<u64, SceneError> {
         let next = self
             .revision
             .checked_add(1)
@@ -3041,6 +3064,7 @@ impl ComponentSession {
                 .map(PrefabFileEdit::inverse)
                 .collect(),
             project_file: entry.project_file.map(ProjectFileEdit::inverse),
+            moved: entry.moved,
         });
         self.revision = next;
         Ok(next)
