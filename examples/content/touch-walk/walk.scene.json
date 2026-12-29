@@ -1,0 +1,574 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "touch-walk",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            9.0,
+            11.0
+          ],
+          "rotation": [
+            -0.66,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 50.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.8,
+            -0.5,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "intensity": 1.0,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.55,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            12.0,
+            0.1,
+            12.0
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.35,
+              0.45,
+              0.4,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "walker",
+        "name": "Walker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.9,
+              0.55,
+              0.2,
+              1
+            ]
+          },
+          {
+            "id": "walker-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "walker",
+              "source_id": "asset-3c5d9e1f7a2b4c6d8e0f1a2b",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "canvas",
+        "name": "Canvas",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "canvas-canvas",
+            "enabled": true,
+            "type": "ui_canvas",
+            "sort_order": 0,
+            "reference_height": 1080.0,
+            "safe_area": true
+          }
+        ]
+      },
+      {
+        "id": "heart-1",
+        "name": "Heart 1",
+        "enabled": true,
+        "parent": "canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "heart-1-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.0,
+              1.0
+            ],
+            "anchor_max": [
+              0.0,
+              1.0
+            ],
+            "offset_min": [
+              24.0,
+              -72.0
+            ],
+            "offset_max": [
+              72.0,
+              -24.0
+            ]
+          },
+          {
+            "id": "heart-1-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.9,
+              0.2,
+              0.25,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heart-2",
+        "name": "Heart 2",
+        "enabled": true,
+        "parent": "canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "heart-2-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.0,
+              1.0
+            ],
+            "anchor_max": [
+              0.0,
+              1.0
+            ],
+            "offset_min": [
+              80.0,
+              -72.0
+            ],
+            "offset_max": [
+              128.0,
+              -24.0
+            ]
+          },
+          {
+            "id": "heart-2-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.9,
+              0.2,
+              0.25,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heart-3",
+        "name": "Heart 3",
+        "enabled": true,
+        "parent": "canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "heart-3-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.0,
+              1.0
+            ],
+            "anchor_max": [
+              0.0,
+              1.0
+            ],
+            "offset_min": [
+              136.0,
+              -72.0
+            ],
+            "offset_max": [
+              184.0,
+              -24.0
+            ]
+          },
+          {
+            "id": "heart-3-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.9,
+              0.2,
+              0.25,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "fingers",
+        "name": "Fingers",
+        "enabled": true,
+        "parent": "canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "fingers-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1.0
+            ],
+            "anchor_max": [
+              0.5,
+              1.0
+            ],
+            "offset_min": [
+              -200.0,
+              -130.0
+            ],
+            "offset_max": [
+              200.0,
+              -84.0
+            ]
+          },
+          {
+            "id": "fingers-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Fingers: 0",
+            "font_size": 32.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "stick",
+        "name": "Move Stick",
+        "enabled": true,
+        "parent": "canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "stick-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.0,
+              0.0
+            ],
+            "anchor_max": [
+              0.0,
+              0.0
+            ],
+            "offset_min": [
+              32.0,
+              40.0
+            ],
+            "offset_max": [
+              232.0,
+              240.0
+            ]
+          },
+          {
+            "id": "stick-control",
+            "enabled": true,
+            "type": "ui_on_screen_control",
+            "control": "stick",
+            "action": "move"
+          }
+        ]
+      },
+      {
+        "id": "button",
+        "name": "Jump Button",
+        "enabled": true,
+        "parent": "canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "button-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              1.0,
+              0.0
+            ],
+            "anchor_max": [
+              1.0,
+              0.0
+            ],
+            "offset_min": [
+              -192.0,
+              60.0
+            ],
+            "offset_max": [
+              -32.0,
+              220.0
+            ]
+          },
+          {
+            "id": "button-control",
+            "enabled": true,
+            "type": "ui_on_screen_control",
+            "control": "button",
+            "action": "jump"
+          },
+          {
+            "id": "button-label",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Jump",
+            "font_size": 32.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": false
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.06,
+      0.08,
+      0.1
+    ],
+    "ambient": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.15
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

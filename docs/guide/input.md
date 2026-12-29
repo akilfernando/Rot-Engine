@@ -235,6 +235,9 @@ whether anyone holds slot 2.
 
 ## Touch
 
+The [Touch Walk sample](../../examples/content/touch-walk/README.md) has a stick,
+a button and a script that counts fingers.
+
 A game reads fingers on a touch screen in two ways:
 
 - As the mouse, with nothing to set up. The first finger moves the mouse

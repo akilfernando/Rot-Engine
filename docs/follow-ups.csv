@@ -1297,3 +1297,16 @@ Lighting and shadows,left out,A disc draws as sixteen sides and costs twice a re
 Lighting and shadows,not verified,"Area Light and Cookie cost was timed in a debug build on one integrated GPU under load, without shadows; no discrete GPU was timed",P5B-280,hardware,open
 Lighting and shadows,flaw,"A Point Light's own shadow darkens open ground by up to a third along the seam between its cube faces, before and after P5B-280; an Area Light steps around it",P5B-280,small,open
 Lighting and shadows,flaw,"After Bake Lighting some boxes (light-shapes' Wall Near Window and Wall Beside Window) show flat light and a step beside longer walls, with Point Lights too; cause not known",P5B-280,small,open
+Input,not verified,"Nobody has used touch, an on-screen stick or button, a phone size or Safe Area by hand; tests and screenshots inject the events",P5B-293,user,open
+Input,not verified,"Touch has never met a real touch screen: Windows, X11 and Wayland events were read from winit's source only, and other systems were not looked at",P5B-293,hardware,open
+Input,flaw,"On X11 the mouse jumps to the first finger even with Touch as Mouse off, and neither X11 nor Windows says when the system takes a finger away",P5B-293,hardware,open
+Input,left out,"Android and iOS builds; the phone's real safe area, tilt, vibration, on-screen keyboard and system gestures wait for them",P5B-293,package,open
+Input,left out,"An On-Screen Control does nothing on a World Canvas, where the pointer is one ray, or while a script has the cursor locked",P5B-293,small,open
+Input,left out,"In split screen, touches and On-Screen Controls belong to the main view and the main player only",P5B-293,package,open
+Input,left out,"Dragging an on-screen stick with the mouse also moves a Mouse axis bound to another action, such as look",P5B-293,small,open
+Input,left out,"No script handle for an On-Screen Control, and no floating stick that appears where the thumb lands",P5B-293,small,open
+Input,left out,The Play Check frame editor and Game Controls show $touches as text only; fingers are recorded or written as JSON,P5B-293,small,open
+Input,flaw,"A build from before P5B-293 refuses a scene with Safe Area or an On-Screen Control, a project with Touch as Mouse off, and a recording that holds a finger",P5B-293,small,open
+Game view and Play,not verified,"Phone corner, cut-out and safe-area numbers are rounded from published layouts as remembered; none was measured on a phone",P5B-293,hardware,open
+Game view and Play,left out,Extra player windows in Play and the Player window do not show a phone's cut-out or safe area; only the Game view does,P5B-293,small,open
+Game view and Play,left out,An AI app cannot choose a phone size; captures keep to the safe area but do not draw the corners or cut-out,P5B-293,small,open

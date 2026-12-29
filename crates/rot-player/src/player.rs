@@ -90,6 +90,8 @@ mod timeline_sample_tests;
 #[cfg(test)]
 mod touch_tests;
 #[cfg(test)]
+mod touch_walk_sample_tests;
+#[cfg(test)]
 mod two_players_sample_tests;
 #[cfg(test)]
 mod ui_input_sample_tests;
