@@ -1245,4 +1245,3 @@ Game UI,not verified,"A World Canvas moving under temporal anti-aliasing: it wri
 Game UI,left out,Reflection probe bakes leave World Canvases out,P5B-283,small,open
 Game UI,flaw,"Without a Game Font the editor draws Canvas text in its own font, Inter, and a built game in egui's, so widths differ; World Canvases use the font of the window they are in",P5B-283,small,open
 Game UI,not verified,"Cost of World Canvases was measured in debug builds on a loaded machine only: 1, 20 and 100 bars at 1920x1080; no release timing was taken",P5B-283,small,open
-Game UI,not verified,"World Canvases in split screen and in a render texture camera were checked by tests of the views and draw code, not seen in a window",P5B-283,small,open
