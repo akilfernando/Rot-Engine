@@ -63,6 +63,8 @@ pub(super) mod component_light_cookie;
 pub(super) mod component_navigation;
 #[path = "component_net_sync.rs"]
 pub(super) mod component_net_sync;
+#[path = "component_on_screen.rs"]
+pub(super) mod component_on_screen;
 #[path = "component_ribbons.rs"]
 pub(super) mod component_ribbons;
 #[path = "component_sequencer.rs"]
@@ -4207,6 +4209,8 @@ impl ComponentWorkspace {
                 Action::CreateUiToggle,
                 Action::CreateUiInputField,
                 Action::CreateUiDropdown,
+                Action::CreateOnScreenStick,
+                Action::CreateOnScreenButton,
             ] {
                 self.menu_action(ui, action);
             }
@@ -4815,7 +4819,9 @@ impl ComponentWorkspace {
             | Action::CreateUiSlider
             | Action::CreateUiToggle
             | Action::CreateUiInputField
-            | Action::CreateUiDropdown => {
+            | Action::CreateUiDropdown
+            | Action::CreateOnScreenStick
+            | Action::CreateOnScreenButton => {
                 self.create_game_ui(action);
                 return Handled::Done;
             }
@@ -6708,6 +6714,8 @@ impl ComponentWorkspace {
                             | Action::CreateUiToggle
                             | Action::CreateUiInputField
                             | Action::CreateUiDropdown
+                            | Action::CreateOnScreenStick
+                            | Action::CreateOnScreenButton
                             | Action::CreateCube
                             | Action::CreateSphere
                             | Action::CreateCapsule

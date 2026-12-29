@@ -49,3 +49,23 @@ button would be pressed by both. The rules:
 Focus loss, a pause and a scene change cancel fingers. A finger that stays on
 the screen afterwards says nothing until it is put down again, as a held key
 does.
+
+## On-Screen Controls
+
+One component with a kind, not two: a stick and a button share everything but
+the shape of their value. It feeds an action by ID, as a source beside the
+action's bindings, so scripts, control sets, processors, interactions,
+recordings and network games need no change. Nothing about the control itself
+is recorded, only the action it moved.
+
+Sources add as a gamepad's stick and keys already did: a button is held while
+any source holds it, and an axis sums and is limited to 1.
+
+A control is held by one finger or by the mouse until that lets go, wherever
+it slides. Letting go is decided by absence: a held control that is not in a
+frame's list is released. That covers a disabled or destroyed object, a scene
+change and a closed Canvas without a rule for each.
+
+A Canvas in the world gets the pointer through a ray, one at a time, and does
+not take several fingers. A control there would seem to work and lose its
+finger, so it does nothing and the Inspector says so.

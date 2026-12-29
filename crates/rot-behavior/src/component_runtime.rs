@@ -2107,7 +2107,7 @@ impl Engine {
                             overrides_changed = true;
                         }
                     }
-                    Component::Foliage(_) => {}
+                    Component::Foliage(_) | Component::UiOnScreenControl(_) => {}
                     Component::Tilemap(tilemap) => {
                         if crate::spatial::tilemap_colliders_changed(existing, updated, tilemap) {
                             colliders_dirty = true;

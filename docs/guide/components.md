@@ -447,6 +447,18 @@ Sends this object's position and rotation, and optionally its Animator, to the o
 | Send To | `send_to` | enum | everyone, near or owner_only. Which games the host sends the object to: near means games that control an object within near_distance; owner_only means only the game that controls it. The host and the controlling game always have it. Elsewhere it is hidden, not destroyed, and comes back as it is by then. host.net.set_visible overrides it for one game. | `"everyone"` |
 | Near Distance (when Send To is Near) | `near_distance` | number | World units from the nearest object the other game controls, for send_to near; it is hidden again past a tenth more. A game that controls nothing gets everything. 1..10000. | `50.0` |
 
+## On-Screen Control
+
+Is a stick or a button on a Game UI that feeds an Input Action, for a finger or the mouse. Inspector header: **On-Screen Control**. Catalog type: `ui_on_screen_control`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Control | `control` | enum | stick or button. Requires a Rect Transform on the same object under a Canvas on screen, and no Button, Slider, Input Field, Toggle or Dropdown there. It is the largest circle in the middle of the rect, held by one finger or the mouse. | `"stick"` |
+| Input Action | `action` | string | ID of the project's Input Action it feeds, beside its keys, mouse and gamepad: a 1D or 2D Axis for a stick, a Button for a button. Empty for none. | `""` |
+| Color | `color` | RGBA | The disc, over a same-object Image. Channels 0..1; alpha 0 for none. | `[1.0,1.0,1.0,0.25]` |
+| Active Color | `active_color` | RGBA | A stick's knob, or a button's disc while held. Channels 0..1. | `[1.0,1.0,1.0,0.5]` |
+| Touch Only | `touch_only` | boolean | Shown and working only while touch is the device in use. | `false` |
+
 ## Particle System
 
 Emits and draws many small particles for smoke, sparks, dust and similar effects. Inspector header: **Particle System**. Catalog type: `particle_system`.

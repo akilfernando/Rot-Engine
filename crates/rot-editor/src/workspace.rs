@@ -256,6 +256,8 @@ pub(super) enum Action {
     CreateUiToggle,
     CreateUiInputField,
     CreateUiDropdown,
+    CreateOnScreenStick,
+    CreateOnScreenButton,
     GroupSelection,
     PlaceSelectionOnGround,
     SaveAsPrefab,
@@ -359,7 +361,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 159 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 161 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -437,6 +439,8 @@ impl Action {
         Self::CreateUiToggle,
         Self::CreateUiInputField,
         Self::CreateUiDropdown,
+        Self::CreateOnScreenStick,
+        Self::CreateOnScreenButton,
         Self::GroupSelection,
         Self::PlaceSelectionOnGround,
         Self::SaveAsPrefab,
@@ -606,6 +610,8 @@ impl Action {
             Self::CreateUiToggle => Text::UiToggle.plain(),
             Self::CreateUiInputField => Text::UiInputField.plain(),
             Self::CreateUiDropdown => Text::UiDropdown.plain(),
+            Self::CreateOnScreenStick => Text::CreateOnScreenStick.plain(),
+            Self::CreateOnScreenButton => Text::CreateOnScreenButton.plain(),
             Self::GroupSelection => Text::LabelGroupSelection.plain(),
             Self::PlaceSelectionOnGround => Text::LabelPlaceSelectionOnGround.plain(),
             Self::SaveAsPrefab => Text::SaveAsPrefab.plain(),
@@ -775,6 +781,8 @@ impl Action {
             Self::CreateUiToggle => "Create UI Toggle",
             Self::CreateUiInputField => "Create UI Input Field",
             Self::CreateUiDropdown => "Create UI Dropdown",
+            Self::CreateOnScreenStick => "Create On-Screen Stick",
+            Self::CreateOnScreenButton => "Create On-Screen Button",
             Self::GroupSelection => "Group selection",
             Self::PlaceSelectionOnGround => "Place selection on ground",
             Self::SaveAsPrefab => "Save as prefab",
@@ -1292,6 +1300,8 @@ impl Default for Preferences {
                         Action::CreateUiToggle,
                         Action::CreateUiInputField,
                         Action::CreateUiDropdown,
+                        Action::CreateOnScreenStick,
+                        Action::CreateOnScreenButton,
                         Action::CreateDirectionalLight,
                         Action::CreateSpotLight,
                         Action::CreateAreaLight,

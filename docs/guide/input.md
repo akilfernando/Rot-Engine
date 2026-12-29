@@ -274,6 +274,29 @@ builds. Canvas controls take a finger either way.
 A game that pauses, loses the window's focus or changes scene cancels its
 fingers. They say nothing more until they are lifted and put down again.
 
+### Sticks and buttons on the screen
+
+A Canvas can hold an **On-Screen Control**: a stick or a button that feeds an
+Input Action. [Build game UI](ui.md#put-a-stick-or-a-button-on-the-screen)
+shows how to add one.
+
+- It is one more control of the action, beside its keys, mouse and
+  gamepad. A button action is held while any of them holds it. A stick adds
+  to a gamepad's stick, and the sum is never longer than 1. It goes through
+  the action's dead zone, its processors, its interaction and its control set
+  as a gamepad's stick does.
+- A finger on a control counts as touch. The mouse on one
+  counts as keyboard and mouse.
+- It lets go when the finger is lifted or taken away, when its object is
+  disabled or destroyed, and when the game pauses, changes scene or loses the
+  window's focus. After that, put the finger down again.
+- In split screen it is the main player's, as the keyboard is.
+  Extra players in Play each have their own window and their own controls. A
+  network game reads it on the player's own computer and sends the action.
+- The finger is in `host.touches()` with `ui = true`. The mouse on a control
+  does not press the action bound to its left button, but its movement still
+  counts for a Mouse axis.
+
 ## Show a binding and let the player rebind
 
 `host.bindings(action)` returns the current sources, and

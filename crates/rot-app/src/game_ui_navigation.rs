@@ -23,6 +23,8 @@ mod fingers;
 #[cfg(test)]
 #[path = "game_ui_input_field_tests.rs"]
 mod input_field_tests;
+#[path = "game_ui_on_screen.rs"]
+pub(crate) mod on_screen;
 #[path = "game_ui_world_navigation.rs"]
 mod world;
 pub(crate) use dropdown::ListGeometry;
@@ -209,6 +211,7 @@ pub struct GameUiNavigation {
     pressed: Option<String>,
     pointer_owned: bool,
     fingers: fingers::Fingers,
+    on_screen: on_screen::OnScreen,
     submit_key: bool,
     submit_pad: bool,
     axes: [f32; 2],
@@ -305,7 +308,7 @@ impl Direction {
 
 impl GameUiNavigation {
     pub fn owns_pointer(&self) -> bool {
-        self.pointer_owned
+        self.pointer_owned || self.on_screen.held()
     }
 
     pub fn hide_buttons(&mut self) {
@@ -325,6 +328,7 @@ impl GameUiNavigation {
         self.thumb_hover = None;
         self.pointer_owned = false;
         self.fingers.clear();
+        self.on_screen.clear();
         self.submit_key = false;
         self.submit_pad = false;
         self.hover = None;
@@ -881,6 +885,7 @@ impl GameUiNavigation {
         pixels_per_point: f32,
     ) {
         self.hits.clear();
+        self.on_screen.begin_layout();
         self.views.clear();
         self.drawn.clear();
         self.screen = Some(screen.intersect(clip));
@@ -926,6 +931,18 @@ impl GameUiNavigation {
                     let fixed = cutter.and_then(|index| self.row_fixed[index]);
                     if self.world && opacity > 0.0 && !row.elements.is_empty() {
                         self.drawn.push(rect.intersect(cut));
+                    }
+                    if !self.world && opacity > 0.0 {
+                        for element in &row.elements {
+                            let rot_scene::game_ui::UiElement::OnScreen { id, value } = element
+                            else {
+                                continue;
+                            };
+                            if frame.shows_control(value) {
+                                let above = self.hits.len();
+                                self.on_screen.add(id, value, rect, cut, above);
+                            }
+                        }
                     }
                     let (own_view, own_cut, own_fixed) = if let Some(scroll) = &row.scroll {
                         let (area, _, limit) = scroll_view(scroll, rect, scale, 0.0);
@@ -1002,6 +1019,7 @@ impl GameUiNavigation {
                 }
             }
         }
+        self.on_screen.end_layout();
         self.canvases = canvases;
         if let Some(owner) = newly_enabled.filter(|_| !self.world) {
             self.focus = Some(owner);
@@ -1256,6 +1274,10 @@ impl GameUiNavigation {
     ) -> GameUiInput {
         let ctx = ui.ctx().clone();
         self.tick = session.tick;
+        if self.paused != session.paused {
+            // The game's input lets go as well.
+            self.on_screen.clear();
+        }
         self.paused = session.paused;
         self.layout(
             frame,
@@ -1275,6 +1297,7 @@ impl GameUiNavigation {
             self.pressed = None;
             self.pointer_owned = false;
             self.fingers.clear();
+            self.on_screen.clear();
             self.hover = None;
             self.drag = None;
             self.thumb_hover = None;
@@ -1286,6 +1309,7 @@ impl GameUiNavigation {
         let mut on_ui = Vec::new();
         let mut result = GameUiInput::default();
         if capture_binding {
+            self.on_screen.clear();
             if keyboard
                 && ctx
                     .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
@@ -1318,6 +1342,7 @@ impl GameUiNavigation {
                 let keep = match self.route(&event, events.peek(), pointer, &mut on_ui) {
                     fingers::Route::Canvas => self.canvas_event(&event, &mut pass),
                     fingers::Route::Game => true,
+                    fingers::Route::Taken => false,
                     fingers::Route::CanvasAs(other) => {
                         self.canvas_event(&other, &mut pass);
                         true
@@ -1331,6 +1356,7 @@ impl GameUiNavigation {
         for finger in on_ui {
             crate::native_touch::note_ui_finger(&ctx, finger);
         }
+        result.pointer |= self.on_screen.note(&ctx);
         if let Some(pad) = pad.filter(|_| keyboard) {
             if pad.device_changed || !pad.connected {
                 self.axes = [0.0; 2];

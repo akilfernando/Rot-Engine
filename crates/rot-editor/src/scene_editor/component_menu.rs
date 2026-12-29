@@ -163,6 +163,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::UiInputField(_) => AddComponent::UiInputField,
         Component::UiLayout(_) => AddComponent::UiLayout,
         Component::UiDropdown(_) => AddComponent::UiDropdown,
+        Component::UiOnScreenControl(_) => AddComponent::UiOnScreenControl,
         Component::NavAgent(_) => AddComponent::NavAgent,
         Component::NavLink(_) => AddComponent::NavLink,
         Component::NavArea(_) => AddComponent::NavArea,

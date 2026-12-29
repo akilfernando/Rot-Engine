@@ -109,6 +109,7 @@ impl Keep {
             | Component::UiToggle(_)
             | Component::UiLayout(_)
             | Component::UiDropdown(_)
+            | Component::UiOnScreenControl(_)
             | Component::NavLink(_)
             | Component::NavArea(_)
             | Component::AiController(_)

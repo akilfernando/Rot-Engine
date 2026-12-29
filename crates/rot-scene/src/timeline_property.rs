@@ -335,6 +335,7 @@ pub fn component_type(component: &Component) -> &'static str {
         Component::UiInputField(_) => "ui_input_field",
         Component::UiToggle(_) => "ui_toggle",
         Component::UiDropdown(_) => "ui_dropdown",
+        Component::UiOnScreenControl(_) => "ui_on_screen_control",
         Component::UiLayout(_) => "ui_layout",
         Component::NavAgent(_) => "nav_agent",
         Component::NavLink(_) => "nav_link",

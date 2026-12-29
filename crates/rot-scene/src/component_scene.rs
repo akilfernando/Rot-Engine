@@ -982,6 +982,7 @@ impl ComponentScene {
                     | Component::UiDropdown(_)
                     | Component::UiInputField(_)
                     | Component::UiLayout(_)
+                    | Component::UiOnScreenControl(_)
                     | Component::NavAgent(_)
                     | Component::AiController(_)
                     | Component::BehaviorTree(_)
@@ -2831,6 +2832,7 @@ pub enum Component {
     UiToggle(crate::game_ui::UiToggle),
     UiLayout(crate::game_ui::UiLayout),
     UiDropdown(crate::game_ui::UiDropdown),
+    UiOnScreenControl(crate::game_ui::UiOnScreenControl),
     NavAgent(crate::navigation::NavAgent),
     NavLink(crate::navigation::NavLink),
     NavArea(crate::navigation::NavArea),

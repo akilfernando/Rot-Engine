@@ -45,6 +45,7 @@ pub(super) enum AddComponent {
     UiInputField,
     UiLayout,
     UiDropdown,
+    UiOnScreenControl,
     NavAgent,
     NavLink,
     NavArea,
@@ -114,6 +115,7 @@ impl AddComponent {
             Self::UiInputField => Text::UiInputField,
             Self::UiLayout => Text::UiLayout,
             Self::UiDropdown => Text::UiDropdown,
+            Self::UiOnScreenControl => Text::UiOnScreenControl,
             Self::NavAgent => Text::NavAgent,
             Self::NavLink => Text::NavLink,
             Self::NavArea => Text::NavArea,
@@ -185,6 +187,7 @@ impl AddComponent {
                 Self::UiInputField => Component::UiInputField(Default::default()),
                 Self::UiLayout => Component::UiLayout(Default::default()),
                 Self::UiDropdown => Component::UiDropdown(Default::default()),
+                Self::UiOnScreenControl => Component::UiOnScreenControl(Default::default()),
                 Self::NavAgent => Component::NavAgent(Default::default()),
                 Self::NavLink => Component::NavLink(Default::default()),
                 Self::NavArea => Component::NavArea(Default::default()),
@@ -508,6 +511,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::UiInputField(_) => Text::UiInputField,
         Component::UiLayout(_) => Text::UiLayout,
         Component::UiDropdown(_) => Text::UiDropdown,
+        Component::UiOnScreenControl(_) => Text::UiOnScreenControl,
         Component::NavAgent(_) => Text::NavAgent,
         Component::NavLink(_) => Text::NavLink,
         Component::NavArea(_) => Text::NavArea,
@@ -781,6 +785,7 @@ pub(super) fn components(
                 | Component::Timeline(_)
                 | Component::UiLayout(_)
                 | Component::UiDropdown(_)
+                | Component::UiOnScreenControl(_)
                 | Component::Script {
                     source_kind: Some(_),
                     ..
@@ -1732,6 +1737,15 @@ pub(super) fn components(
             Component::UiInputField(value) => component_game_ui::input_fields(ui, value),
             Component::UiLayout(value) => component_game_ui::layout_fields(ui, value),
             Component::UiDropdown(value) => component_game_ui::dropdown_fields(ui, value),
+            Component::UiOnScreenControl(value) => {
+                super::component_workspace::component_on_screen::fields(
+                    ui,
+                    value,
+                    &draft_id,
+                    scene_objects,
+                    Some(actions),
+                )
+            }
             Component::NavArea(value) => {
                 super::component_workspace::component_navigation::area_fields(ui, value);
             }

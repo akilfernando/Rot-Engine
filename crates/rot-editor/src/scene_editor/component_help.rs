@@ -64,6 +64,7 @@ pub(super) const fn type_key(component: &Component) -> &'static str {
         Component::UiText(_) => "ui_text",
         Component::UiToggle(_) => "ui_toggle",
         Component::UiDropdown(_) => "ui_dropdown",
+        Component::UiOnScreenControl(_) => "ui_on_screen_control",
         Component::Vehicle(_) => "vehicle",
         Component::Water(_) => "water",
     }

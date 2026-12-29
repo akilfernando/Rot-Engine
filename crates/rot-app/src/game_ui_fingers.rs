@@ -43,6 +43,8 @@ pub(super) enum Route {
     Canvas,
     /// It is the game's alone.
     Game,
+    /// An On-Screen Control used it, and nobody else has it.
+    Taken,
     /// The game keeps it, and the controls look at this one.
     CanvasAs(egui::Event),
 }
@@ -88,7 +90,11 @@ impl GameUiNavigation {
                 if crate::native_touch::is_pointer(event) {
                     self.fingers.follow = None;
                 }
-                return Route::Canvas;
+                return match self.mouse_on_control(event, pointer) {
+                    on_screen::Taken::No => Route::Canvas,
+                    on_screen::Taken::Seen => Route::Game,
+                    on_screen::Taken::Yes => Route::Taken,
+                };
             };
             return match role {
                 Role::Canvas => Route::Canvas,
@@ -98,6 +104,13 @@ impl GameUiNavigation {
         let egui::Event::Touch { phase, pos, .. } = *event else {
             return Route::Canvas;
         };
+        if self.finger_on_control(touch.finger, phase, pos, pointer) {
+            if phase == egui::TouchPhase::Start {
+                on_ui.push(touch.finger);
+            }
+            self.fingers.follow = Some((touch, Role::Game));
+            return Route::Game;
+        }
         let button = |pressed| egui::Event::PointerButton {
             pos,
             button: egui::PointerButton::Primary,

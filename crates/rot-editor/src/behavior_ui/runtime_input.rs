@@ -743,6 +743,7 @@ impl RuntimeUi {
             || events.scroll != 0.0
             || !events.menu.is_empty()
             || !events.touches.is_empty()
+            || !events.on_screen.is_empty()
             || events.gamepad.is_some();
         if let Some(pending) = pending_motion {
             events.motion[0] += pending.motion[0];
@@ -751,6 +752,7 @@ impl RuntimeUi {
             events.menu.absorb(pending.menu);
             // Only movement waits: a finger going down or up is never held.
             events.touches.splice(0..0, pending.touches);
+            events.on_screen.splice(0..0, pending.on_screen);
             if let Some(old) = pending.gamepad {
                 if let Some(new) = events.gamepad.as_mut() {
                     new.absorb_older(old);

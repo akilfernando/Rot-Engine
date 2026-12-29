@@ -346,6 +346,7 @@ impl ObjectSession {
                     | Component::UiSlider(_)
                     | Component::UiToggle(_)
                     | Component::UiDropdown(_)
+                    | Component::UiOnScreenControl(_)
                     | Component::UiInputField(_)
                     | Component::NavAgent(_)
                     | Component::NavLink(_)
@@ -690,6 +691,7 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
         object.components.retain_mut(|component| {
             match &mut component.kind {
                 Component::UiCanvas(_)
+                | Component::UiOnScreenControl(_)
                 | Component::UiRect(_)
                 | Component::UiText(_)
                 | Component::UiButton(_)

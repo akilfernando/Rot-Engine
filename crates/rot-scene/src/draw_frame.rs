@@ -2085,6 +2085,7 @@ impl ComponentDrawPlan {
                     | Component::UiToggle(_)
                     | Component::UiDropdown(_)
                     | Component::UiInputField(_)
+                    | Component::UiOnScreenControl(_)
                     | Component::NavAgent(_)
                     | Component::NavLink(_)
                     | Component::NavArea(_)

@@ -192,6 +192,7 @@ impl ComponentPicker {
                     AddComponent::UiInputField,
                     AddComponent::UiLayout,
                     AddComponent::UiDropdown,
+                    AddComponent::UiOnScreenControl,
                     AddComponent::Collider,
                     AddComponent::RigidBody,
                     AddComponent::Joint,
@@ -228,6 +229,7 @@ impl ComponentPicker {
                             | AddComponent::UiToggle
                             | AddComponent::UiInputField
                             | AddComponent::UiDropdown
+                            | AddComponent::UiOnScreenControl
                     ) && (!owner
                         .components
                         .iter()
@@ -240,6 +242,7 @@ impl ComponentPicker {
                                     | Component::UiToggle(_)
                                     | Component::UiInputField(_)
                                     | Component::UiDropdown(_)
+                                    | Component::UiOnScreenControl(_)
                             )
                         }))
                     {

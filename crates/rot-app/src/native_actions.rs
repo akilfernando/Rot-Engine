@@ -126,6 +126,7 @@ pub struct NativeActionInput {
     /// fixed resolution; the window's pixels per point otherwise.
     game_scale: Option<egui::Vec2>,
     touch: TouchReader,
+    on_screen: crate::game_ui_navigation::on_screen::Heard,
 }
 
 impl NativeActionInput {
@@ -192,6 +193,7 @@ impl NativeActionInput {
         self.position = None;
         self.grabbed_events.clear();
         self.touch.clear();
+        self.on_screen.clear();
     }
 
     /// Whether the first finger on a touch screen is also the mouse.
@@ -284,6 +286,7 @@ impl NativeActionInput {
         );
         let menu = crate::game_ui_device::take(ctx);
         let on_ui = ui_fingers(ctx);
+        let on_screen = self.on_screen.frame(ctx);
         ctx.input(|input| {
             let grabbed = std::mem::take(&mut self.grabbed_events);
             let mut grabbed_events = grabbed.iter().peekable();
@@ -324,6 +327,7 @@ impl NativeActionInput {
             self.grabbed_events = grabbed;
             self.grabbed_events.clear();
             frame.menu = menu;
+            frame.on_screen = on_screen;
             frame
         })
     }

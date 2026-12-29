@@ -231,6 +231,11 @@ The editor's Play and the shipped player run the same runtime.
   to the Canvas and marks it. The accumulator follows each finger
   (`rot-scene/src/input/touch.rs`) and writes the frame's `$touches` entry
   while there is one; `host.touches()` is `rot-behavior/src/lua_touch.rs`.
+- **On-Screen Controls:** `rot-app/src/game_ui_on_screen.rs` decides which
+  finger or mouse holds each stick and button on the Canvas and notes it for
+  the input reader of the same frame. The accumulator
+  (`rot-scene/src/input/on_screen.rs`) keeps what is held and adds it to the
+  action beside its other controls, so a recording holds the action only.
 - **The device in use** (Keyboard and Mouse, Gamepad or Touch) is decided in
   the accumulator (`rot-scene/src/input/device.rs`) from physical events, with
   thresholds, and rides in the frame's `$device` entry while it is not the

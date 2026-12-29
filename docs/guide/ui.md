@@ -345,6 +345,29 @@ distance, be hidden by walls, or belong to a surface, such as a door panel.
   `set_screen_position` counts pixels of the canvas's own picture, and
   **Follow** does nothing on it.
 
+## Put a stick or a button on the screen
+
+1. Choose **Object → UI → On-Screen Stick** or **On-Screen Button**. The
+   stick starts at the bottom left and the button at the bottom right.
+2. Under **On-Screen Control** choose the **Input Action** it feeds: a Button
+   action for a button, a 2D Axis or Axis action for a stick. A new stick
+   takes the project's first 2D Axis.
+3. Press **Play** and drag the stick with the mouse, or with a finger on a
+   touch screen.
+
+Scripts need nothing new: `host.axis2d("move")` and `host.button("jump")`
+read the control beside the action's keys, mouse and gamepad. The control is
+the largest circle that fits its **Rect Transform**. **Color** fills it and
+**Active Color** draws a stick's knob, or a button while it is held; put an
+**Image** or **Text** on the same object for more.
+
+Each control keeps the finger that went down on it until it is lifted, also
+when the finger slides off, so a thumb can steer while another jumps. The
+mouse holds one at a time. Turn on **Touch Only** to show a control only while
+the player uses touch: it appears with the first finger and goes when they
+use the keyboard, the mouse or a gamepad. How controls add up with other
+devices is in [Set up input](input.md#sticks-and-buttons-on-the-screen).
+
 ## Offer a list of choices
 
 Choose **Object → UI → Dropdown**. It makes a box that shows the chosen
@@ -450,6 +473,8 @@ view's language to German to see its button grow with its longer label.
 - A script cannot turn every Toggle of a group off.
 - `{action:jump}` is filled in a Text only, not in a Dropdown's options or an
   Input Field's placeholder, and shows a name, not a picture of the button.
+- An On-Screen Control works on a Canvas whose **Space** is Screen, not in the
+  world, and not while a script has the cursor locked.
 - A Dropdown chooses one option; there is no multiple choice, search or
   images in the list.
 - A Sliced Image does not tile its edges or middle, and has no pixels-per-

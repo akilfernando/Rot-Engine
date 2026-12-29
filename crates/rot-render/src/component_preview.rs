@@ -1437,6 +1437,7 @@ pub fn project_editor_keeping_lights(
                 | Component::UiSlider(_)
                 | Component::UiToggle(_)
                 | Component::UiDropdown(_)
+                | Component::UiOnScreenControl(_)
                 | Component::UiInputField(_)
                 | Component::NavLink(_)
                 | Component::NavArea(_)

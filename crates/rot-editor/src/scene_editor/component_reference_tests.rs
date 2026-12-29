@@ -700,6 +700,18 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "ui_on_screen_control",
+        headers: &[],
+        purpose: "Is a stick or a button on a Game UI that feeds an Input Action, for a finger or the mouse.",
+        fields: &[
+            f("control", &[T::UiOnScreenKind]),
+            f("action", &[T::UiOnScreenAction]),
+            f("color", &[T::UiColor]),
+            f("active_color", &[T::UiActiveColor]),
+            f("touch_only", &[T::UiTouchOnly]),
+        ],
+    },
+    Entry {
         key: "ui_dropdown",
         headers: &[],
         purpose: "Lets a player choose one of a list of options that opens over a Game UI.",
@@ -886,6 +898,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::UiSlider,
         A::UiToggle,
         A::UiDropdown,
+        A::UiOnScreenControl,
         A::UiInputField,
         A::UiLayout,
         A::NavAgent,

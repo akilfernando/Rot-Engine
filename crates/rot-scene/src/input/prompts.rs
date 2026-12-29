@@ -175,7 +175,10 @@ impl SessionBindings {
 /// Every action's prompt for one player, which a Text's `{action:jump}`
 /// reads. An action with no source is not in it.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct ActionPrompts(BTreeMap<String, String>);
+pub struct ActionPrompts {
+    names: BTreeMap<String, String>,
+    device: Option<InputDevice>,
+}
 
 impl ActionPrompts {
     pub fn new(
@@ -184,17 +187,31 @@ impl ActionPrompts {
         labels: GamepadLabels,
         strings: Strings<'_>,
     ) -> Self {
-        Self(
-            bindings
+        Self {
+            names: bindings
                 .actions()
                 .keys()
                 .filter_map(|id| Some((id.clone(), bindings.prompt(id, device, labels, strings)?)))
                 .collect(),
-        )
+            device: Some(device),
+        }
+    }
+
+    /// These prompts for a Canvas no player uses, as in a stopped view.
+    pub fn without_player(self) -> Self {
+        Self {
+            device: None,
+            ..self
+        }
+    }
+
+    /// The device the player uses; `None` for a Canvas no game runs.
+    pub fn device(&self) -> Option<InputDevice> {
+        self.device
     }
 
     pub fn get(&self, action: &str) -> Option<&str> {
-        self.0.get(action).map(String::as_str)
+        self.names.get(action).map(String::as_str)
     }
 }
 

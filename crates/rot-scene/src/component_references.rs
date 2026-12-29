@@ -110,6 +110,7 @@ pub(super) fn visit(kind: &mut Component, each: &mut dyn FnMut(Named)) {
         | Component::UiToggle(_)
         | Component::UiLayout(_)
         | Component::UiDropdown(_)
+        | Component::UiOnScreenControl(_)
         | Component::NavAgent(_)
         | Component::NavLink(_)
         | Component::NavArea(_)
