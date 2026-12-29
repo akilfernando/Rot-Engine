@@ -80,6 +80,18 @@ pub(super) mod component_water;
 mod component_wind;
 #[path = "sprite_preview.rs"]
 mod sprite_preview;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "terrain_pictures.rs"]
+mod terrain_pictures;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "terrain_shape_request.rs"]
+mod terrain_shape_request;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "terrain_shape_rows.rs"]
+mod terrain_shape_rows;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "terrain_shape_window.rs"]
+mod terrain_shape_window;
 
 #[path = "component_animation_preview.rs"]
 pub(super) mod component_animation_preview;
@@ -863,6 +875,10 @@ pub(super) struct ComponentWorkspace {
     /// Drags of the handles editor scripts draw in the Scene view.
     script_handles: component_collider::script_handles::Tool,
     #[cfg(any(target_os = "linux", windows))]
+    terrain_shape: terrain_shape_window::ShapeWindow,
+    #[cfg(any(target_os = "linux", windows))]
+    terrain_pictures: terrain_pictures::Pictures,
+    #[cfg(any(target_os = "linux", windows))]
     terrain_tool: component_collider::terrain_sculpt::Tool,
     foliage_tool: component_collider::foliage::Tool,
     tile_tool: component_collider::tilemap_paint::Tool,
@@ -1266,6 +1282,10 @@ impl ComponentWorkspace {
             inspector_scrub_release: viewport_transform::PointerRelease::Idle,
             collider_tool: Default::default(),
             script_handles: Default::default(),
+            #[cfg(any(target_os = "linux", windows))]
+            terrain_shape: Default::default(),
+            #[cfg(any(target_os = "linux", windows))]
+            terrain_pictures: Default::default(),
             #[cfg(any(target_os = "linux", windows))]
             terrain_tool: Default::default(),
             foliage_tool: Default::default(),
@@ -2147,6 +2167,7 @@ impl ComponentWorkspace {
                     #[cfg(target_os = "linux")]
                     self.finish_native_visual_script_save(&errors);
                     self.settle_terrain_stroke(&errors);
+                    self.settle_terrain_shape(&errors);
                     if let Some(stroke) = terrain_stroke {
                         self.record_terrain_stroke(stroke);
                     }
@@ -2223,6 +2244,7 @@ impl ComponentWorkspace {
                     self.finish_terrain_create(&["The project asset worker stopped.".into()], None);
                     self.terrain_placement = None;
                     self.settle_terrain_stroke(&["The project asset worker stopped.".into()]);
+                    self.settle_terrain_shape(&["The project asset worker stopped.".into()]);
                 }
                 Err(TryRecvError::Empty) => {}
             }
@@ -4298,6 +4320,13 @@ impl ComponentWorkspace {
     }
 
     /// Whether Sculpt Terrain can be turned on, or is on and can be turned off.
+    fn shape_terrain_available(&self) -> bool {
+        #[cfg(any(target_os = "linux", windows))]
+        return self.can_shape_terrain();
+        #[cfg(not(any(target_os = "linux", windows)))]
+        false
+    }
+
     fn sculpt_terrain_available(&self) -> bool {
         #[cfg(any(target_os = "linux", windows))]
         return self.terrain_tool.active() || self.can_sculpt_terrain();
@@ -4387,6 +4416,12 @@ impl ComponentWorkspace {
                 self.foliage_tool.exit();
                 #[cfg(any(target_os = "linux", windows))]
                 self.toggle_terrain_tool();
+                return Handled::Done;
+            }
+            Action::ShapeTerrain => {
+                self.foliage_tool.exit();
+                #[cfg(any(target_os = "linux", windows))]
+                self.toggle_terrain_shape();
                 return Handled::Done;
             }
             #[cfg(any(target_os = "linux", windows))]
@@ -6707,6 +6742,7 @@ impl ComponentWorkspace {
                             | Action::SnapSelectionToSurface
                             | Action::SnapVertexToVertex
                             | Action::SculptTerrain
+                            | Action::ShapeTerrain
                             | Action::CreateFoliage
                             | Action::PaintFoliage
                             | Action::PaintTiles
@@ -6822,6 +6858,7 @@ impl ComponentWorkspace {
                             Action::SnapSelectionToSurface | Action::SnapVertexToVertex
                         ) || self.can_snap_to_surface())
                         && (action != Action::SculptTerrain || self.sculpt_terrain_available())
+                        && (action != Action::ShapeTerrain || self.shape_terrain_available())
                         && (action != Action::CreateFoliage || self.can_create_foliage())
                         && (action != Action::PaintFoliage || self.can_paint_foliage())
                         && (!matches!(action, Action::PaintTiles | Action::EraseTiles)
@@ -6954,6 +6991,8 @@ impl ComponentWorkspace {
         self.show_unpack_prefab(&ctx);
         self.show_prefab_change(&ctx);
         self.show_create_pieces(&ctx);
+        #[cfg(any(target_os = "linux", windows))]
+        self.show_terrain_shape(&ctx);
         self.show_apply_all_overrides(&ctx);
         self.show_lua_completion(&ctx);
         self.open_requested_prefab_stage(&ctx);

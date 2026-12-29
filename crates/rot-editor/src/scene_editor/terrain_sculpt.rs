@@ -3,14 +3,22 @@
 //! view shows at once; release queues the whole stroke with the asset
 //! worker, which rewrites and reimports the file. The written stroke is one
 //! step on Edit > Undo.
+use super::super::terrain_pictures::{chooser, Choice};
+use super::super::terrain_shape_rows::{erosion_rows, noise_rows, stamp_rows};
 use super::{ComponentWorkspace, Projector};
 use crate::{
-    editor_theme, scene_editor::project_assets::TerrainEdit, strings::Text, ui_kit::tokens::SPACE_S,
+    editor_theme,
+    scene_editor::project_assets::{StampPicture, TerrainEdit},
+    strings::Text,
+    ui_kit::tokens::SPACE_S,
 };
 use eframe::egui;
 use egui::AtomExt as _;
 use glam::{DMat4, DVec3};
-use rot_assets::{Mesh, Terrain, TerrainBrush, TerrainBrushMode};
+use rot_assets::{
+    Mesh, Terrain, TerrainBrush, TerrainBrushMode, TerrainErosion, TerrainJoin, TerrainNoise,
+    TerrainPicture, TerrainStamp,
+};
 use rot_render::ViewportInteraction;
 use rot_scene::component_scene::{Component, Geometry, ObjectNode};
 use std::{path::PathBuf, sync::Arc};
@@ -23,14 +31,24 @@ pub(in crate::scene_editor::component_workspace) struct Tool {
     target: Option<Target>,
     mode: TerrainBrushMode,
     radius: f32,
-    /// Units of height for Raise and Lower.
+    /// Units of height for Raise, Lower and Noise, which build up.
     strength: f32,
-    /// 0 to 1 for Smooth, Flatten and Paint. Hole has no strength.
+    /// Units of height for Stamp, which is pressed once.
+    stamp_height: f32,
+    /// 0 to 1 for Smooth, Flatten, Paint and Erode. Hole has no strength.
     blend: f32,
     /// The height Flatten moves toward.
     height: f32,
     /// The ground layer Paint brushes on: 0 is the base.
     layer: u8,
+    noise: TerrainNoise,
+    stamp: TerrainStamp,
+    erosion: TerrainErosion,
+    /// The picture Stamp presses, and the pixels once they are read.
+    choice: Choice,
+    picture: Option<Arc<TerrainPicture>>,
+    /// The ground as it was before the stamp that is being dragged.
+    unstamped: Option<Terrain>,
     /// The drag in progress, and whether Shift began it.
     stroke: Option<(Stroke, bool)>,
     /// The sculpted copy's mesh, shown in place of the file's while a stroke
@@ -59,9 +77,16 @@ impl Default for Tool {
             mode: TerrainBrushMode::Raise,
             radius: 0.0,
             strength: 0.0,
+            stamp_height: 0.0,
             blend: 0.5,
             height: 0.0,
             layer: 0,
+            noise: TerrainNoise::DEFAULT,
+            stamp: TerrainStamp::DEFAULT,
+            erosion: TerrainErosion::DEFAULT,
+            choice: Choice::default(),
+            picture: None,
+            unstamped: None,
             stroke: None,
             preview: None,
             revert: None,
@@ -82,20 +107,33 @@ fn mode_label(mode: TerrainBrushMode) -> &'static str {
         TerrainBrushMode::Flatten => Text::TerrainSculptFlatten,
         TerrainBrushMode::Paint { .. } => Text::TerrainSculptPaint,
         TerrainBrushMode::Hole { .. } => Text::TerrainSculptHole,
-        TerrainBrushMode::Noise(_) | TerrainBrushMode::Stamp(_) | TerrainBrushMode::Erode(_) => {
-            Text::TerrainSculpt
-        }
+        TerrainBrushMode::Noise(_) => Text::TerrainSculptNoise,
+        TerrainBrushMode::Stamp(_) => Text::TerrainSculptStamp,
+        TerrainBrushMode::Erode(_) => Text::TerrainSculptErode,
     }
     .plain()
 }
 
 /// What the brush does with the pointer and Shift.
 fn mode_hint(mode: TerrainBrushMode) -> &'static str {
-    if mode.cuts() {
-        Text::TerrainSculptHoleHint.plain()
-    } else {
-        Text::TerrainSculptHint.plain()
+    match mode {
+        TerrainBrushMode::Hole { .. } => Text::TerrainSculptHoleHint,
+        TerrainBrushMode::Stamp(_) => Text::TerrainSculptStampHint,
+        TerrainBrushMode::Noise(_) | TerrainBrushMode::Erode(_) => Text::TerrainSculptShapeHint,
+        _ => Text::TerrainSculptHint,
     }
+    .plain()
+}
+
+fn is_stamp(mode: TerrainBrushMode) -> bool {
+    matches!(mode, TerrainBrushMode::Stamp(_))
+}
+
+/// The size and turn a stamp gets when its picture's right side is dragged
+/// to `reach` from its middle. `None` when that is less than one sample.
+fn dragged_stamp(reach: [f32; 2], step: f32) -> Option<(f32, f32)> {
+    let radius = reach[0].hypot(reach[1]);
+    (radius >= step).then(|| (radius, (-reach[1]).atan2(reach[0]).to_degrees()))
 }
 
 /// The mesh asset an object shows, and the material it shows it with.
@@ -114,7 +152,9 @@ fn shown_renderer(object: &ObjectNode) -> Option<(&str, Option<&str>)> {
 }
 
 /// The mesh asset an object shows.
-fn shown_mesh(object: &ObjectNode) -> Option<&str> {
+pub(in crate::scene_editor::component_workspace) fn shown_mesh(
+    object: &ObjectNode,
+) -> Option<&str> {
     shown_renderer(object).map(|(asset, _)| asset)
 }
 
@@ -141,6 +181,15 @@ impl Tool {
         if self.stroke.is_some() || brush.validate().is_err() {
             return false;
         }
+        if is_stamp(brush.mode) {
+            if self.picture.is_none() {
+                return false;
+            }
+            self.unstamped = self
+                .target
+                .as_ref()
+                .and_then(|target| target.terrain.clone());
+        }
         self.stroke = Some((Stroke::begin(brush, now), invert));
         self.stamp_copy(&brush)
     }
@@ -151,6 +200,9 @@ impl Tool {
         let Some(invert) = self.stroke.as_ref().map(|(_, invert)| *invert) else {
             return false;
         };
+        if is_stamp(self.mode) {
+            return self.drag_stamp(center, invert);
+        }
         let brush = self.brush(center, invert);
         match self
             .stroke
@@ -162,6 +214,33 @@ impl Tool {
         }
     }
 
+    /// The pointer pulls the stamp's right side: its distance is the size
+    /// and its direction the turn. The next click starts with both.
+    fn drag_stamp(&mut self, pointer: [f32; 2], invert: bool) -> bool {
+        let (Some(anchor), Some(unstamped)) = (
+            self.stroke.as_ref().and_then(|(stroke, _)| stroke.first()),
+            &self.unstamped,
+        ) else {
+            return false;
+        };
+        let step = (unstamped.size[0] / (unstamped.columns - 1) as f32)
+            .max(unstamped.size[1] / (unstamped.rows - 1) as f32);
+        let reach = [pointer[0] - anchor.center[0], pointer[1] - anchor.center[1]];
+        let Some((radius, turn)) = dragged_stamp(reach, step) else {
+            return false;
+        };
+        if (self.radius, self.stamp.turn) == (radius, turn) {
+            return false;
+        }
+        (self.radius, self.stamp.turn) = (radius, turn);
+        let brush = self.brush(anchor.center, invert);
+        if let (Some(target), Some((stroke, _))) = (&mut self.target, &mut self.stroke) {
+            target.terrain = Some(unstamped.clone());
+            stroke.replace(brush);
+        }
+        self.stamp_copy(&brush)
+    }
+
     /// Whether the stroke holds as many stamps as one write takes.
     fn stroke_full(&self) -> bool {
         self.stroke
@@ -169,10 +248,21 @@ impl Tool {
             .is_some_and(|(stroke, _)| stroke.full())
     }
 
+    pub(in crate::scene_editor::component_workspace) fn object(&self) -> Option<&str> {
+        Some(self.target.as_ref()?.object.as_str())
+    }
+
+    /// Where the stamp that is being dragged stands.
+    fn anchor(&self) -> Option<[f32; 2]> {
+        self.unstamped.as_ref()?;
+        Some(self.stroke.as_ref()?.0.first()?.center)
+    }
+
     /// End the stroke and hand over its stamps, in order.
     fn release(&mut self) -> Option<Vec<TerrainBrush>> {
         let (stroke, _) = self.stroke.take()?;
         self.preview = None;
+        self.unstamped = None;
         Some(stroke.finish())
     }
 
@@ -183,6 +273,7 @@ impl Tool {
             return false;
         }
         self.preview = None;
+        self.unstamped = None;
         self.forget_copy();
         true
     }
@@ -212,7 +303,10 @@ impl Tool {
         else {
             return false;
         };
-        if !terrain.sculpt(brush).unwrap_or(false) {
+        if !terrain
+            .sculpt_with(brush, self.picture.as_deref())
+            .unwrap_or(false)
+        {
             return false;
         }
         match terrain.to_mesh() {
@@ -232,14 +326,26 @@ impl Tool {
         Some((self.target.as_ref()?.asset.as_str(), self.preview.as_ref()?))
     }
 
-    /// The brush a click at `center` makes. Shift swaps Raise and Lower, and
-    /// fills holes instead of cutting them.
+    /// The brush a click at `center` makes. Shift swaps Raise and Lower,
+    /// fills holes instead of cutting them, and turns a stamp upside down.
     fn brush(&self, center: [f32; 2], invert: bool) -> TerrainBrush {
         let mode = match (self.mode, invert) {
             (TerrainBrushMode::Raise, true) => TerrainBrushMode::Lower,
             (TerrainBrushMode::Lower, true) => TerrainBrushMode::Raise,
             (TerrainBrushMode::Paint { .. }, _) => TerrainBrushMode::Paint { layer: self.layer },
             (TerrainBrushMode::Hole { .. }, fill) => TerrainBrushMode::Hole { fill },
+            (TerrainBrushMode::Noise(_), _) => TerrainBrushMode::Noise(self.noise),
+            (TerrainBrushMode::Erode(_), _) => TerrainBrushMode::Erode(self.erosion),
+            (TerrainBrushMode::Stamp(_), invert) => TerrainBrushMode::Stamp(TerrainStamp {
+                join: match (self.stamp.join, invert) {
+                    (TerrainJoin::Add, true) => TerrainJoin::Subtract,
+                    (TerrainJoin::Subtract, true) => TerrainJoin::Add,
+                    (TerrainJoin::Highest, true) => TerrainJoin::Lowest,
+                    (TerrainJoin::Lowest, true) => TerrainJoin::Highest,
+                    (join, false) => join,
+                },
+                ..self.stamp
+            }),
             (mode, _) => mode,
         };
         TerrainBrush {
@@ -247,15 +353,16 @@ impl Tool {
             center,
             radius: self.radius,
             strength: match mode {
-                TerrainBrushMode::Raise | TerrainBrushMode::Lower => self.strength,
+                TerrainBrushMode::Raise | TerrainBrushMode::Lower | TerrainBrushMode::Noise(_) => {
+                    self.strength
+                }
+                TerrainBrushMode::Stamp(_) => self.stamp_height,
                 TerrainBrushMode::Smooth
                 | TerrainBrushMode::Flatten
-                | TerrainBrushMode::Paint { .. } => self.blend,
+                | TerrainBrushMode::Paint { .. }
+                | TerrainBrushMode::Erode(_) => self.blend,
                 // Whole squares: no strength to choose.
-                TerrainBrushMode::Hole { .. }
-                | TerrainBrushMode::Noise(_)
-                | TerrainBrushMode::Stamp(_)
-                | TerrainBrushMode::Erode(_) => 1.0,
+                TerrainBrushMode::Hole { .. } => 1.0,
             },
             height: self.height,
         }
@@ -286,6 +393,8 @@ impl Tool {
                         .max(terrain.size[1] / (terrain.rows - 1) as f32);
                     self.radius = (terrain.size[0].min(terrain.size[1]) / 8.0).max(step * 2.0);
                     self.strength = terrain.height / 10.0;
+                    self.stamp_height = terrain.height / 2.0;
+                    self.noise.size = (self.radius * 2.0).min(*rot_assets::TERRAIN_EXTENT.end());
                     self.height = terrain.height / 2.0;
                 }
                 self.height = self.height.min(terrain.height);
@@ -307,6 +416,7 @@ impl Tool {
         viewport: egui::Rect,
         problem: Option<&str>,
         layers: &[String],
+        store: Option<&rot_assets::AssetStore>,
     ) -> egui::InnerResponse<Option<Request>> {
         let top = self
             .target
@@ -348,16 +458,15 @@ impl Tool {
                                 .prefix((Text::TerrainSculptRadius.plain(), " ")),
                         );
                         let strength = match self.mode {
-                            TerrainBrushMode::Raise | TerrainBrushMode::Lower => {
-                                Some((&mut self.strength, 0.05, top))
-                            }
+                            TerrainBrushMode::Raise
+                            | TerrainBrushMode::Lower
+                            | TerrainBrushMode::Noise(_) => Some((&mut self.strength, 0.05, top)),
+                            TerrainBrushMode::Stamp(_) => Some((&mut self.stamp_height, 0.05, top)),
                             TerrainBrushMode::Smooth
                             | TerrainBrushMode::Flatten
-                            | TerrainBrushMode::Paint { .. } => Some((&mut self.blend, 0.01, 1.0)),
-                            TerrainBrushMode::Hole { .. }
-                            | TerrainBrushMode::Noise(_)
-                            | TerrainBrushMode::Stamp(_)
-                            | TerrainBrushMode::Erode(_) => None,
+                            | TerrainBrushMode::Paint { .. }
+                            | TerrainBrushMode::Erode(_) => Some((&mut self.blend, 0.01, 1.0)),
+                            TerrainBrushMode::Hole { .. } => None,
                         };
                         if let Some((strength, speed, most)) = strength {
                             ui.add(
@@ -378,6 +487,12 @@ impl Tool {
                                     .prefix((Text::TerrainSculptHeight.plain(), " ")),
                             );
                         }
+                        if is_stamp(self.mode) {
+                            chooser(ui, &mut self.choice, store);
+                        }
+                        if self.mode.shapes() {
+                            self.shape_settings(ui);
+                        }
                         if ui.button(Text::ComponentCloseEditor.plain()).clicked() {
                             request = Some(Request::Exit);
                         }
@@ -395,6 +510,25 @@ impl Tool {
                 });
                 request
             })
+    }
+
+    /// A menu with the rest of what Noise, Stamp and Erode can be told.
+    fn shape_settings(&mut self, ui: &mut egui::Ui) {
+        use egui::containers::menu::{MenuButton, MenuConfig};
+        let keep_open =
+            MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        MenuButton::new(Text::TerrainSculptSettings.plain())
+            .config(keep_open)
+            .ui(ui, |ui| {
+                ui.set_width(260.0);
+                match self.mode {
+                    TerrainBrushMode::Noise(_) => noise_rows(ui, &mut self.noise),
+                    TerrainBrushMode::Stamp(_) => stamp_rows(ui, &mut self.stamp),
+                    _ => erosion_rows(ui, &mut self.erosion),
+                }
+            })
+            .0
+            .on_hover_text(Text::TerrainSculptSettingsTip.plain());
     }
 
     /// Paint's Layer choice, named after each layer's texture file.
@@ -457,7 +591,9 @@ impl Tool {
 
 impl ComponentWorkspace {
     /// The selected object and the terrain mesh asset it shows.
-    fn sculpt_target(&self) -> Option<(String, String, PathBuf)> {
+    pub(in crate::scene_editor::component_workspace) fn sculpt_target(
+        &self,
+    ) -> Option<(String, String, PathBuf)> {
         let object = self
             .selected_index
             .and_then(|index| self.session.scene().objects.get(index))?;
@@ -469,12 +605,19 @@ impl ComponentWorkspace {
     /// The ground layers of the selected terrain's material, the base first,
     /// each named after its texture file.
     fn paint_layer_names(&self) -> Vec<String> {
+        self.selected_index
+            .and_then(|index| self.session.scene().objects.get(index))
+            .map_or_else(Vec::new, |object| self.ground_layer_names(object))
+    }
+
+    /// The ground layers of the material an object shows a terrain with.
+    pub(in crate::scene_editor::component_workspace) fn ground_layer_names(
+        &self,
+        object: &ObjectNode,
+    ) -> Vec<String> {
         let scene = self.session.scene();
-        let material = self
-            .selected_index
-            .and_then(|index| scene.objects.get(index))
-            .and_then(shown_renderer)
-            .and_then(|(_, material)| scene.materials.get(material?));
+        let material =
+            shown_renderer(object).and_then(|(_, material)| scene.materials.get(material?));
         let name = |id: &str| {
             self.assets
                 .as_ref()
@@ -511,6 +654,7 @@ impl ComponentWorkspace {
         } else if !self.can_sculpt_terrain() {
             self.error = Some(Text::TerrainSculptNeedsTerrain.plain().into());
         } else if let Some((object, asset, source)) = self.sculpt_target() {
+            self.close_terrain_shape();
             self.transform_tool.cancel_surface();
             self.collider_tool.exit();
             self.transform_tool.enabled = false;
@@ -554,11 +698,32 @@ impl ComponentWorkspace {
             self.terrain_tool.sync(&root, revision);
         }
         let busy = blocked || self.asset_worker_busy() || self.ai_asset_write.is_some();
-        let problem = self.asset_import_error.clone();
+        let mut problem = self.asset_import_error.clone();
+        if is_stamp(self.terrain_tool.mode) && !self.terrain_tool.stroking() {
+            let picture = self.terrain_pictures.get(
+                &self.terrain_tool.choice,
+                self.assets.as_ref(),
+                ui.ctx(),
+            );
+            self.terrain_tool.picture = match picture {
+                Some(Ok(picture)) => Some(picture),
+                Some(Err(error)) => {
+                    problem = Some(error);
+                    None
+                }
+                None => None,
+            };
+        }
         let layers = self.paint_layer_names();
-        let bar = self
-            .terrain_tool
-            .bar(ui, viewport.rect, problem.as_deref(), &layers);
+        // An open list or menu takes the click and the Escape that close it.
+        let popup = egui::Popup::is_any_open(ui.ctx());
+        let bar = self.terrain_tool.bar(
+            ui,
+            viewport.rect,
+            problem.as_deref(),
+            &layers,
+            self.assets.as_ref(),
+        );
         let mut request = bar.inner;
         let over_bar = bar.response.contains_pointer();
         let (cursor, escape, shift, pressed, held, alt, unfocused, now) = ui.input(|input| {
@@ -578,7 +743,7 @@ impl ComponentWorkspace {
                 input.time,
             )
         });
-        if escape && !ui.ctx().egui_wants_keyboard_input() {
+        if escape && !popup && !ui.ctx().egui_wants_keyboard_input() {
             // Escape drops a held stroke, or puts the brush away.
             if !self.cancel_terrain_stroke() {
                 request = Some(Request::Exit);
@@ -597,9 +762,20 @@ impl ComponentWorkspace {
                 if held {
                     self.drag_terrain_stroke(center, now);
                 }
-            } else if pressed && viewport.response.hovered() && request.is_none() && !busy && !alt {
+            } else if pressed
+                && !popup
+                && viewport.response.hovered()
+                && request.is_none()
+                && !busy
+                && !alt
+            {
                 self.begin_terrain_stroke(center, shift, now);
             }
+            // A dragged stamp keeps its middle; the ring stays with it.
+            let hit = match self.terrain_tool.anchor() {
+                Some([x, z]) => [x, hit[1], z],
+                None => hit,
+            };
             self.terrain_tool.ring(ui, projector, world, hit);
         }
         if self.terrain_tool.stroking() {
@@ -635,14 +811,23 @@ impl ComponentWorkspace {
     pub(in crate::scene_editor::component_workspace) fn terrain_preview_frame(&mut self) {
         self.show_terrain_preview();
         if let Some(asset) = self.terrain_tool.revert.take() {
-            if let Some(mesh) = self
-                .assets
-                .as_ref()
-                .and_then(|store| store.mesh_snapshots().remove(&asset))
-            {
-                self.meshes.insert(asset, mesh);
-                self.ground_preview();
-            }
+            self.show_imported_terrain(&asset);
+        }
+        self.terrain_shape_preview_frame();
+    }
+
+    /// Show the mesh of the file as it is imported.
+    pub(in crate::scene_editor::component_workspace) fn show_imported_terrain(
+        &mut self,
+        asset: &str,
+    ) {
+        let imported = self
+            .assets
+            .as_ref()
+            .and_then(|store| store.mesh_snapshots().remove(asset));
+        if let Some(mesh) = imported {
+            self.meshes.insert(asset.to_owned(), mesh);
+            self.ground_preview();
         }
     }
 
@@ -688,7 +873,20 @@ impl ComponentWorkspace {
             return;
         };
         let queued = self.asset_import.is_none();
-        self.submit_terrain_edit(catalog, TerrainEdit::Sculpt { source, brushes });
+        let picture = brushes
+            .iter()
+            .any(|brush| is_stamp(brush.mode))
+            .then(|| self.terrain_tool.picture.clone())
+            .flatten()
+            .map(StampPicture::Ready);
+        self.submit_terrain_edit(
+            catalog,
+            TerrainEdit::Sculpt {
+                source,
+                brushes,
+                picture,
+            },
+        );
         if queued && self.asset_import.is_some() {
             self.terrain_tool.committed = Some(asset);
         } else {
@@ -716,6 +914,10 @@ impl ComponentWorkspace {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "terrain_sculpt_shape_tests.rs"]
+mod shape_tests;
 
 #[cfg(test)]
 mod tests {
@@ -748,7 +950,7 @@ mod tests {
                         ..Default::default()
                     },
                     |ui| {
-                        bar = tool.bar(ui, viewport, None, &layers).response.rect;
+                        bar = tool.bar(ui, viewport, None, &layers, None).response.rect;
                     },
                 );
                 output.textures_delta.clear();
@@ -908,7 +1110,7 @@ mod tests {
 
     /// A tool holding a flat 16 by 16 terrain of 9 by 9 samples, with a
     /// brush of radius 4: a quarter radius is 1 unit.
-    fn stroke_tool(mode: TerrainBrushMode) -> Tool {
+    pub(super) fn stroke_tool(mode: TerrainBrushMode) -> Tool {
         Tool {
             target: Some(Target {
                 object: "ground".into(),
@@ -929,6 +1131,7 @@ mod tests {
             mode,
             radius: 4.0,
             strength: 1.0,
+            stamp_height: 5.0,
             blend: 0.5,
             height: 2.0,
             ..Default::default()
@@ -983,8 +1186,11 @@ mod tests {
     }
 
     #[test]
-    fn holding_still_restamps_raise_lower_and_smooth_only() {
+    fn holding_still_restamps_the_brushes_that_build_up() {
         for mode in TerrainBrushMode::ALL {
+            if is_stamp(mode) {
+                continue; // One stamp, which a drag sizes and turns.
+            }
             let mut tool = stroke_tool(mode);
             tool.press([0.0, 0.0], false, 5.0);
             assert!(!tool.drag([0.0, 0.0], 5.05), "{mode:?} before 100 ms");
@@ -994,7 +1200,11 @@ mod tests {
             let count = tool.release().unwrap().len();
             let holds = matches!(
                 mode,
-                TerrainBrushMode::Raise | TerrainBrushMode::Lower | TerrainBrushMode::Smooth
+                TerrainBrushMode::Raise
+                    | TerrainBrushMode::Lower
+                    | TerrainBrushMode::Smooth
+                    | TerrainBrushMode::Noise(_)
+                    | TerrainBrushMode::Erode(_)
             );
             assert_eq!(count, if holds { 3 } else { 1 }, "{mode:?}");
         }

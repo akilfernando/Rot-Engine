@@ -53,7 +53,10 @@ mod reviewed_source_write;
 #[cfg(any(target_os = "linux", windows))]
 mod terrain_files;
 #[cfg(any(target_os = "linux", windows))]
-pub(super) use terrain_files::{TerrainEdit, TerrainSettings, TerrainStroke, NEW_TERRAIN_HEIGHT};
+pub(super) use terrain_files::{
+    picture_from_bytes, read_picture, StampPicture, TerrainEdit, TerrainSettings, TerrainStroke,
+    NEW_TERRAIN_HEIGHT,
+};
 
 /// Animation Clip files, Timeline files, Material Function files, then
 /// Physics Material files:

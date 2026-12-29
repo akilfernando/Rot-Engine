@@ -56,7 +56,7 @@ pub(super) struct TerrainReply {
 /// The asset and stroke of a `terrain_sculpt` request: one brush at
 /// `center`, or one per point of `stamps`, applied in order.
 #[cfg(any(target_os = "linux", windows))]
-fn sculpt_request(
+pub(super) fn sculpt_request(
     args: &Value,
 ) -> Result<(String, Vec<rot_assets::TerrainBrush>), (String, String)> {
     let invalid = |message: &str| ("invalid_arguments".to_owned(), message.to_owned());
@@ -69,7 +69,9 @@ fn sculpt_request(
         "radius",
         "strength",
     ];
-    const OPTIONAL: [&str; 4] = ["center", "stamps", "height", "layer"];
+    const OPTIONAL: [&str; 7] = [
+        "center", "stamps", "height", "layer", "noise", "stamp", "erosion",
+    ];
     let map = args
         .as_object()
         .ok_or_else(|| invalid("Expected object arguments"))?;
@@ -89,8 +91,12 @@ fn sculpt_request(
         .as_str()
         .and_then(rot_assets::TerrainBrushMode::from_name)
         .ok_or_else(|| {
-            invalid("mode must be raise, lower, smooth, flatten, paint, hole or fill_hole")
+            invalid(
+                "mode must be raise, lower, smooth, flatten, paint, hole, fill_hole, \
+                 noise, stamp or erode",
+            )
         })?;
+    let mode = super::terrain_shape_request::shape_mode(mode, map)?;
     let mode = match (mode, map.get("layer")) {
         (rot_assets::TerrainBrushMode::Paint { .. }, layer) => {
             rot_assets::TerrainBrushMode::Paint {
@@ -350,7 +356,7 @@ impl ComponentWorkspace {
         let failed = |code: &str, message: &str| (code.to_owned(), message.to_owned());
         let prepared = (|| {
             let (create, stamp) = if sculpt {
-                (None, Some(sculpt_request(args)?))
+                (None, Some(super::terrain_shape_request::request(args)?))
             } else {
                 (Some(terrain_request(args)?), None)
             };
@@ -402,21 +408,14 @@ impl ComponentWorkspace {
                 (Some((image, settings)), _) => {
                     Ok((TerrainEdit::Create { image, settings }, None, catalog))
                 }
-                (None, Some((asset, brushes))) => {
+                (None, Some((asset, request))) => {
                     let source = self.terrain_source(&asset).ok_or_else(|| {
                         failed(
                             "invalid_arguments",
                             "asset_id must name a mesh asset made from a .terrain file",
                         )
                     })?;
-                    Ok((
-                        TerrainEdit::Sculpt {
-                            source: source.clone(),
-                            brushes,
-                        },
-                        Some((asset, source)),
-                        catalog,
-                    ))
+                    Ok((request.edit(source.clone()), Some((asset, source)), catalog))
                 }
                 (None, None) => unreachable!("one request was parsed"),
             }

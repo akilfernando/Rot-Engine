@@ -281,6 +281,7 @@ pub(super) mod tests {
                     strength: 2.0,
                     height: 0.0,
                 }],
+                picture: None,
             },
         );
         wait(&mut editor, &ctx, "the stroke never landed", &|editor| {
@@ -377,6 +378,7 @@ pub(super) mod tests {
                 TerrainEdit::Sculpt {
                     source: "Assets/Terrain.terrain".into(),
                     brushes: vec![stamp(0.0), stamp(1.0), stamp(2.0)],
+                    picture: None,
                 },
             );
             wait(editor, &ctx, "the stroke never landed", &|editor| {

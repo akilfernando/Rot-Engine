@@ -265,6 +265,7 @@ pub(super) enum Action {
     SnapSelectionToSurface,
     SnapVertexToVertex,
     SculptTerrain,
+    ShapeTerrain,
     CreateFoliage,
     PaintFoliage,
     PaintTiles,
@@ -358,7 +359,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 158 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 159 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -445,6 +446,7 @@ impl Action {
         Self::SnapSelectionToSurface,
         Self::SnapVertexToVertex,
         Self::SculptTerrain,
+        Self::ShapeTerrain,
         Self::CreateFoliage,
         Self::PaintFoliage,
         Self::PaintTiles,
@@ -613,6 +615,7 @@ impl Action {
             Self::SnapSelectionToSurface => Text::SnapSelectionToSurface.plain(),
             Self::SnapVertexToVertex => Text::SnapVertexToVertex.plain(),
             Self::SculptTerrain => Text::TerrainSculpt.plain(),
+            Self::ShapeTerrain => Text::LabelShapeTerrain.plain(),
             Self::CreateFoliage => Text::FoliageCreate.plain(),
             Self::PaintFoliage => Text::FoliagePaint.plain(),
             Self::PaintTiles => Text::TilemapPaint.plain(),
@@ -781,6 +784,7 @@ impl Action {
             Self::SnapSelectionToSurface => "Snap selection to surface",
             Self::SnapVertexToVertex => "Snap vertex to vertex",
             Self::SculptTerrain => "Sculpt the selected terrain with a brush",
+            Self::ShapeTerrain => "Cover the selected terrain with hills, a stamp or erosion",
             Self::CreateFoliage => "Create a foliage group under the selected terrain",
             Self::PaintFoliage => "Toggle the foliage brush for the selected group",
             Self::PaintTiles => "Toggle the tile brush for the selected tilemap",
@@ -1246,6 +1250,7 @@ impl Default for Preferences {
                         Action::CreatePieces,
                         Action::FlattenAlongPath,
                         Action::SculptTerrain,
+                        Action::ShapeTerrain,
                         Action::CreateFoliage,
                         Action::PaintFoliage,
                         Action::PaintTiles,

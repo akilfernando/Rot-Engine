@@ -4,7 +4,10 @@
 //! share this.
 use super::{Job, ProjectAssets};
 use crate::strings::Text;
-use rot_assets::{AssetStateIdentity, AssetStore, Terrain};
+use rot_assets::{
+    AssetStateIdentity, AssetStore, Terrain, TerrainPaintRules, TerrainPicture, TerrainShape,
+    TextureSourceFormat,
+};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::Arc;
@@ -38,12 +41,35 @@ pub(in crate::scene_editor) enum TerrainEdit {
     Sculpt {
         source: PathBuf,
         brushes: Vec<rot_assets::TerrainBrush>,
+        /// What the stroke's Stamp brushes press.
+        picture: Option<StampPicture>,
+    },
+    /// Shape the whole terrain, paint it by slope and height, or both.
+    Shape {
+        source: PathBuf,
+        shape: Option<TerrainShape>,
+        paint: Option<TerrainPaintRules>,
+    },
+    /// Write bytes that are ready, only over the bytes they were made from.
+    Replace {
+        source: PathBuf,
+        before: Arc<[u8]>,
+        after: Arc<[u8]>,
+        label: Text,
     },
     /// Level a terrain along a line with one write.
     Level {
         source: PathBuf,
         path: rot_assets::TerrainPath,
     },
+}
+
+/// What a stroke's Stamp brushes press.
+#[derive(Debug)]
+pub(in crate::scene_editor) enum StampPicture {
+    Ready(Arc<TerrainPicture>),
+    /// An image of the project, read when the stroke is written.
+    Image(String),
 }
 
 /// A `.terrain` file's bytes before and after one write, for one step on
@@ -102,7 +128,52 @@ pub(super) fn write(
             |terrain| terrain.level_along(&path),
             active,
         ),
-        TerrainEdit::Sculpt { source, brushes } => {
+        TerrainEdit::Shape {
+            source,
+            shape,
+            paint,
+        } => {
+            let label = if shape.is_none() {
+                Text::HistoryPaintTerrain
+            } else {
+                Text::LabelShapeTerrain
+            };
+            change(
+                store,
+                source,
+                label,
+                |terrain| {
+                    match terrain.shaped(shape.as_ref(), paint.as_ref(), &mut |_| active())? {
+                        // The project closed, which `publish` refuses.
+                        None => Ok(true),
+                        Some(shaped) => {
+                            let changed = shaped.terrain != *terrain;
+                            *terrain = shaped.terrain;
+                            Ok(changed)
+                        }
+                    }
+                },
+                &active,
+            )
+        }
+        TerrainEdit::Replace {
+            source,
+            before,
+            after,
+            label,
+        } => publish(store, source, label, before, after, active),
+        TerrainEdit::Sculpt {
+            source,
+            brushes,
+            picture,
+        } => {
+            let picture = match picture {
+                None => None,
+                Some(StampPicture::Ready(picture)) => Some(picture),
+                Some(StampPicture::Image(image)) => {
+                    Some(Arc::new(read_picture(store.root(), &image)?))
+                }
+            };
             // Every stamp painted a layer; none moved the ground.
             let label = if brushes.iter().all(|brush| brush.mode.paints()) {
                 Text::HistoryPaintTerrain
@@ -113,7 +184,7 @@ pub(super) fn write(
                 store,
                 source,
                 label,
-                |terrain| terrain.sculpt_stroke(&brushes),
+                |terrain| terrain.sculpt_stroke_with(&brushes, picture.as_deref()),
                 active,
             )
         }
@@ -157,6 +228,28 @@ fn publish(
         after,
         label,
     }))
+}
+
+/// A stamp's picture from an image of the project.
+pub(in crate::scene_editor) fn read_picture(
+    root: &Path,
+    source: &str,
+) -> Result<TerrainPicture, String> {
+    let format = TextureSourceFormat::from_path(Path::new(source))
+        .ok_or("A stamp needs a PNG, JPEG or TGA image.")?;
+    let bytes = rot_assets::read_project_image(root, source).map_err(|error| error.to_string())?;
+    picture_from_bytes(format, &bytes)
+}
+
+pub(in crate::scene_editor) fn picture_from_bytes(
+    format: TextureSourceFormat,
+    bytes: &[u8],
+) -> Result<TerrainPicture, String> {
+    // The red channel is the height; gray images expand to equal channels.
+    let texture =
+        rot_assets::decode_texture_source(format, bytes, rot_assets::TextureRole::BaseColor)
+            .map_err(|error| error.to_string())?;
+    TerrainPicture::from_texture(&texture).map_err(|error| error.to_string())
 }
 
 /// The flat terrain Create Terrain makes when it is given no image.

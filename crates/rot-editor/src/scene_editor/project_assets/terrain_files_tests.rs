@@ -66,6 +66,7 @@ fn sculpting_a_terrain_changes_its_file_and_mesh_and_reports_both_bytes() {
     let stamp = |center| TerrainEdit::Sculpt {
         source: "Assets/Field.terrain".into(),
         brushes: vec![brush(center)],
+        picture: None,
     };
 
     let sculpted = run(&snapshot, stamp([0.0, 0.0]));
@@ -109,6 +110,7 @@ fn sculpting_a_terrain_changes_its_file_and_mesh_and_reports_both_bytes() {
                 strength: 1.0,
                 ..brush([0.0, 0.0])
             }],
+            picture: None,
         },
     );
     assert!(painted.errors.is_empty(), "{:?}", painted.errors);
@@ -165,6 +167,7 @@ fn a_stroke_of_stamps_publishes_once_and_reports_one_stroke() {
     let stroke = |brushes: Vec<rot_assets::TerrainBrush>| TerrainEdit::Sculpt {
         source: "Assets/Field.terrain".into(),
         brushes,
+        picture: None,
     };
 
     // An empty stroke and one over the cap are refused and write nothing.

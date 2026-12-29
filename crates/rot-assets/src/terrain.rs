@@ -406,13 +406,16 @@ pub enum TerrainBrushMode {
 
 impl TerrainBrushMode {
     /// Every mode; Paint starts on the base layer and Hole cuts.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
         Self::Raise,
         Self::Lower,
         Self::Smooth,
         Self::Flatten,
         Self::Paint { layer: 0 },
         Self::Hole { fill: false },
+        Self::Noise(TerrainNoise::DEFAULT),
+        Self::Stamp(TerrainStamp::DEFAULT),
+        Self::Erode(TerrainErosion::DEFAULT),
     ];
     /// Ground layers a terrain can paint, the base included.
     pub const LAYERS: u8 = 4;

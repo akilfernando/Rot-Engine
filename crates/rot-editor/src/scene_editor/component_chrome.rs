@@ -1092,6 +1092,9 @@ pub(super) fn viewport_tool_menu(
         if action_menu_item(ui, workspace, action, sculpt_enabled) {
             *tool = Some(action);
         }
+        if action_menu_item(ui, workspace, Action::ShapeTerrain, sculpt_enabled) {
+            *tool = Some(Action::ShapeTerrain);
+        }
         for action in [Action::PaintTiles, Action::EraseTiles] {
             if action_menu_item(ui, workspace, action, tiles_enabled) {
                 *tool = Some(action);

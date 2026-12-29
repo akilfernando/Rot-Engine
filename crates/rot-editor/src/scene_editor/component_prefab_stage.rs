@@ -142,6 +142,7 @@ impl ComponentWorkspace {
                     | Action::GameUi
                     | Action::SetGameCameraFromView
                     | Action::SculptTerrain
+                    | Action::ShapeTerrain
                     | Action::CreateTerrain
                     | Action::FlattenAlongPath
             )
@@ -157,7 +158,7 @@ impl ComponentWorkspace {
             return false;
         }
         #[cfg(any(target_os = "linux", windows))]
-        if self.terrain_reply.is_some() {
+        if self.terrain_reply.is_some() || self.terrain_shape.applying() {
             return false;
         }
         self.prefab_stage.is_none()
@@ -210,6 +211,8 @@ impl ComponentWorkspace {
                 .to_owned();
             draft.set_variant_base_name(name);
         }
+        #[cfg(any(target_os = "linux", windows))]
+        self.close_terrain_shape();
         let host = std::mem::replace(&mut self.session, draft);
         #[cfg(any(target_os = "linux", windows))]
         self.agent_panel.park_document();

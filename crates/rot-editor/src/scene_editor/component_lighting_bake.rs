@@ -432,6 +432,9 @@ impl ComponentWorkspace {
             if !has_static_renderer(self.session.scene()) {
                 return Err(fail("nothing_static", Text::BakeLightingNone.plain()));
             }
+            // A bake sees the ground as it is in the file.
+            #[cfg(any(target_os = "linux", windows))]
+            self.close_terrain_shape();
             let revision = self.session.revision();
             // The Arc-backed scene and resource maps; the worker builds the
             // frame, so the UI thread does no projection.

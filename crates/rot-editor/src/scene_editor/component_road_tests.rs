@@ -48,6 +48,7 @@ fn raise(editor: &mut ComponentWorkspace, ctx: &eframe::egui::Context, height: f
         crate::scene_editor::project_assets::TerrainEdit::Sculpt {
             source: "Assets/Terrain.terrain".into(),
             brushes: vec![brush],
+            picture: None,
         },
     );
     wait(editor, ctx, "the stroke never landed", &|editor| {
