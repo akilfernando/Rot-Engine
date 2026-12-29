@@ -151,6 +151,11 @@ pub(super) fn asset_row(store: &AssetStore, info: &AssetInfo) -> Value {
             "preserve_source"
         });
         asset["sound_quality"] = json!(quality);
+        if let Some(beat) = info.sound_beat {
+            asset["sound_tempo"] = json!(beat.tempo);
+            asset["sound_beats_in_bar"] = json!(beat.beats_in_bar);
+            asset["sound_first_beat"] = json!(beat.first_beat);
+        }
         if let Some(clip) = store.sound(&info.id) {
             asset["load_type"] = json!(clip.load_type());
             asset["duration_seconds"] = json!(clip.duration_seconds());

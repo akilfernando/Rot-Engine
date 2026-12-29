@@ -332,8 +332,9 @@ texture row of `asset_inspect` reports `build_format` (`bc1`, `bc3`,
 `bc4`, `bc5` or `uncompressed`) and `build_gpu_bytes`, the GPU memory a
 built game uses for it. [Texture settings](assets.md#set-a-textures-size-filter-and-edges)
 
-The same command takes `sound_load_type`, `sound_compression` and
-`sound_quality` for sounds, and `labels`, `add_labels` or `remove_labels`
+The same command takes `sound_load_type`, `sound_compression`,
+`sound_quality`, `sound_tempo`, `sound_beats_in_bar` and
+`sound_first_beat` for sounds, and `labels`, `add_labels` or `remove_labels`
 for any asset. Send `asset_ids` instead of `asset_id` to change up to 200
 assets in one Undo step: either every file is written or none is. Assets
 with labels list them in `asset_inspect`. [Labels](assets.md#label-assets-and-find-them)
