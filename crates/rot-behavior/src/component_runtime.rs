@@ -906,6 +906,7 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
             || ov.material.is_some()
             || ov.material_values.is_some()
     });
+    overrides.shapes.retain(|id, _| lookup.contains_mesh(id));
     if overrides.ui.keys().any(|id| !lookup.contains_ui(id)) {
         Arc::make_mut(&mut overrides.ui).retain(|id, _| lookup.contains_ui(id));
     }
@@ -921,6 +922,7 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
 fn has_visual_writes(writes: &CallbackWrites) -> bool {
     !writes.lights.is_empty()
         || !writes.meshes.is_empty()
+        || !writes.shapes.is_empty()
         || !writes.ui.is_empty()
         || !writes.cameras.fovs.is_empty()
         || !writes.cameras.lenses.is_empty()
@@ -1008,6 +1010,10 @@ fn build_trial_overrides(
                 entry.material_values = (!values.is_empty()).then(|| Arc::clone(values));
                 visual_changed = true;
             }
+        }
+        if let Some(lookup) = lookup.filter(|_| !writes.shapes.is_empty()) {
+            writes.shapes.write_over(&mut next.shapes, &lookup.scene);
+            visual_changed = true;
         }
         for (id, changes) in &writes.ui {
             if !contains(ObjectLookup::contains_ui, id) {
@@ -2009,7 +2015,14 @@ impl Engine {
                             physics_dirty = true;
                         }
                     }
-                    Component::MeshRenderer { geometry, .. } => {
+                    Component::MeshRenderer {
+                        geometry, shapes, ..
+                    } => {
+                        if let (Some(held), Component::MeshRenderer { shapes: before, .. }) =
+                            (next_overrides.shapes.get_mut(&updated.id), &existing.kind)
+                        {
+                            animator::shapes::follow_edit(Arc::make_mut(held), before, shapes);
+                        }
                         if matches!(&existing.kind, Component::MeshRenderer { geometry: previous, .. } if previous != geometry)
                             && world.colliders.iter().any(|slot| {
                                 slot.owner_index == index
@@ -2315,6 +2328,7 @@ impl Engine {
             let mut scratch = world.pose_scratch.borrow_mut();
             let mut dirty_animators = vec![false; world.animations.len()];
             let mut dirty_transitions = vec![false; world.animations.len()];
+            let mut played = animator::shapes::ShapeSet::default();
             for param_patch in &patch.animator_params {
                 let comp_id = param_patch.component_id();
                 let Some(idx) = world
@@ -2417,7 +2431,23 @@ impl Engine {
                     sm.touched_objects.iter().for_each(|&obj| {
                         transformed_owners.push(obj);
                     });
+                    if let Some(shapes) = &world.animations[idx].shapes {
+                        let scene = staged_scene.as_ref().unwrap_or(&world.scene);
+                        shapes.play(
+                            &world.animations[idx],
+                            &states[idx],
+                            None,
+                            scene,
+                            &mut played,
+                        );
+                    }
                 }
+            }
+            if !played.is_empty() {
+                let scene = staged_scene.as_ref().unwrap_or(&world.scene);
+                let overrides =
+                    staged_overrides.get_or_insert_with(|| world.visual_overrides.as_ref().clone());
+                played.write_over(&mut overrides.shapes, scene);
             }
         }
         for (component_id, looping, speed) in &animator_updates {
@@ -6192,18 +6222,31 @@ impl Engine {
             camera_switch,
             world.draw_plan.has_camera_areas(),
         );
+        // The blend shapes Animators play; a weight a script set goes over.
+        let played = staged_animator_states
+            .as_ref()
+            .filter(|_| {
+                simulate
+                    || writes
+                        .as_ref()
+                        .is_some_and(|w| !w.animator_writes.is_empty())
+            })
+            .and_then(|states| {
+                world.play_shapes(states, &single_clip_times, &timeline_writes.clips)
+            });
+        let shown_overrides = played.as_ref().unwrap_or(&world.visual_overrides);
         let (mut trial_overrides_owned, visual_changed) = if let Some(writes) = writes.as_ref() {
             // Without scripts only a Timeline's keyed values write here.
             let lookup = modules.as_ref().map(|modules| &*modules.lookup);
             if lookup.is_some() || has_visual_writes(writes) {
                 let (next_overrides, changed) =
-                    build_trial_overrides(&world.visual_overrides, Some(writes), lookup);
+                    build_trial_overrides(shown_overrides, Some(writes), lookup);
                 (Some(next_overrides), changed)
             } else {
-                (None, false)
+                (played, false)
             }
         } else {
-            (None, false)
+            (played, false)
         };
         let layer_overrides = stage_layer_overrides(
             &world.scene,
@@ -6260,6 +6303,7 @@ impl Engine {
             // A script's Game UI Follow needs the world positions, as a tint does.
             let mesh_tint_changed = trial_overrides_owned.as_ref().is_some_and(|next| {
                 next.meshes != world.visual_overrides.meshes
+                    || next.shapes != world.visual_overrides.shapes
                     || ui_follow_changed(&next.ui, &world.visual_overrides.ui)
             });
             let staged_frames =

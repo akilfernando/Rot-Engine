@@ -1449,12 +1449,23 @@ and erase stored placements in the [terrain guide](guide/physics.md#paint-foliag
 | `MeshRenderer:set_material_value(name, value)` | Stages a value for this renderer alone: other renderers using the material and the material file are unchanged. Names: `tint` and `emission_color` (`{r, g, b}` in `[0, 1]`), `opacity` (`[0, 1]`, Blend or Mask materials only), `emission_intensity` (`[0, 1000]`), `metallic` and `occlusion_strength` (`[0, 1]`), `roughness` (`[0, 1]`, Nonmetallic surfaces only), `normal_scale` (`[0, 2]`), `uv_tiling` and `uv_offset` (`{x, y}`), and the material's shader or graph parameters by name (a number, or a table of the parameter's 2 to 4 numbers). Other names and wrong types raise an error naming the value and what it accepts. Values stay across a swap and apply to the new material. Maps, the shader, its switches and the alpha mode cannot be changed. |
 | `MeshRenderer:material_value(name)` | The value after the last tick: this renderer's own when set, else its material's. |
 | `MeshRenderer:reset_material_values()` | Stages a return to the material's own values. |
+| `MeshRenderer:set_shape(name, weight)` | Stages the weight of the mesh's blend shape with that name, kept from 0 (at rest) to 1. A name the mesh does not have, or a weight that is not finite, raises an error. |
+| `MeshRenderer:shape(name)` | The weight after the last tick, whether the scene, a clip or a script set it. A name the mesh does not have raises an error. |
+| `MeshRenderer:shape_names()` | A sequence of the names of the mesh's blend shapes, empty when it has none. |
 | `MeshRenderer:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 A renderer with its own values draws its own copy of its material, so it
 is no longer batched with renderers that share the material. At most
 4,096 renderers hold their own values at once. The end of Play and a scene
 load return every renderer to its saved material.
+
+A weight a script sets wins over the clips for that tick. While an Animator
+plays a clip with a track for the same shape, the clip moves it again on
+the next tick, so set it in every `on_update` that should hold it. A shape
+no clip moves keeps the weight until a script changes it. Each surface of
+a model with several materials is a Mesh Renderer of its own: set the shape
+on each. The end of Play returns the saved weights, and
+[`host.save.objects`](#save-data) does not keep them.
 
 ### Save data
 

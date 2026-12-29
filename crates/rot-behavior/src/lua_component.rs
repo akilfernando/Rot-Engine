@@ -3196,6 +3196,8 @@ pub(super) struct CallbackWrites {
     pub(super) object_layers: BTreeMap<usize, rot_scene::physics_settings::LayerAssignment>,
     pub(super) lights: BTreeMap<String, LightRuntimeOverride>,
     pub(super) meshes: BTreeMap<String, MeshRuntimeOverride>,
+    /// Blend shape weights scripts set.
+    pub(super) shapes: crate::animator::shapes::ShapeSet,
     pub(super) ui: BTreeMap<String, rot_scene::game_ui::UiOverride>,
     pub(super) ui_controls: menu::UiWrites,
     pub(super) cameras: CameraWrites,
@@ -3862,6 +3864,7 @@ impl CurrentCallback {
             || !writes.object_layers.is_empty()
             || !writes.lights.is_empty()
             || !writes.meshes.is_empty()
+            || !writes.shapes.is_empty()
             || !writes.ui.is_empty()
             || !writes.ui_controls.is_empty()
             || !writes.cameras.is_empty()
@@ -4571,6 +4574,9 @@ mod overlap;
 #[path = "lua_material.rs"]
 mod material;
 
+#[path = "lua_shapes.rs"]
+mod shapes;
+
 #[path = "lua_nav_area.rs"]
 pub(super) mod nav_area;
 
@@ -4920,6 +4926,7 @@ impl UserData for MeshRendererHandle {
             Ok(())
         });
         material::add_methods(methods);
+        shapes::add_methods(methods);
     }
 }
 

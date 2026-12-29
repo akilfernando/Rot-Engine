@@ -2761,6 +2761,8 @@ mod additive_scene_tests;
 #[cfg(test)]
 mod animation_player_tests;
 #[cfg(test)]
+mod animator_shapes_tests;
+#[cfg(test)]
 mod audio_filter_tests;
 #[cfg(test)]
 mod audio_snapshot_tests;
