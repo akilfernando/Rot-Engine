@@ -30,10 +30,22 @@ fn bake(scene: &mut ComponentScene, assets: &rot_assets::AssetStore) {
     scene.bake_script_assets(sources).unwrap();
 }
 
+/// A game of the sample on `port`. Its assets are read from a copy, since
+/// opening a project writes its catalog beside them.
 fn player(port: u16) -> Player {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/host-decides");
-    let mut scene = ComponentScene::read_project_scene(&root.join("yard.scene.json")).unwrap();
-    let (assets, issues) = rot_assets::AssetStore::open_project(&root).unwrap();
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let sample = crate_dir.join("../../examples/content/host-decides");
+    let tmp = crate_dir.join("../../target/tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let root = tempfile::tempdir_in(tmp).unwrap();
+    std::fs::create_dir(root.path().join("Assets")).unwrap();
+    for entry in std::fs::read_dir(sample.join("Assets")).unwrap() {
+        let entry = entry.unwrap();
+        let copy = root.path().join("Assets").join(entry.file_name());
+        std::fs::copy(entry.path(), copy).unwrap();
+    }
+    let mut scene = ComponentScene::read_project_scene(&sample.join("yard.scene.json")).unwrap();
+    let (assets, issues) = rot_assets::AssetStore::open_project(root.path()).unwrap();
     assert!(issues.is_empty(), "{issues:?}");
     bake(&mut scene, &assets);
     let (prefabs, issues) = assets.read_project_prefabs();
