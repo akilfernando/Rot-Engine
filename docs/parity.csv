@@ -132,7 +132,7 @@ Prefabs,Break the link and keep the objects,Unpack,,common,done,
 Prefabs,Create instances from script at runtime,Instantiate,SpawnActor,common,done,Spawns a prefab subtree from Lua
 Prefabs,Tell instances and overridden objects apart in the Hierarchy,Blue icons and override marks,Outliner type column,common,done,"Italic names with Prefab, Nested Prefab, Missing Prefab and Changed text tags; no icon (P5B-145)"
 Prefabs,Find every scene and object that uses a prefab,Find References In Scene,Reference Viewer,common,done,"Find Uses names each instance by scene, prefab and Hierarchy path (P5B-145)"
-Prefabs,Add or remove a component or child on one instance as an override,Added and removed overrides,Instance components,advanced,partial,Components added or removed on an instance are overrides; children need Unpack until P5B-281 (planned)
+Prefabs,Add or remove a component or child on one instance as an override,Added and removed overrides,Instance components,advanced,done,Components (P5B-231) and child objects (P5B-281) with Apply and Revert; a prefab part cannot be moved
 Prefabs,Swap the asset an instance comes from,Replace Prefab,Replace Selected Actors With,advanced,done,Prefab row on an instance; matching changes stay and anything lost is listed first (P5B-270)
 Prefabs,Apply an override to a chosen level of a nested chain,Apply to base or variant,,advanced,done,Apply offers each prefab in the chain; one Undo restores files and scene (P5B-270)
 Materials,Create a material and assign it to an object,Material asset,Material asset,common,done,Assets > Create > Material; guide/assets.md

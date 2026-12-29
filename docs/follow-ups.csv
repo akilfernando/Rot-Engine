@@ -875,13 +875,13 @@ Visual scripting,not verified,"Nobody has picked the new Set Component Property 
 Visual scripting,not verified,"The property hover tips and keyboard use of the Component search box were not checked; the sample ran from project files, not a packaged build",P5B-232,small,open
 Visual scripting,left out,"Setters that take a vector, an asset, a list or several arguments are not runtime fields; the table lists each with its reason",P5B-232,package,open
 Prefabs,not verified,"Nobody has changed a field or added or removed a component by hand in a variant or on a placed prefab, or used the new Overrides rows; checks were tests and injected events",P5B-231,user,open
-Prefabs,left out,"A variant or instance cannot add or remove child objects, reorder base components, rename a part or change a child part's active state",P5B-231,package,open
+Prefabs,left out,"A variant or instance cannot reorder base components, rename a part, move a part to another parent or change a child part's active state (P5B-281 brought added and removed child objects)",P5B-231,package,open
 Prefabs,left out,"scene_prefab revert does not take changed fields or added or removed components (apply does, with a prefab_id); the Overrides list and the Inspector do",P5B-231,small,open
 Prefabs,flaw,"Apply refuses a changed field or added component whose value contains a scene object, component or material ID; a plain text equal to an ID is refused too",P5B-231,small,open
 Prefabs,flaw,A changed field the base no longer has is dropped with a Console warning only; the Overrides list shows nothing for it,P5B-231,small,open
 Prefabs,left out,The Canvas view still refuses moving a rect transform on a prefab part,P5B-231,small,open
 Prefabs,not verified,"The Console warning for a changed field the base no longer has was not seen after a real Save Prefab or an editor refresh; rot-scene tests only",P5B-231,small,open
-Prefabs,not verified,"The built nested-prefabs sample was checked by its cooked scene, not by running the game and looking at the Fire Brazier",P5B-231,small,open
+Prefabs,not verified,"The built nested-prefabs sample was checked by its cooked scene, not by running the game and looking at the Fire Brazier",P5B-231,small,done
 Materials,not verified,Nobody has judged the dented crack and wet patch decals in the decals sample by eye; only probes and screenshots were read,P5B-227,user,open
 Materials,not verified,"Decal cost under load 14-18 (Intel Iris Xe, 1080p Scene pass): 10 plain 2.52 ms, 10 dented 2.60; 50 plain 2.81, 50 dented 2.91; none 1.10. Rerun decal_cost_timing quiet",P5B-227,small,open
 Materials,not verified,The decal normal-map shader and texture_b_grad were not compiled through naga's HLSL output for DX12; only Vulkan and Naga WGSL validation ran,P5B-227,small,open
@@ -1236,3 +1236,7 @@ Visual scripting,left out,"The dialog cannot switch a breakpoint off without rem
 "Terrain, foliage, water",left out,"Path Mesh has no junctions between roads, and Flatten Along Path levels only the one terrain under most of the road",P5B-277,package,open
 "Terrain, foliage, water",flaw,"Beside a Path Mesh the Mesh Renderer still shows its unused Geometry, such as Cube, and lets it be changed; nothing says the road replaces it",P5B-277,small,open
 "Terrain, foliage, water",flaw,"While a terrain is selected its Collider wireframe covers the ground, so it is hard to see what a sculpt or Hole stroke does",P5B-277,small,open
+Prefabs,not verified,"Nobody has added or removed a child object on a placed prefab or variant by hand, or used the Added and Removed rows; checks were tests and injected events",P5B-281,user,open
+Prefabs,left out,"An added child cannot be applied while it points outside the prefab, has a camera that draws to a texture or has a script without a file",P5B-281,small,open
+Prefabs,flaw,"An object put back with Revert goes last under its parent, not where the prefab has it",P5B-281,small,open
+Prefabs,flaw,"Deleting an object in Prefab Mode that a Script in the prefab names is refused only at Save Prefab, with a component ID in the message",P5B-281,small,open

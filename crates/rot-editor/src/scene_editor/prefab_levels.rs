@@ -81,7 +81,11 @@ impl ComponentWorkspace {
                 for level in &row.apply_to {
                     let name = self.prefab_display_name(&level.asset);
                     let lines = self.reach_lines(ui, &row.object, level);
-                    let tip = Text::PrefabApplyLevelTip
+                    let tip = match row.property {
+                        PrefabProperty::RemovedObject(_) => Text::PrefabApplyLevelRemoveTip,
+                        _ => Text::PrefabApplyLevelTip,
+                    };
+                    let tip = tip
                         .plain()
                         .replace("{field}", &row.field)
                         .replace("{prefab}", &name);

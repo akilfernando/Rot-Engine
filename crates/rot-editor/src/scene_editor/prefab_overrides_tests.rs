@@ -310,6 +310,8 @@ fn material_and_script_rows_and_a_reference_that_cannot_be_applied() {
         removed_components: Default::default(),
     };
     let link = rot_scene::component_scene::PrefabInstance {
+        added_objects: Default::default(),
+        removed_objects: Default::default(),
         asset: "door".into(),
         source_hash: "0".repeat(64),
         source_root: "root".into(),
