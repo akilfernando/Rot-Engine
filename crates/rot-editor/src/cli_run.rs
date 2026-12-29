@@ -122,8 +122,8 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     let interrupt = cancel.clone();
     if parse(args).is_ok() {
         if let Err(error) = ctrlc::set_handler(move || {
-            eprintln!("Stopping the script…");
             interrupt.store(true, Ordering::Relaxed);
+            eprintln!("Stopping the script…");
         }) {
             eprintln!("warning: Ctrl+C will stop without cleaning up: {error}");
         }
@@ -133,7 +133,8 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
         &cancel,
         &rot_support::discovery::directory(),
         &mut std::io::stdout().lock(),
-        &mut std::io::stderr().lock(),
+        // Not locked: Ctrl+C and worker threads write there too.
+        &mut std::io::stderr(),
     ))
 }
 
