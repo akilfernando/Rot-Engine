@@ -882,6 +882,11 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("whitecaps", &[T::WaterWhitecaps]),
             f("buoyancy", &[T::WaterBuoyancy]),
             f("drag", &[T::WaterDrag]),
+            f("depth", &[T::WaterDepth]),
+            f("underwater", &[T::WaterUnderwater]),
+            f("underwater_color", &[T::WaterUnderwaterColor]),
+            f("underwater_visibility", &[T::WaterVisibility]),
+            f("underwater_distortion", &[T::WaterDistortion]),
         ],
     },
 ];

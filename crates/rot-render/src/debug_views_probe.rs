@@ -123,6 +123,7 @@ fn shading_debug_views_gpu_probe() {
         let cb = SceneCallback {
             motion: None,
             flares: None,
+            underwater: None,
             velocity: None,
             particles: None,
             background: Some(BackgroundColor::new([0.0, 0.0, 0.0]).unwrap()),
@@ -636,6 +637,7 @@ fn frame_debugger_gpu_probe() {
             let callback = SceneCallback {
                 motion: None,
                 flares: None,
+                underwater: None,
                 velocity: None,
                 fixed_size: None,
                 receipt: FrameReceipt::scene_callback(

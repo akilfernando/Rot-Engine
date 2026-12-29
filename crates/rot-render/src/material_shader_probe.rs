@@ -726,6 +726,7 @@ fn render_planes(
         let callback = SceneCallback {
             motion: None,
             flares: None,
+            underwater: None,
             velocity: None,
             fixed_size: None,
             particles: None,

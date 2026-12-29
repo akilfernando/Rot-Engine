@@ -138,3 +138,32 @@ fn water_stays_visible_while_its_waves_can_reach_the_frustum() {
     assert_eq!(drawn(&pond(-3.5, 3.0)), (true, 0), "and its troughs");
     assert_eq!(drawn(&pond(-4.5, 3.0)), (false, 1));
 }
+
+#[test]
+fn a_water_dragged_in_the_scene_view_takes_the_view_under_it_along() {
+    let under = |y: f32, underwater: bool| {
+        let mut scene = pond(y, 0.0);
+        let Component::Water(water) = &mut scene.objects[0].components[0].kind else {
+            unreachable!()
+        };
+        water.underwater = underwater;
+        project(&scene).unwrap()
+    };
+    assert!(under(1.0, false).draw_scene().waters.is_empty());
+    let mut preview = under(1.0, true);
+    let surface = |preview: &ComponentPreview| {
+        let draw = preview.draw_scene();
+        draw.waters[0].volume.surface_at(0.0, 0.0, 0.0)
+    };
+    assert_eq!(surface(&preview), 1.0);
+    let world = DMat4::from_translation(DVec3::new(0.0, 3.0, 0.0));
+    preview
+        .update_object_worlds([(0, world)].into_iter())
+        .unwrap();
+    assert_eq!(surface(&preview), 3.0);
+    let start = DVec3::new(0.0, 3.0, 0.0);
+    preview
+        .translate_object_worlds(&[(0, start)], DVec3::Y)
+        .unwrap();
+    assert_eq!(surface(&preview), 4.0);
+}

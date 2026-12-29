@@ -58,6 +58,39 @@ pub struct Water {
     /// The top fraction of the waves' rise that foams, 0 to 1; 0 is none.
     #[serde(skip_serializing_if = "is_zero")]
     pub whitecaps: f32,
+    /// Metres of water below the surface, before the object's scale. A
+    /// point lower than this is not under water.
+    #[serde(skip_serializing_if = "is_default_depth")]
+    pub depth: f32,
+    /// A camera under the surface sees through the water: fog of the
+    /// colour below, a waterline, and the surface from beneath.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub underwater: bool,
+    /// What the view fades to under water, linear RGB.
+    #[serde(skip_serializing_if = "is_default_underwater_color")]
+    pub underwater_color: [f32; 3],
+    /// Metres of water through which 5% of the view is left.
+    #[serde(skip_serializing_if = "is_default_visibility")]
+    pub underwater_visibility: f32,
+    /// How much the view bends and wavers under water, 0 to 1.
+    #[serde(skip_serializing_if = "is_default_distortion")]
+    pub underwater_distortion: f32,
+}
+
+fn is_default_depth(value: &f32) -> bool {
+    *value == Water::DEFAULT_DEPTH
+}
+
+fn is_default_underwater_color(value: &[f32; 3]) -> bool {
+    *value == Water::DEFAULT_UNDERWATER_COLOR
+}
+
+fn is_default_visibility(value: &f32) -> bool {
+    *value == Water::DEFAULT_VISIBILITY
+}
+
+fn is_default_distortion(value: &f32) -> bool {
+    *value == Water::DEFAULT_DISTORTION
 }
 
 fn is_zero(value: &f32) -> bool {
@@ -91,20 +124,25 @@ impl Default for Water {
             foam: 0.0,
             foam_color: [1.0; 3],
             whitecaps: 0.0,
+            depth: Self::DEFAULT_DEPTH,
+            underwater: false,
+            underwater_color: Self::DEFAULT_UNDERWATER_COLOR,
+            underwater_visibility: Self::DEFAULT_VISIBILITY,
+            underwater_distortion: Self::DEFAULT_DISTORTION,
         }
     }
 }
 
 /// One of the three waves, relative to the authored length, height,
 /// speed and direction. The WGSL source below spells the same numbers.
-struct Wave {
+pub(crate) struct Wave {
     /// Radians added to the direction.
     turn: f32,
     /// Fraction of the wave length.
-    length: f32,
+    pub(crate) length: f32,
     /// Fraction of the wave height. The three sum to 1, so the surface
     /// stays within the wave height of its rest level.
-    height: f32,
+    pub(crate) height: f32,
     /// Fraction of the wave speed. Shorter waves travel slower, as on
     /// deep water, where speed goes with the square root of the length.
     speed: f32,
@@ -112,7 +150,7 @@ struct Wave {
     phase: f32,
 }
 
-const WAVES: [Wave; 3] = [
+pub(crate) const WAVES: [Wave; 3] = [
     Wave {
         turn: 0.0,
         length: 1.0,
@@ -137,7 +175,7 @@ const WAVES: [Wave; 3] = [
 ];
 
 /// The shortest wave length the shader divides by.
-const MIN_WAVE_LENGTH: f32 = 0.001;
+pub(crate) const MIN_WAVE_LENGTH: f32 = 0.001;
 
 /// The engine's own material shader for every water surface. Values come
 /// from four parameters: `deep`, the deep colour; `waves`: height,
@@ -234,6 +272,50 @@ fn vertex_offset(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, wa
 /// One shared source, so every water surface compiles one shader.
 static SHADER: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from(WATER_SHADER));
 
+/// [`WATER_SHADER`] for a Water with Underwater on, whose surface shows from
+/// both sides. From above it is the same. From below there is no ground to
+/// see: it is clear overhead, takes the shallow colour toward the horizon,
+/// and its ripples lean the other way with the turned normal.
+static TWO_SIDED_SHADER: LazyLock<Arc<str>> = LazyLock::new(|| {
+    let mut source = WATER_SHADER.to_owned();
+    for (from, to) in [
+        (
+            "    return select(water, mix(water, foam, white), white > 0.0);",
+            "    let seen = select(water, base, view_direction(world).y < 0.0);
+    return select(seen, mix(seen, foam, white), white > 0.0);",
+        ),
+        (
+            "    let faded = base * edge * edge * (3.0 - 2.0 * edge);",
+            "    let toward = view_direction(world).y;
+    let clear = select(1.0, 1.0 - 0.85 * smoothstep(0.35, 0.8, -toward), toward < 0.0);
+    let faded = base * clear * edge * edge * (3.0 - 2.0 * edge);",
+        ),
+        (
+            "    return base - vec3<f32>(rise.x, 0.0, rise.y);",
+            "    return base - select(1.0, -1.0, base.y < 0.0) * vec3<f32>(rise.x, 0.0, rise.y);",
+        ),
+    ] {
+        assert_eq!(source.matches(from).count(), 1, "{from}");
+        source = source.replace(from, to);
+    }
+    Arc::from(source)
+});
+
+/// Whether `source` is the engine's water, for either side.
+pub fn is_water_shader(source: &str) -> bool {
+    source == WATER_SHADER || source == &**TWO_SIDED_SHADER
+}
+
+/// The three waves as [`Water::height_at`] adds them up at one moment, a
+/// column for each wave: the sum of `height * sin(x * by_x + z * by_z + phase)`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WaveSum {
+    pub height: [f32; 3],
+    pub by_x: [f32; 3],
+    pub by_z: [f32; 3],
+    pub phase: [f32; 3],
+}
+
 /// Grid cells across the shortest of the three waves, along each side.
 const CELLS_PER_WAVE: f32 = 4.0;
 
@@ -298,6 +380,14 @@ impl Water {
     pub const MAX_DRAG: f32 = 20.0;
     pub const DEFAULT_DRAG: f32 = 1.0;
     pub const MAX_FOAM: f32 = 10.0;
+    pub const MIN_DEPTH: f32 = 0.01;
+    pub const MAX_DEPTH: f32 = 100_000.0;
+    pub const DEFAULT_DEPTH: f32 = 10.0;
+    pub const DEFAULT_UNDERWATER_COLOR: [f32; 3] = [0.02, 0.17, 0.22];
+    pub const MIN_VISIBILITY: f32 = 0.1;
+    pub const MAX_VISIBILITY: f32 = 10_000.0;
+    pub const DEFAULT_VISIBILITY: f32 = 15.0;
+    pub const DEFAULT_DISTORTION: f32 = 0.3;
     /// Most grid cells along each side of a moving surface: 128 by 128
     /// cells, 32,768 triangles, whatever the size.
     pub const MAX_GRID_CELLS: u32 = 128;
@@ -357,6 +447,18 @@ impl Water {
         if !unit(&self.whitecaps) {
             return Err(invalid("whitecaps"));
         }
+        if !(Self::MIN_DEPTH..=Self::MAX_DEPTH).contains(&self.depth) {
+            return Err(invalid("depth"));
+        }
+        if !self.underwater_color.iter().all(unit) {
+            return Err(invalid("underwater_color"));
+        }
+        if !(Self::MIN_VISIBILITY..=Self::MAX_VISIBILITY).contains(&self.underwater_visibility) {
+            return Err(invalid("underwater_visibility"));
+        }
+        if !unit(&self.underwater_distortion) {
+            return Err(invalid("underwater_distortion"));
+        }
         Ok(())
     }
 
@@ -387,7 +489,12 @@ impl Water {
             response: MaterialResponse::Dielectric {
                 roughness: (1.0 - self.smoothness).clamp(0.08, 1.0),
             },
-            surface_shader: Some(Arc::clone(&SHADER)),
+            surface_shader: Some(Arc::clone(if self.underwater {
+                &TWO_SIDED_SHADER
+            } else {
+                &SHADER
+            })),
+            double_sided: self.underwater,
             material_graph: None,
             shader_parameters: BTreeMap::from([
                 ("deep".to_owned(), [r, g, b, 0.0]),
@@ -455,6 +562,26 @@ impl Water {
         }
         sum
     }
+
+    /// The waves of [`Self::height_at`] at `time`, for a shader to add up.
+    pub fn wave_sum(&self, time: f32) -> WaveSum {
+        let [height, length, speed, direction] = self.wave_parameter();
+        let k = WAVES
+            .each_ref()
+            .map(|wave| std::f32::consts::TAU / (length * wave.length).max(MIN_WAVE_LENGTH));
+        let turn = WAVES
+            .each_ref()
+            .map(|wave| (direction + wave.turn).sin_cos());
+        WaveSum {
+            height: WAVES.each_ref().map(|wave| height * wave.height),
+            by_x: std::array::from_fn(|i| k[i] * turn[i].1),
+            by_z: std::array::from_fn(|i| k[i] * turn[i].0),
+            // One turn is enough of it, and keeps its digits.
+            phase: std::array::from_fn(|i| {
+                (WAVES[i].phase - k[i] * speed * WAVES[i].speed * time) % std::f32::consts::TAU
+            }),
+        }
+    }
 }
 
 /// One Water per object, and not beside a Mesh Renderer or a Sprite
@@ -514,6 +641,11 @@ mod tests {
             foam: 0.25,
             foam_color: [0.9, 0.95, 0.5],
             whitecaps: 0.5,
+            depth: 4.0,
+            underwater: true,
+            underwater_color: [0.1, 0.2, 0.25],
+            underwater_visibility: 7.0,
+            underwater_distortion: 0.75,
         };
         water.validate("w").unwrap();
         let wire = serde_json::to_value(&water).unwrap();
@@ -530,9 +662,20 @@ mod tests {
         assert_eq!(wire["foam_color"][2].as_f64().unwrap() as f32, 0.5);
         assert_eq!(serde_json::from_value::<Water>(wire).unwrap(), water);
         // At their defaults these are left out, so a scene saved before
-        // buoyancy or foam re-saves to the same bytes.
+        // buoyancy, foam or Underwater re-saves to the same bytes.
         let plain = serde_json::to_value(Water::default()).unwrap();
-        for field in ["buoyancy", "drag", "foam", "foam_color", "whitecaps"] {
+        for field in [
+            "buoyancy",
+            "drag",
+            "foam",
+            "foam_color",
+            "whitecaps",
+            "depth",
+            "underwater",
+            "underwater_color",
+            "underwater_visibility",
+            "underwater_distortion",
+        ] {
             assert!(plain.get(field).is_none(), "{field}");
         }
         let saved = r#"{"size":[14.0,14.0],"color":[0.1,0.2,0.3],"deep_color":[0.0,0.1,0.2],"clarity":2.0,"shore_fade":0.3,"opacity":0.5,"smoothness":0.9,"wave_height":0.15,"wave_length":4.0,"wave_speed":1.0,"direction":0.0,"buoyancy":1.0}"#;
@@ -587,6 +730,14 @@ mod tests {
         reject("foam_color", |w| w.foam_color[0] = 1.2);
         reject("whitecaps", |w| w.whitecaps = 1.1);
         reject("whitecaps", |w| w.whitecaps = -0.5);
+        reject("depth", |w| w.depth = 0.0);
+        reject("depth", |w| w.depth = f32::NAN);
+        reject("underwater_color", |w| w.underwater_color[2] = 1.5);
+        reject("underwater_visibility", |w| w.underwater_visibility = 0.0);
+        reject("underwater_visibility", |w| {
+            w.underwater_visibility = 20_000.0
+        });
+        reject("underwater_distortion", |w| w.underwater_distortion = 1.1);
     }
 
     #[test]

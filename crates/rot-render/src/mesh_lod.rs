@@ -309,6 +309,7 @@ pub(super) fn verify_vulkan(device: &wgpu::Device, queue: &wgpu::Queue) {
         let callback = SceneCallback {
             motion: None,
             flares: None,
+            underwater: None,
             velocity: None,
             particles: None,
             background: None,
@@ -452,6 +453,7 @@ pub(super) fn verify_sample(device: &wgpu::Device, queue: &wgpu::Queue) {
     let callback = SceneCallback {
         motion: None,
         flares: None,
+        underwater: None,
         velocity: None,
         particles: None,
         background: None,

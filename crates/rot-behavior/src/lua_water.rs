@@ -1,5 +1,6 @@
 use super::*;
 use rot_scene::water::Water;
+use rot_scene::water_volume::WaterVolume;
 
 /// `Object:component("Water")`: the surface's values, and the height of
 /// its waves for floating objects.
@@ -81,6 +82,22 @@ impl UserData for WaterHandle {
         fields.add_field_method_get("whitecaps", |lua, handle| {
             Self::field(lua, handle, |water| water.whitecaps)
         });
+        fields.add_field_method_get("depth", |lua, handle| {
+            Self::field(lua, handle, |water| water.depth)
+        });
+        fields.add_field_method_get("underwater", |lua, handle| {
+            Self::field(lua, handle, |water| water.underwater)
+        });
+        fields.add_field_method_get("underwater_color", |lua, handle| {
+            let rgb = Self::field(lua, handle, |water| water.underwater_color)?;
+            lua.create_sequence_from(rgb.map(f64::from))
+        });
+        fields.add_field_method_get("underwater_visibility", |lua, handle| {
+            Self::field(lua, handle, |water| water.underwater_visibility)
+        });
+        fields.add_field_method_get("underwater_distortion", |lua, handle| {
+            Self::field(lua, handle, |water| water.underwater_distortion)
+        });
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
@@ -95,6 +112,35 @@ impl UserData for WaterHandle {
             let rest = snapshot.world_matrices[owner].w_axis.y;
             let time = snapshot.scene.time as f32;
             Ok(rest + f64::from(water.height_at(x as f32, z as f32, time)))
+        });
+        // Whether a world point is under the waves now, inside the Size and
+        // above the Depth. A water that is off holds nothing.
+        methods.add_method("contains", |lua, handle, (x, y, z): (f64, f64, f64)| {
+            let point = glam::DVec3::new(x, y, z);
+            if !point.is_finite() {
+                return Err(mlua::Error::runtime(
+                    "Water:contains needs finite x, y and z",
+                ));
+            }
+            let snapshot = current_callback(lua)?;
+            let (water, owner) = handle.read(&snapshot)?;
+            let on = snapshot.lookup.scene.objects[owner]
+                .components
+                .iter()
+                .any(|component| component.id == handle.id && component.enabled);
+            let mut above = Some(owner);
+            let shown = std::iter::from_fn(|| {
+                let index = above?;
+                above = snapshot.lookup.parents[index];
+                Some(snapshot.object_enabled(index))
+            })
+            .all(|enabled| enabled);
+            if !on || !shown {
+                return Ok(false);
+            }
+            let world = snapshot.world_matrices[owner];
+            let time = snapshot.scene.time as f32;
+            Ok(WaterVolume::new(water, world).is_some_and(|volume| volume.contains(point, time)))
         });
     }
 }

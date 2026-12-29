@@ -29,7 +29,7 @@ pub(super) struct IblUniform {
     pub fog_extra: [f32; 4],
 }
 
-fn pack_fog(
+pub(super) fn pack_fog(
     fog: Option<rot_scene::Fog>,
     shading_mode: (f32, f32),
 ) -> ([f32; 4], [f32; 4], [f32; 4]) {
@@ -1514,6 +1514,7 @@ mod tests {
             let cb = SceneCallback {
                 motion: None,
                 flares: None,
+                underwater: None,
                 velocity: None,
                 particles: None,
                 background: Some(BackgroundColor::new([0.05, 0.05, 0.08]).unwrap()),
@@ -1975,6 +1976,7 @@ mod tests {
             let cb = SceneCallback {
                 motion: None,
                 flares: None,
+                underwater: None,
                 velocity: None,
                 fixed_size: None,
                 particles: None,

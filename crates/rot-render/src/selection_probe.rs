@@ -122,6 +122,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
             let callback = SceneCallback {
                 motion: None,
                 flares: None,
+                underwater: None,
                 velocity: None,
                 particles: None,
                 background: None,
