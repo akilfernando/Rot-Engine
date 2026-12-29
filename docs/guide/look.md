@@ -1321,6 +1321,27 @@ the original geometry. Renderers with an enabled **Skin** also keep the
 base geometry at every distance. A model can make its own lower-detail
 meshes: see [Generate LODs for a model](assets.md#generate-lods-for-a-model).
 
+### Fade between levels
+
+Tick **Cross-Fade** in **Level of Detail** to fade from one mesh to the
+next over 0.3 seconds of game time instead of changing at once. While it
+fades the object draws both meshes, each with its own share of the
+pixels in a fine dot pattern, so it stays solid and needs no sorting.
+**TAA** smooths the pattern into an even mix; without it the dots are
+visible up close for that third of a second.
+
+- It fades in Play and in builds. The Scene view, a stopped Game view,
+  previews and captures change at once.
+- A paused game holds the fade where it is.
+- An object that comes into view, a camera cut, a jump and another
+  quality level show the right mesh at once.
+- Materials with **Alpha Mode** set to **Transparent (Blend)** change at
+  once, as do the shading views other than **Lit** and scenes with their
+  own scene shader. Foliage has no levels to fade between.
+- The object's shadow changes at once, to the shape of the new mesh.
+- An object draws twice while it fades. Leave the setting off where the
+  change is too small to notice.
+
 ## Compare occlusion culling
 
 In the built-in **Lit** view, large opaque objects hide meshes behind

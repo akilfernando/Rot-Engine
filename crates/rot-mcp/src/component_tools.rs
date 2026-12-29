@@ -155,6 +155,10 @@ pub(super) fn list() -> [Value; 2] {
             "geometry":{"type":"object"}
         }), vec!["screen_height","geometry"])
     });
+    component["properties"]["cross_fade"] = json!({
+        "type":"boolean",
+        "description":"Mesh Renderer. Fades between lod_levels in Play over 0.3 s. Omit when replacing to keep the current value."
+    });
     component["properties"]["cast_shadows"] = json!({
         "enum":["on","off","shadows_only"],
         "description":"Mesh Renderer. off draws without a shadow; shadows_only casts one without drawing. Omit when replacing to keep the current value."
