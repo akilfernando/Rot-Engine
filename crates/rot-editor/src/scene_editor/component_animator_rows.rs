@@ -48,42 +48,29 @@ pub(super) fn float_parameters(machine: &AnimatorStateMachine) -> (Vec<&str>, BT
     (names, defaults)
 }
 
-/// Rename state `index` to `name`, with the entry state and transitions
-/// that name it. Returns false when another state has the name.
+/// Rename state `index` to `name`, wherever the machine names it. Returns
+/// false when another state or a group has the name.
 pub(super) fn rename_state(machine: &mut AnimatorStateMachine, index: usize, name: &str) -> bool {
-    if machine
-        .states
-        .iter()
-        .enumerate()
-        .any(|(i, state)| i != index && state.name == name)
-    {
-        return false;
-    }
-    let old = std::mem::replace(&mut machine.states[index].name, name.to_owned());
-    if machine.entry_state == old {
-        machine.entry_state = name.to_owned();
-    }
-    for transition in &mut machine.transitions {
-        if transition.from.as_deref() == Some(old.as_str()) {
-            transition.from = Some(name.to_owned());
-        }
-        if transition.to == old {
-            transition.to = name.to_owned();
-        }
-    }
-    true
+    let old = machine.states[index].name.clone();
+    machine.rename(&old, name)
 }
 
 /// Remove state `index` and its transitions. The first state becomes the
-/// entry state when the entry state goes.
+/// entry state when the entry state goes, and a group goes with its last
+/// state.
 pub(super) fn remove_state(machine: &mut AnimatorStateMachine, index: usize) {
-    let removed = machine.states.remove(index);
-    if machine.entry_state == removed.name {
-        machine.entry_state = machine.states[0].name.clone();
-    }
-    machine
-        .transitions
-        .retain(|t| t.from.as_deref() != Some(removed.name.as_str()) && t.to != removed.name);
+    let name = machine.states[index].name.clone();
+    machine.remove_named(&[&name]);
+}
+
+/// Every state, then every group, with the groups around it for a list.
+fn places(machine: &AnimatorStateMachine) -> Vec<(&str, String)> {
+    let states = machine.states.iter().map(|state| state.name.as_str());
+    let groups = machine.groups.iter().map(|group| group.name.as_str());
+    states
+        .chain(groups)
+        .map(|name| (name, machine.path_of(name)))
+        .collect()
 }
 
 /// What a state row asks for.
@@ -152,8 +139,7 @@ pub(super) fn transition_row(
     component_id: &str,
     t_idx: usize,
     transition: &mut AnimatorTransition,
-    states: &[AnimatorState],
-    parameters: &BTreeMap<String, AnimatorParam>,
+    machine: &AnimatorStateMachine,
     param_list: &[(String, AnimatorParam)],
 ) -> bool {
     let mut remove = false;
@@ -174,16 +160,13 @@ pub(super) fn transition_row(
                         transition.from = None;
                         ui.close();
                     }
-                    for st in states {
-                        if st.name != transition.to
+                    for (name, path) in places(machine) {
+                        if name != transition.to
                             && ui
-                                .selectable_label(
-                                    transition.from.as_deref() == Some(st.name.as_str()),
-                                    &st.name,
-                                )
+                                .selectable_label(transition.from.as_deref() == Some(name), path)
                                 .clicked()
                         {
-                            transition.from = Some(st.name.clone());
+                            transition.from = Some(name.to_owned());
                             ui.close();
                         }
                     }
@@ -193,13 +176,11 @@ pub(super) fn transition_row(
                 .selected_text(&transition.to)
                 .width(84.0)
                 .show_ui(ui, |ui| {
-                    for st in states {
-                        if transition.from.as_deref() != Some(st.name.as_str())
-                            && ui
-                                .selectable_label(transition.to == st.name, &st.name)
-                                .clicked()
+                    for (name, path) in places(machine) {
+                        if transition.from.as_deref() != Some(name)
+                            && ui.selectable_label(transition.to == name, path).clicked()
                         {
-                            transition.to.clone_from(&st.name);
+                            name.clone_into(&mut transition.to);
                             ui.close();
                         }
                     }
@@ -256,7 +237,7 @@ pub(super) fn transition_row(
                             }
                         }
                     });
-                let param_def = parameters.get(cond.parameter());
+                let param_def = machine.parameters.get(cond.parameter());
                 egui::ComboBox::from_id_salt((component_id, "tr_c_op", t_idx, c_idx))
                     .selected_text(condition_op_label(cond))
                     .width(68.0)

@@ -2130,6 +2130,7 @@ fn animator_state_machine_fields(
             }
             let entry_state = states[0].name.clone();
             *state_machine = Some(AnimatorStateMachine {
+                groups: Vec::new(),
                 entry_state,
                 parameters: BTreeMap::new(),
                 states,
@@ -2404,7 +2405,7 @@ fn animator_state_machine_fields(
                         .first()
                         .map(|(n, id, _)| (id.clone(), n.clone()))
                         .unwrap_or_else(|| (binding.clip.clone(), "State".into()));
-                    let name = unique_state_name(&sm.states, &base_name);
+                    let name = sm.unique_name(&sanitize_animator_name(&base_name, "State"));
                     sm.states.push(AnimatorState {
                         name,
                         clip: clip_id,
@@ -2433,19 +2434,20 @@ fn animator_state_machine_fields(
                     .iter()
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect();
-                for (t_idx, transition) in sm.transitions.iter_mut().enumerate() {
+                let mut transitions = std::mem::take(&mut sm.transitions);
+                for (t_idx, transition) in transitions.iter_mut().enumerate() {
                     if super::component_animator_rows::transition_row(
                         ui,
                         component_id,
                         t_idx,
                         transition,
-                        &sm.states,
-                        &sm.parameters,
+                        sm,
                         &param_list,
                     ) {
                         remove_transition = Some(t_idx);
                     }
                 }
+                sm.transitions = transitions;
                 if let Some(t_idx) = remove_transition {
                     sm.transitions.remove(t_idx);
                 }

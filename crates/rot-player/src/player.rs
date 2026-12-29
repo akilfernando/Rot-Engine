@@ -5092,6 +5092,7 @@ return {
                         start_playback: rot_scene::component_scene::AnimatorStart::OnPlay {},
                         playback_speed: 1.0,
                         state_machine: Some(rot_scene::AnimatorStateMachine {
+                            groups: Vec::new(),
                             entry_state: "Idle".into(),
                             layers: Vec::new(),
                             parameters: std::collections::BTreeMap::from([(

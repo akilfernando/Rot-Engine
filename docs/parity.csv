@@ -265,7 +265,7 @@ Physics,Shared friction and bounce assets with combine rules,Physic Material,Phy
 Physics,See colliders and contacts while playing,Physics Debugger,Show Collision,common,done,
 Physics,A ragdoll from a rigged character,Ragdoll Wizard,Physics Asset,common,done,P5B-111
 Physics,A drivable wheeled vehicle,Wheel Collider,Chaos Vehicles,common,done,Ray-cast wheels with an engine torque curve and up to 8 gears and a handbrake (P5B-115 and 224)
-Physics,Blend from a ragdoll back to animation; partial ragdolls,,Physical Animation,advanced,none,P5B-282 planned
+Physics,Blend from a ragdoll back to animation; partial ragdolls,,Physical Animation,advanced,partial,play_from_pose blends out of a ragdoll (P5B-282); a partly loose ragdoll is not built
 Physics,Cloth,Cloth component,Chaos Cloth,advanced,none,
 Physics,Breakable objects,,Chaos Destruction,advanced,done,A Breakable turns into pieces when hit; Create Pieces cuts a convex mesh; joints break past a limit (P5B-275)
 Physics,Wind and force volumes,Wind Zone,Physics Volume and fields,advanced,partial,Force Volume pushes and drags Dynamic bodies in a box (P5B-250); wind reaches foliage only and has no volume
@@ -289,7 +289,7 @@ Animation,Bend an arm or leg to reach a target,Two Bone IK Constraint,Two Bone I
 Animation,Plant feet on uneven ground,Foot IK,Foot Placement node,advanced,done,Stick to Ground on Two Bone IK finds the ground and lowers the hips (P5B-252); no foot locking
 Animation,Turn the head toward a target,Multi-Aim Constraint,Look At node,advanced,done,Look At turns a bone to a target within limits with a neck share (P5B-252); not seen by a person
 Animation,Animate faces with blend shapes,Blend Shapes,Morph Targets,advanced,none,Import omits morph target weights; P5B-274 planned
-Animation,Group states into nested state machines,Sub-State Machine,Nested State Machine,advanced,none,P5B-282 planned
+Animation,Group states into nested state machines,Sub-State Machine,Nested State Machine,advanced,done,Groups in the Animator graph with an entry and shared transitions; base layer only (P5B-282)
 Audio,Import sound files and preview them,AudioClip,Sound Wave,common,done,"WAV, OGG, MP3, FLAC; scripting.md"
 Audio,Play a sound from an object,Audio Source,Audio Component,common,done,
 Audio,Loop ambience and start it automatically,"Loop, Play On Awake","Looping, Auto Activate",common,done,Loop and Play On Start

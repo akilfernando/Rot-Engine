@@ -99,6 +99,30 @@ pub fn animator_layers_schema() -> Value {
     })
 }
 
+/// Shared schema for the groups over an Animator's states.
+pub fn animator_groups_schema() -> Value {
+    let name = json!({"type":"string","minLength":1,"maxLength":crate::MAX_ANIMATOR_NAME_LEN});
+    json!({
+        "type":"array",
+        "maxItems":crate::MAX_ANIMATOR_GROUPS,
+        "description":format!("Named folders over states, shown as one box each in the editor. States and groups share one set of names. A transition to a group enters its entry; one from a group leaves any state inside, tried after the state's own transitions and before Any State. Up to {} deep. Omit for no groups.", crate::MAX_ANIMATOR_GROUP_DEPTH),
+        "items":{
+            "type":"object",
+            "additionalProperties":false,
+            "required":["name","entry","members"],
+            "properties":{
+                "name":name,
+                "entry":{"type":"string","minLength":1,"maxLength":crate::MAX_ANIMATOR_NAME_LEN,
+                    "description":"One of members."},
+                "members":{"type":"array","minItems":1,"items":name,
+                    "description":"States and groups directly inside. Each is in one group at most."},
+                "position":{"anyOf":[{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}},{"type":"null"}],
+                    "description":"[x,y] of the group's box in the editor graph."}
+            }
+        }
+    })
+}
+
 /// JSON shape of the authored chase rig. The target is a scene Object ID.
 pub fn chase_camera_view_schema() -> Value {
     let numeric = |minimum: f64, maximum: f64, description: &str| json!({"type":"number","minimum":minimum,"maximum":maximum,"description":description});
@@ -546,7 +570,7 @@ pub fn catalog() -> Value {
             "binding": required("object", "{clip:clip asset ID, looping:boolean, targets:{source node path:descendant object ID}}; 1..1024 targets, driven by one animator"),
             "start_playback": optional("object", json!({"type":"on_play"}), "{type:on_play} or {type:on_button_press, action_id:button action ID}"),
             "playback_speed": optional("number", 1, "Positive and finite"),
-            "state_machine": optional("object or null", Value::Null, "{entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?,position?}], parameters?:{name:{type:bool|float|int|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}], layers?:[{name,clip,mask_root,weight,weight_parameter?,blending?,reference_time?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order; with parameter_y (a second Float) each child also has threshold_y and positions need only differ. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Position is [x,y], where the editor graph draws the state. Up to 256 states, 256 parameters and 2048 transitions. Layers apply in list order"),
+            "state_machine": optional("object or null", Value::Null, "{entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?,position?}], parameters?:{name:{type:bool|float|int|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}], layers?:[{name,clip,mask_root,weight,weight_parameter?,blending?,reference_time?}], groups?:[{name,entry,members:[name],position?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order; with parameter_y (a second Float) each child also has threshold_y and positions need only differ. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Position is [x,y], where the editor graph draws the state. Up to 256 states, 256 parameters and 2048 transitions. Layers apply in list order"),
             "root_motion": optional("object or null", Value::Null, "{node:binding node key of the root bone, target?:object ID, include_height?:boolean default false}. The root bone's ground travel (X, Z and turn about Y) moves target instead of the bone: the Animator's object by default, or one of its parents. Through its Character Controller when target has one, so walls stop it. include_height moves target up and down too; otherwise height stays on the bone. Base clips and layers whose mask holds the root bone count, weighted as the pose. Lua animator.root_motion switches it in Play")
         },
         "light": {
@@ -598,6 +622,7 @@ pub fn catalog() -> Value {
         "0.001..1000000000 newton metres: the same for the twist about the anchor",
     );
     catalog["animator"]["state_machine"]["layers"] = animator_layers_schema();
+    catalog["animator"]["state_machine"]["groups"] = animator_groups_schema();
     catalog["light_probe_volume"] = json!({
         "size": optional("number[3]", [8.0, 3.0, 8.0], "Full width, height and depth of the box, each positive. The object's transform places, turns and scales it."),
         "probes": optional("integer[3]", [4, 2, 4], "Probes along X, Y and Z, corners included: 2..8 each, at most 256 in all."),
@@ -1368,6 +1393,7 @@ mod tests {
                 },
                 playback_speed: 2.,
                 state_machine: Some(AnimatorStateMachine {
+                    groups: Vec::new(),
                     entry_state: "Idle".into(),
                     parameters: [("speed".into(), AnimatorParam::Float { default: 0.0 })].into(),
                     states: vec![AnimatorState {

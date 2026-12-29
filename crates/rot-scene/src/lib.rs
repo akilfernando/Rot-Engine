@@ -59,6 +59,7 @@ pub use draw_frame::{
 mod hierarchy;
 pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformRequest};
 mod animation;
+mod animator_groups;
 pub mod audio_mixer;
 mod authoring;
 pub mod blend_space;
@@ -157,6 +158,7 @@ pub use animation::{
     MAX_TRANSITION_DURATION_SECS,
 };
 pub use animation::{apply_layered_motion_poses_with, AnimatorLayerBlending, LayerPoseSample};
+pub use animator_groups::{AnimatorGroup, MAX_ANIMATOR_GROUPS, MAX_ANIMATOR_GROUP_DEPTH};
 pub use material_asset::{
     MaterialSource, MAX_SHADER_PARAMETER_NAME_BYTES, MAX_SHADER_PARAMETER_VALUES,
 };
