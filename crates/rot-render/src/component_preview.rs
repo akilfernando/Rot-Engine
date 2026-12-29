@@ -298,6 +298,20 @@ impl ComponentPreview {
         Ok(())
     }
 
+    /// Show one blend shape of a Mesh Renderer at this weight.
+    pub fn set_shape(&mut self, component: &str, name: &str, weight: f32) {
+        if let Some(&row) = self.mesh_rows.get(component) {
+            self.shape_rows = self.shape_rows.with_weight(row, name, weight);
+        }
+    }
+
+    /// The weight one blend shape of a Mesh Renderer is shown at.
+    pub fn shape(&self, component: &str, name: &str) -> f32 {
+        let row = self.mesh_rows.get(component);
+        row.and_then(|&row| self.shape_rows.row(row))
+            .map_or(0.0, |weights| weights.get(name))
+    }
+
     pub fn light_budget_exceeded(&self) -> bool {
         self.light_budget_exceeded
     }
@@ -650,6 +664,28 @@ pub fn framed_camera_in_frame<'a>(
         current,
         None,
     )
+}
+
+/// The corners of the box around what a frame draws at rest.
+pub(super) fn drawn_bounds(
+    frame: &rot_scene::SceneDrawFrame,
+    meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+) -> Option<(Vec3, Vec3)> {
+    let mut found: Option<(Vec3, Vec3)> = None;
+    for (object, matrix) in DrawScene::from_frame(frame).ordinary_objects() {
+        let mut add = |point: Vec3| {
+            let point = matrix.transform_point3(point);
+            let (low, high) = found.unwrap_or((point, point));
+            found = Some((low.min(point), high.max(point)));
+        };
+        match super::object_mesh(object, meshes) {
+            Some(mesh) => mesh.vertices.iter().for_each(|v| add(v.position.into())),
+            None => [-0.5, 0.5]
+                .into_iter()
+                .for_each(|side| add(Vec3::splat(side))),
+        }
+    }
+    found.filter(|(low, high)| low.is_finite() && high.is_finite())
 }
 
 /// The nearest visible surface under `position` in a running frame, as

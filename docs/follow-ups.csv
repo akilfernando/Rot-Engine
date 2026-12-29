@@ -1249,3 +1249,15 @@ Rendering at scale,left out,"Lua and Visual Script cannot read or set Cross-Fade
 Rendering at scale,not verified,"Cross-fade cost was measured in a debug build on a busy machine on Intel; not in release, on NVIDIA or on Windows",P5B-273,hardware,open
 Rendering at scale,flaw,"With TAA the outline of a faded object keeps a trace of the old level's colour: 62 of 255 at the end of a fade, 9 after 40 frames, 0 after 120",P5B-273,small,open
 Rendering at scale,not verified,"Cross-fade was seen slowed down in the editor's Game view only; not in a built player, split screen or a render texture",P5B-273,small,open
+Animation,not verified,"Nobody has moved a face's shapes by hand or judged a smile or a blink by eye; tests, GPU probes and driven screenshots only",P5B-274,user,open
+Animation,left out,"A Timeline's property track cannot key a blend shape weight, as its fields are a fixed list; a model clip on the Clips row can move one",P5B-274,small,open
+Animation,left out,Each surface of a model with several materials has its own shape sliders; nothing sets a shape on all of them at once except a clip,P5B-274,small,open
+Animation,left out,With several objects selected the Inspector shows no blend shape sliders,P5B-274,small,open
+Animation,left out,"Stopped, a Blend preview and a Timeline's preview do not show the blend shapes of their clips; a single clip's preview and Play do",P5B-274,small,open
+Animation,left out,Clips shared between characters move bones only; their blend shape tracks are not copied to a face with the same names,P5B-274,package,open
+Animation,left out,"host.save.objects does not keep weights a script set, and Net Sync does not send them; a clip's come with Sync Animator",P5B-274,small,open
+Animation,left out,Visual Script has no nodes to read or set a blend shape,P5B-274,small,open
+Animation,left out,"Morph targets for tangents, UVs and vertex colours are not read, and tangents are not turned with a shape's normals",P5B-274,small,open
+Animation,left out,A scene with its own scene shader draws faces at rest unless that shader adds the shapes itself,P5B-274,small,open
+Animation,not verified,"The cost of 20 faces was measured in a debug build on Intel; not in release, on NVIDIA or on Windows",P5B-274,hardware,open
+Animation,left out,"In Play, the Inspector's Play Values list a renderer's Tint but not its blend shape weights",P5B-274,small,open

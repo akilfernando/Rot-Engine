@@ -3879,6 +3879,10 @@ mod canopy_test;
 mod fbx_build_test;
 
 #[cfg(test)]
+#[path = "component_build/shapes_build_test.rs"]
+mod shapes_build_test;
+
+#[cfg(test)]
 #[path = "component_build/timeline_clip_build_test.rs"]
 mod timeline_clip_build_test;
 

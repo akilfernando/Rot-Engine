@@ -63,6 +63,7 @@ pub mod material_preview;
 #[cfg(test)]
 mod memory_probe;
 mod mesh_lod;
+pub mod model_preview;
 #[cfg(test)]
 mod motion_blur_probe;
 #[cfg(test)]
@@ -1414,15 +1415,18 @@ pub enum ViewKey {
     CameraPreview,
     /// The material editor's preview.
     MaterialPreview,
+    /// A model in the asset Inspector.
+    ModelPreview,
 }
 
 impl ViewKey {
-    const COUNT: usize = 4;
+    const COUNT: usize = 5;
     const ALL: [Self; Self::COUNT] = [
         Self::Scene,
         Self::Game,
         Self::CameraPreview,
         Self::MaterialPreview,
+        Self::ModelPreview,
     ];
 
     fn index(self) -> usize {
@@ -1452,6 +1456,7 @@ impl ViewKey {
             Self::Game => "Game view",
             Self::CameraPreview => "Camera preview",
             Self::MaterialPreview => "Material preview",
+            Self::ModelPreview => "Model preview",
         }
     }
 }

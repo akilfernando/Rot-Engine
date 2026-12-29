@@ -220,12 +220,14 @@ mod component_asset_several;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_import_scale.rs"]
 pub(super) mod component_import_scale;
-#[cfg(any(target_os = "linux", windows))]
 #[path = "component_model_lods.rs"]
 pub(super) mod component_model_lods;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_model_retarget.rs"]
 pub(super) mod component_model_retarget;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_model_shapes.rs"]
+mod component_model_shapes;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_project_uses.rs"]
 pub(super) mod component_project_uses;
@@ -981,6 +983,7 @@ pub(super) struct ComponentWorkspace {
     draw_camera_preview: bool,
     camera_preview: component_camera::CameraPreview,
     material_preview: component_material::Preview,
+    model_shapes: component_model_shapes::Preview,
     open_path: Option<String>,
     project_switch: Option<ProjectSwitch>,
     new_scene: Option<component_new_scene::NewScene>,
@@ -1501,6 +1504,7 @@ impl ComponentWorkspace {
             draw_camera_preview: false,
             camera_preview: Default::default(),
             material_preview: Default::default(),
+            model_shapes: Default::default(),
             open_path: None,
             project_switch: None,
             new_scene: None,

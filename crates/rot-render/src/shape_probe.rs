@@ -27,16 +27,21 @@ type Change = dyn Fn([f32; 3]) -> Option<([f32; 3], [f32; 3])>;
 /// slide all of it. The first two move only some of the vertices and turn
 /// their normals; between them they move some twice.
 fn patch() -> rot_assets::Mesh {
-    let point = |at: usize| at as f32 / SIDE as f32 * 2.0 - 1.0;
+    patch_of(SIDE)
+}
+
+/// The patch with this many quads along a side.
+fn patch_of(side: usize) -> rot_assets::Mesh {
+    let point = |at: usize| at as f32 / side as f32 * 2.0 - 1.0;
     let mut text = String::new();
-    for y in 0..=SIDE {
-        for x in 0..=SIDE {
+    for y in 0..=side {
+        for x in 0..=side {
             text += &format!("v {} {} 0\n", point(x), point(y));
         }
     }
-    let row = SIDE + 1;
-    for y in 0..SIDE {
-        for x in 0..SIDE {
+    let row = side + 1;
+    for y in 0..side {
+        for x in 0..side {
             let corner = y * row + x + 1;
             text += &format!(
                 "f {corner} {} {}\nf {corner} {} {}\n",
@@ -624,4 +629,89 @@ fn shape_velocity_gpu_probe() {
             }
         }
     }
+}
+
+/// What 20 faces of about 5,000 vertices cost at rest, with four shapes
+/// each held still, and with four that change every frame, at 1080p with a
+/// sun shadow. Two of the four move every vertex. Prints the medians and
+/// the memory; it asserts nothing about them:
+/// `cargo test -p rot-render --lib shape_cost_timing -- --ignored --nocapture`.
+#[test]
+#[ignore = "GPU timing of twenty faces at 1080p"]
+fn shape_cost_timing() {
+    let harness = Harness::new([1920, 1080], 1);
+    let info = harness.render.adapter.get_info();
+    let mesh = Arc::new(patch_of(29));
+    let load = super::decal_sample_probe::load_average;
+    eprintln!(
+        "shape cost: {} faces of {} vertices, {} ({:?}), debug assertions {}, load {}",
+        20,
+        mesh.vertices.len(),
+        info.name,
+        info.driver,
+        cfg!(debug_assertions),
+        load()
+    );
+    let stage = |weight: f32| {
+        let mut stage = Stage::new(HDR, OpaqueMaterial::default(), PostProcess::default());
+        for at in 0..20 {
+            let weight = weight * (1.0 + at as f32 * 0.01);
+            let place = [
+                (at % 5) as f32 * 2.4 - 4.8,
+                (at / 5) as f32 * 2.4 - 3.6,
+                -9.0,
+            ];
+            let played = ["Bulge", "Raise", "Slide", "Lift"].map(|name| (name, weight));
+            stage.object(&mesh, place, if weight > 0.0 { &played } else { &[] });
+        }
+        stage
+    };
+    let mut results: BTreeMap<&str, [Vec<f64>; 3]> = BTreeMap::new();
+    let mut time = 0.0;
+    // Interleave the cases so a change in the machine's load reaches each.
+    for _ in 0..5 {
+        for (case, moving) in [
+            ("at rest", None),
+            ("held still", Some(0.0)),
+            ("changing", Some(0.002)),
+        ] {
+            let weight = |frame: i32| moving.map_or(0.0, |step: f32| 0.1 + step * frame as f32);
+            for frame in 0..5 {
+                time += TICK;
+                draw(&harness, &stage(weight(frame)), time);
+            }
+            let start = metrics(&harness);
+            for frame in 5..25 {
+                time += TICK;
+                draw(&harness, &stage(weight(frame)), time);
+            }
+            let end = metrics(&harness);
+            let held = results.entry(case).or_default();
+            held[0].extend(&end.cpu_prepare_us[start.cpu_prepare_us.len()..]);
+            held[1].extend(&end.gpu_color_us[start.gpu_color_us.len()..]);
+            held[2].extend(
+                end.gpu_shadow_us[start.gpu_shadow_us.len()..]
+                    .iter()
+                    .flatten(),
+            );
+            if held[0].len() <= 20 {
+                eprintln!(
+                    "  {case}: {} draw calls, {} shadow draw calls, shapes {} bytes, instances {} bytes, meshes {} bytes",
+                    end.draw_calls,
+                    end.shadow_draw_calls,
+                    shape_bytes(&harness),
+                    end.instance_capacity_bytes,
+                    end.asset_live_mesh_bytes
+                );
+            }
+        }
+    }
+    for (case, times) in &mut results {
+        let [cpu, colour, shadow] = times.each_mut().map(|times| {
+            times.sort_by(f64::total_cmp);
+            times.get(times.len() / 2).copied().unwrap_or(f64::NAN)
+        });
+        eprintln!("  {case:<10} CPU prepare {cpu:>7.0} us, GPU colour {colour:>7.0} us, GPU shadow {shadow:>7.0} us (medians)");
+    }
+    eprintln!("  load {}", load());
 }

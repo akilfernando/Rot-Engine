@@ -230,3 +230,85 @@ fn mcp_sets_weights_and_a_replace_without_them_keeps_them() {
     assert_eq!(answer["ok"], true, "{answer}");
     assert!(cleared.is_empty());
 }
+
+#[test]
+fn the_model_preview_tries_a_shape_and_saves_nothing() {
+    let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content/blend-shapes/Assets");
+    let project = tempfile::tempdir().unwrap();
+    let assets = project.path().join("Assets");
+    std::fs::create_dir(&assets).unwrap();
+    for name in ["Face.glb", "Face.glb.rotmeta"] {
+        std::fs::copy(sample.join(name), assets.join(name)).unwrap();
+    }
+    let (store, warnings) = rot_assets::AssetStore::open_project(project.path()).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let mut rig = Rig::new(|_| {});
+    rig.editor.meshes = store.mesh_snapshots();
+    rig.editor.textures = store.texture_snapshots();
+    rig.editor.assets = Some(store);
+    rig.editor.asset_browser.selected = Some("blend-shapes-face".into());
+    rig.frame(vec![]);
+    rig.frame(vec![]);
+    let before = rig.editor.session.scene().clone();
+    let shown = |rig: &Rig, name: &str| rig.editor.previewed_shapes().unwrap().get(name);
+    assert_eq!(shown(&rig, "Smile"), 0.0);
+
+    // The preview follows the drag and keeps the weight after it.
+    let rect = slider(&rig, "Smile");
+    let at = |fraction: f32| rect.lerp_inside(egui::vec2(fraction, 0.5));
+    rig.frame(vec![
+        egui::Event::PointerMoved(at(0.1)),
+        button(at(0.1), true),
+    ]);
+    rig.frame(vec![egui::Event::PointerMoved(at(0.6))]);
+    rig.frame(vec![]);
+    let held = shown(&rig, "Smile");
+    assert!((0.5..=0.7).contains(&held), "{held}");
+    rig.frame(vec![button(at(0.6), false)]);
+    rig.frame(vec![]);
+    assert_eq!(shown(&rig, "Smile"), held);
+    assert!(rig
+        .editor
+        .live_views
+        .contains(&rot_render::ViewKey::ModelPreview));
+    assert_eq!(rig.editor.session.scene(), &before);
+    assert_eq!(rig.editor.session.history_position(), (0, 0));
+
+    // Placed, the face starts at the weights the model starts with.
+    let root = rig
+        .editor
+        .place_model("blend-shapes-face", None, None)
+        .unwrap();
+    let placed = &rig.editor.session.scene().objects;
+    let shapes: Vec<_> = placed
+        .iter()
+        .filter(|object| object.parent.as_deref() == Some(root.as_str()))
+        .flat_map(|object| &object.components)
+        .filter_map(|component| match &component.kind {
+            Component::MeshRenderer { shapes, .. } => Some(shapes),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(shapes, [&ShapeWeights::default()]);
+
+    // The stopped clip preview shows the clip's weights: the blink at 0.5 s.
+    let mesh = placed
+        .iter()
+        .filter(|object| object.parent.as_deref() == Some(root.as_str()))
+        .flat_map(|object| &object.components)
+        .find(|component| matches!(component.kind, Component::MeshRenderer { .. }))
+        .unwrap()
+        .id
+        .clone();
+    let animator = format!("{root}-animator");
+    for (seconds, blink) in [(0.5, 1.0), (1.5, 0.0)] {
+        rig.editor
+            .seek_animation_preview(&root, &animator, seconds)
+            .unwrap();
+        let preview = rig.editor.current_animation_preview().unwrap();
+        let shown = |name: &str| preview.projection.shape(&mesh, name);
+        assert_eq!(shown("Blink"), blink);
+        assert_eq!(shown("Smile"), 1.0 - blink);
+    }
+}

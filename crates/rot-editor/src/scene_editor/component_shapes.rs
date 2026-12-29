@@ -3,7 +3,9 @@
 use super::component_field;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
-use rot_scene::{component_scene::Geometry, ShapeWeights, MAX_ACTIVE_SHAPES};
+use rot_scene::component_scene::{Component, ComponentScene, Geometry};
+use rot_scene::{ShapeWeights, MAX_ACTIVE_SHAPES};
+use std::collections::BTreeMap;
 
 /// The component, shape and weight of a held slider, and the frame it drew.
 type Held = ((String, String, f32), u64);
@@ -135,11 +137,13 @@ pub(super) fn weight_row(ui: &mut egui::Ui, name: &str, weight: f32) -> WeightRo
             if pointer {
                 ui.data_mut(|data| data.insert_temp(id, (weight, shown, cancelled)));
             }
-            let mut typed = weight;
+            // The number follows a held slider and is typed into otherwise.
+            let number = if pointer { shown } else { weight };
+            let mut typed = number;
             component_field::number(ui, &mut typed, Text::BlendShapes, 0.01, 0.0..=1.0)
                 .labelled_by(label)
                 .on_hover_text(Text::BlendShapeTip.plain());
-            let commit = if typed != weight {
+            let commit = if typed != number {
                 Some(typed)
             } else {
                 (!pointer && !cancelled && shown != weight).then_some(shown)
@@ -148,6 +152,70 @@ pub(super) fn weight_row(ui: &mut egui::Ui, name: &str, weight: f32) -> WeightRo
         })
         .inner
     })
+}
+
+/// One blend shape a clip's weight track moves, for the clip preview.
+pub(super) struct ClipShape {
+    /// The Mesh Renderer.
+    pub component: String,
+    /// The track's place among the clip's shapes, and the name's in it.
+    track: usize,
+    at: usize,
+}
+
+impl ClipShape {
+    pub fn name<'a>(&self, clip: &'a rot_scene::Clip) -> &'a str {
+        &clip.shapes()[self.track].names[self.at]
+    }
+
+    pub fn sample(&self, clip: &rot_scene::Clip, seconds: f32) -> f32 {
+        clip.shapes()[self.track].sample(self.at, seconds)
+    }
+}
+
+/// The shapes `clip` moves in the scene, found as Play finds them: on each
+/// node's object, and on its children that show the mesh's other surfaces.
+pub(super) fn clip_shapes(
+    clip: &rot_scene::Clip,
+    targets: &BTreeMap<String, String>,
+    scene: &ComponentScene,
+    parents: &[Option<usize>],
+    meshes: &rot_app::MeshMap,
+) -> Vec<ClipShape> {
+    let mut found = Vec::new();
+    for (track, shapes) in clip.shapes().iter().enumerate() {
+        let Some(node) = targets.get(&shapes.node) else {
+            continue;
+        };
+        for (index, object) in scene.objects.iter().enumerate() {
+            let part = parents[index].is_some_and(|parent| scene.objects[parent].id == *node)
+                && !targets.values().any(|id| *id == object.id);
+            if object.id != *node && !part {
+                continue;
+            }
+            for component in &object.components {
+                let Component::MeshRenderer {
+                    geometry: Geometry::Imported { asset },
+                    ..
+                } = &component.kind
+                else {
+                    continue;
+                };
+                let Some(mesh) = meshes.get(asset) else {
+                    continue;
+                };
+                let known = shapes.names.iter().enumerate();
+                found.extend(known.filter(|(_, name)| mesh.shape(name).is_some()).map(
+                    |(at, _)| ClipShape {
+                        component: component.id.clone(),
+                        track,
+                        at,
+                    },
+                ));
+            }
+        }
+    }
+    found
 }
 
 /// Where a test finds a shape's slider.
