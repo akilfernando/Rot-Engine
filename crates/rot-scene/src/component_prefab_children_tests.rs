@@ -1286,7 +1286,7 @@ fn an_id_taken_since_the_removal_is_not_given_out_again() {
     assert_eq!(object(&session, &lamp).name, "Thief");
 }
 
-/// `cargo test --release -p rot-scene refresh_200 -- --ignored --nocapture`
+/// `cargo test -p rot-scene refresh_200 -- --ignored --nocapture`
 #[test]
 #[ignore = "prints the cost of refreshing 200 instances"]
 fn refresh_200_instances() {

@@ -533,6 +533,11 @@ Ask for another prefab in place of one you placed: "turn these three
 crates into barrels". The app can list what would be lost before it
 changes them.
 
+Ask for a change to one placed copy: "hang a lantern on the red house
+only" or "take the door off this house". The house stays linked, and
+"apply the lantern to the House prefab" gives it to every house. See
+[Add and remove objects on one instance](scene.md#add-and-remove-objects-on-one-instance).
+
 ## Put a prefab inside a prefab
 
 Ask an approved external app to open a prefab and place another one inside it, for example
