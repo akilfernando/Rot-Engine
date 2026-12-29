@@ -57,6 +57,8 @@ pub(super) mod component_decal;
 pub(super) mod component_foliage_settings;
 #[path = "component_game_ui.rs"]
 pub(super) mod component_game_ui;
+#[path = "component_lens_flare.rs"]
+pub(super) mod component_lens_flare;
 #[path = "component_light_cookie.rs"]
 pub(super) mod component_light_cookie;
 #[path = "component_navigation.rs"]
@@ -398,6 +400,9 @@ mod component_inspector_commit_tests;
 #[cfg(test)]
 #[path = "component_inspector_lock_tests.rs"]
 mod component_inspector_lock_tests;
+#[cfg(test)]
+#[path = "component_lens_flare_tests.rs"]
+mod component_lens_flare_tests;
 #[cfg(test)]
 #[path = "component_live_sprite_tests.rs"]
 mod component_live_sprite_tests;

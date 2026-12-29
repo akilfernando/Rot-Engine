@@ -14,6 +14,7 @@ pub const RUNTIME_COMPONENTS: &[&str] = &[
     "collider",
     "decal",
     "force_volume",
+    "lens_flare",
     "light",
     "line_renderer",
     "look_at",
@@ -79,6 +80,7 @@ impl Keep {
             | Component::Tilemap(_)
             | Component::Water(_)
             | Component::Decal(_)
+            | Component::LensFlare(_)
             | Component::LineRenderer(_)
             | Component::TrailRenderer(_)
             | Component::NavAgent(_)
@@ -292,6 +294,9 @@ impl CarriedAssets {
             {
                 carried.pictures.insert(cookie.texture.clone());
             }
+            if let Component::LensFlare(flare) = &component.kind {
+                carried.pictures.extend(flare.textures().cloned());
+            }
             let picture = match &component.kind {
                 Component::UiImage(image) => &image.texture,
                 Component::ParticleSystem(system) => &system.texture,
@@ -318,7 +323,7 @@ impl CarriedAssets {
                 .map(|id| {
                     format!(
                         "texture \"{id}\" is not loaded: no sprite, particle, decal, tilemap, \
-                         light or UI image in this scene or its prefabs shows it"
+                         light, lens flare or UI image in this scene or its prefabs shows it"
                     )
                 })
         };
@@ -343,6 +348,10 @@ impl CarriedAssets {
         match component {
             Component::SpriteRenderer(sprite) => picture(&sprite.texture),
             Component::ParticleSystem(system) => picture(&system.texture),
+            Component::LensFlare(flare) => flare
+                .elements
+                .iter()
+                .find_map(|element| picture(&element.texture)),
             Component::Light {
                 cookie: Some(cookie),
                 ..

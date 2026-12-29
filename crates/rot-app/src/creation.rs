@@ -486,6 +486,17 @@ impl DrawDependencies {
                 } => Some((&cookie.texture, "Light cookie")),
                 _ => None,
             })
+            .chain(
+                documents()
+                    .flat_map(|scene| scene.objects.iter())
+                    .flat_map(|object| &object.components)
+                    .filter_map(|component| match &component.kind {
+                        Component::LensFlare(flare) => Some(flare),
+                        _ => None,
+                    })
+                    .flat_map(|flare| flare.textures())
+                    .map(|id| (id, "Lens Flare")),
+            )
             .chain(scene.sky_image.iter().map(|image| (&image.texture, "Sky")))
             .chain(
                 scene
@@ -1868,7 +1879,10 @@ mod tests {
             serde_json::json!({"type": "mesh_renderer", "tint": [1, 1, 1, 1], "material": "brick",
                 "geometry": {"type": "imported", "asset": "rock"}}),
             serde_json::json!({"type": "sprite_renderer", "texture": "logo"}),
-            serde_json::json!({"type": "particle_system", "texture": "smoke"}),
+            serde_json::json!({"type": "particle_system", "texture": "smoke", "mesh": {
+                "geometry": {"type": "imported", "asset": "chunk"}, "material": "brick"}}),
+            serde_json::json!({"type": "lens_flare",
+                "elements": [{"shape": "texture", "texture": "star"}, {}]}),
             serde_json::json!({"type": "tilemap", "texture": "tiles"}),
             serde_json::json!({"type": "decal", "texture": "crack",
                 "normal_texture": "crack-normal"}),

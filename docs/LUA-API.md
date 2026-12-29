@@ -1238,7 +1238,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Collider`, `Decal`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `Breakable`, `Path`, `TargetGroup`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `LensFlare`, `MeshRenderer`, `Camera`, `RigidBody`, `Collider`, `Decal`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `Breakable`, `Path`, `TargetGroup`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 | `Object:add_component(kind [, fields])` | Adds a component to a live object, or to one spawned this tick, and returns its handle. See [Add and remove components](#add-and-remove-components). |
 | `Object:remove_component(kind [, which])` | Removes the first component of the kind, the one numbered `which` from 1, or the one with that component ID. Raises an error when there is none. |
 | `Object:script(name [, id])` | Returns a [Script](#script) handle for the first Script on this object whose file is `name`, exact and case-sensitive: `"Door"` for `Assets/Door.lua`. With `id`, only the Script with that component ID matches. Returns `nil` when missing. A disabled Script still has a handle; see `Script.enabled`. |
@@ -1277,7 +1277,7 @@ return {
 | `MeshRenderer` | A white cube. |
 | `Collider` | A blocker shaped as a box 1 unit wide, high and deep. |
 | `RigidBody` | A Dynamic body with mass 1. |
-| `SpriteRenderer`, `Decal`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `AudioSource`, `ForceVolume`, `LookAt`, `NavObstacle` | What **Add Component** gives in the editor. A Decal shows nothing without a `texture`. |
+| `SpriteRenderer`, `Decal`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `AudioSource`, `ForceVolume`, `LookAt`, `NavObstacle`, `LensFlare` | What **Add Component** gives in the editor. A Decal shows nothing without a `texture`. |
 
 `fields` has the names the component has in a scene file, plus `enabled`. A
 list is a Lua list, a vector is `{ x, y, z }`, and a field with choices is a
@@ -1454,6 +1454,20 @@ function to wait there; the call returns at once and the coroutine goes on.
 A Foliage group's object controls all its placements. Use
 `Object:set_enabled(enabled)` to show or hide the group during Play. Paint
 and erase stored placements in the [terrain guide](guide/physics.md#paint-foliage-on-terrain).
+
+### Lens Flare
+
+`Object:component("LensFlare")` switches a flare during Play. A flare beside a
+light also goes out with that light and takes its colour. A flare that is
+switched on starts at the full value of how much of its source shows.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `LensFlare.enabled` | Component enabled flag, including a change made earlier in this tick. |
+| `LensFlare.intensity` | Intensity in `[0, 100]`, including a change made earlier in this tick. |
+| `LensFlare:set_enabled(enabled)` | Stages the Boolean enabled flag. |
+| `LensFlare:set_intensity(value)` | Stages intensity in `[0, 100]`; raises an error naming the range otherwise. |
+| `LensFlare:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 ### MeshRenderer
 

@@ -915,6 +915,7 @@ impl ComponentScene {
             crate::net_sync::validate_net_sync(&object.id, &object.components)?;
             crate::water::validate_water(&object.id, &object.components)?;
             crate::decal::validate_decal(&object.id, &object.components)?;
+            crate::lens_flare::validate_owner(object)?;
             crate::two_bone_ik::validate_two_bone_ik(
                 owner,
                 &self.objects,
@@ -997,6 +998,7 @@ impl ComponentScene {
                     | Component::NetSync(_)
                     | Component::Water(_)
                     | Component::Decal(_)
+                    | Component::LensFlare(_)
                     | Component::TwoBoneIk(_)
                     | Component::LookAt(_)
                     | Component::Vehicle(_)
@@ -2825,6 +2827,7 @@ pub enum Component {
     Tilemap(crate::tilemap::Tilemap),
     Water(crate::water::Water),
     Decal(crate::decal::Decal),
+    LensFlare(crate::lens_flare::LensFlare),
     LineRenderer(crate::ribbon::LineRenderer),
     TrailRenderer(crate::ribbon::TrailRenderer),
     ReflectionProbe(crate::ReflectionProbe),

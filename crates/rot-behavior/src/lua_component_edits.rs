@@ -54,6 +54,7 @@ removable! {
     look_at::LookAtHandle => "LookAt",
     ColliderHandle => "Collider",
     DecalHandle => "Decal",
+    lens_flare::LensFlareHandle => "LensFlare",
 }
 
 /// `Object:component("Collider")`: only there to be removed.
@@ -376,6 +377,7 @@ fn component_kind(component: &Component) -> Option<&'static str> {
         Component::Collider { .. } => "collider",
         Component::Decal(_) => "decal",
         Component::ForceVolume(_) => "force_volume",
+        Component::LensFlare(_) => "lens_flare",
         Component::Light { .. } => "light",
         Component::LineRenderer(_) => "line_renderer",
         Component::LookAt(_) => "look_at",
@@ -409,6 +411,7 @@ fn handle(
         Component::Collider { .. } => handle!(ColliderHandle),
         Component::Decal(_) => handle!(DecalHandle),
         Component::ForceVolume(_) => handle!(force_volume::ForceVolumeHandle),
+        Component::LensFlare(_) => handle!(lens_flare::LensFlareHandle),
         Component::Light { .. } => handle!(LightHandle),
         Component::LineRenderer(_) => handle!(ribbons::LineHandle),
         Component::LookAt(_) => handle!(look_at::LookAtHandle),
@@ -422,7 +425,8 @@ fn handle(
     }
 }
 
-/// `Object:component("Collider")` and `Object:component("Decal")`.
+/// `Object:component("Collider")` and the other kinds [`handle`] alone
+/// makes a handle for.
 pub(super) fn plain_component(
     lua: &Lua,
     snapshot: &CallbackSnapshot,

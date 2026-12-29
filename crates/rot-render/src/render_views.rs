@@ -964,6 +964,7 @@ impl SharedResources {
                     .chain(callback.particles.iter().flat_map(|particles| {
                         particles.draws.iter().map(particles::Draw::material_inputs)
                     }))
+                    .chain((callback.flares.iter()).flat_map(|flares| flares.material_inputs()))
             }),
         );
         let mesh_plan = self.assets.plan_mesh(

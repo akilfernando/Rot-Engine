@@ -185,6 +185,7 @@ fn frame_with(
     );
     let callback = SceneCallback {
         motion: None,
+        flares: None,
         velocity: None,
         fixed_size: None,
         receipt: FrameReceipt::scene_callback(ViewKey::Scene, None, None),

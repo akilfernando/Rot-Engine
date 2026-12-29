@@ -168,7 +168,7 @@ fn mesh_particles_order_against_glass_gpu_probe() {
 /// whole frame until the GPU is idle.
 #[ignore = "benchmark: mesh particles in view at 1920x1080 on a GPU"]
 #[test]
-fn bench_mesh_particles_gpu_probe() {
+fn mesh_particle_cost_timing() {
     const WARMUP: usize = 20;
     const SAMPLES: usize = 60;
     let adapter = {

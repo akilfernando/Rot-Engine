@@ -44,6 +44,7 @@ mod gpu_workers;
 mod timeline_fields_probe;
 pub use gpu_workers::GpuWorkers;
 pub use lod_memory::LodSwitching;
+mod flares;
 mod ibl_gpu;
 mod instancing;
 #[cfg(test)]
@@ -2024,6 +2025,7 @@ struct DrawScene<'a> {
     /// Post Process Volumes; each view resolves them over `post_process`
     /// for its own camera (`post_volumes::for_view`).
     post_volumes: &'a [rot_scene::post_volume::VolumeFrame],
+    flares: &'a [rot_scene::lens_flare::DrawFlare],
     /// Cameras whose Post-processing is not Scene, sorted by ID.
     camera_looks: &'a [rot_scene::camera_post::CameraLook],
     /// The Post-processing choice of the camera this view draws; None for
@@ -2082,6 +2084,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             wind: scene.wind.unwrap_or_default(),
             post_process: scene.post_process.as_ref(),
             post_volumes: &[],
+            flares: &[],
             camera_looks: &[],
             camera_post: None,
             camera_key: 0,
@@ -2140,6 +2143,7 @@ impl<'a> DrawScene<'a> {
             wind: frame.wind(),
             post_process: frame.post_process(),
             post_volumes: prepared.map_or(&[], rot_scene::HierarchyDraw::post_volumes),
+            flares: prepared.map_or(&[], rot_scene::HierarchyDraw::flares),
             camera_looks: prepared.map_or(&[], rot_scene::HierarchyDraw::camera_looks),
             camera_culling: prepared.map_or(&[], rot_scene::HierarchyDraw::camera_culling),
             object_layers: frame.object_layers().map(Arc::as_ref),
@@ -4076,6 +4080,13 @@ fn render_draw_scene_to(
                 post
             }),
             motion: draw.motion_frame(navigation),
+            flares: flares::ViewFlares::new(
+                &draw,
+                textures,
+                (view, projection),
+                material_shader::view_time(navigation.shader_time, draw.shader_time),
+                navigation.player_view,
+            ),
             velocity,
             post_extras: post_extras::Input::new(
                 post,
@@ -5981,6 +5992,8 @@ struct SharedResources {
     post_extras: Option<post_extras::Shared>,
     /// Made the first time a view runs temporal anti-aliasing.
     taa: Option<post_taa::TaaShared>,
+    /// Made with the first Lens Flare drawn.
+    flares: Option<flares::FlareShared>,
     /// Made the first time a view draws motion vectors.
     velocity: post_velocity::Shared,
     output_format: wgpu::TextureFormat,
@@ -6245,6 +6258,7 @@ impl SharedResources {
             composite,
             post_extras: None,
             taa: None,
+            flares: None,
             velocity: Default::default(),
             output_format: output,
             builtins,
@@ -6945,6 +6959,8 @@ struct SceneCallback {
     /// Where this frame is in game time and which shot it is, while the
     /// host draws motion blur or temporal anti-aliasing in this view.
     motion: Option<post_motion::Frame>,
+    /// The Lens Flares whose sources are in this view.
+    flares: Option<Arc<flares::ViewFlares>>,
     /// Each draw row's key and pose, while the view may draw motion
     /// vectors for motion blur or TAA.
     velocity: Option<Arc<post_velocity::Rows>>,
@@ -7291,7 +7307,11 @@ impl SceneCallback {
         // A Screen Color Shader that calls scene_depth or scene_position
         // keeps the depth for the composite; no other does.
         let effect_depth = effect.is_some_and(PreparedScreenColor::uses_depth);
-        let depth_read = ssao_active || dof_active || motion_active || effect_depth;
+        // How much of a flare's source shows is read from the depth.
+        let flares =
+            (self.flares.as_deref()).filter(|_| applied_hdr && effective_mode == ShadingMode::Lit);
+        let depth_read =
+            ssao_active || dof_active || motion_active || effect_depth || flares.is_some();
         let bloom_intensity =
             if applied_hdr && post.bloom.enabled && effective_mode == ShadingMode::Lit {
                 post.bloom.intensity
@@ -7704,6 +7724,9 @@ impl SceneCallback {
                 .is_some_and(post_velocity::Plan::draws);
         if taa_plan.is_some() && r.taa.is_none() {
             r.taa = Some(post_taa::TaaShared::new(device));
+        }
+        if flares.is_some() && r.flares.is_none() {
+            r.flares = Some(flares::FlareShared::new(device, &r.materials.layout));
         }
         view.lighting
             .ensure_samples(device, &view.ibl, &view.cluster, samples);
@@ -8207,6 +8230,8 @@ impl SceneCallback {
                 Mat4::from_cols_array(&self.camera_projection),
                 effective_post.as_ref(),
                 r.taa.as_ref().zip(taa_plan),
+                (r.flares.as_ref().zip(flares))
+                    .map(|(shared, flares)| (shared, flares, &r.materials)),
                 post_gpu::SceneChange {
                     signature: self.camera,
                     content: effective_post

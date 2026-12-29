@@ -207,6 +207,7 @@ impl CaptureGpu {
             light_probes: &[],
             light_probe_volumes: &[],
             post_volumes: &[],
+            flares: &[],
             ..DrawScene::from_frame(inputs.frame)
         };
         let navigation = NavigationOptions::default();

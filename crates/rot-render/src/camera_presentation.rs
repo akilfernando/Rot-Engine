@@ -410,6 +410,13 @@ pub(super) fn scene_packet(
     material_shader::set_view_values(&mut lighting, &groups, navigation, &draw);
     SceneCallback {
         motion: draw.motion_frame(navigation),
+        flares: crate::flares::ViewFlares::new(
+            &draw,
+            textures,
+            (view, projection),
+            material_shader::view_time(navigation.shader_time, draw.shader_time),
+            true,
+        ),
         velocity,
         receipt: FrameReceipt(Arc::new(FrameEvidence {
             view_key: navigation.view_key,

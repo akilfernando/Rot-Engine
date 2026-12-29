@@ -40,6 +40,8 @@ pub enum Setter {
 pub enum WriteLands {
     /// `RuntimeVisualOverrides::lights`.
     LightOverride,
+    /// `RuntimeVisualOverrides::flares`.
+    FlareOverride,
     /// `RuntimeVisualOverrides::meshes`.
     MeshOverride,
     /// `RuntimeVisualOverrides::camera_fovs`.
@@ -134,6 +136,7 @@ const fn method(name: &'static str) -> Setter {
 }
 
 const LIGHT: Component = ("light", "Light", "Light");
+const LENS_FLARE: Component = ("lens_flare", "Lens Flare", "LensFlare");
 const MESH_RENDERER: Component = ("mesh_renderer", "Mesh Renderer", "MeshRenderer");
 const AUDIO_SOURCE: Component = ("audio_source", "Audio Source", "AudioSource");
 const UI_IMAGE: Component = ("ui_image", "Image", "UiImage");
@@ -235,6 +238,22 @@ pub const RUNTIME_FIELDS: &[RuntimeField] = &[
         ("radius", method("set_radius")),
         Some((0.01, 500.0)),
         LightOverride,
+    ),
+    entry(
+        LENS_FLARE,
+        ("enabled", "Enabled"),
+        Toggle,
+        ("enabled", method("set_enabled")),
+        None,
+        FlareOverride,
+    ),
+    entry(
+        LENS_FLARE,
+        ("intensity", "Intensity"),
+        Number,
+        ("intensity", method("set_intensity")),
+        Some((0.0, 100.0)),
+        FlareOverride,
     ),
     entry(
         MESH_RENDERER,

@@ -214,6 +214,7 @@ fn unsupported(
         | Component::NetSync(_)
         | Component::Water(_)
         | Component::Decal(_)
+        | Component::LensFlare(_)
         | Component::LineRenderer(_)
         | Component::TrailRenderer(_)
         | Component::Timeline(_)

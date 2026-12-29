@@ -299,6 +299,18 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "lens_flare",
+        headers: &[],
+        purpose: "Draws the rings, discs and streaks a bright source throws across the view.",
+        fields: &[
+            f("intensity", &[T::Intensity]),
+            f("color", &[T::UiColor]),
+            f("size", &[T::ComponentSize]),
+            f("source_radius", &[T::FlareSourceRadius]),
+            f("elements", &[T::FlarePreset, T::FlareElements, T::FlareAddElement, T::FlareRemoveElement, T::FlareShape, T::UiTexture, T::UiColor, T::FlareBrightness, T::FlarePosition, T::ComponentSize, T::FlareAngle, T::FlareSoftness]),
+        ],
+    },
+    Entry {
         key: "joint",
         headers: &[],
         purpose: "Connects a Rigid Body to another body or to a point in the world.",
@@ -874,6 +886,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::ForceVolume,
         A::Breakable,
         A::Decal,
+        A::LensFlare,
         A::LineRenderer,
         A::TrailRenderer,
         A::TwoBoneIk,

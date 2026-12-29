@@ -21,6 +21,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "force_volume",
     "joint",
     "keep_across_scenes",
+    "lens_flare",
     "light",
     "light_probe",
     "light_probe_volume",
@@ -234,6 +235,19 @@ fn force_volume_entry() -> Value {
         "force_is_acceleration": optional("boolean", volume.force_is_acceleration, "true: the same push for every mass, as wind or lift. false: force over mass, so heavy bodies move less."),
         "falloff": optional("number", volume.falloff, "0..1. The push and drag fade from full at the middle of the box to 1 - falloff at its faces; 0 is even throughout."),
         "drag": optional("number", volume.drag, "0..1000 per second. Slows a body in proportion to its speed, as Rigid Body linear damping does; it never reverses a body in a step. Lua ForceVolume:set_drag(d).")
+    })
+}
+
+/// The Lens Flare. Kept apart so the catalog's other entries stay as they
+/// were.
+fn lens_flare_entry() -> Value {
+    let flare = crate::lens_flare::LensFlare::default();
+    json!({
+        "intensity": optional("number", flare.intensity, "0..100, how bright every element is; 0 draws none. The flare adds light before tone mapping, so exposure and bloom act on it. Lua LensFlare:set_intensity."),
+        "color": optional("RGB", flare.color, "Channels 0..1; multiplies every element, and the colour of the light on the same object."),
+        "size": optional("number", flare.size, "0..10, multiplies every element's size."),
+        "source_radius": optional("number", flare.source_radius, "0..1000 scene units, how wide the source is. The flare fades by how much of this disc opaque objects leave in view, easing over about a quarter of a second, and near the view's edge. Glass, particles and world canvases do not hide it. With a directional light on the object the source is the light's direction, any distance away, with a width of its own; it shows in perspective cameras only. Otherwise it is the object's place. The flare goes out with that light. One per object. Shows in the Surface HDR display only."),
+        "elements": optional("array", &flare.elements, "0..16 {shape?:disc|ring|streak|texture (default disc), texture?:ID (Base Color, for shape texture), position?:-2..4 (default 0: at the source; 1 is the middle of the view, 2 as far again on the other side), size?:0.001..4 (default 0.2, width as a share of the view's height), color?:RGB channels 0..1, brightness?:0..100 (default 0.5), softness?:0..1 (default 1; 0 is a hard edge), angle?:-360..360 degrees counter-clockwise}. The default list is the Sun preset. A view draws at most 32 flares, the first in the Hierarchy.")
     })
 }
 
@@ -889,6 +903,7 @@ pub fn catalog() -> Value {
     catalog["post_process_volume"] = post_process_volume_entry();
     catalog["camera_area"] = camera_area_entry();
     catalog["force_volume"] = force_volume_entry();
+    catalog["lens_flare"] = lens_flare_entry();
     catalog["breakable"] = breakable_entry();
     catalog["path"] = path_entry();
     catalog["path_mesh"] = path_mesh_entry();
@@ -962,6 +977,7 @@ mod tests {
             Component::Tilemap(_) => "tilemap",
             Component::Water(_) => "water",
             Component::Decal(_) => "decal",
+            Component::LensFlare(_) => "lens_flare",
             Component::LineRenderer(_) => "line_renderer",
             Component::TrailRenderer(_) => "trail_renderer",
             Component::ReflectionProbe(_) => "reflection_probe",
@@ -1182,6 +1198,22 @@ mod tests {
                 normal_strength: 1.5,
                 roughness: 0.2,
                 metallic: 0.5,
+            }),
+            Component::LensFlare(crate::lens_flare::LensFlare {
+                intensity: 2.0,
+                color: [0.5, 0.6, 0.7],
+                size: 1.5,
+                source_radius: 0.25,
+                elements: vec![crate::lens_flare::FlareElement {
+                    shape: crate::lens_flare::FlareShape::Texture,
+                    texture: Some("star".into()),
+                    position: 1.5,
+                    size: 0.3,
+                    color: [0.1, 0.2, 0.3],
+                    brightness: 0.4,
+                    softness: 0.2,
+                    angle: 45.0,
+                }],
             }),
             Component::LineRenderer(crate::ribbon::LineRenderer {
                 points: vec![[0.0; 3], [1.0, 2.0, 3.0], [4.0, 0.0, 0.0]],
