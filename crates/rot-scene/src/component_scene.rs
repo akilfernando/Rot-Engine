@@ -1029,6 +1029,7 @@ impl ComponentScene {
                         tint,
                         material,
                         lod_levels,
+                        cross_fade: _,
                         cast_shadows: _,
                         is_static: _,
                     } => {
@@ -1562,6 +1563,7 @@ impl ComponentScene {
                     tint: object.color,
                     material: object.material.clone(),
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -2892,6 +2894,10 @@ pub enum Component {
         material: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         lod_levels: Vec<MeshLodLevel>,
+        /// In Play the object fades from one level of detail to the next in
+        /// place of changing at once. Saved only when on.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        cross_fade: bool,
         /// Whether it casts a shadow and whether it is drawn.
         #[serde(default, skip_serializing_if = "crate::CastShadows::is_on")]
         cast_shadows: crate::CastShadows,
@@ -5134,6 +5140,7 @@ mod tests {
                 tint: [0.25, 0.5, 1.0, 1.0],
                 material: None,
                 lod_levels: Vec::new(),
+                cross_fade: false,
                 cast_shadows: Default::default(),
                 is_static: false,
             },
@@ -5747,6 +5754,7 @@ mod tests {
                             tint: [1.0, 1.0, 1.0, 1.0],
                             material: None,
                             lod_levels: Vec::new(),
+                            cross_fade: false,
                             cast_shadows: Default::default(),
                             is_static: false,
                         },

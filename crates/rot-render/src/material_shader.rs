@@ -697,7 +697,7 @@ pub(crate) fn composed_for_tests(source: &str) -> Result<String, String> {
     composed(source)
 }
 
-fn composed_with_surface(source: &str, surface: &str) -> Result<String, String> {
+pub(super) fn composed_with_surface(source: &str, surface: &str) -> Result<String, String> {
     let checked = checked(source)?;
     // Each hook becomes a call to the function the source declares for it,
     // or nothing. The renderer keeps the seconds of Play in the ambient

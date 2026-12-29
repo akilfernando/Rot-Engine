@@ -121,6 +121,11 @@ pub(super) struct History {
 }
 
 impl History {
+    /// Which of the eight offsets the last planned draw took.
+    pub fn draw(&self) -> u32 {
+        (self.index + STILL_DRAWS - 1) % STILL_DRAWS
+    }
+
     /// Plan this draw and record it. `view_projection` is the camera
     /// without an offset.
     pub fn plan(

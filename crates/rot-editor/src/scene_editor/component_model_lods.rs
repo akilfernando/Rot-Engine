@@ -367,6 +367,7 @@ mod tests {
                         ui,
                         base,
                         levels,
+                        &mut false,
                         &workspace.meshes,
                         workspace.assets.as_ref(),
                         &workspace.asset_browser,

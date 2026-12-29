@@ -168,7 +168,8 @@
                   "asset": "glb-mesh-feb080fa84b9b24fa11639c9b38380e53fb6d3c9550060c62f1a2dc3d37507d4"
                 }
               }
-            ]
+            ],
+            "cross_fade": true
           }
         ]
       },
@@ -224,7 +225,8 @@
                   "asset": "glb-mesh-feb080fa84b9b24fa11639c9b38380e53fb6d3c9550060c62f1a2dc3d37507d4"
                 }
               }
-            ]
+            ],
+            "cross_fade": true
           }
         ]
       }

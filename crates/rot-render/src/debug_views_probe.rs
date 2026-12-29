@@ -74,6 +74,7 @@ fn cube_group(instances: Vec<Instance>) -> DrawGroup {
         visible_range: 0..count,
         instances,
         casts_shadows: true,
+        fade: Default::default(),
     }
 }
 

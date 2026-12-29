@@ -14,6 +14,12 @@ Select **Near Rock** or **Far Rock** and open **Level of Detail** in its
 far rock is below 15% and draws LOD 2. Switch the Scene view to
 **Wireframe** and move closer to the far rock to see it change.
 
+Both rocks have **Cross-Fade** on, so in Play they fade between levels
+over 0.3 s. To see it, press **Play**, select **Camera** and drag its
+Position **Z** slowly from 6 to 12 and back while you watch **Near Rock**
+in the Game view. The levels look much alike; to see the fade clearly, set
+the **Geometry** of LOD 1 to **Cube** first.
+
 `make_sample.py` builds `Assets/Rock.glb`, its sidecar and the scene with
 the Python standard library. Change the rock or the scene there and run
 it again.

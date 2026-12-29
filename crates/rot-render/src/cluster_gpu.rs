@@ -512,6 +512,7 @@ mod tests {
                 pbr_maps: [0.; 4],
             }],
             casts_shadows: true,
+            fade: Default::default(),
         };
 
         let project_pixel = |vp: Mat4, world: Vec3| -> (usize, usize) {

@@ -1240,3 +1240,12 @@ Prefabs,not verified,"Nobody has added or removed a child object on a placed pre
 Prefabs,left out,"An added child cannot be applied while it points outside the prefab, has a camera that draws to a texture or has a script without a file",P5B-281,small,open
 Prefabs,flaw,"An object put back with Revert goes last under its parent, not where the prefab has it",P5B-281,small,open
 Prefabs,flaw,"Deleting an object in Prefab Mode that a Script in the prefab names is refused only at Save Prefab, with a component ID in the message",P5B-281,small,open
+Rendering at scale,not verified,"Nobody has watched a cross-fade between levels of detail while moving a camera by hand",P5B-273,user,open
+Rendering at scale,left out,"Cross-fade shadows switch at once to the arriving level; a level with a very different outline can still show a jump in its shadow",P5B-273,small,open
+Rendering at scale,left out,"Skinned renderers draw their base geometry at every distance, so levels and Cross-Fade do nothing for characters",P5B-273,package,open
+Rendering at scale,left out,"Foliage has no levels of detail, so its grass and trees cannot cross-fade",P5B-273,package,open
+Rendering at scale,flaw,"Scene view picking chooses the level for the height alone, so inside the tenth margin it can test another mesh than the one drawn",P5B-273,small,open
+Rendering at scale,left out,"Lua and Visual Script cannot read or set Cross-Fade, as with the levels themselves and Static",P5B-273,small,open
+Rendering at scale,not verified,"Cross-fade cost was measured in a debug build on a busy machine on Intel; not in release, on NVIDIA or on Windows",P5B-273,hardware,open
+Rendering at scale,flaw,"With TAA the outline of a faded object keeps a trace of the old level's colour: 62 of 255 at the end of a fade, 9 after 40 frames, 0 after 120",P5B-273,small,open
+Rendering at scale,not verified,"Cross-fade was seen slowed down in the editor's Game view only; not in a built player, split screen or a render texture",P5B-273,small,open

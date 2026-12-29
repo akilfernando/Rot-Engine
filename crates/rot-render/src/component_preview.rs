@@ -547,6 +547,8 @@ impl ComponentPreview {
             shader_time: 0.0,
             shader_values: None,
             lod_bias: 1.0,
+            lod_place: Default::default(),
+            lod_memory: None,
             wind: self.scene.wind.unwrap_or_default(),
             post_process: self.scene.post_process.as_ref(),
             post_volumes: self
@@ -1125,6 +1127,7 @@ pub fn project_editor_keeping_lights(
                     tint,
                     material,
                     lod_levels,
+                    cross_fade,
                     cast_shadows,
                     is_static,
                 } => {
@@ -1163,7 +1166,10 @@ pub fn project_editor_keeping_lights(
                         rot_scene::MeshLodRows::set_row(
                             &mut lod_rows,
                             scene.objects.len(),
-                            Arc::from(lod_levels.as_slice()),
+                            rot_scene::MeshLods {
+                                cross_fade: *cross_fade,
+                                ..rot_scene::MeshLods::new(lod_levels)
+                            },
                         );
                     }
                     scene.objects.push(draw);
@@ -1935,6 +1941,8 @@ mod tests {
             shader_time: 0.0,
             shader_values: None,
             lod_bias: 1.0,
+            lod_place: Default::default(),
+            lod_memory: None,
             wind: Default::default(),
             post_process: None,
             post_volumes: &[],
@@ -2090,6 +2098,7 @@ mod tests {
                             tint: [1.0; 4],
                             material: None,
                             lod_levels: Vec::new(),
+                            cross_fade: false,
                             cast_shadows: Default::default(),
                             is_static: false,
                         },

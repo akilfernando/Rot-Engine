@@ -613,12 +613,13 @@ mod tests {
             ("quad".into(), Arc::new(quad)),
             ("half".into(), Arc::new(half)),
         ]);
-        let rows = rot_scene::MeshLodRows::new(vec![Some(Arc::from([MeshLodLevel {
-            screen_height: 0.3,
-            geometry: Geometry::Imported {
-                asset: "half".into(),
-            },
-        }]))]);
+        let rows =
+            rot_scene::MeshLodRows::new(vec![Some(rot_scene::MeshLods::new(&[MeshLodLevel {
+                screen_height: 0.3,
+                geometry: Geometry::Imported {
+                    asset: "half".into(),
+                },
+            }]))]);
         let draw = DrawScene {
             lod_rows: Some(&rows),
             ..(&scene).into()

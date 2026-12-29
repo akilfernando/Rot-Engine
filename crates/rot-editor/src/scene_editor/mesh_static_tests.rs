@@ -1,6 +1,7 @@
 //! A Mesh Renderer's Static flag in the Inspector and through
 //! `scene_components_edit`: each change is one Undo step, it is saved only
-//! when on, and a replace that leaves it out keeps it.
+//! when on, and a replace that leaves it out keeps it. The same for
+//! Cross-Fade.
 use super::Rig;
 use crate::scene_editor::component_field;
 use crate::strings::Text;
@@ -19,6 +20,7 @@ fn mesh_rig() -> Rig {
                 tint: [1.0; 4],
                 material: None,
                 lod_levels: Vec::new(),
+                cross_fade: false,
                 cast_shadows: Default::default(),
                 is_static: false,
             },
@@ -128,6 +130,7 @@ fn static_ticked_over_a_mixed_selection_sets_every_renderer_in_one_undo_step() {
                     tint: [1.0; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     cast_shadows: Default::default(),
                     is_static,
                 },
@@ -157,4 +160,86 @@ fn static_ticked_over_a_mixed_selection_sets_every_renderer_in_one_undo_step() {
             );
         }
     });
+}
+
+fn cross_fade(rig: &Rig) -> bool {
+    match &rig.editor.session.scene().objects[0].components[0].kind {
+        Component::MeshRenderer { cross_fade, .. } => *cross_fade,
+        _ => unreachable!(),
+    }
+}
+
+/// Cross-Fade is offered once there are levels to fade between, as one Undo
+/// step, and is saved only when on.
+#[test]
+fn cross_fade_is_offered_with_levels_and_saved_only_when_on() {
+    let rig = mesh_rig();
+    assert!(component_field::test_field(&rig.ctx, Text::MeshCrossFade).is_none());
+
+    let mut rig = Rig::new(|scene| {
+        scene.objects[0].components.push(ComponentInstance {
+            id: "kit-mesh".into(),
+            enabled: true,
+            kind: Component::MeshRenderer {
+                geometry: Geometry::Cube,
+                tint: [1.0; 4],
+                material: None,
+                lod_levels: vec![rot_scene::component_scene::MeshLodLevel {
+                    screen_height: 0.5,
+                    geometry: Geometry::Cube,
+                }],
+                cross_fade: false,
+                cast_shadows: Default::default(),
+                is_static: false,
+            },
+        });
+    });
+    let before = rig.editor.session.scene().clone();
+    let tick = component_field::test_field(&rig.ctx, Text::MeshCrossFade).expect("it is drawn");
+    rig.ctx.memory_mut(|memory| memory.request_focus(tick));
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert!(cross_fade(&rig));
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::MeshCrossFade.plain())
+    );
+    assert!(rig.editor.save());
+    let saved = std::fs::read_to_string(&rig.editor.path).unwrap();
+    assert!(saved.contains("\"cross_fade\": true"), "{saved}");
+    assert_eq!(
+        ComponentSession::open(&rig.editor.path).unwrap().scene(),
+        rig.editor.session.scene()
+    );
+
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &before);
+    assert!(rig.editor.save());
+    let saved = std::fs::read_to_string(&rig.editor.path).unwrap();
+    assert!(!saved.contains("cross_fade"), "off is not written");
+}
+
+#[test]
+fn mcp_sets_cross_fade_and_a_replace_without_it_keeps_it() {
+    let mut rig = mesh_rig();
+    let renderer = |extra: Value| {
+        let mut component = json!({
+            "id":"kit-mesh","enabled":true,"type":"mesh_renderer",
+            "geometry":{"type":"cube"},"tint":[1,1,1,1]
+        });
+        component
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        component
+    };
+    let set = edit(&mut rig, renderer(json!({"cross_fade":true})));
+    assert_eq!(set["ok"], true, "{set}");
+    assert!(cross_fade(&rig));
+    let kept = edit(&mut rig, renderer(json!({"static":true})));
+    assert_eq!(kept["ok"], true, "{kept}");
+    assert!(cross_fade(&rig) && is_static(&rig));
+    let cleared = edit(&mut rig, renderer(json!({"cross_fade":false})));
+    assert_eq!(cleared["ok"], true, "{cleared}");
+    assert!(!cross_fade(&rig) && is_static(&rig));
 }

@@ -36,6 +36,7 @@ fn scene(x: f32, source: &str) -> ComponentScene {
                 tint: [1.0; 4],
                 material: Some("paint".into()),
                 lod_levels: Vec::new(),
+                cross_fade: false,
                 cast_shadows: CastShadows::On,
                 is_static: false,
             },

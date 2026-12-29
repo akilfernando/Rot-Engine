@@ -27,6 +27,7 @@ fn scene_with(update: &str) -> rot_scene::component_scene::ComponentScene {
             tint: [1.0; 4],
             material: None,
             lod_levels: Vec::new(),
+            cross_fade: false,
             cast_shadows: CastShadows::Off,
             is_static: false,
         },
