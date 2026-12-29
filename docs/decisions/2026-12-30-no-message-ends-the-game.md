@@ -14,7 +14,7 @@ Built 2026-12-30 for P5B-296. These are the implementer's choices, open to chang
 | Value, message, object message, join, leave | The game's own handler failed | See Scripts |
 | Owner, hide | None of their own; they change who may send the above | |
 | Input, answer | None found; P5B-295 closed them | |
-| Scene | None found; an unknown scene is refused before it loads | |
+| Scene | None found by reading; a game without the scene leaves the session and plays on alone | |
 
 ## Places
 

@@ -502,6 +502,7 @@ fn an_animator_handed_over_as_it_is_shown_moves_from_the_next_tick() {
     let scene = scene(vec![
         node("hero", None, 1.0, ONE, &[near, animator, controller]),
         node("head", Some("hero"), 1.0, ONE, &[]),
+        node("rock", None, 90.0, ONE, &[cube()]),
     ]);
     let mut duel = Duel::join(&scene);
     duel.send(vec![NetCommand::Hide {

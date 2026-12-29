@@ -77,6 +77,10 @@ impl Ring {
         Some(Snapshot::local(newest.translation, newest.rotation))
     }
 
+    fn arrived(&self, now: u64) -> bool {
+        self.snapshots.back().is_some_and(|last| last.at == now)
+    }
+
     /// Only `place`, as if the last pose had been that one.
     fn settle_at(&mut self, place: Place, now: u64) {
         let Some(mut last) = self.snapshots.pop_back() else {
@@ -109,11 +113,7 @@ impl NetSyncRuntime {
         let none = (Vec::new(), Vec::new());
         let mut arrived: Vec<(usize, usize)> = rings
             .iter()
-            .filter(|(_, ring)| {
-                ring.snapshots
-                    .back()
-                    .is_some_and(|last| last.at == tick.now)
-            })
+            .filter(|(_, ring)| ring.arrived(tick.now))
             .filter_map(|(&slot, _)| Some((slot, *tick.indices.get(&self.slots[slot].id)?)))
             .collect();
         if arrived.is_empty() {
@@ -134,6 +134,8 @@ impl NetSyncRuntime {
         let mut locals = Locals::new(local);
         for (row, slot) in self.slots.iter().enumerate() {
             let ring = match rings.get(&row) {
+                // Added below.
+                Some(ring) if ring.arrived(tick.now) => continue,
                 Some(ring) => ring,
                 None if reset => continue,
                 None => &slot.ring,
