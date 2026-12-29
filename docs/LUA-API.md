@@ -980,6 +980,7 @@ the host, which passes them on to everyone else or to the one peer named.
 | `host.net.set_owner(object, peer)` | Host only. Stages handing a scene object with **Net Sync**, or an object from `host.net.spawn`, to a peer in the session, or back to the host with `1`. That game then sends its position and rotation. |
 | `host.net.owner(object)` | Returns the peer that owns a Net Sync object while hosting or connected, else `nil`. The host owns every one until it hands it out. |
 | `host.net.is_owner(object)` | Returns `true` when this game decides where the object is: it owns it, there is no session, or the object has no Net Sync. |
+| `host.net.set_visible(object, peer, visible)` | Host only. Stages whether a peer in the session gets an object with **Net Sync**: `true` always, `false` never, `nil` as its **Send To** says. The game that controls the object always gets it, and so does the host: naming peer `1` is an error. Lasts until the object, the peer, the scene or the session goes. |
 | `host.net.set_value(object, key, value)` | Stages a shared value on an object with **Net Sync**. Only the game that controls the object may set it; elsewhere it is an error naming the controlling peer. `key` is 1 to 32 bytes. `value` is `nil` (removes the key), a Boolean, a finite number, a string up to 256 bytes or a list of 1 to 4 numbers. An object holds up to 16 values. Setting the value it already has sends nothing. |
 | `host.net.value(object, key)` | Returns a shared value of an object with **Net Sync**, or `nil`. Includes this callback's own staged `set_value`. |
 
@@ -1021,6 +1022,17 @@ leaves, its objects return to the host. Net Sync traffic does not count
 against the 256 events or calls a tick. Events a failed tick never handled
 wait for the next tick; past 1,024 of them the oldest are dropped, keeping
 the session state they describe.
+
+Net Sync's **Send To** decides which games the host sends an object to:
+Everyone, Near (an enabled object that game controls is within **Near
+Distance**, or it controls none) or Owner Only. In a game that is not sent
+it, the object is hidden: switched off with everything under it, so that
+`on_disable` runs and it gets no pose, Animator, `net_value` or
+`on_net_message`. `host.find`, `host.net.owner` and `host.net.value` still
+work, the last with the last value received. `Object.enabled` and
+`Object:set_enabled` use the object's own flag, which applies when it comes
+back; `on_enable` then runs, and `net_value` is raised for each value that
+changed.
 
 Searching uses UDP port 47,777. A search sends a small request three times,
 300 ms apart, to the IPv4 broadcast address and to `127.0.0.1`. Only hosts

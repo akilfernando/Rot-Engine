@@ -427,3 +427,54 @@ fn only_a_host_starts_a_load_and_one_at_a_time() {
         assert!(!has(&events, &loading(2, "three")));
     }
 }
+
+#[test]
+fn what_a_game_is_not_sent_ends_with_the_scene() {
+    let (mut h, mut a, mut b, port) = session();
+    let value = |hp: i32| NetCommand::Value {
+        object: "crate".into(),
+        key: "hp".into(),
+        value: hp.into(),
+    };
+    let valued = |hp: i32| NetEvent::Value {
+        from: 1,
+        object: "crate".into(),
+        key: "hp".into(),
+        value: hp.into(),
+    };
+    let limit = || NetCommand::Limit {
+        objects: vec!["crate".into()],
+    };
+    let hide = |peer: u32| NetCommand::Hide {
+        peer,
+        objects: vec!["crate".into()],
+    };
+    h.apply(vec![limit(), hide(2), hide(3), value(1), send("end")]);
+    let [_, as_, _] = pump([&mut h, &mut a, &mut b], |[_, a, b]| {
+        has(a, &heard(1, "end")) && has(b, &heard(1, "end"))
+    });
+    assert!(!has(&as_, &valued(1)), "{as_:?}");
+    h.apply(vec![load("two")]);
+    pump_loading([&mut h, &mut a, &mut b], [false; 3], |[h, a, b]| {
+        [h, a, b]
+            .iter()
+            .all(|events| has(events, &loaded("two", &[])))
+    });
+    // The new scene's crate is everyone's until its engine says otherwise.
+    h.apply(vec![value(2), limit(), hide(2), value(3), send("end")]);
+    let [_, as_, bs] = pump([&mut h, &mut a, &mut b], |[_, a, b]| {
+        has(a, &heard(1, "end")) && has(b, &heard(1, "end"))
+    });
+    assert!(has(&as_, &valued(2)) && has(&bs, &valued(2)));
+    assert!(!has(&as_, &valued(3)) && !has(&bs, &valued(3)));
+    // A game that joins after the load is not told its values either.
+    let mut c = join(port);
+    let [_, cs] = pump_loading([&mut h, &mut c], [false; 2], |[h, c]| {
+        has(h, &NetEvent::PeerJoined(4)) && has(c, &loaded("two", &[]))
+    });
+    let crates = |events: &[NetEvent]| {
+        let mut events = events.iter();
+        events.any(|event| matches!(event, NetEvent::Value { .. }))
+    };
+    assert!(!crates(&cs), "{cs:?}");
+}

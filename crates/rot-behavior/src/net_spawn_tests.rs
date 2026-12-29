@@ -477,3 +477,24 @@ fn a_session_ending_removes_its_objects_and_ids_are_never_reused() {
     host.order(json!({"op": "spawn"}));
     assert_eq!(spawns(&host.step()), ["rot-net-1-2"]);
 }
+
+#[test]
+fn a_pose_that_arrives_with_its_spawn_counts() {
+    let (mut host, mut client) = session(true);
+    host.order(json!({"op": "spawn"}));
+    let mut events = Vec::new();
+    // The ball moves one unit a tick; its poses wait for the same delivery.
+    for _ in 0..6 {
+        events.extend(deliver(1, &host.step()));
+    }
+    client.inbox.extend(events);
+    client.step();
+    for _ in 0..12 {
+        client.step();
+    }
+    assert!(
+        client.x("rot-net-1-1") >= 3.0,
+        "{}",
+        client.x("rot-net-1-1")
+    );
+}

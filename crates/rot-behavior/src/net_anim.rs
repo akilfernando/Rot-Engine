@@ -24,6 +24,7 @@ use crate::net::{
     AnimPose, AnimValue, NetCommand, NetEvent, NetState, MAX_ANIM_ITEMS, MAX_SYNC_OBJECTS,
 };
 
+use super::relevance::{machine_states, shown_slots};
 use super::{interval_ticks, net_sync_of, NetSyncRuntime, NetSyncTick, RING, SYNC_JSON_BUDGET};
 
 /// JSON bytes of an `Anim` entry besides its ID, parameters and triggers,
@@ -36,7 +37,7 @@ const TRIGGER_JSON_BYTES: usize = 6;
 
 /// The owner's Animator as a follower rebuilds it.
 #[derive(Clone, Debug, PartialEq)]
-struct AnimFull {
+pub(super) struct AnimFull {
     state: u16,
     time: f64,
     layer_time: f64,
@@ -46,7 +47,7 @@ struct AnimFull {
 }
 
 impl AnimFull {
-    fn of(state: &RuntimeAnimatorState) -> Self {
+    pub(super) fn of(state: &RuntimeAnimatorState) -> Self {
         let params = (0u16..)
             .zip(&state.params)
             .filter_map(|(index, value)| {
@@ -73,6 +74,25 @@ impl AnimFull {
                 )
             }),
             params,
+        }
+    }
+
+    /// The whole state as one update for `object`.
+    pub(super) fn pose(&self, object: &str) -> AnimPose {
+        AnimPose {
+            object: object.to_owned(),
+            state: self.state,
+            time: self.time,
+            layer_time: self.layer_time,
+            speed: self.speed,
+            blend: self.blend,
+            params: self
+                .params
+                .iter()
+                .map(|(&index, &value)| (index, value))
+                .collect(),
+            triggers: Vec::new(),
+            full: true,
         }
     }
 
@@ -131,7 +151,7 @@ pub(crate) struct AnimFollow {
 }
 
 /// The first state machine Animator on each object.
-fn machines(animations: &[ResolvedComponentAnimation]) -> HashMap<&str, usize> {
+pub(super) fn machines(animations: &[ResolvedComponentAnimation]) -> HashMap<&str, usize> {
     let mut found = HashMap::new();
     for (index, animation) in animations.iter().enumerate() {
         if matches!(animation.mode, ResolvedAnimatorMode::StateMachine(_)) {
@@ -238,6 +258,20 @@ impl NetSyncRuntime {
                         anim.receive(*from, tick.now, *sent, pose);
                     }
                 }
+                NetEvent::Show(shown) => {
+                    if let Some(&slot) = self.index.get(&shown.pose.object) {
+                        let mut anim = AnimSlot::default();
+                        if let Some((sent, pose)) = &shown.anim {
+                            anim.receive(shown.from, tick.now, *sent, pose);
+                        }
+                        slots.insert(slot, anim);
+                    }
+                }
+                NetEvent::Hide { object } => {
+                    if let Some(&slot) = self.index.get(object) {
+                        slots.insert(slot, AnimSlot::default());
+                    }
+                }
                 _ => {}
             }
         }
@@ -246,6 +280,21 @@ impl NetSyncRuntime {
             return follow;
         }
         let machines = machines(animations);
+        // An object shown again takes over its controller's Animator at
+        // once, also when it now belongs to this game.
+        let shown = shown_slots(self, tick.view);
+        for slot in &shown {
+            let Some(anim) = slots.get_mut(slot) else {
+                continue;
+            };
+            if let (Some(&animation), Some(full)) =
+                (machines.get(self.slots[*slot].id.as_str()), &anim.merged)
+            {
+                let count = machine_states(&animations[animation]);
+                adopt(&mut states[animation], full, count);
+                anim.adopted = anim.received.back().map_or(0, |newest| newest.sent);
+            }
+        }
         for (slot_index, slot) in self.slots.iter().enumerate() {
             let Some(owner) = state.owner(&slot.id) else {
                 continue;
@@ -262,7 +311,7 @@ impl NetSyncRuntime {
             else {
                 continue;
             };
-            if !object_enabled(index) {
+            if !object_enabled(index) && !shown.contains(&slot_index) {
                 continue;
             }
             let ResolvedAnimatorMode::StateMachine(machine) = &animations[animation].mode else {
@@ -444,7 +493,19 @@ impl NetSyncRuntime {
 }
 
 impl AnimSlot {
-    fn receive(&mut self, from: u32, at: u64, sent: u64, pose: &AnimPose) {
+    /// The newest whole state `from` sent, with its tick.
+    pub(super) fn newest(&self, from: u32, object: &str) -> Option<(u64, AnimPose)> {
+        if self.from != from {
+            return None;
+        }
+        let sent = self
+            .received
+            .back()
+            .map_or(self.adopted, |newest| newest.sent);
+        Some((sent, self.merged.as_ref()?.pose(object)))
+    }
+
+    pub(super) fn receive(&mut self, from: u32, at: u64, sent: u64, pose: &AnimPose) {
         if from != self.from {
             *self = Self {
                 from,

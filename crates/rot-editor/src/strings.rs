@@ -5160,6 +5160,14 @@ editor_text! {
     UiFitPaddingHint => "Space on each side of the text on a fitted axis, in reference units.",
     NetSyncAnimator => "Sync Animator",
     NetSyncAnimatorHelp => "Also send this object's Animator: its state, time and parameters.",
+    // Which games are sent an object (P5B-289)
+    NetSendTo => "Send To",
+    NetSendToHelp => "Which games get this object. The host and the game controlling it always do.",
+    NetSendToEveryone => "Everyone",
+    NetSendToNear => "Near",
+    NetSendToOwnerOnly => "Owner Only",
+    NetNearDistance => "Near Distance",
+    NetNearDistanceHelp => "Sent to games that control an object this close. Others hide it.",
     // Foliage distance and wind (P5B-155)
     FoliageDrawDistance => "Draw Distance",
     FoliageDrawDistanceHint => "Plants farther than this from the camera are not drawn and cast no shadow.",
@@ -5319,6 +5327,10 @@ mod tests {
             for word in line.split(|c: char| !c.is_ascii_alphabetic()) {
                 let lower = word.to_ascii_lowercase();
                 let singular = lower.strip_suffix('s').unwrap_or(&lower);
+                // Net Sync's Send To choice, as Unity and Unreal name it.
+                if matches!(key, Text::NetSendToOwnerOnly) && singular == "owner" {
+                    continue;
+                }
                 assert!(!internal.contains(&singular), "{key:?}: {word}");
             }
         }

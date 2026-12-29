@@ -1030,9 +1030,9 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
             looks,
         } = set;
         snapshot.stage_object_transform(index, pose);
+        snapshot.stage_object_enabled(index, enabled);
         snapshot.writes_dirty.set(true);
         let mut writes = snapshot.writes.borrow_mut();
-        writes.object_enabled.insert(index, enabled);
         if let (Some((velocity, spin)), Some(&body)) =
             (velocity, lookup.first_rigid_body_indices.get(&index))
         {

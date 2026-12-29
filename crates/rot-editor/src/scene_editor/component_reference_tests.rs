@@ -440,6 +440,8 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("send_rate", &[T::NetSendRate]),
             f("interpolate", &[T::NetInterpolate]),
             f("sync_animator", &[T::NetSyncAnimator]),
+            f("send_to", &[T::NetSendTo]),
+            w("near_distance", &[T::NetNearDistance], "Send To is Near"),
         ],
     },
     Entry {

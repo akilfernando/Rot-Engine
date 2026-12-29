@@ -46,6 +46,7 @@ fn scene(meddle: bool) -> (ComponentScene, Engine) {
             send_rate: 4,
             interpolate: true,
             sync_animator: true,
+            ..Default::default()
         }),
     });
     if meddle {
@@ -391,4 +392,101 @@ fn without_sync_animator_nothing_is_sent_and_nothing_follows() {
     for _ in 0..40 {
         assert!(anims(&host.step()).is_empty());
     }
+}
+
+#[test]
+fn a_hidden_animator_stands_still_and_comes_back_as_the_owners_is() {
+    use rot_scene::net_sync::SendTo;
+    // The rig is sent within 10 units of the client's hero, which starts at
+    // 5 and is away from 100 while the host plays most of its states.
+    let (mut scene, _) = scene(false);
+    for component in &mut scene.objects[0].components {
+        if let Component::NetSync(sync) = &mut component.kind {
+            (sync.send_to, sync.near_distance) = (SendTo::Near, 10.0);
+        }
+    }
+    let mut hero = crate::lua_component_tests::simple_object("hero", None);
+    hero.transform.translation[0] = 5.0;
+    hero.components.push(ComponentInstance {
+        id: "hero-sync".into(),
+        enabled: true,
+        kind: Component::NetSync(NetSync::default()),
+    });
+    scene.objects.push(hero);
+    let mut games = [1, 2].map(|id| {
+        let (_, mut engine) = build_sm_scene(Some(DRIVER), false);
+        let runtime = engine.reset_component(&scene, 0).unwrap();
+        Game {
+            engine,
+            runtime,
+            id,
+            inbox: Vec::new(),
+        }
+    });
+    for (game, peer) in games.iter_mut().zip([2, 1]) {
+        game.connect(&[peer]);
+        game.inbox.push(NetEvent::Owner {
+            object: "hero".into(),
+            peer: 2,
+        });
+    }
+    let [host, client] = &mut games;
+    let enabled = |game: &Game| game.runtime.component_scene().unwrap().objects[0].enabled;
+    let (mut hidden, mut still, mut changes) = (true, None, Vec::new());
+    for tick in 1..=80u64 {
+        let sent = host.step();
+        client.step();
+        // The driver's part: Show and Hide, and nothing while it is hidden.
+        for command in &sent {
+            match command {
+                NetCommand::Show { peer: 2, shown } => {
+                    hidden = false;
+                    let events = shown.iter().cloned().map(NetEvent::Show);
+                    client.inbox.extend(events);
+                }
+                NetCommand::Hide { peer: 2, objects } => {
+                    hidden = true;
+                    let events = objects.iter().cloned();
+                    let events = events.map(|object| NetEvent::Hide { object });
+                    client.inbox.extend(events);
+                }
+                _ if !hidden => client
+                    .inbox
+                    .extend(deliver(1, std::slice::from_ref(command))),
+                _ => {}
+            }
+        }
+        let x = if (12..56).contains(&tick) { 100.0 } else { 5.0 };
+        host.inbox.push(NetEvent::Sync {
+            from: 2,
+            tick,
+            objects: vec![crate::net::SyncPose {
+                object: "hero".into(),
+                translation: [x, 0.0, 0.0],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                velocity: None,
+            }],
+        });
+        let on = enabled(client);
+        if changes.last().is_none_or(|&(_, last)| last != on) {
+            changes.push((tick, on));
+            if on && tick > 20 {
+                // One tick on the way, and then exactly the owner's.
+                let (mut owner, seen) = (host.animator(), client.animator());
+                assert_eq!(seen.state, owner.state);
+                assert_eq!(seen.params, owner.params);
+                owner.time -= seen.time;
+                assert!(owner.time.abs() < 0.3, "{owner:?} {seen:?}");
+            }
+        }
+        if on {
+            still = None;
+        } else {
+            let seen = client.animator();
+            assert_eq!(*still.get_or_insert(seen.clone()), seen, "tick {tick}");
+        }
+    }
+    // Hidden until the host's word, away, and back.
+    let states: Vec<bool> = changes.iter().map(|(_, on)| *on).collect();
+    assert_eq!(states, [false, true, false, true], "{changes:?}");
 }

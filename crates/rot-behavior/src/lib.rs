@@ -666,6 +666,9 @@ impl Runtime {
     fn object_enabled(&self, object_id: &str) -> Option<bool> {
         let world = self.component_world.as_ref()?;
         let &index = world.object_indices.get(object_id)?;
+        if let Some(own) = world.net_sync.hidden_enabled(object_id) {
+            return Some(own);
+        }
         Some(
             world
                 .visual_overrides
@@ -731,6 +734,12 @@ impl Runtime {
         let mut scene = (*world.scene).clone();
         for (object, transform) in scene.objects.iter_mut().zip(world.local_transforms.iter()) {
             object.transform = transform.clone();
+        }
+        // An object the session hides keeps the flag its scripts gave it.
+        for (object, own) in world.net_sync.hidden_objects() {
+            if let Some(&index) = world.object_indices.get(object) {
+                scene.objects[index].enabled = own;
+            }
         }
         let overrides = &world.visual_overrides;
         if !overrides.is_empty() {
@@ -2812,6 +2821,8 @@ mod navigation_tests;
 mod net_anim_tests;
 #[cfg(test)]
 mod net_message_tests;
+#[cfg(test)]
+mod net_relevance_tests;
 #[cfg(test)]
 mod net_scene_tests;
 #[cfg(test)]

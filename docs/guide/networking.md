@@ -160,6 +160,8 @@ updates and about two updates behind.
   to each one as it arrives.
 - **Sync Animator** also sends the object's state machine Animator, like
   Unity's Network Animator. It is off unless you turn it on.
+- **Send To** is which games get the object: **Everyone**, **Near** or
+  **Owner Only**. See [Large levels](#large-levels).
 
 The host owns every synced object until a script hands one to another
 game. The game that owns an object moves it however it likes, by script,
@@ -184,6 +186,62 @@ Net Sync replicates objects placed in the scene and objects spawned
 with `host.net.spawn`, which have the same ID in every game. Objects
 from `host.spawn` exist only in the game that spawned them. Net Sync
 moves position and rotation only, not scale or other components.
+
+### Large levels
+
+In a large level, a game needs only the objects around its player. **Send
+To** says which games get an object, like Unity's network visibility or
+Unreal's relevancy:
+
+- **Everyone** is the default.
+- **Near** sends it to the games that control an object within **Near
+  Distance** of it, 50 units unless you change it. The distance is
+  measured between the objects' positions in the world, five times a second,
+  from every enabled Net Sync object that game controls. Once a game has
+  the object, it keeps it until it is a tenth further away than that, so
+  an object at the edge does not flicker. A game that controls nothing,
+  such as one that has just joined, gets everything.
+- **Owner Only** sends it to the game that controls it, for example a hand
+  of cards.
+
+The host decides, also for objects another game controls, and always has
+every object itself. The game that controls an object always has it too.
+
+In a game that is not sent an object, the object is **hidden**, not
+destroyed. It and everything under it stop drawing, colliding, animating
+and running scripts, as if switched off with `set_enabled(false)`:
+`on_disable` runs, and `on_enable` when it comes back. It comes back where
+it is by then, without sliding there, with its shared values and Animator
+as they are now. The values that changed meanwhile arrive as `net_value`.
+
+While an object is hidden in a game, scripts there still find it with
+`host.find`:
+
+- It stays where it was last seen, and `host.net.value` returns the last
+  value received.
+- `object.enabled` and `set_enabled` read and set the object's own switch,
+  which applies when the object comes back. Saves keep that switch too.
+- Messages sent to it with `host.net.send_to` do not reach that game.
+- Destroying a spawned object removes it there as well.
+
+A spawned object that is out of range arrives hidden, and so does an
+object with Near or Owner Only when a game joins, until the host says the
+game gets it. A Net Sync object under a hidden one is hidden with it, and
+a Near object above one that a game gets is sent as well.
+
+A script on the host can decide for one game, whatever **Send To** says:
+
+```lua
+host.net.set_visible(ghost, 2, true)    -- peer 2 always gets it
+host.net.set_visible(ghost, 2, false)   -- peer 2 never gets it
+host.net.set_visible(ghost, 2, nil)     -- back to Send To
+```
+
+This lasts until the object, that game, the scene or the session goes. The
+game that controls an object has it even so. Hiding saves traffic and
+work; do not rely on it alone to keep a secret, since every game's scene
+file still holds the object. An older editor refuses a scene that uses
+**Send To**.
 
 ### Animators
 

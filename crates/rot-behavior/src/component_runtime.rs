@@ -37,7 +37,7 @@ use super::lua_component::{
     Lifecycle, Module, ModuleProbe, Modules, ObjectLookup, ScriptCalls, SlotMeta,
 };
 use super::navigation::{NavAgentSlot, NavRuntime, NavTick};
-use super::net_sync::{NetSyncRuntime, NetSyncTick};
+use super::net_sync::{NetSyncRuntime, NetSyncTick, RelevanceTick};
 use super::particles::{self, ParticleRuntime};
 use super::physics::{CollisionLayers, LayerOverrides, PhysicsState};
 use super::root_motion::{self, RootMotionWrites};
@@ -1953,6 +1953,10 @@ impl Engine {
                 let Some(&index) = world.object_indices.get(object_id) else {
                     continue;
                 };
+                // A hidden object takes it when the session shows it again.
+                if world.net_sync.hidden_enabled(object_id).is_some() {
+                    continue;
+                }
                 if next_scene.objects[index].enabled != enabled {
                     next_scene.objects[index].enabled = enabled;
                     colliders_dirty = true;
@@ -2735,6 +2739,9 @@ impl Engine {
             world_mut.two_bone_ik = ik;
         }
         let _ = animator_updates;
+        for (object, &enabled) in &patch.object_enabled {
+            world_mut.net_sync.set_hidden_enabled(object, enabled);
+        }
         if !script_prop_updates.is_empty() {
             let authoring_mut = Arc::make_mut(&mut runtime.authoring);
             for update in &script_prop_updates {
@@ -5004,6 +5011,8 @@ impl Engine {
         } else {
             vec![None; world.animations.len()]
         };
+        // Objects the session's host does not send this game are off here.
+        let mut net_hidden = runtime.scene_flow.net.hidden(world, advance);
         let mut staged_state = if world.has_state_scripts {
             Some(runtime.state.clone())
         } else {
@@ -5046,6 +5055,12 @@ impl Engine {
         if let Some(anim_states) = staged_animator_states.as_mut().filter(|_| simulate) {
             let mut scratch = world.pose_scratch.borrow_mut();
             for (index, animation) in world.animations.iter().enumerate() {
+                if net_hidden.as_ref().is_some_and(|hidden| {
+                    let owner = world.object_indices.get(&animation.object_id);
+                    owner.is_some_and(|&owner| hidden.covers(owner, &world.hierarchy.parents))
+                }) {
+                    continue;
+                }
                 match &animation.mode {
                     ResolvedAnimatorMode::SingleClip {
                         clip,
@@ -5327,8 +5342,12 @@ impl Engine {
             callback.stage_writes(|writes| {
                 let timeline =
                     timeline_writes.stage(writes, &world.scene, &world.hierarchy.parents);
-                root_writes.stage(writes) | timeline
+                let hidden = net_hidden
+                    .as_mut()
+                    .is_some_and(|hidden| hidden.stage(&mut writes.object_enabled));
+                root_writes.stage(writes) | timeline | hidden
             });
+            callback.begin_net_hidden(net_hidden.take());
         }
         if let (Some(modules), Some(callback)) = (modules.as_deref_mut(), callback.as_ref()) {
             if !modules.pending_spawn_start.is_empty() {
@@ -6038,6 +6057,7 @@ impl Engine {
             rumble,
             scene_writes,
         ) = if let Some(cb) = callback {
+            net_hidden = cb.take_net_hidden();
             let has_external_xform = flushed_for_trees || cb.has_pending_transforms();
             let writes = cb.finish_writes(&world.local_transforms, &mut staged_transforms);
             let topology = cb.take_topology();
@@ -6068,6 +6088,10 @@ impl Engine {
                     let mut staged = timeline_writes.staged(&world.scene, &world.hierarchy.parents);
                     if !root_writes.is_empty() {
                         root_writes.stage(staged.get_or_insert_with(Default::default));
+                    }
+                    if let Some(hidden) = &mut net_hidden {
+                        let writes = staged.get_or_insert_with(Default::default);
+                        hidden.stage(&mut writes.object_enabled);
                     }
                     staged
                 },
@@ -6379,6 +6403,7 @@ impl Engine {
         let breaks_land = !break_plan.is_empty();
         let mut net_warnings = anim_warnings;
         net_warnings.append(&mut break_warnings);
+        let mut spawned_hidden = Vec::new();
         let pre_commit: Result<_, Diagnostic> = (|| {
             let trial_overrides = trial_overrides_owned
                 .as_ref()
@@ -6398,6 +6423,12 @@ impl Engine {
                     &world.scene,
                     &world.object_indices,
                     &mut net_warnings,
+                    |root| {
+                        net_view
+                            .as_ref()
+                            .is_some_and(|view| NetSyncRuntime::starts_hidden(&view.state, root))
+                    },
+                    &mut spawned_hidden,
                 );
                 world.rebuild_population(
                     self,
@@ -6609,6 +6640,15 @@ impl Engine {
                 .pending
                 .extend(writes.timeline_commands.iter().cloned());
         }
+        // By ID, as the population may change below.
+        let hidden_objects: Option<Vec<(String, bool)>> =
+            (net_hidden.is_some() || !spawned_hidden.is_empty()).then(|| {
+                let after = net_hidden.iter().flat_map(|hidden| &hidden.after);
+                after
+                    .map(|(&index, &own)| (world_mut.scene.objects[index].id.clone(), own))
+                    .chain(std::mem::take(&mut spawned_hidden))
+                    .collect()
+            });
         // Keep the last published draw frame until post-physics validation succeeds.
         let mut staged_draw = None;
         let topology_changed = rebuilt.is_some();
@@ -6948,6 +6988,10 @@ impl Engine {
             runtime.scene_flow.begin_game_var_tick();
             runtime.last_step_commit_revision = Some(commit_revision);
         }
+        let arrivals = net_view
+            .as_ref()
+            .filter(|view| net_active && !view.spawns.is_empty())
+            .cloned();
         if let Some(mut view) = net_view {
             net_warnings.extend(view.warnings.iter().cloned());
             if net_messages_dropped > 0 {
@@ -6966,13 +7010,62 @@ impl Engine {
                 .net
                 .retain_values(|object| net_sync.contains(object));
         }
+        if let Some(hidden) = hidden_objects {
+            world_mut.net_sync.commit_hidden(&hidden);
+        }
+        if advance && !net_active && topology_changed {
+            // Before any game joins, so that one that does starts without
+            // what it is not sent.
+            let limits = world_mut.net_sync.limits(
+                runtime.scene_flow.net.state(),
+                &world_mut.scene,
+                &world_mut.object_indices,
+            );
+            runtime.scene_flow.net.push(limits.into_iter().collect());
+        }
         if net_active && advance {
             let joined = staged_net_sync.as_ref().is_some_and(|writes| writes.joined);
             if let Some(writes) = staged_net_sync {
                 world_mut.net_sync.commit(writes);
             }
+            let anim_follow = staged_anim_follow.is_some();
             if let Some(follow) = staged_anim_follow {
                 world_mut.net_sync.commit_animators(follow);
+            }
+            if let Some(view) = arrivals {
+                world_mut.net_sync.arrive(&view, next);
+            }
+            // The host's word on who is sent what goes ahead of the poses.
+            let limits = world_mut.net_sync.limits(
+                runtime.scene_flow.net.state(),
+                &world_mut.scene,
+                &world_mut.object_indices,
+            );
+            runtime.scene_flow.net.push(limits.into_iter().collect());
+            let physics = world_mut.physics.as_ref().map(|physics| physics.borrow());
+            let relevance = world_mut.net_sync.relevance(
+                &RelevanceTick {
+                    state: runtime.scene_flow.net.state(),
+                    now: next,
+                    fixed_dt: unscaled_dt,
+                    scene: &world_mut.scene,
+                    indices: &world_mut.object_indices,
+                    parents: &world_mut.hierarchy.parents,
+                    enabled: &world_mut.hierarchy.effectively_enabled,
+                    committed: &world_mut.local_transforms,
+                    world: &world_mut.world_matrices,
+                    animations: &world_mut.animations,
+                    animator_states: &world_mut.animator_states,
+                },
+                |owner| {
+                    physics
+                        .as_ref()
+                        .and_then(|physics| physics.simulated_velocity(owner))
+                },
+            );
+            drop(physics);
+            runtime.scene_flow.net.push_relevance(relevance);
+            if anim_follow {
                 let sends = world_mut.net_sync.animator_sends(
                     runtime.scene_flow.net.state(),
                     next,

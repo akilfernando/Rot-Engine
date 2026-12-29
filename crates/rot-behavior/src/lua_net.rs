@@ -77,7 +77,7 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
     if let Ok(table) = lua.named_registry_value::<Table>(BACKING) {
         return read_only_table(lua, &table);
     }
-    let table = lua.create_table_with_capacity(0, 23)?;
+    let table = lua.create_table_with_capacity(0, 24)?;
     let play = lua
         .app_data_ref::<PlayPlayers>()
         .map(|play| *play)
@@ -282,6 +282,48 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
         })?,
     )?;
     table.raw_set(
+        "set_visible",
+        lua.create_function(|lua, (object, peer, visible): (Value, Value, Value)| {
+            let object = visible_object(lua, &object)?;
+            let peer = peer_id(peer).ok_or_else(|| {
+                mlua::Error::runtime("host.net.set_visible peer must be a peer id")
+            })?;
+            let visible = match visible {
+                Value::Nil => None,
+                Value::Boolean(visible) => Some(visible),
+                _ => {
+                    return Err(mlua::Error::runtime(
+                        "host.net.set_visible takes true, false or nil",
+                    ))
+                }
+            };
+            let state = Arc::clone(&current_callback(lua)?.scene.net().state);
+            if state.status != NetStatus::Hosting {
+                return Err(mlua::Error::runtime(
+                    "only the host can call host.net.set_visible",
+                ));
+            }
+            if peer == HOST_PEER {
+                return Err(mlua::Error::runtime(
+                    "host.net.set_visible: the host always has every object",
+                ));
+            }
+            if state.peers.binary_search(&peer).is_err() {
+                return Err(mlua::Error::runtime(format!(
+                    "host.net.set_visible: peer {peer} is not in the session"
+                )));
+            }
+            stage(
+                lua,
+                NetCommand::SetVisible {
+                    object,
+                    peer,
+                    visible,
+                },
+            )
+        })?,
+    )?;
+    table.raw_set(
         "owner",
         lua.create_function(|lua, object: Value| {
             let object = live_object_id(lua, &object, "host.net.owner")?;
@@ -332,6 +374,22 @@ fn message_parts(
         ));
     }
     Ok((name, payload, to))
+}
+
+/// The object `host.net.set_visible` names: one with Net Sync, or one this
+/// callback just spawned, which has it once the tick commits.
+fn visible_object(lua: &Lua, object: &Value) -> mlua::Result<String> {
+    const CALL: &str = "host.net.set_visible";
+    let id = live_object_id(lua, object, CALL)?;
+    let spawned = current_callback(lua)?.scene.net_commands(|commands| {
+        commands.iter().any(
+            |command| matches!(command, NetCommand::Spawn { object: spawned, .. } if *spawned == id),
+        )
+    });
+    if spawned {
+        return Ok(id);
+    }
+    crate::net_value::synced_object(lua, object, CALL)
 }
 
 fn stage(lua: &Lua, command: NetCommand) -> mlua::Result<()> {
@@ -492,6 +550,8 @@ pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result
             | NetEvent::Owner { .. }
             | NetEvent::Spawn { .. }
             | NetEvent::Despawn { .. }
+            | NetEvent::Show(_)
+            | NetEvent::Hide { .. }
             | NetEvent::Quality(_)
             | NetEvent::Dropped(_)
             | NetEvent::Warning(_) => continue,

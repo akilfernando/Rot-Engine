@@ -440,6 +440,8 @@ Sends this object's position and rotation, and optionally its Animator, to the o
 | Send Rate | `send_rate` | integer | Pose updates per second while the object moves. 1..60. | `20` |
 | Interpolate | `interpolate` | boolean | Blend between received poses instead of jumping to each one. The game that owns the object sends its position and rotation; the host owns every synced scene object until a script calls host.net.set_owner, and the game that calls host.net.spawn owns what it spawns. One per object. Beside a Dynamic Rigid Body, the controlling game simulates it and the others move it to the received pose; things there still collide with it. Objects from host.spawn are not synced. | `true` |
 | Sync Animator | `sync_animator` | boolean | Also send the object's first state machine Animator: state, time, transition, speed, changed parameters and triggers. Other games follow it and take no transitions of their own; their scripts' Animator writes are ignored. Root Motion and IK targets are not sent. | `false` |
+| Send To | `send_to` | enum | everyone, near or owner_only. Which games the host sends the object to: near means games that control an object within near_distance; owner_only means only the game that controls it. The host and the controlling game always have it. Elsewhere it is hidden, not destroyed, and comes back as it is by then. host.net.set_visible overrides it for one game. | `"everyone"` |
+| Near Distance (when Send To is Near) | `near_distance` | number | World units from the nearest object the other game controls, for send_to near; it is hidden again past a tenth more. A game that controls nothing gets everything. 1..10000. | `50.0` |
 
 ## Particle System
 

@@ -3319,6 +3319,8 @@ pub(super) struct CallbackSnapshot {
     pub(super) topology_dirty: Cell<bool>,
     logs_dirty: Cell<bool>,
     writes: RefCell<CallbackWrites>,
+    /// Objects the session's host does not send this game.
+    net_hidden: RefCell<Option<crate::net_sync::NetHidden>>,
     pub(super) topology: RefCell<TopologyEdits>,
     logs: RefCell<Vec<ScriptLog>>,
 }
@@ -3509,7 +3511,34 @@ impl CallbackSnapshot {
         Ok(())
     }
 
+    /// Stages an object's enabled flag. One the session hides stays off, and
+    /// takes the flag when it comes back.
+    fn stage_object_enabled(&self, index: usize, enabled: bool) {
+        if let Some(own) = self
+            .net_hidden
+            .borrow_mut()
+            .as_mut()
+            .and_then(|hidden| hidden.after.get_mut(&index))
+        {
+            *own = enabled;
+            return;
+        }
+        self.writes_dirty.set(true);
+        self.writes
+            .borrow_mut()
+            .object_enabled
+            .insert(index, enabled);
+    }
+
     fn object_enabled(&self, index: usize) -> bool {
+        let own = self
+            .net_hidden
+            .borrow()
+            .as_ref()
+            .and_then(|hidden| hidden.before.get(&index).copied());
+        if let Some(own) = own {
+            return own;
+        }
         self.visual_overrides
             .object_enabled
             .get(&index)
@@ -3617,6 +3646,7 @@ impl CurrentCallback {
             topology_dirty: Cell::new(false),
             logs_dirty: Cell::new(false),
             writes: RefCell::default(),
+            net_hidden: RefCell::default(),
             topology: RefCell::default(),
             logs: RefCell::default(),
         });
@@ -4011,6 +4041,16 @@ impl CurrentCallback {
         }
     }
 
+    /// What the session hides this tick, for the scripts that run in it.
+    pub(super) fn begin_net_hidden(&self, hidden: Option<crate::net_sync::NetHidden>) {
+        *self.snapshot().net_hidden.borrow_mut() = hidden;
+    }
+
+    /// The same once the scripts have run, with the flags they set.
+    pub(super) fn take_net_hidden(&self) -> Option<crate::net_sync::NetHidden> {
+        self.snapshot().net_hidden.borrow_mut().take()
+    }
+
     /// Replace the local and world poses `Object` reads see, returning the
     /// ones they replace.
     pub(super) fn swap_poses(&self, poses: Poses) -> Poses {
@@ -4263,12 +4303,7 @@ impl UserData for ObjectHandle {
             let index = object.index_in(&snapshot).ok_or_else(|| {
                 mlua::Error::runtime("set_enabled requires an object from the current Play session")
             })?;
-            snapshot.writes_dirty.set(true);
-            snapshot
-                .writes
-                .borrow_mut()
-                .object_enabled
-                .insert(index, enabled);
+            snapshot.stage_object_enabled(index, enabled);
             Ok(())
         });
         methods.add_method("set_layer", |lua, object, name: Value| {
