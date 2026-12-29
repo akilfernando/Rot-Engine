@@ -334,7 +334,8 @@ sliding platform.
 input. If the host's answer is more than 0.005 away, it takes the answer
 and runs the inputs after it again. The object then glides to the right
 place in 0.15 seconds; the camera and everything below it glide with it.
-Past 3 units it jumps. **Stats** and `host.net.stats().corrections` count
+Past 3 units it jumps. Set the Animator and play sounds in `on_update`, which
+never runs a tick again. **Stats** and `host.net.stats().corrections` count
 corrections in the last second. On a steady line there should be none while
 a player walks among things that stand still. These can cause one:
 
@@ -369,6 +370,7 @@ controlling game as before.
 | No answer comes for two seconds | The player stands still and goes on with the next answer |
 | Control changes | Inputs still on their way are dropped. The new game starts from where it sees the object |
 | A game joins late | It gets the object from the host like any other |
+| The object is out of reach by **Send To** | The game that controls it always has it; for the others it goes and comes back as with plain Net Sync |
 | The player's game pauses, or its time scale is 0 | It sends nothing; the character stands still on the host, also in the air |
 | The host pauses | The player goes on for two seconds, then waits, and is corrected |
 | The time scale is something else | `on_predict` still gets whole ticks, so both games agree |

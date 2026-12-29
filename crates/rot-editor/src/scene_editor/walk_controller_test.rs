@@ -24,7 +24,22 @@ fn solid_box(id: &str, translation: [f32; 3], scale: [f32; 3]) -> Object {
     object
 }
 
+/// The same walk as a step a host can decide about, from its guide.
+fn predicted() -> String {
+    let guide = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/guide/walk-controller.md");
+    let guide = std::fs::read_to_string(guide)
+        .unwrap()
+        .replace("\r\n", "\n");
+    let (_, rest) = guide.split_once("```lua\n").unwrap();
+    rest.split_once("```").unwrap().0.to_owned()
+}
+
 fn course() -> ComponentScene {
+    course_with(STARTER)
+}
+
+fn course_with(script: &str) -> ComponentScene {
     let mut player = Object::cube("player", None);
     player.transform.translation = [0.0, 0.55, 0.0];
     player.transform.scale = [0.4, 1.0, 0.4];
@@ -97,7 +112,7 @@ fn course() -> ComponentScene {
             ScriptFile {
                 asset_id: "walk-controller".into(),
                 path: "Assets/Walk Controller.lua".into(),
-                text: STARTER.into(),
+                text: script.into(),
             },
         )]))
         .unwrap();
@@ -123,7 +138,17 @@ fn advance(engine: &mut Engine, runtime: &mut Runtime, frame: &ActionFrame, tick
 
 #[test]
 fn walk_starter_obeys_speed_and_solid_route_geometry() {
-    let mut scene = course();
+    obeys_speed_and_solid_route_geometry(course());
+}
+
+#[test]
+fn the_guides_on_predict_walk_obeys_the_same_route() {
+    let script = predicted();
+    assert!(script.contains("on_predict"), "{script}");
+    obeys_speed_and_solid_route_geometry(course_with(&script));
+}
+
+fn obeys_speed_and_solid_route_geometry(mut scene: ComponentScene) {
     let limits = Limits::default();
     let expected_distance = (20.0 * 3.0 * limits.fixed_dt) as f32;
     let mut engine = Engine::new(limits).unwrap();

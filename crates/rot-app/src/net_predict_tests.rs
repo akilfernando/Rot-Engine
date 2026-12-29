@@ -371,20 +371,29 @@ fn an_input_reads_as_it_was_written() {
 fn bytes_of_a_player() {
     for decides in [false, true] {
         let mut pair = Pair::with(NetConditions::new(1, 0, 0.0).unwrap(), true, decides);
-        for (what, value) in [("walking", 1.0), ("standing", 0.0)] {
-            pair.run(180, value * 0.3);
-            let mut sums = [0.0; 3];
-            for _ in 0..600 {
-                pair.run(1, value * 0.01);
+        // Small steps, so that it stays clear of the wall. A held stick or key
+        // is one run of equal ticks; one that moves is new in every tick.
+        let held = |_: usize| 0.01;
+        let moving = |tick: usize| 0.01 * [1.0, -0.71, 0.53, -0.82][tick % 4];
+        let inputs: [(&str, &dyn Fn(usize) -> f64); 3] = [
+            ("a held stick", &held),
+            ("a moving stick", &moving),
+            ("no input", &|_| 0.0),
+        ];
+        for (what, value) in inputs {
+            for tick in 0..180 {
+                pair.run(1, value(tick));
+            }
+            let mut sums = [0.0; 2];
+            for tick in 0..600 {
+                pair.run(1, value(tick));
                 let stats = pair.own.runtime.net_stats();
-                sums[0] += stats.sent_per_second;
-                sums[1] += stats.received_per_second;
-                sums[2] += 1.0;
+                sums[0] += stats.sent_per_second / 600.0;
+                sums[1] += stats.received_per_second / 600.0;
             }
             println!(
-                "Host Decides {decides}, {what}: the player's game sends {:.0} B/s and gets {:.0} B/s",
-                sums[0] / sums[2],
-                sums[1] / sums[2]
+                "Host Decides {decides}, {what}: the player's game sends {:.0} B/s, gets {:.0} B/s",
+                sums[0], sums[1]
             );
         }
     }

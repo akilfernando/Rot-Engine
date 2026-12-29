@@ -1,0 +1,123 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "player",
+    "objects": [
+      {
+        "id": "player",
+        "name": "Player",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "player-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "capsule"
+            },
+            "tint": [
+              0.3,
+              0.8,
+              0.72,
+              1.0
+            ]
+          },
+          {
+            "id": "player-body",
+            "enabled": true,
+            "type": "character_controller",
+            "radius": 0.5,
+            "height": 2.0,
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "slope_limit_degrees": 45.0,
+            "step_height": 0.3,
+            "skin_width": 0.02,
+            "snap_to_ground": 0.2
+          },
+          {
+            "id": "player-sync",
+            "enabled": true,
+            "type": "net_sync",
+            "host_decides": true
+          },
+          {
+            "id": "player-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "player",
+              "source_id": "host-decides-step",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "marker",
+        "name": "Marker",
+        "enabled": true,
+        "parent": "player",
+        "transform": {
+          "translation": [
+            0.0,
+            1.4,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.3,
+            0.3,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "marker-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              0.55,
+              0.2,
+              1.0
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -3,6 +3,7 @@
 - [Terrain shapes](2026-12-29-terrain-shapes.md) records how P5B-288 makes noise, stamps and erosion the same on every machine, and how the preview works.
 - [Several scenes open together](2026-12-29-several-scenes-open.md) records how P5B-290 keeps one active scene, moves objects between scenes and plays them together.
 
+- [The host decides, the player does not wait](2026-12-29-host-decides.md) records how P5B-295 runs a player's step in two games and corrects it, and why.
 - [Network relevance and the fast path](2026-12-29-network-relevance-and-fast-path.md) records how P5B-289 hides far objects and uses UDP beside TCP, and why.
 
 - [Session access and Lua publication](2026-12-14-agent-consent.md) records the optional docked grant and global Lua review preference.
