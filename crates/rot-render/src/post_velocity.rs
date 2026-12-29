@@ -66,7 +66,7 @@ impl Key {
 }
 
 /// FNV-1a: a fast, fixed hash of an object ID.
-fn hash_id(id: &str) -> u64 {
+pub(super) fn hash_id(id: &str) -> u64 {
     id.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
     })
@@ -616,6 +616,12 @@ impl View {
         self.drawn
     }
 
+    /// The target, for probes that read it.
+    #[cfg(test)]
+    pub fn texture(&self) -> Option<&wgpu::Texture> {
+        self.targets.as_ref().map(|t| t.output.texture())
+    }
+
     /// Neither motion blur nor TAA runs: drop the history and the target.
     pub fn release(&mut self) {
         self.history = History::default();
@@ -651,7 +657,12 @@ impl View {
                     dimension: wgpu::TextureDimension::D2,
                     format: FORMAT,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                        | wgpu::TextureUsages::TEXTURE_BINDING
+                        | if cfg!(test) {
+                            wgpu::TextureUsages::COPY_SRC
+                        } else {
+                            wgpu::TextureUsages::empty()
+                        },
                     view_formats: &[],
                 })
                 .create_view(&Default::default());

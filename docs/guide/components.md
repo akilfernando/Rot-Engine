@@ -379,7 +379,8 @@ Draws a mesh with a material. Inspector header: **Mesh Renderer**. Catalog type:
 | Geometry | `geometry` | object | {type:cube}, {type:primitive, shape:sphere\|capsule\|triangular_prism\|cylinder\|plane}, or {type:imported, asset:mesh ID} | Required |
 | Material | `material` | ID or null | Existing scene material | None |
 | Tint | `tint` | RGBA | Four numbers in 0..1 | Required |
-| Level of Detail | `lod_levels` | array | Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold. | `[]` |
+| Level of Detail | `lod_levels` | array | Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold. While an object stays in view its level changes only a tenth past the threshold. | `[]` |
+| Cross-Fade (when Level of Detail has a level) | `cross_fade` | boolean | In Play an opaque or cutout object fades between its levels over 0.3 s of game time instead of changing at once. Both levels draw meanwhile. Blend materials change at once. Saved only when true. | `false` |
 | Cast Shadows | `cast_shadows` | string | on, off or shadows_only. off draws without a shadow; shadows_only casts a shadow without drawing, and the editor's Scene view draws it while selected. | `"on"` |
 | Static | `static` | boolean | Marks scenery that does not move. Saved only when true. Bake Lighting bakes sky and bounce light into its lightmap or vertices. | `false` |
 

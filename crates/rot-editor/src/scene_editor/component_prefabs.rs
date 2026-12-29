@@ -858,12 +858,7 @@ impl ComponentWorkspace {
         asset: &str,
         source_hash: &str,
     ) -> Result<usize, SceneError> {
-        let count = self
-            .session
-            .scene()
-            .prefabs
-            .get(root)
-            .map_or(0, |link| link.parts.len());
+        let count = self.session.prefab_object_count(root);
         self.session
             .unpack_prefab(revision, root, asset, source_hash)?;
         self.refresh();
@@ -972,7 +967,7 @@ impl ComponentWorkspace {
             self.unpack_prefab_draft = Some(UnpackDraft {
                 root: object.id.clone(),
                 name: object.name.clone(),
-                count: link.parts.len(),
+                count: self.session.prefab_object_count(root),
                 revision: self.session.revision(),
                 asset: link.asset.clone(),
                 source_hash: link.source_hash.clone(),

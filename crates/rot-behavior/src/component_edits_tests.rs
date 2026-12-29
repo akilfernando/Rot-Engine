@@ -4,9 +4,10 @@
 use std::collections::BTreeMap;
 
 use rot_scene::component_scene::{
-    Component, ComponentInstance, ComponentScene, ObjectNode, RuntimePrefab,
+    Component, ComponentInstance, ComponentScene, ComponentSession, ObjectNode, PrefabSource,
+    RuntimePrefab,
 };
-use rot_scene::{PropertyValue, RigidBodyType};
+use rot_scene::{PropertyValue, RigidBodyType, Transform};
 use rot_support::save_data::SaveStore;
 use serde_json::json;
 
@@ -852,6 +853,56 @@ STEPS = {
     assert_eq!(intensity(game.object("rock")), [2.0]);
     assert_eq!(game.object("rock").components.len(), 1);
     assert_eq!(game.step(1), ["7", "nil"]);
+}
+
+/// Play from the editor keeps prefab links. A script can spawn under a
+/// prefab's part and destroy a child an instance added: that link goes, the
+/// objects and the other links stay.
+#[test]
+fn spawning_under_a_prefabs_part_and_destroying_an_added_child_unpack_that_instance() {
+    let mut post = empty_component_scene("post");
+    post.objects = vec![simple_object("post", None), simple_object("arm", None)];
+    post.objects[1].parent = Some("post".into());
+    let post = PrefabSource::from_selection(&post, "post").unwrap();
+    let scene = stage(
+        r#"
+STEPS = {
+  function(h) h.spawn(h.find("lamp"), pose(1, 0, 0), h.find("arm")) end,
+  function(h) h.destroy(h.find("lantern")) end,
+}"#,
+        Vec::new(),
+    );
+    let mut session = ComponentSession::new(scene).unwrap();
+    for root in ["spawned", "destroyed", "left"] {
+        let pose = Transform::default();
+        let revision = session.revision();
+        let hash = "ab".repeat(32);
+        session
+            .place_prefab(revision, "post".into(), hash, &post, root, pose, None)
+            .unwrap();
+    }
+    for (root, id) in [("destroyed", "lantern"), ("left", "sign")] {
+        let mut child = simple_object(id, None);
+        let arm = &session.scene().prefabs[root].parts["arm"].object;
+        child.parent = Some(arm.clone());
+        session.put_object(session.revision(), child).unwrap();
+    }
+    let scene = session.scene().clone();
+    // `arm` finds the first one, on `spawned`.
+    let arm = scene.prefabs["spawned"].parts["arm"].object.clone();
+    let mut game = start(&scene);
+    let links = |game: &Game| -> Vec<String> {
+        let scene = game.runtime.component_scene().unwrap();
+        scene.prefabs.keys().cloned().collect()
+    };
+    game.step(1);
+    assert_eq!(links(&game), ["destroyed", "left"]);
+    let scene = game.runtime.component_scene().unwrap();
+    let spawned = |object: &&ObjectNode| object.parent.as_ref() == Some(&arm);
+    assert_eq!(scene.objects.iter().filter(spawned).count(), 1);
+    game.step(1);
+    assert_eq!(links(&game), ["left"]);
+    game.object("sign");
 }
 
 #[test]

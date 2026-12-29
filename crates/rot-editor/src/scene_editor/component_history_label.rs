@@ -72,6 +72,7 @@ fn label(owner: &str, field: &str, kind: Text) -> Option<Text> {
         ("shadow", "softness") => Text::ShadowSoftness,
         (_, "cast_shadows") => Text::CastShadows,
         (_, "static") => Text::MeshStatic,
+        (_, "cross_fade") => Text::MeshCrossFade,
         ("view" | "lens", "type") | (_, "view") => Text::CameraProjection,
         (_, "aspect_ratio") => Text::CameraFixedAspect,
         (_, "snap_to_pixels") => Text::CameraSnapToPixels,

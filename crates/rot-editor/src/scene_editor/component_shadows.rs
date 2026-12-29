@@ -50,26 +50,26 @@ pub(super) fn cast_shadows_field(ui: &mut egui::Ui, mode: &mut CastShadows) -> b
 
 /// The Mesh Renderer's **Static** checkbox.
 pub(super) fn static_field(ui: &mut egui::Ui, is_static: &mut bool) -> bool {
-    let before = *is_static;
-    ui_kit::property_row_with_label(ui, Text::MeshStatic.plain(), |ui, label| {
-        let response = ui.checkbox(is_static, "").labelled_by(label);
+    tick_field(ui, is_static, Text::MeshStatic, Text::MeshStaticHint)
+}
+
+/// A property row with one checkbox.
+pub(super) fn tick_field(ui: &mut egui::Ui, value: &mut bool, text: Text, hint: Text) -> bool {
+    let before = *value;
+    ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
+        let response = ui.checkbox(value, "").labelled_by(label);
         #[cfg(test)]
-        component_field::remember_test_field(ui, Text::MeshStatic, response.id);
-        let (enabled, selected) = (response.enabled(), *is_static);
+        component_field::remember_test_field(ui, text, response.id);
+        let (enabled, selected) = (response.enabled(), *value);
         response.widget_info(|| {
-            egui::WidgetInfo::selected(
-                egui::Role::CheckBox,
-                enabled,
-                selected,
-                Text::MeshStatic.plain(),
-            )
+            egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, selected, text.plain())
         });
-        response.on_hover_text(Text::MeshStaticHint.plain());
+        response.on_hover_text(hint.plain());
     });
-    if before != *is_static {
-        component_field::note(ui, Text::MeshStatic);
+    if before != *value {
+        component_field::note(ui, text);
     }
-    before != *is_static
+    before != *value
 }
 
 /// A light's shadow **Softness**, from 0 (sharp) to 1.
@@ -230,12 +230,13 @@ pub(super) fn edit_shadow_distance(ui: &mut egui::Ui, draft: &mut ShadowDistance
 }
 
 /// What a Mesh Renderer replaced through MCP keeps, as it keeps its LODs:
-/// its Cast Shadows when `cast_shadows` is omitted and its Static flag when
-/// `static` is omitted.
+/// its Cast Shadows when `cast_shadows` is omitted, its Static flag when
+/// `static` is and its Cross-Fade when `cross_fade` is.
 pub(super) struct KeptRenderer {
     id: String,
     cast_shadows: Option<CastShadows>,
     is_static: Option<bool>,
+    cross_fade: Option<bool>,
 }
 
 pub(super) fn renderer_to_keep(
@@ -247,7 +248,8 @@ pub(super) fn renderer_to_keep(
     }
     let keep_casting = fields.get("cast_shadows").is_none();
     let keep_static = fields.get("static").is_none();
-    if !keep_casting && !keep_static {
+    let keep_fade = fields.get("cross_fade").is_none();
+    if !keep_casting && !keep_static && !keep_fade {
         return None;
     }
     let id = fields["id"].as_str()?;
@@ -258,11 +260,13 @@ pub(super) fn renderer_to_keep(
             rot_scene::component_scene::Component::MeshRenderer {
                 cast_shadows,
                 is_static,
+                cross_fade,
                 ..
             } if component.id == id => Some(KeptRenderer {
                 id: id.to_owned(),
                 cast_shadows: keep_casting.then_some(*cast_shadows),
                 is_static: keep_static.then_some(*is_static),
+                cross_fade: keep_fade.then_some(*cross_fade),
             }),
             _ => None,
         })
@@ -276,6 +280,7 @@ pub(super) fn keep_renderer(
         if let rot_scene::component_scene::Component::MeshRenderer {
             cast_shadows,
             is_static,
+            cross_fade,
             ..
         } = &mut component.kind
         {
@@ -285,6 +290,9 @@ pub(super) fn keep_renderer(
                 }
                 if let Some(value) = kept.is_static {
                     *is_static = value;
+                }
+                if let Some(value) = kept.cross_fade {
+                    *cross_fade = value;
                 }
             }
         }

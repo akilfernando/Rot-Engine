@@ -1767,6 +1767,7 @@ mod tests {
                 occluder_hint: Default::default(),
                 instances,
                 casts_shadows: true,
+                fade: Default::default(),
             }
         };
 
@@ -2208,6 +2209,7 @@ mod tests {
                     occluder_hint: Default::default(),
                     instances: vec![make_instance(Mat4::IDENTITY, [1., 1., 1., 0.], pbr_w)],
                     casts_shadows: true,
+                    fade: Default::default(),
                 },
             ]
         };
@@ -2444,6 +2446,7 @@ mod tests {
                 occluder_hint: Default::default(),
                 instances: vec![floor_inst],
                 casts_shadows: true,
+                fade: Default::default(),
             },
             DrawGroup {
                 alpha_mode: AlphaMode::Opaque,
@@ -2466,6 +2469,7 @@ mod tests {
                 occluder_hint: Default::default(),
                 instances: vec![skinned_inst],
                 casts_shadows: true,
+                fade: Default::default(),
             },
         ];
 

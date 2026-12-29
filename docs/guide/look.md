@@ -1308,14 +1308,39 @@ shadow together.
 
 Open **Level of Detail** in a **Mesh Renderer** and choose **Add LOD**.
 Pick the alternate **Geometry** and set **Screen Height** as a percentage
-of the view. The renderer switches to the alternate below that height,
-so an object exactly at the threshold keeps the more detailed mesh.
-Give each additional level a lower percentage than the one before it.
+of the view. An object that comes into view below that height draws the
+alternate; one exactly at it keeps the more detailed mesh. While the
+object stays in view the mesh changes only once it is a tenth past the
+height, 18% or 22% for a height of 20%, so it does not flicker at the
+edge. A camera cut, a jump and another quality level take the mesh for
+the height at once. Give each additional level a lower percentage than
+the one before it.
 Scene, Game and builds choose a level for each view. The renderer uses a
 nearby available level if an alternate is missing. Colliders keep using
 the original geometry. Renderers with an enabled **Skin** also keep the
 base geometry at every distance. A model can make its own lower-detail
 meshes: see [Generate LODs for a model](assets.md#generate-lods-for-a-model).
+
+### Fade between levels
+
+Tick **Cross-Fade** in **Level of Detail** to fade from one mesh to the
+next over 0.3 seconds of game time instead of changing at once. While it
+fades the object draws both meshes, each with its own share of the
+pixels in a fine dot pattern, so it stays solid and needs no sorting.
+**TAA** smooths the pattern into an even mix; without it the dots are
+visible up close for that third of a second.
+
+- It fades in Play and in builds. The Scene view, a stopped Game view,
+  previews and captures change at once.
+- A paused game holds the fade where it is.
+- An object that comes into view, a camera cut, a jump and another
+  quality level show the right mesh at once.
+- Materials with **Alpha Mode** set to **Transparent (Blend)** change at
+  once, as do the shading views other than **Lit** and scenes with their
+  own scene shader. Foliage has no levels to fade between.
+- The object's shadow changes at once, to the shape of the new mesh.
+- An object draws twice while it fades. Leave the setting off where the
+  change is too small to notice.
 
 ## Compare occlusion culling
 

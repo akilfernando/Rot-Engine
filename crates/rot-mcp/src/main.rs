@@ -428,20 +428,22 @@ fn rule_hint(name: &str, arguments: &Value) -> Option<String> {
 }
 
 /// The arguments only scene_prefab change, and apply with a prefab_id, take.
-const PREFAB_LEVEL_ARGUMENTS: [&str; 5] = [
+const PREFAB_LEVEL_ARGUMENTS: [&str; 6] = [
     "object_ids",
     "preview",
     "prefab_id",
     "field",
     "script_property",
+    "removed_id",
 ];
 
 /// The arguments scene_prefab apply takes with a prefab_id, by property.
 fn prefab_level_fields(property: Option<&str>) -> Option<&'static [&'static str]> {
     Some(match property? {
-        "position" | "rotation" | "scale" | "tags" | "layer" => {
+        "position" | "rotation" | "scale" | "tags" | "layer" | "added_object" => {
             &["object_id", "property", "prefab_id"]
         }
+        "removed_object" => &["object_id", "property", "removed_id", "prefab_id"],
         "tint" | "static" | "material" | "added" | "removed" => {
             &["object_id", "property", "component_id", "prefab_id"]
         }
@@ -505,6 +507,9 @@ fn prefab_hint(args: &serde_json::Map<String, Value>) -> Option<String> {
                 &[],
             ),
             Some("tint" | "static") => (&["object_id", "property", "component_id"], &[]),
+            Some("removed_object") if action == "revert" => {
+                (&["object_id", "property", "removed_id"], &[])
+            }
             _ => (&["object_id", "property"], &[]),
         },
         _ => return None,
@@ -1398,12 +1403,16 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 } else if args["property"] == "tint" || args["property"] == "static" {
                     keys(&["object_id", "property", "component_id"], &[])
                         && bounded("component_id", 128)
+                } else if action == "revert" && args["property"] == "removed_object" {
+                    keys(&["object_id", "property", "removed_id"], &[])
+                        && bounded("removed_id", 128)
                 } else {
                     keys(&["object_id", "property"], &[])
-                        && matches!(
-                            args["property"].as_str(),
-                            Some("position" | "rotation" | "scale")
-                        )
+                        && match args["property"].as_str() {
+                            Some("position" | "rotation" | "scale") => true,
+                            Some("added_object") => action == "revert",
+                            _ => false,
+                        }
                 }
             }
             _ => false,
@@ -1797,7 +1806,8 @@ fn tools() -> Value {
             properties.insert("prefab_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"For apply: the prefab that takes the value, the instance's own or one of the override's apply_to entries in scene_components_inspect. Its copies and the prefabs that hold it follow. Outer prefabs' own values for it are cleared."}));
             properties.insert("field".into(), json!({"type":"string","maxLength":256,"description":"With prefab_id and property field."}));
             properties.insert("script_property".into(), json!({"type":"string","maxLength":128,"description":"With prefab_id and property script."}));
-            properties.insert("property".into(), json!({"enum":["position","rotation","scale","tint","static","material","tags","layer","script","field","added","removed"],"description":"Those after material need apply with prefab_id."}));
+            properties.insert("removed_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"For removed_object: the object's ID in the prefab, from prefab_overrides in scene_components_inspect."}));
+            properties.insert("property".into(), json!({"enum":["position","rotation","scale","tint","static","material","tags","layer","script","field","added","removed","added_object","removed_object"],"description":"Those after material need apply with prefab_id. added_object and removed_object also take revert: a child object that this instance added, by its object_id, or one of the prefab's that it removed, by object_id of the instance root and removed_id."}));
             properties.insert("component_id".into(), id);
             properties.insert("expected_source_hash".into(), json!({"type":"string","pattern":"^[0-9a-f]{64}$","description":"Read prefab_instance for unpack or prefab_material for material Apply/Revert."}));
             hierarchy_tools::creation_properties(&mut properties);
@@ -4172,6 +4182,10 @@ mod tests {
                 true,
             ),
             ("name", json!({}), false),
+            ("added_object", json!({}), true),
+            ("added_object", json!({"removed_id":"door"}), false),
+            ("removed_object", json!({"removed_id":"door"}), true),
+            ("removed_object", json!({}), false),
         ] {
             let mut apply = json!({"action":"apply","object_id":"flame","prefab_id":"lantern",
                 "property":property});
@@ -4181,7 +4195,13 @@ mod tests {
                 .extend(extra.as_object().unwrap().clone());
             assert_eq!(request(apply.clone()), valid, "{apply}");
             apply.as_object_mut().unwrap().remove("prefab_id");
-            assert!(!request(apply) || matches!(property, "position" | "tint"));
+            assert!(!request(apply.clone()) || matches!(property, "position" | "tint"));
+            apply["action"] = json!("revert");
+            let reverts = matches!(
+                property,
+                "position" | "tint" | "added_object" | "removed_object"
+            );
+            assert_eq!(request(apply.clone()), valid && reverts, "{apply}");
         }
         // The list names the action; describe has its arguments.
         let list = listed(false);

@@ -115,6 +115,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
                             response: [1., 0.5, 0., f32::from(u8::from(editor && index < 3))],
                         }],
                         casts_shadows: true,
+                        fade: Default::default(),
                     }
                 })
                 .collect();

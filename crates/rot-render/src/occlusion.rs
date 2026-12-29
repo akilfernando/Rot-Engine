@@ -322,8 +322,11 @@ fn discover<'a>(
     let mut seeds = Vec::<Seed>::new();
     for group in groups {
         // Only opaque geometry hides anything, and only while its material
-        // leaves the vertices where they are.
-        if group.alpha_mode != AlphaMode::Opaque || crate::shadow_gpu::vertex_pad(group) > 0.0 {
+        // leaves the vertices where they are and it draws every pixel.
+        if group.alpha_mode != AlphaMode::Opaque
+            || group.fade.is_shared()
+            || crate::shadow_gpu::vertex_pad(group) > 0.0
+        {
             continue;
         }
         // Built-in cubes keep their box stamp; other meshes need the

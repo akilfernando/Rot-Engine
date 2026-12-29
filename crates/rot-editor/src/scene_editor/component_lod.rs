@@ -42,10 +42,12 @@ pub(super) fn model_lods_for<'a>(
         .map_or(&[], |node| node.lod_mesh_ids.as_slice())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn fields(
     ui: &mut egui::Ui,
     base: &Geometry,
     levels: &mut Vec<MeshLodLevel>,
+    cross_fade: &mut bool,
     meshes: &rot_app::MeshMap,
     assets: Option<&rot_assets::AssetStore>,
     browser: &Browser,
@@ -58,6 +60,14 @@ pub(super) fn fields(
     let lods = egui::CollapsingHeader::new(Text::MeshLods.plain())
         .default_open(!levels.is_empty() || !generated.is_empty())
         .show(ui, |ui| {
+            if !levels.is_empty() || *cross_fade {
+                super::component_shadows::tick_field(
+                    ui,
+                    cross_fade,
+                    Text::MeshCrossFade,
+                    Text::MeshCrossFadeHint,
+                );
+            }
             let mut remove = None;
             for index in 0..levels.len() {
                 let upper = index

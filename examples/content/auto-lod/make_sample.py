@@ -142,6 +142,7 @@ def rock_object(key, name, translation):
                 {"screen_height": height, "geometry": {"type": "imported", "asset": lod}}
                 for lod, height in zip(lod_ids, HEIGHTS)
             ],
+            "cross_fade": True,
         }],
     }
 

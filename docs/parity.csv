@@ -37,7 +37,7 @@ Hierarchy,Group the selected objects under a new parent,Create Empty Parent,Grou
 Hierarchy,Expand or collapse a whole branch at once,Alt-click foldout,,common,done,"Alt+click, Alt+Right and Alt+Left, Expand All and Collapse All (P5B-175); Alt+click was not driven"
 Hierarchy,See objects created while the game runs,Hierarchy in Play Mode,Outliner during PIE,common,done,Play lists spawned and loaded objects as read-only Runtime rows; search and Inspector reach them (P5B-226)
 Hierarchy,Keep very large hierarchies responsive,,,advanced,partial,Rows are virtualized; large production scenes are listed as missing
-Hierarchy,Edit several scenes loaded side by side,Multi-Scene editing,Levels window (sublevels),advanced,none,
+Hierarchy,Edit several scenes loaded side by side,Multi-Scene editing,Levels window (sublevels),advanced,none,P5B-290 planned
 Hierarchy,Organize objects in folders that are not objects,,Outliner folders,advanced,none,
 Hierarchy,Sort the list alphabetically,Alphabetical sorting,Outliner column sort,advanced,done,A Hierarchy Order menu lists siblings by name with numbers in order; display only (P5B-260)
 Inspector,See and edit the selected object's components,Inspector,Details panel,common,done,
@@ -132,7 +132,7 @@ Prefabs,Break the link and keep the objects,Unpack,,common,done,
 Prefabs,Create instances from script at runtime,Instantiate,SpawnActor,common,done,Spawns a prefab subtree from Lua
 Prefabs,Tell instances and overridden objects apart in the Hierarchy,Blue icons and override marks,Outliner type column,common,done,"Italic names with Prefab, Nested Prefab, Missing Prefab and Changed text tags; no icon (P5B-145)"
 Prefabs,Find every scene and object that uses a prefab,Find References In Scene,Reference Viewer,common,done,"Find Uses names each instance by scene, prefab and Hierarchy path (P5B-145)"
-Prefabs,Add or remove a component or child on one instance as an override,Added and removed overrides,Instance components,advanced,partial,Components added or removed on an instance are overrides; children need Unpack until P5B-281 (planned)
+Prefabs,Add or remove a component or child on one instance as an override,Added and removed overrides,Instance components,advanced,done,Components (P5B-231) and child objects (P5B-281) with Apply and Revert; a prefab part cannot be moved
 Prefabs,Swap the asset an instance comes from,Replace Prefab,Replace Selected Actors With,advanced,done,Prefab row on an instance; matching changes stay and anything lost is listed first (P5B-270)
 Prefabs,Apply an override to a chosen level of a nested chain,Apply to base or variant,,advanced,done,Apply offers each prefab in the chain; one Undo restores files and scene (P5B-270)
 Materials,Create a material and assign it to an object,Material asset,Material asset,common,done,Assets > Create > Material; guide/assets.md
@@ -222,7 +222,7 @@ Rendering at scale,Generate lower-detail meshes automatically,Mesh LOD,LOD auto-
 Rendering at scale,Combine static meshes to cut draw calls,Static Batching,Merge Actors,common,none,Not built: a 16-mesh kit had at most 0.06 ms CPU to gain over instancing (P5B-196)
 Rendering at scale,Render at a lower resolution and upscale,Render Scale,Screen Percentage,common,done,Render Scale 0.5 to 1 with a bilinear upscale; UI stays full resolution (P5B-135)
 Rendering at scale,Offer players low to high graphics settings,Quality Settings,Scalability Settings,common,done,"Levels set AA, render scale, Sun shadow size and LOD bias; host.quality; choice saved (P5B-135)"
-Rendering at scale,Fade smoothly between LOD levels,LOD Cross Fade,Dithered LOD Transition,advanced,none,P5B-273 planned
+Rendering at scale,Fade smoothly between LOD levels,LOD Cross Fade,Dithered LOD Transition,advanced,done,Cross-Fade beside the levels; 10% margin against flicker; shadows switch at once (P5B-273)
 Rendering at scale,Stream texture detail by distance to save memory,Mipmap Streaming,Texture Streaming,advanced,none,
 Rendering at scale,Load parts of a large world by distance,Scene streaming,World Partition,advanced,none,
 Rendering at scale,Draw very dense geometry without hand-made LODs,,Nanite,advanced,none,
@@ -311,7 +311,7 @@ Audio,Lower music while dialogue or effects play,Duck Volume,Sidechain compressi
 Audio,Switch whole mix settings at once,Audio Mixer Snapshots,Sound Mix,advanced,done,Named snapshots of bus volumes and host.audio.set_snapshot (P5B-249); volumes only; no blend by weight
 Audio,Muffle sounds blocked by walls,,Occlusion (Sound Attenuation),advanced,done,Audio Source Occlusion muffles a source behind a collider on its Blocking Layers (P5B-258); one straight ray
 Audio,Shift pitch for moving sources,Doppler Level,Doppler effect,advanced,done,Audio Source Doppler shifts pitch from source and listener movement (P5B-258); not heard by a person
-Audio,Build sounds procedurally or schedule them on the beat,AudioSource.PlayScheduled,MetaSounds and Quartz,advanced,none,
+Audio,Build sounds procedurally or schedule them on the beat,AudioSource.PlayScheduled,MetaSounds and Quartz,advanced,none,P5B-286 planned
 Input,Define named actions and bind keys and mouse buttons to them,Input Actions,Enhanced Input Actions,common,done,Project Settings → Input Actions: one map for every scene in the project (P5B-194)
 Input,Read mouse movement and scroll wheel,Mouse delta and scroll,Mouse XY 2D-Axis,common,done,Axis actions with sensitivity
 Input,Use gamepad buttons and sticks with a dead zone,Gamepad controls,Gamepad keys,common,done,First connected controller; one project dead zone
@@ -384,7 +384,7 @@ Scenes and game flow,Quit the game from a menu,Application.Quit,Quit Game,common
 Scenes and game flow,Add another scene's objects to the running one,LoadSceneMode.Additive,Load Level Instance,common,done,host.load_additive; a part may hold a UI Canvas and a Timeline (P5B-108 and 157)
 Scenes and game flow,Unload an added scene,SceneManager.UnloadSceneAsync,Unload Stream Level,common,done,host.destroy on the part's root
 Scenes and game flow,Load a scene in the background behind a loading screen,SceneManager.LoadSceneAsync,Load Stream Level (async),common,done,host.load_scene_async; progress counts six stages; a real built-game load was not timed (P5B-185)
-Scenes and game flow,Open and edit several scenes together in the editor,Multi-Scene Editing,Levels window sublevels,advanced,none,
+Scenes and game flow,Open and edit several scenes together in the editor,Multi-Scene Editing,Levels window sublevels,advanced,none,P5B-290 planned
 Scenes and game flow,Stream parts of a large world in and out by distance,,World Partition,advanced,none,Parts are packed with the scene that loads them (P5B-108)
 Scenes and game flow,Set game rules and the player class per level,,Game Mode,advanced,none,
 Save data,Save player preferences such as options,PlayerPrefs,Game User Settings,common,done,host.save default slot; LUA-API.md Save data
@@ -440,9 +440,9 @@ Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,
 "Terrain, foliage, water",Read the water height from a script,WaterSurface.ProjectPointOnWaterSurface,Get Water Surface Info,common,done,Water:height_at in LUA-API.md
 "Terrain, foliage, water",Build a large world from terrain tiles with LOD,Terrain neighbours and Pixel Error,World Partition and Landscape LOD,advanced,none,follow-ups: grid capped at 257 × 257 with no chunks or LOD
 "Terrain, foliage, water",Cut holes in the terrain for caves,Paint Holes,Visibility tool,advanced,done,Hole brush by whole grid squares; bodies and rays and agents agree; sculpting is Linux only (P5B-277)
-"Terrain, foliage, water","Shape terrain with stamps, noise and erosion",Terrain Tools package,Landscape Noise and Erosion tools,advanced,none,
+"Terrain, foliage, water","Shape terrain with stamps, noise and erosion",Terrain Tools package,Landscape Noise and Erosion tools,advanced,none,P5B-288 planned
 "Terrain, foliage, water",Lay a road or river along a spline,Splines package,Landscape Splines and Water Body River,advanced,done,Path Mesh follows terrain with collider and navigation; no flowing river or junctions (P5B-277)
-"Terrain, foliage, water",See underwater fog and a waterline,HDRP Underwater,Water post process volume,advanced,none,
+"Terrain, foliage, water",See underwater fog and a waterline,HDRP Underwater,Water post process volume,advanced,none,P5B-285 planned
 Navigation and AI,Build walkable ground for pathfinding from the level,NavMesh Surface bake,Nav Mesh Bounds Volume,common,done,Built from fixed colliders when an agent first asks for a path
 Navigation and AI,See the walkable area in the editor,NavMesh display,Show Navigation,common,done,Walkable Ground overlay (P5B-69)
 Navigation and AI,Send a character to a point,NavMeshAgent.SetDestination,AI Move To,common,done,NavAgent:set_destination in LUA-API.md
@@ -579,9 +579,9 @@ Networking,Find games over the internet through lobbies,Lobby service,Online Sub
 Networking,Connect players behind home routers through a relay,Relay service,,common,none,No NAT traversal (networking.md)
 Networking,Run a headless dedicated server,Dedicated Server build target,Dedicated server target,advanced,done,rot-player --server hosts with no window or devices until stopped (P5B-251); the host is still a player
 Networking,Predict local movement and correct it from the server,Client-side prediction,Character Movement prediction,advanced,none,follow-ups.csv: left out
-Networking,Send fast unreliable traffic,Unreliable RPC delivery,Unreliable RPCs,advanced,none,TCP only; UDP gameplay traffic in follow-ups.csv
+Networking,Send fast unreliable traffic,Unreliable RPC delivery,Unreliable RPCs,advanced,none,P5B-289 planned
 Networking,Encrypt session traffic,Unity Transport DTLS,,advanced,none,follow-ups.csv: left out
-Networking,Limit which objects each player receives,NetworkObject visibility,Net relevancy,advanced,none,
+Networking,Limit which objects each player receives,NetworkObject visibility,Net relevancy,advanced,none,P5B-289 planned
 Networking,Simulate lag and packet loss while testing,Network Simulator,Network Emulation,advanced,done,A Connection choice beside Players adds delay jitter and stalls (P5B-251); TCP so no real loss or reordering
 2D,Place a sprite in the scene,Sprite Renderer,Paper2D Sprite Actor,common,done,Object → 2D → Sprite; guide/scene.md
 2D,Cut a sprite sheet into frames,Sprite Editor: Slice,Extract Sprites,common,done,Sprite Editor cuts by grid or alpha islands or by hand; each frame has a pivot (P5B-209)
@@ -600,9 +600,9 @@ Networking,Simulate lag and packet loss while testing,Network Simulator,Network 
 2D,Set or clear tiles from script,Tilemap.SetTile,Set Tile,common,done,Tilemap:set_cell and set_cells; not saved with the game (P5B-133)
 2D,Use tiles that connect to their neighbours automatically,Rule Tile,,common,done,"Rule Tiles: a 4 × 4 block picked by four neighbours; no inner corners, random or animated tiles (P5B-166)"
 2D,Animate tiles,Animated Tile,,advanced,done,A Tilemap's animated tiles play frames from game time (P5B-256); one speed a tile and no per-cell offset
-2D,Light sprites with 2D lights,Light 2D,,advanced,none,
+2D,Light sprites with 2D lights,Light 2D,,advanced,none,P5B-287 planned
 2D,Animate a bone-rigged 2D character,2D Animation (Sprite Skin),,advanced,none,
-2D,Pack sprites into an atlas,Sprite Atlas,,advanced,none,
+2D,Pack sprites into an atlas,Sprite Atlas,,advanced,none,P5B-287 planned
 2D,Keep pixel art crisp at any resolution,Pixel Perfect Camera,,advanced,done,Pixel Size draws at a fixed size in whole-number steps and Snap to Pixels rounds the camera (P5B-257)
 Visual scripting,Create a visual script and attach it to an object,Script Graph and Script Machine,Blueprint Class,common,done,guide/visual-scripts.md; P5B-60
 Visual scripting,Run actions on start and every frame,On Start and On Update,Event BeginPlay and Event Tick,common,done,

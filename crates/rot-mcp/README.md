@@ -609,7 +609,8 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   Each map returns up to 256 entries, with every selected root included in
   the object map. Inspect the copied roots for more. Assets and materials are
   shared, references within the copied selection are remapped, and the active
-  Camera stays assigned. Linked prefab selections are refused. The legacy
+  Camera stays assigned. A prefab instance's root is refused: place another.
+  A copy of an object inside an instance is a child added to it. The legacy
   `object_id`, `new_object_id`, and `name` arguments still copy one legacy object.
 
 - To unpack one v23 prefab instance, call `scene_components_inspect` on

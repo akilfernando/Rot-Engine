@@ -1426,6 +1426,7 @@ impl ComponentWorkspace {
                 wording: &crate::strings::VIEWPORT,
                 show_editor_grid: true,
                 lens_effects: false,
+                lod_switching: rot_render::LodSwitching::Steady,
                 reset: fit,
                 selection_feedback: true,
                 ..Default::default()
@@ -2829,7 +2830,10 @@ impl ComponentWorkspace {
         revision: u64,
         ids: &[&str],
     ) -> Result<u64, SceneError> {
-        self.session.remove_subtrees(revision, ids)
+        let along = self.session.added_children_deleted_with(ids);
+        let next = self.session.remove_subtrees(revision, ids)?;
+        self.warn_deleted_children(&along);
+        Ok(next)
     }
 
     pub(super) fn history_step(
@@ -3553,6 +3557,7 @@ impl ComponentWorkspace {
                     tint: [1.0; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -8026,6 +8031,7 @@ mod tests {
                         tint: [1.; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -10139,6 +10145,7 @@ mod tests {
                         tint: [1.0; 4],
                         material: Some("m1".into()),
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },

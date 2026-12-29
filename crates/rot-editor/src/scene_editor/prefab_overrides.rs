@@ -11,9 +11,9 @@
 //! The list shows exactly what the prefab link records: position,
 //! rotation and scale of a part, Mesh Renderer tint and material, tags,
 //! layer, Script property values, any other component field with the
-//! prefab's value and the instance's, and components added or removed. An
-//! instance refuses added or removed child objects until it is unpacked,
-//! so nothing else can differ from the prefab in the editor.
+//! prefab's value and the instance's, and components and child objects
+//! added or removed. A prefab's own object stays under its parent until the
+//! instance is unpacked, so nothing else can differ in the editor.
 use super::ComponentWorkspace;
 use crate::{editor_theme, strings::Text, ui_kit as kit};
 use eframe::egui;
@@ -31,6 +31,10 @@ mod tests;
 #[cfg(all(test, any(target_os = "linux", windows)))]
 #[path = "prefab_changes_tests.rs"]
 mod changes_tests;
+
+#[cfg(all(test, any(target_os = "linux", windows)))]
+#[path = "prefab_children_tests.rs"]
+mod children_tests;
 
 /// One changed value.
 #[derive(Clone, Debug, PartialEq)]
@@ -93,8 +97,68 @@ fn field(property: &PrefabProperty) -> String {
         }
         PrefabProperty::Field(_, path) => return field_name(path),
         PrefabProperty::Added(_) | PrefabProperty::Removed(_) => Text::PrefabRowComponent.plain(),
+        PrefabProperty::AddedObject(_) | PrefabProperty::RemovedObject(_) => {
+            Text::PrefabRowObject.plain()
+        }
     }
     .to_owned()
+}
+
+/// What Apply and Revert do to a row, as hover text.
+fn hovers(property: &PrefabProperty) -> (Text, Text) {
+    match property {
+        PrefabProperty::AddedObject(_) => {
+            (Text::PrefabAddedApplyHover, Text::PrefabAddedRevertHover)
+        }
+        PrefabProperty::RemovedObject(_) => (
+            Text::PrefabRemovedApplyHover,
+            Text::PrefabRemovedRevertHover,
+        ),
+        _ => (
+            Text::PrefabOverrideApplyHover,
+            Text::PrefabOverrideRevertHover,
+        ),
+    }
+}
+
+/// The rows of the objects an instance added, in scene order, and of the
+/// prefab's that it removed.
+fn object_rows(
+    scene: &ComponentScene,
+    instance: &PrefabInstance,
+    base: Option<&ComponentScene>,
+) -> Vec<Row> {
+    let row = |object: &str, name: &str, state: Text, property| Row {
+        object: object.to_owned(),
+        label: state.plain().replace("{component}", name),
+        field: name.to_owned(),
+        property,
+        apply_blocked: None,
+        apply_to: Vec::new(),
+    };
+    let mut rows = Vec::new();
+    if !instance.added_objects.is_empty() {
+        let added = scene
+            .objects
+            .iter()
+            .filter(|object| instance.added_objects.contains(&object.id));
+        rows.extend(added.filter_map(|object| {
+            let property = PrefabProperty::AddedObject(object.id.clone());
+            let parent = object.parent.as_deref()?;
+            Some(row(parent, &object.name, Text::PrefabRowAdded, property))
+        }));
+    }
+    let Some(root) = instance.parts.get(&instance.source_root) else {
+        return rows;
+    };
+    for source in instance.removed_objects.keys() {
+        let name = base
+            .and_then(|base| base.objects.iter().find(|item| &item.id == source))
+            .map_or(Text::PrefabRowObject.plain(), |item| &item.name);
+        let property = PrefabProperty::RemovedObject(source.clone());
+        rows.push(row(&root.object, name, Text::PrefabRowRemoved, property));
+    }
+    rows
 }
 
 /// `kind.range` reads `Range`; `shape.half_extents` reads `Half Extents`.
@@ -181,8 +245,9 @@ pub(super) fn rows(
         .map(|(source, part)| (part.object.as_str(), (source, part)))
         .collect();
     let mut rows = Vec::new();
+    let objects = object_rows(scene, instance, base);
     if parts.is_empty() {
-        return rows;
+        return objects;
     }
     for object in &scene.objects {
         let Some(&(source, part)) = parts.get(object.id.as_str()) else {
@@ -311,6 +376,7 @@ pub(super) fn rows(
             );
         }
     }
+    rows.extend(objects);
     rows
 }
 
@@ -367,8 +433,21 @@ impl ComponentWorkspace {
                     PrefabProperty::Field(id, path) => ("field", Some(id), Some(path)),
                     PrefabProperty::Added(id) => ("added", Some(id), None),
                     PrefabProperty::Removed(id) => ("removed", Some(id), None),
+                    PrefabProperty::AddedObject(_) => ("added_object", None, None),
+                    PrefabProperty::RemovedObject(_) => ("removed_object", None, None),
                 };
                 let mut item = json!({"object_id": row.object, "property": property});
+                match &row.property {
+                    PrefabProperty::AddedObject(id) => {
+                        item["object_id"] = json!(id);
+                        item["name"] = json!(row.field);
+                    }
+                    PrefabProperty::RemovedObject(source) => {
+                        item["removed_id"] = json!(source);
+                        item["name"] = json!(row.field);
+                    }
+                    _ => {}
+                }
                 if let Some(component) = component {
                     item["component_id"] = json!(component);
                 }
@@ -399,6 +478,22 @@ impl ComponentWorkspace {
             facts["truncated"] = json!(true);
         }
         Some(facts)
+    }
+
+    /// The part and the property that name an added child `object`, or the
+    /// object `removed` that the instance holding `object` removed.
+    pub(super) fn child_override(
+        &self,
+        object: &str,
+        removed: Option<&str>,
+    ) -> Option<(String, PrefabProperty)> {
+        if let Some(removed) = removed {
+            let property = PrefabProperty::RemovedObject(removed.to_owned());
+            return Some((object.to_owned(), property));
+        }
+        let mut objects = self.session.scene().objects.iter();
+        let parent = objects.find(|item| item.id == object)?.parent.clone()?;
+        Some((parent, PrefabProperty::AddedObject(object.to_owned())))
     }
 
     /// The rows of the instance at `root`, read fresh.
@@ -435,6 +530,12 @@ impl ComponentWorkspace {
         );
         for (row, levels) in rows.iter_mut().zip(levels) {
             row.apply_to = levels;
+            if row.apply_to.is_empty() && matches!(row.property, PrefabProperty::AddedObject(_)) {
+                let why = &self.session;
+                row.apply_blocked = why
+                    .prefab_child_refusal(&library, &row.object, &row.property)
+                    .or(row.apply_blocked.take());
+            }
         }
         rows
     }
@@ -498,6 +599,17 @@ impl ComponentWorkspace {
         for row in rows {
             if apply && row.apply_blocked.is_some() {
                 skipped += 1;
+                continue;
+            }
+            // An earlier row can take a later one with it, as a removed
+            // object takes the ones removed below it.
+            let link = self.session.scene().prefabs.get(root);
+            let gone = link.is_some_and(|link| match &row.property {
+                PrefabProperty::AddedObject(id) => !link.added_objects.contains(id),
+                PrefabProperty::RemovedObject(id) => !link.removed_objects.contains_key(id),
+                _ => false,
+            });
+            if gone {
                 continue;
             }
             if let Err(error) = self.change_override_row(&row, apply) {
@@ -677,6 +789,7 @@ impl ComponentWorkspace {
                     return;
                 }
                 for (index, row) in rows.iter().enumerate() {
+                    let (apply_hover, revert_hover) = hovers(&row.property);
                     ui.horizontal_wrapped(|ui| {
                         ui.label(&row.label);
                         let mut blocked = apply_block(row);
@@ -699,11 +812,7 @@ impl ComponentWorkspace {
                                 can_edit && blocked.is_none(),
                                 egui::Button::new(Text::PrefabOverrideApply.plain()),
                             )
-                            .on_hover_text(
-                                Text::PrefabOverrideApplyHover
-                                    .plain()
-                                    .replace("{field}", &row.field),
-                            )
+                            .on_hover_text(apply_hover.plain().replace("{field}", &row.field))
                             .on_disabled_hover_text(blocked.unwrap_or_default())
                             .clicked()
                         {
@@ -714,11 +823,7 @@ impl ComponentWorkspace {
                                 can_edit && !missing,
                                 egui::Button::new(Text::PrefabOverrideRevert.plain()),
                             )
-                            .on_hover_text(
-                                Text::PrefabOverrideRevertHover
-                                    .plain()
-                                    .replace("{field}", &row.field),
-                            )
+                            .on_hover_text(revert_hover.plain().replace("{field}", &row.field))
                             .on_disabled_hover_text(if missing {
                                 Text::PrefabOverridesMissing.plain()
                             } else {

@@ -175,6 +175,7 @@ impl ComponentWorkspace {
                         lod_levels: crate::scene_editor::component_lod::model_lod_levels(
                             &node.lod_mesh_ids,
                         ),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },

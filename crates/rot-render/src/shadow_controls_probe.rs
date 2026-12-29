@@ -51,6 +51,7 @@ pub(super) fn renderer(
             tint,
             material: None,
             lod_levels: Vec::new(),
+            cross_fade: false,
             cast_shadows,
             is_static: false,
         },

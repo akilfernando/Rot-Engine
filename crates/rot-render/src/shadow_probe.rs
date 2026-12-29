@@ -828,6 +828,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 range: 0..1,
                 visible_range: 0..1,
                 casts_shadows: true,
+                fade: Default::default(),
             },
             DrawGroup {
                 alpha_mode: caster_mode,
@@ -850,6 +851,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 range: 1..2,
                 visible_range: 1..2,
                 casts_shadows: true,
+                fade: Default::default(),
             },
         ];
         let mut encoder = device.create_command_encoder(&Default::default());

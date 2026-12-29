@@ -436,10 +436,19 @@ impl ComponentWorkspace {
                 .iter()
                 .flat_map(|(root, instance)| {
                     instance.parts.values().map(move |part| {
-                        let changed = super::prefab_marks::override_count(part);
+                        let mut changed = super::prefab_marks::override_count(part);
+                        if &part.object == root {
+                            changed +=
+                                instance.added_objects.len() + instance.removed_objects.len();
+                        }
                         (part.object.as_str(), (root, changed))
                     })
                 })
+                .collect();
+            let added: HashMap<&str, &String> = scene
+                .prefabs
+                .iter()
+                .flat_map(|(root, link)| link.added_objects.iter().map(move |id| (&**id, root)))
                 .collect();
             let objects = scene.objects.get(offset..).ok_or_else(invalid)?;
             let page: Vec<_> = objects
@@ -454,6 +463,9 @@ impl ComponentWorkspace {
                     });
                     if !object.tags.is_empty() {
                         result["tags"] = json!(object.tags);
+                    }
+                    if let Some(root) = added.get(object.id.as_str()) {
+                        result["prefab_added_to"] = json!(root);
                     }
                     if let Some((root, changed)) = linked.get(object.id.as_str()) {
                         result["prefab_root_id"] = json!(root);
@@ -601,8 +613,12 @@ impl ComponentWorkspace {
                 "component_id",
                 "field",
                 "script_property",
+                "removed_id",
                 "prefab_id",
             ],
+            Some("revert") if args["property"] == "removed_object" => {
+                &["object_id", "property", "removed_id"]
+            }
             Some("apply" | "revert") if args["property"] == "material" => &[
                 "object_id",
                 "property",
@@ -1086,6 +1102,33 @@ impl ComponentWorkspace {
                         self.commit_prefab_change(planned).map_err(stage_error)?;
                     }
                     reply["dirty"] = json!(self.session.is_dirty());
+                    return Ok(reply);
+                }
+                // An added or removed child, as scene_components_inspect
+                // lists it.
+                "apply" | "revert"
+                    if matches!(string("property")?, "added_object" | "removed_object")
+                        && (action == "revert" || map.contains_key("prefab_id")) =>
+                {
+                    let object = string("object_id")?;
+                    let removed = args.get("removed_id").map(|_| string("removed_id"));
+                    let removed = removed.transpose()?;
+                    if removed.is_some() != (args["property"] == "removed_object") {
+                        return Err(invalid());
+                    }
+                    let (part, property) =
+                        self.child_override(object, removed).ok_or_else(invalid)?;
+                    if action == "revert" {
+                        self.change_prefab_override(&part, &property, false, None)
+                    } else {
+                        self.apply_override_to(&part, &property, string("prefab_id")?)
+                    }
+                    .map_err(stage_error)?;
+                    let mut reply = json!({"object_id":object,"property":args["property"],
+                        "dirty":self.session.is_dirty()});
+                    if let Some(level) = args.get("prefab_id") {
+                        reply["prefab_id"] = level.clone();
+                    }
                     return Ok(reply);
                 }
                 "apply" if map.contains_key("prefab_id") => {
@@ -7694,6 +7737,7 @@ mod tests {
                     tint: [1.0; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -7847,6 +7891,7 @@ mod tests {
                     tint: [1.0; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     cast_shadows: Default::default(),
                     is_static: false,
                 },

@@ -28,8 +28,8 @@ pub struct PrefabApplyLevel {
     /// The outer prefabs whose own value for it is cleared, inner first.
     pub clears: Vec<String>,
     /// The object and the property in that prefab's file.
-    object: String,
-    property: PrefabProperty,
+    pub(super) object: String,
+    pub(super) property: PrefabProperty,
 }
 
 fn invalid(message: impl Into<String>) -> SceneError {
@@ -94,6 +94,8 @@ fn inward(held: &Held<'_>, property: &PrefabProperty) -> Option<PrefabProperty> 
         PrefabProperty::Script(id, name) => PrefabProperty::Script(component(id)?, name.clone()),
         PrefabProperty::Field(id, path) => PrefabProperty::Field(component(id)?, path.clone()),
         PrefabProperty::Removed(id) => PrefabProperty::Removed(component(id)?),
+        // `component_prefab_children_apply.rs` follows these.
+        PrefabProperty::AddedObject(_) | PrefabProperty::RemovedObject(_) => return None,
     })
 }
 
@@ -130,6 +132,9 @@ impl ComponentSession {
         object: &str,
         property: &PrefabProperty,
     ) -> Vec<PrefabApplyLevel> {
+        if let PrefabProperty::AddedObject(_) | PrefabProperty::RemovedObject(_) = property {
+            return self.prefab_child_levels(chains, object, property);
+        }
         let mut levels: Vec<PrefabApplyLevel> = Vec::new();
         let Some((link, live)) = self
             .scene
@@ -220,6 +225,9 @@ impl ComponentSession {
         library: &PrefabLibrary,
         publish: impl FnMut(&PrefabFileEdit) -> Result<(), SceneError>,
     ) -> Result<u64, SceneError> {
+        if let PrefabProperty::AddedObject(_) | PrefabProperty::RemovedObject(_) = property {
+            return self.apply_prefab_child(expected, (object, property), level, library, publish);
+        }
         self.check_revision(expected)?;
         let (root, link) = self
             .scene
@@ -344,7 +352,7 @@ impl ComponentSession {
 }
 
 /// The prefab file as Prefab Mode opens it.
-fn open(library: &PrefabLibrary, asset: &str) -> Result<ComponentSession, SceneError> {
+pub(super) fn open(library: &PrefabLibrary, asset: &str) -> Result<ComponentSession, SceneError> {
     let bytes = library
         .bytes(asset)
         .ok_or_else(|| invalid(format!("Prefab asset {asset:?} is unavailable.")))?;
@@ -353,7 +361,7 @@ fn open(library: &PrefabLibrary, asset: &str) -> Result<ComponentSession, SceneE
 }
 
 /// The prefab file as Prefab Mode saves it.
-fn close(draft: ComponentSession) -> Result<PrefabSource, SceneError> {
+pub(super) fn close(draft: ComponentSession) -> Result<PrefabSource, SceneError> {
     PrefabSource::from_shared_document(Arc::new(draft.into_scene()))
 }
 
@@ -433,7 +441,10 @@ fn write_value(
 
 /// Everything `object` shows, with each material by its content: which IDs
 /// and order it has may change when a value moves into a prefab.
-fn shown(scene: &ComponentScene, object: &str) -> Option<(ObjectNode, BTreeSet<String>)> {
+pub(super) fn shown(
+    scene: &ComponentScene,
+    object: &str,
+) -> Option<(ObjectNode, BTreeSet<String>)> {
     let mut object = scene.objects.iter().find(|item| item.id == object)?.clone();
     let mut materials = BTreeSet::new();
     for component in &mut object.components {

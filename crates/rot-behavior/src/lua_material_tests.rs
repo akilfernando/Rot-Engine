@@ -43,6 +43,7 @@ fn renderer(id: &str, material: Option<&str>) -> ComponentInstance {
             tint: [1.0; 4],
             material: material.map(str::to_owned),
             lod_levels: Vec::new(),
+            cross_fade: false,
             cast_shadows: Default::default(),
             is_static: false,
         },
