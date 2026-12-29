@@ -230,6 +230,10 @@ impl ObjectSession {
             self.next_id
                 .set(nonce.checked_add(1).ok_or("runtime object IDs exhausted")?);
             let root = format!("rot-prefab-{nonce}");
+            // Without scripts a new session counts from the start again.
+            if self.reserve_ids().contains(&root) {
+                continue;
+            }
             if let Some(instance) =
                 self.instantiate(asset, &root, pose.clone(), parent, remaining)?
             {
@@ -369,6 +373,7 @@ impl ObjectSession {
                     | Component::Tilemap(_)
                     | Component::Water(_)
                     | Component::ForceVolume(_)
+                    | Component::Breakable(_)
                     | Component::Path(_)
                     | Component::Decal(_) => continue,
                 };
@@ -814,6 +819,7 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 | Component::LightProbeVolume(_)
                     | Component::Water(_)
                     | Component::ForceVolume(_)
+                    | Component::Breakable(_)
                 | Component::Path(_)
                 // The runtime list leaves out a destroyed member by itself.
                 | Component::TargetGroup(_)

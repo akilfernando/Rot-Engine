@@ -267,7 +267,7 @@ Physics,A ragdoll from a rigged character,Ragdoll Wizard,Physics Asset,common,do
 Physics,A drivable wheeled vehicle,Wheel Collider,Chaos Vehicles,common,done,Ray-cast wheels with an engine torque curve and up to 8 gears and a handbrake (P5B-115 and 224)
 Physics,Blend from a ragdoll back to animation; partial ragdolls,,Physical Animation,advanced,none,
 Physics,Cloth,Cloth component,Chaos Cloth,advanced,none,
-Physics,Breakable objects,,Chaos Destruction,advanced,none,P5B-275 planned
+Physics,Breakable objects,,Chaos Destruction,advanced,done,A Breakable turns into pieces when hit; Create Pieces cuts a convex mesh; joints break past a limit (P5B-275)
 Physics,Wind and force volumes,Wind Zone,Physics Volume and fields,advanced,partial,Force Volume pushes and drags Dynamic bodies in a box (P5B-250); wind reaches foliage only and has no volume
 Animation,Play an imported clip on a character with loop and speed,Animator and Animation Clip,Animation Sequence,common,done,Animator Clip and Playback Speed; animation.md
 Animation,Preview and scrub a clip in the editor,Animation preview,Animation Editor preview,common,done,Animator Preview with Previous and Next Key

@@ -799,6 +799,7 @@ mod tests {
         let workspace = include_str!("component_workspace.rs");
         let dock = include_str!("component_dock.rs");
         let chrome = include_str!("component_chrome.rs");
+        let component = include_str!("component_inspector/picker.rs");
         let slice = |text: &'static str, from: &str, to: &str| {
             let start = text.find(from).unwrap_or_else(|| panic!("missing {from}"));
             let end = start
@@ -814,6 +815,11 @@ mod tests {
                 "let marker = if self.session.is_dirty()",
             ),
             slice(workspace, "fn create_menu(", "fn add_component("),
+            slice(
+                component,
+                "if label == Text::ComponentMenu",
+                "self.tool = Some(action)",
+            ),
             slice(dock, "fn window_panel_items(", "fn assets_panel("),
             slice(chrome, "const TOOL_ACTIONS:", "impl ComponentWorkspace"),
             slice(

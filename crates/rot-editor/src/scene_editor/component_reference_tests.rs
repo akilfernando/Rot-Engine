@@ -275,6 +275,17 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "breakable",
+        headers: &[],
+        purpose: "Breaks its object into the pieces of a prefab when something hits it hard enough.",
+        fields: &[
+            f("strength", &[T::BreakableStrength]),
+            f("pieces", &[T::BreakablePieces]),
+            f("carry_speed", &[T::BreakableCarrySpeed]),
+            f("pieces_last", &[T::BreakablePiecesLast]),
+        ],
+    },
+    Entry {
         key: "force_volume",
         headers: &[],
         purpose: "Pushes every Dynamic Rigid Body whose centre is inside its box: wind, a fan, an updraft or thick air.",
@@ -302,6 +313,8 @@ pub(crate) const ENTRIES: &[Entry] = &[
             w("damping", &[T::ComponentDamping], "Joint Type is Spring"),
             f("collide_connected", &[T::ComponentCollideConnected]),
             w("motor", &[T::JointMotor, T::JointMotorVelocity, T::JointMotorMaxForce], "Joint Type is Hinge or Slider"),
+            f("break_force", &[T::JointBreakForce]),
+            f("break_torque", &[T::JointBreakTorque]),
         ],
     },
     Entry {
@@ -839,6 +852,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::Tilemap,
         A::Water,
         A::ForceVolume,
+        A::Breakable,
         A::Decal,
         A::LineRenderer,
         A::TrailRenderer,

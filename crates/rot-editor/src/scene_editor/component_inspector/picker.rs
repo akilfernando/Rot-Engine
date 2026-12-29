@@ -1,6 +1,6 @@
 //! Add Component and Choose Script share one popup and one search field.
 use super::{script_filename, AddComponent, Component, ObjectNode, RigidBodyType, Text};
-use crate::{scene_editor::component_workspace, ui_kit};
+use crate::{scene_editor::component_workspace, ui_kit, workspace::Action};
 use eframe::egui;
 use std::collections::BTreeMap;
 
@@ -10,8 +10,8 @@ pub(in crate::scene_editor) struct ComponentPicker {
     open: bool,
     picking_script: bool,
     scroll_id: Option<egui::Id>,
-    /// Component > Create Ragdoll was chosen.
-    ragdoll: bool,
+    /// A command of the Component menu was chosen.
+    tool: Option<Action>,
 }
 
 fn chosen(ui: &mut egui::Ui, label: &str, script: Option<(&str, &str)>) -> bool {
@@ -47,9 +47,9 @@ fn chosen(ui: &mut egui::Ui, label: &str, script: Option<(&str, &str)>) -> bool 
 }
 
 impl ComponentPicker {
-    /// Whether Create Ragdoll was chosen since the last call.
-    pub(in crate::scene_editor) fn take_ragdoll(&mut self) -> bool {
-        std::mem::take(&mut self.ragdoll)
+    /// The command under the components chosen since the last call.
+    pub(in crate::scene_editor) fn take_tool(&mut self) -> Option<Action> {
+        self.tool.take()
     }
 
     pub(in crate::scene_editor) fn show(
@@ -197,6 +197,7 @@ impl ComponentPicker {
                     AddComponent::Joint,
                     AddComponent::CharacterController,
                     AddComponent::ForceVolume,
+                    AddComponent::Breakable,
                     AddComponent::NavAgent,
                     AddComponent::NavLink,
                     AddComponent::NavArea,
@@ -391,23 +392,40 @@ impl ComponentPicker {
                     edit.request_focus();
                     enter_script_picker = true;
                 }
-                // Component > Create Ragdoll, on an Animator's object.
-                if label == Text::ComponentMenu
-                    && owner
-                        .components
-                        .iter()
-                        .any(|part| matches!(part.kind, Component::Animator { .. }))
-                    && Text::LabelCreateRagdoll
-                        .plain()
-                        .to_ascii_lowercase()
-                        .contains(&search)
-                {
-                    ui.separator();
-                    if chosen(ui, Text::LabelCreateRagdoll.plain(), None)
-                        || submit && add.is_none() && !enter_script_picker
-                    {
-                        self.ragdoll = true;
-                        ui.close();
+                // Component > Create Ragdoll, on an Animator's object, and
+                // Create Pieces, on one with a mesh.
+                if label == Text::ComponentMenu {
+                    let has = |wanted: fn(&Component) -> bool| {
+                        owner.components.iter().any(|part| wanted(&part.kind))
+                    };
+                    let mut first = true;
+                    for (name, action, offered) in [
+                        (
+                            Text::LabelCreateRagdoll,
+                            Action::CreateRagdoll,
+                            has(|part| matches!(part, Component::Animator { .. })),
+                        ),
+                        (
+                            Text::LabelCreatePieces,
+                            Action::CreatePieces,
+                            has(|part| matches!(part, Component::MeshRenderer { .. })),
+                        ),
+                    ] {
+                        if !offered || !name.plain().to_ascii_lowercase().contains(&search) {
+                            continue;
+                        }
+                        if std::mem::take(&mut first) {
+                            ui.separator();
+                        }
+                        if chosen(ui, name.plain(), None)
+                            || submit
+                                && add.is_none()
+                                && self.tool.is_none()
+                                && !enter_script_picker
+                        {
+                            self.tool = Some(action);
+                            ui.close();
+                        }
                     }
                 }
             });
@@ -429,8 +447,9 @@ impl ComponentPicker {
         if label == Text::ComponentAdd {
             button.on_hover_text(Text::ComponentAddTip.plain());
         }
-        let visible =
-            popup.is_some_and(|p| !p.response.should_close()) && add.is_none() && !self.ragdoll;
+        let visible = popup.is_some_and(|p| !p.response.should_close())
+            && add.is_none()
+            && self.tool.is_none();
         // A menu bar opens the popup in a hidden sizing pass. It can drop
         // focus when the rest of the editor handles the opening click.
         self.open = visible && !sizing && !enter_script_picker;

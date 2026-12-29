@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 145 open rows of size `user` in
+This covers all 146 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (127 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (128 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 448 minutes of checks plus
+  grouped so each project is opened once. About 453 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 145 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, H5, I5, K6, O2, O3, O4, P4, T2, U3, W2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, H5, I5, K6, O2, O3, O4, P4, T2, U3, W2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -930,6 +930,16 @@ In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/ui-layout ~/r
 - Do: 1. Open the **Game** tab and read the prompt line and the **Start** button. 2. In the Game view's language menu (it reads **Project Start**) choose `de`. 3. Select **Prompt** in the Hierarchy and, in its **Text** card, change the text to `Press <b>E</b> or <color=red>Q</color>`. Then type a mistake, such as leaving out `</b>`, and look at the Console. 4. Select **Start Button** and look at its width field. 5. Select **Label**, untick **Fit Width** and switch the language again.
 - Works: The E in the prompt is yellow in the middle of a white line. In `de` the button widens to hold its longer label, with the same space round the words. Your own tags style only the words inside them. With the mistake the line shows exactly as typed and the Console says where the mistake is, once. The button's width is greyed out with a note that a Text sizes it. With **Fit Width** off the long label no longer fits its button.
 - Fault: Tags that are hard to guess or type; a styled word that sits higher or lower than its line; a button that jumps or flickers when the language changes; text cut off inside a fitted box; a warning that repeats or does not help you find the mistake. Bold draws in the regular face unless a **Bold Font** is chosen; that is expected.
+
+## AK. Breakables copy (`~/rot-hands-on/breakables`, open `crates-and-sign.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/breakables ~/rot-hands-on/`. Needs an editor installed from main after P5B-275.
+
+### AK1. Physics — Nobody has broken a crate or a joint in a running game by hand; tests and injected keys did, and how a hit looks and feels is not judged (5 min)
+- Open: the copy above.
+- Do: 1. Press **Play**, click the **Game** view and press **F**. Watch the ball, the crates and the pieces for 12 seconds. 2. Press **G** and watch the sign. Press **Stop**. 3. Select one crate, set its Breakable **Strength** to 500 and throw the ball again. Undo. 4. Create a cube, choose **Component → Create Pieces**, then **Create**. Look at its **Breakable** and at **Assets**. Undo.
+- Works: The crates that are hit hard burst into pieces that fly on with the blow; the others stay or topple. The ball keeps going. The pieces go after about 10 seconds. The small ball pulls the sign off its beam. The strong crate survives. Create Pieces adds a prefab of pieces and fills in the Breakable. Stop puts the whole scene back.
+- Fault: Crates that break by resting on each other, pieces that jump out or fall through the floor, a ball that stops dead in the air, a hitch you can feel when several break, or a crash.
 
 ## Decisions and things only you can supply
 

@@ -27,6 +27,7 @@ mod component_build;
 pub(crate) use component_build::{
     build_project_with, installed_player, ConfiguredProject, ProjectBuild, ProjectBuildError,
 };
+mod component_breakable;
 mod component_camera_area;
 mod component_chase_camera;
 mod component_confine;
