@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 149 open rows of size `user` in
+This covers all 150 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (131 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (132 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 466 minutes of checks plus
+  grouped so each project is opened once. About 472 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 149 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, T2, U3, W2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -836,6 +836,12 @@ In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/visual-script
 - Do: 1. Under **Events → On Start**, open **Component** on the second **Set Component Property** card, type `cam` in its search box and pick **Camera**. 2. Open **Property** and read the list; hover one entry. 3. Set **Component** back to **Light** and **Property** to **Intensity**, type `20` as the value and choose **Save**. 4. Change the value to `2`, **Save**, then **Play** for 3 s and **Stop**.
 - Works: The Component list narrows as you type and closes on a choice. The Property list shows each field with its range (for example *Intensity 0..16*) and a hover tip naming its value kind. Saving `20` is refused with a message that says *Light Intensity takes 0..16; 20 is outside it*. With `2` it saves, and in Play the Lantern's light changes after about 1.5 s while the Level slider fills.
 - Fault: A list stays open or shows fields of the wrong component, the range is missing, `20` saves, the refusal does not name the property, or nothing changes in Play.
+
+### Y2. Visual scripting — Nobody has called a Lua function from a Visual Script or stopped on an action by hand (6 min)
+- Open: the copy, copied again from main after P5B-279 (its Lantern gained **Lantern Oil.lua**), with an editor installed from that main. In Assets, select **Lantern.vscript** and choose **Edit Visual Script…** in the Inspector.
+- Do: 1. Find **Call Script Function** under **On Start**. Read its Target, Function, Argument 1 and Result. Click the circle left of its name, then **Cancel**. 2. Press **Play** and wait 2 s. 3. When it stops, read **Variables** and **Event Values** at the top. Press F11, then Shift+F11, then F10 twice, then F5. **Stop**. 4. Open the dialog again. Move the action up by one from its menu, press **Save** and look where the circle is. Click the circle to clear it. 5. Type a function name that does not exist, **Save**, **Play** for 3 s and read the Console. **Stop**, then put `burn_oil` back and **Save**.
+- Works: Play stops with the action outlined and `oil` at 0. F11 shows the line of the Lua function, Shift+F11 comes back, and F10 goes to the next action with `oil` at 90. The circle moves with its action. A wrong name gives one warning that names the action, and the rest of the event still runs.
+- Fault: The stop is easy to miss, a step lands somewhere you did not expect, the keys act on the scene behind the dialog, or you cannot tell which object the stop is on.
 
 ## Z. Decals copy (`~/rot-hands-on/decals`, open `crack-and-puddle.scene.json`)
 

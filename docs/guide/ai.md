@@ -791,6 +791,10 @@ The app can discover `script_debugger_inspect`,
 from `asset_inspect`. Inspecting a stopped stack and resuming both use
 the run and stop IDs from `script_debugger_inspect`.
 
+In a Visual Script the breakpoint names an `action` by its place in the file,
+such as `events[0].actions[2]`, in place of the `line`. The tools report the
+same place for breakpoints and stops, and a step goes to the next action.
+
 ## Run every Play Check
 
 The app can run the open scene's saved Play Check with `play_check_start`

@@ -2773,6 +2773,8 @@ mod component_command_tests;
 #[cfg(test)]
 mod component_edits_tests;
 #[cfg(test)]
+mod debug_action_tests;
+#[cfg(test)]
 mod debug_step_tests;
 #[cfg(test)]
 mod force_volume_script_tests;
@@ -2867,6 +2869,8 @@ mod timeline_cue_tests;
 mod two_bone_ik_tests;
 #[cfg(test)]
 mod vehicle_tests;
+#[cfg(test)]
+mod visual_script_call_tests;
 #[cfg(test)]
 mod visual_script_flow_tests;
 #[cfg(test)]

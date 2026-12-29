@@ -2229,6 +2229,7 @@ pub(super) fn emit_event_lua(lua: &Lua, (name, payload): (LuaString, Value)) -> 
             calls.note_ran(module_index);
         }
         let _slot_guard = push_slot_override(&snapshot, module_index);
+        let _debug = debug_script(lua, &snapshot, module_index);
         let arg = payload.to_lua(lua, session)?;
         snapshot.profile(
             module_index,
@@ -2359,6 +2360,7 @@ impl CoroutineScheduler {
             let start_epoch = scheduler_rc.borrow().module_epochs[module_index];
             let _slot_guard = push_slot_override(snapshot, module_index);
             engine.binding_count.set(0);
+            let _debug = debug_script(&engine.lua, snapshot, module_index).resumes(&co.thread);
             let outcome = snapshot
                 .profile_coroutine(module_index, co.profile_source.as_ref(), || {
                     resume_coroutine_once(&co.thread)
@@ -4054,6 +4056,37 @@ pub(super) fn live_object_id(lua: &Lua, object: &Value, call: &str) -> mlua::Res
     })
 }
 
+/// The name of a live object handle, for the debugger's values.
+pub(super) fn object_name(lua: &Lua, object: &AnyUserData) -> Option<String> {
+    let snapshot = current_callback(lua).ok()?;
+    let index = object.borrow::<ObjectHandle>().ok()?.index_in(&snapshot)?;
+    Some(snapshot.lookup.scene.objects[index].name.clone())
+}
+
+/// Debug the script at a slot while the guard lives, for Lua that runs
+/// outside its own callback: an event's listener or a wait that ended.
+pub(super) fn debug_script(
+    lua: &Lua,
+    snapshot: &CallbackSnapshot,
+    index: usize,
+) -> crate::debug::CalledScript {
+    crate::debug::CalledScript::enter(lua, |phase| {
+        let slot = &snapshot.lookup.slots[index];
+        crate::debug::Context {
+            source_id: slot.source_id.clone(),
+            source_hash: snapshot
+                .calls
+                .as_ref()
+                .and_then(|calls| calls.ready(index))
+                .map(|target| target.source_hash())
+                .unwrap_or_default(),
+            binding_id: slot.component_id.clone(),
+            object_id: Some(slot.owner_id.clone()),
+            phase,
+        }
+    })
+}
+
 pub(super) struct ObjectHandle {
     pub(super) session: Weak<ObjectSession>,
     pub(super) id: String,
@@ -4495,6 +4528,13 @@ impl UserData for ObjectHandle {
                 script_calls::find(lua, &snapshot, owner, &name, id.as_ref())
             },
         );
+        methods.add_method("script_with_function", |lua, object, name: LuaString| {
+            let snapshot = current_callback(lua)?;
+            match object.index_in(&snapshot) {
+                Some(owner) => script_calls::find_offering(lua, &snapshot, owner, &name),
+                None => Ok((None, Some("the object was destroyed".into()))),
+            }
+        });
     }
 }
 

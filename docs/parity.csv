@@ -621,8 +621,8 @@ Visual scripting,Send custom events between scripts,Custom Event and Trigger Cus
 Visual scripting,Read and set other components' properties,Get and Set Member nodes,Get and Set component variables,common,done,35 fields on 21 components from one table of what scripts can set (P5B-232); no Collider or vector fields
 Visual scripting,Edit logic as connected nodes on a canvas,Script Graph editor,Blueprint Editor graph,common,partial,Event and action lists; follow-ups: node canvas left out
 Visual scripting,Make reusable functions or subgraphs,Subgraph,Functions and Macros,common,done,"Functions with typed inputs in one file; no return values or sharing between files (P5B-189)"
-Visual scripting,Call code written in the scripting language,Invoke Member nodes,BlueprintCallable functions,advanced,none,P5B-279 planned
-Visual scripting,Step through a running script with breakpoints,Live graph debugging,Blueprint Debugger breakpoints,advanced,none,follow-ups: breakpoints on actions left out; P5B-279 planned
+Visual scripting,Call code written in the scripting language,Invoke Member nodes,BlueprintCallable functions,advanced,done,Call Script Function: up to 8 arguments and a result variable on Self or another object (P5B-279)
+Visual scripting,Step through a running script with breakpoints,Live graph debugging,Blueprint Debugger breakpoints,advanced,done,Circle beside an action; steps by action and into called Lua; not in On Start before a wait (P5B-279)
 Visual scripting,Build a state machine visually,State Graph,State Tree,advanced,none,
 Localization,Keep the game's translations in a table of keys,String Table,String Table,common,done,strings.csv; LUA-API.md Localization
 Localization,Add a language to the game,Locale,Localization Dashboard cultures,common,done,Add Language in Project Settings > Localization
