@@ -125,6 +125,7 @@ fn paint_texts(fonts: &[&str]) -> (Vec<egui::FontFamily>, crate::game_ui::GameUi
     let frame = UiFrame {
         plan: std::sync::Arc::new(UiDrawPlan {
             layers: vec![UiLayer {
+                safe_area: false,
                 canvas: "canvas".into(),
                 order: 0,
                 reference_height: 200.0,

@@ -100,7 +100,7 @@ Game view and Play,Run all play tests and list the failures,Test Runner,Session 
 Game view and Play,Run play tests from the command line or CI,Test Runner batch mode,Automation RunTests,advanced,done,rot-editor --test
 Game view and Play,Run physics without controlling a player,,Simulate,advanced,none,
 Game view and Play,Run several players at once for a networked game,Multiplayer Play Mode,Number of Players,advanced,done,The Players choice beside Play starts 2 to 4 players on one machine (P5B-242)
-Game view and Play,Preview a phone screen and its safe area,Device Simulator,Mobile Previewer,advanced,none,P5B-293 planned
+Game view and Play,Preview a phone screen and its safe area,Device Simulator,Mobile Previewer,advanced,done,Three phone shapes both ways round and a Canvas Safe Area switch; sizes are rounded (P5B-293)
 Assets and import,Bring in a 3D model by copying or dropping it into the project,Model Importer,Import into Content Browser,common,done,"glTF, GLB and OBJ; drag and drop onto the editor; guide/assets.md"
 Assets and import,Import an FBX model with its skeleton and animation,FBX Importer,FBX Import Options,common,partial,"Skins and clips import from Blender exports (P5B-119, 123); no blend shapes; other tools unverified"
 Assets and import,"Import PNG, JPEG, TGA and HDR textures",Texture Importer,Texture import,common,done,No PSD or EXR; guide/assets.md
@@ -329,7 +329,7 @@ Input,Support several gamepads for local multiplayer,PlayerInputManager,Create L
 Input,Rumble the gamepad,Gamepad.SetMotorSpeeds,Force Feedback Effect,common,partial,host.gamepad_rumble in built games; not in the editor's Play view; untried on a real controller (P5B-134)
 Input,Record input and replay it for tests,Input test fixture,,advanced,done,Play Checks replay input frames
 Input,Switch on-screen prompts when the player changes device,PlayerInput controls changed,Common Input,advanced,done,A Text place {action:id} names the control for the device in use (P5B-265); names only and no pictures
-Input,Read touch input,Touch,Touch events,advanced,none,P5B-293 planned
+Input,Read touch input,Touch,Touch events,advanced,done,Ten fingers in Lua; on-screen stick and button; never tried on a real touch screen (P5B-293)
 Game UI,Put a screen overlay for a HUD and menus over the game,Canvas (Screen Space),Widget Blueprint added to viewport,common,done,UiCanvas in game_ui.rs; guide scripting.md Build a game HUD
 Game UI,Anchor elements to screen edges or stretch them with the screen,Rect Transform anchors,Anchors,common,done,UiRect anchor presets
 Game UI,Scale the UI with the screen resolution,Canvas Scaler,DPI Scaling,common,done,Reference Height only; no width or match mode

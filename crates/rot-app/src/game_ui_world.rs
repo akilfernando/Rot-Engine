@@ -137,8 +137,7 @@ impl Canvas {
         for row in entry.plan.layers.iter().flat_map(|layer| &layer.rows) {
             self.ids.push(row.rect_id.clone());
             for element in &row.elements {
-                let (UiElement::Text { id, .. } | UiElement::Image { id, .. }) = element;
-                self.ids.push(id.clone());
+                self.ids.push(element.id().to_owned());
                 if let UiElement::Image { value, .. } = element {
                     self.images.extend(value.texture.clone());
                 }

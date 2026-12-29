@@ -402,6 +402,7 @@ impl ComponentWorkspace {
                     "gamepad_axes": rot_scene::input::GamepadAxis::ALL,
                     "gamepad_dead_zone": self.runtime.input_settings().gamepad_dead_zone,
                     "gamepad_labels": self.runtime.input_settings().gamepad_labels,
+                    "touch_as_mouse": self.runtime.input_settings().touch_as_mouse,
                     "file_lua_api": 2,
                 },
             }));
@@ -3381,6 +3382,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::UiInputField(_) => "ui_input_field",
         Component::UiLayout(_) => "ui_layout",
         Component::UiDropdown(_) => "ui_dropdown",
+        Component::UiOnScreenControl(_) => "ui_on_screen_control",
         Component::NavAgent(_) => "nav_agent",
         Component::NavLink(_) => "nav_link",
         Component::NavArea(_) => "nav_area",

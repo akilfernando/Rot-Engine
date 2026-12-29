@@ -12,6 +12,7 @@ fn frame() -> UiFrame {
     UiFrame {
         plan: Arc::new(UiDrawPlan {
             layers: vec![UiLayer {
+                safe_area: false,
                 canvas: "canvas".into(),
                 order: 0,
                 reference_height: PIXEL_SIZE[1] as f32,

@@ -448,6 +448,14 @@ impl GameUiPainter {
                                 painter.rect_filled(visible, 0.0, color);
                             }
                         }
+                        UiElement::OnScreen { id, value } => {
+                            if ui.shows_control(value) {
+                                let held = navigation.and_then(|nav| nav.control_value(id));
+                                crate::game_ui_navigation::on_screen::paint(
+                                    painter, rect, value, held, tint,
+                                );
+                            }
+                        }
                     }
                 }
                 // A toggle that is on draws its check mark over its own box Image.
@@ -761,7 +769,7 @@ impl GameUiPainter {
             .flat_map(|row| &row.elements)
             .filter_map(|element| match element {
                 UiElement::Image { value, .. } => value.texture.as_deref(),
-                UiElement::Text { .. } => None,
+                UiElement::Text { .. } | UiElement::OnScreen { .. } => None,
             })
             .collect();
         self.textures.retain(|id, _| in_use.contains(id.as_str()));
@@ -953,10 +961,7 @@ pub(crate) fn placed_rect(
 ) -> Rect {
     elements
         .iter()
-        .find_map(|element| {
-            let (UiElement::Text { id, .. } | UiElement::Image { id, .. }) = element;
-            ui.overrides.get(id)?.position
-        })
+        .find_map(|element| ui.overrides.get(element.id())?.position)
         .map_or(rect, |[x, y]| {
             Rect::from_center_size(
                 screen.min + vec2(x, y) / pixels_per_point.max(f32::MIN_POSITIVE),
@@ -1513,6 +1518,7 @@ mod tests {
             plan: Arc::new(UiDrawPlan {
                 has_buttons: false,
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "benchmark".into(),
                     order: 0,
                     reference_height: 1080.0,
@@ -1620,6 +1626,7 @@ mod tests {
             plan: Arc::new(UiDrawPlan {
                 has_buttons: false,
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "canvas".into(),
                     order: 0,
                     reference_height: 50.0,

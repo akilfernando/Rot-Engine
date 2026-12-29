@@ -26,8 +26,13 @@ fn place(scene: &mut rot_scene::component_scene::ComponentScene, key: &str, samp
         // An Animator drives objects under its own.
         "animator" => scene.objects[1].parent = Some(scene.objects[0].id.clone()),
         "vehicle" | "joint" => before.push(AddComponent::RigidBody),
-        "ui_button" | "ui_slider" | "ui_toggle" | "ui_input_field" | "ui_layout"
-        | "ui_dropdown" => before.push(AddComponent::UiRect),
+        "ui_button"
+        | "ui_slider"
+        | "ui_toggle"
+        | "ui_input_field"
+        | "ui_layout"
+        | "ui_dropdown"
+        | "ui_on_screen_control" => before.push(AddComponent::UiRect),
         "ai_controller" | "behavior_tree" => before.push(AddComponent::NavAgent),
         _ => {}
     }

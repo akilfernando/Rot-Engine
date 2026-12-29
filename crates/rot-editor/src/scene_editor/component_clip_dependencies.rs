@@ -222,6 +222,7 @@ fn unsupported(
         | Component::LightProbeVolume(_)
         | Component::UiLayout(_)
         | Component::UiDropdown(_)
+        | Component::UiOnScreenControl(_)
         | Component::Light { .. }
         | Component::Collider { .. }
         | Component::RigidBody { .. }

@@ -25,6 +25,8 @@ pub(super) fn fields(ui: &mut egui::Ui, canvas: &mut UiCanvas, layers: Option<&P
     });
     if world != canvas.world.is_some() {
         canvas.world = world.then(UiWorldCanvas::default);
+        // Only a screen has a notch.
+        canvas.safe_area &= !world;
     }
     let Some(world) = &mut canvas.world else {
         return;
