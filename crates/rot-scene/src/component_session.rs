@@ -241,7 +241,7 @@ pub struct ProjectMaterialEdit {
     pub after: Arc<[u8]>,
 }
 
-/// Exact bytes (or absence) of the project-root string table.
+/// Exact bytes (or absence) of a project-root table of localization.
 #[derive(Clone, Debug)]
 pub struct ProjectStringsEdit {
     pub before: Option<Arc<[u8]>>,
@@ -253,6 +253,8 @@ pub enum ProjectFileEdit {
     Player(ProjectPlayerEdit),
     Material(ProjectMaterialEdit),
     Strings(ProjectStringsEdit),
+    /// `localized-assets.csv`, the pictures and sounds by language.
+    LanguageAssets(ProjectStringsEdit),
     /// One sculpt or paint stroke: a `.terrain` file's whole bytes before
     /// and after. `path` is relative to the project root.
     Terrain {
@@ -300,7 +302,9 @@ impl ProjectFileEdit {
         match &mut self {
             Self::Player(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
             Self::Material(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
-            Self::Strings(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
+            Self::Strings(edit) | Self::LanguageAssets(edit) => {
+                std::mem::swap(&mut edit.before, &mut edit.after)
+            }
             Self::Terrain { before, after, .. }
             | Self::AnimationClip { before, after, .. }
             | Self::MaterialFunction { before, after, .. }

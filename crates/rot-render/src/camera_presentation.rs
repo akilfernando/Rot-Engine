@@ -379,7 +379,7 @@ pub(super) fn scene_packet(
     for group in &mut groups {
         group.qualify_assets();
     }
-    material_shader::set_view_time(&mut lighting, &groups, navigation, &draw);
+    material_shader::set_view_values(&mut lighting, &groups, navigation, &draw);
     SceneCallback {
         motion: draw.motion_frame(navigation),
         velocity,

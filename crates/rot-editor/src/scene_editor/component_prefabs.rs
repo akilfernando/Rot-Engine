@@ -482,6 +482,14 @@ impl ComponentWorkspace {
                         localization_published = true;
                         Ok(())
                     }
+                    ProjectFileEdit::LanguageAssets(edit) => {
+                        project
+                            .map_err(Clone::clone)
+                            .and_then(|project| project.replace_language_assets(edit))
+                            .map_err(SceneError::Invalid)?;
+                        localization_published = true;
+                        Ok(())
+                    }
                     ProjectFileEdit::Terrain {
                         path,
                         before,
@@ -591,6 +599,7 @@ impl ComponentWorkspace {
             HistoryChange::InputActions => self.refresh_input_actions(),
             HistoryChange::Audio => self.refresh_audio_settings(),
             HistoryChange::GameVariables => self.refresh_game_variables(),
+            HistoryChange::ShaderValues => self.refresh_shader_values(),
             HistoryChange::Physics(physics) => {
                 self.physics_error = None;
                 self.accept_physics_settings(*physics);

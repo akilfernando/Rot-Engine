@@ -49,6 +49,8 @@ fn value_of(graph: &MaterialGraph, id: &str) -> MaterialValue {
     let inputs = MaterialInputs {
         base: [0.9, 0.4, 0.1],
         parameters: &parameters,
+        switches: &BTreeMap::new(),
+        shared: None,
         sample: &sample,
     };
     let index = graph.nodes.iter().position(|node| node.id == id).unwrap();
@@ -359,6 +361,8 @@ fn material_graph_preview_swatch_covers_uv_world_and_a_sphere_with_its_range() {
     let inputs = MaterialInputs {
         base: [1.0; 3],
         parameters: &parameters,
+        switches: &BTreeMap::new(),
+        shared: None,
         sample: &sample,
     };
     let swatch = |kind: serde_json::Value| {
@@ -417,6 +421,8 @@ fn material_graph_preview_bench_128_node_chain_at_64_pixels() {
     let inputs = MaterialInputs {
         base: [1.0; 3],
         parameters: &parameters,
+        switches: &BTreeMap::new(),
+        shared: None,
         sample: &sample,
     };
     let last = graph.nodes.len() - 1;

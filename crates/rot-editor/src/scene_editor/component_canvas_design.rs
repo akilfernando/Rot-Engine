@@ -344,11 +344,15 @@ impl ComponentWorkspace {
         }
         if let Some(canvas) = canvas {
             self.game_project_fonts();
+            let language = self.preview_assets();
+            self.shown_textures
+                .follow(&self.textures, language.as_ref());
             self.game_view.ui_painter.paint_design(
                 ui.painter(),
                 content,
                 canvas,
-                &self.textures,
+                self.shown_textures
+                    .textures(&self.textures, language.as_ref()),
                 design.drag.as_ref().map(|drag| (drag.owner, &drag.draft)),
                 &mut design.geometry,
             );

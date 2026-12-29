@@ -11,6 +11,7 @@ pub(super) enum ProjectPage {
     Project,
     InputActions,
     GameVariables,
+    ShaderValues,
     Audio,
     Physics,
     Localization,
@@ -18,10 +19,11 @@ pub(super) enum ProjectPage {
     Build,
 }
 impl ProjectPage {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Project,
         Self::InputActions,
         Self::GameVariables,
+        Self::ShaderValues,
         Self::Audio,
         Self::Physics,
         Self::Localization,
@@ -33,6 +35,7 @@ impl ProjectPage {
             Self::Project => "Project",
             Self::InputActions => "Input Actions",
             Self::GameVariables => Text::GameVariablesPage.plain(),
+            Self::ShaderValues => Text::ShaderValuesPage.plain(),
             Self::Audio => Text::AudioPage.plain(),
             Self::Physics => Text::PhysicsPage.plain(),
             Self::Localization => Text::LocalizationPage.plain(),
@@ -108,6 +111,7 @@ pub(super) fn settings_window(
                         *page,
                         ProjectPage::InputActions
                             | ProjectPage::GameVariables
+                            | ProjectPage::ShaderValues
                             | ProjectPage::Audio
                             | ProjectPage::Physics
                             | ProjectPage::Build

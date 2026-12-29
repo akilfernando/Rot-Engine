@@ -132,7 +132,7 @@ Prefabs,Break the link and keep the objects,Unpack,,common,done,
 Prefabs,Create instances from script at runtime,Instantiate,SpawnActor,common,done,Spawns a prefab subtree from Lua
 Prefabs,Tell instances and overridden objects apart in the Hierarchy,Blue icons and override marks,Outliner type column,common,done,"Italic names with Prefab, Nested Prefab, Missing Prefab and Changed text tags; no icon (P5B-145)"
 Prefabs,Find every scene and object that uses a prefab,Find References In Scene,Reference Viewer,common,done,"Find Uses names each instance by scene, prefab and Hierarchy path (P5B-145)"
-Prefabs,Add or remove a component or child on one instance as an override,Added and removed overrides,Instance components,advanced,partial,Components added or removed on an instance are overrides; added or removed children need Unpack
+Prefabs,Add or remove a component or child on one instance as an override,Added and removed overrides,Instance components,advanced,partial,Components added or removed on an instance are overrides; children need Unpack until P5B-281 (planned)
 Prefabs,Swap the asset an instance comes from,Replace Prefab,Replace Selected Actors With,advanced,done,Prefab row on an instance; matching changes stay and anything lost is listed first (P5B-270)
 Prefabs,Apply an override to a chosen level of a nested chain,Apply to base or variant,,advanced,done,Apply offers each prefab in the chain; one Undo restores files and scene (P5B-270)
 Materials,Create a material and assign it to an object,Material asset,Material asset,common,done,Assets > Create > Material; guide/assets.md
@@ -169,8 +169,8 @@ Shaders,Write a full-screen effect shader,Fullscreen Shader Graph,Post Process M
 Shaders,See a node's output while building the graph,Node previews,Node previews,common,done,Node Preview shows the selected node as an image with its range; no swatch on each card (P5B-191)
 Shaders,See compile errors and apply changes live,Shader compile errors,Apply and Stats,common,done,Compile and Apply keeps the last good shader; guide/look.md
 Shaders,Reuse a group of nodes across materials,Sub Graph,Material Function,common,done,Function files with named inputs and one output; a function may use others up to three deep (P5B-215)
-Shaders,Set one shader value for every material at once,Shader.SetGlobalFloat,Material Parameter Collection,advanced,none,P5B-272 planned
-Shaders,Switch shader features on or off per material,Keywords,Static Switch Parameter,advanced,none,P5B-272 planned
+Shaders,Set one shader value for every material at once,Shader.SetGlobalFloat,Material Parameter Collection,advanced,done,Shader Values in Project Settings; shared.name in WGSL; host.shader.set in Lua; a graph node (P5B-272)
+Shaders,Switch shader features on or off per material,Keywords,Static Switch Parameter,advanced,done,override name: bool; the off side is not compiled; per material or instance; a graph node (P5B-272)
 Shaders,Write a custom lighting model,Custom lighting in Shader Graph,Custom shading model,advanced,none,
 Shaders,Run general GPU work in a compute shader,Compute Shader,Compute shader (RDG),advanced,none,
 Lighting and shadows,Light the scene with a sun,Directional Light,Directional Light,common,done,guide/look.md
@@ -189,8 +189,8 @@ Lighting and shadows,Bake local reflections for a room,Reflection Probe,Sphere R
 Lighting and shadows,Give moving objects the light of the room around them,Light Probe Group,Volumetric Lightmap,common,done,Single probes and a baked Light Probe Volume grid blending eight probes an object; one bounce (P5B-113 229)
 Lighting and shadows,Bake lighting into static scenery,Progressive Lightmapper,Lightmass,common,done,Per-texel lightmaps on flat faces of Static meshes; sky and one bounce; round meshes stay per vertex (P5B-247)
 Lighting and shadows,Get real-time bounced light,Realtime Global Illumination,Lumen,advanced,none,
-Lighting and shadows,Light from a rectangle or disc,Area Light,Rect Light,advanced,none,
-Lighting and shadows,Project a pattern through a light,Light Cookie,Light Function,advanced,none,
+Lighting and shadows,Light from a rectangle or disc,Area Light,Rect Light,advanced,none,P5B-280 planned
+Lighting and shadows,Project a pattern through a light,Light Cookie,Light Function,advanced,none,P5B-280 planned
 Lighting and shadows,Limit which objects a light affects,Rendering Layers,Lighting Channels,advanced,done,Affects Layers on a Light; its shadows follow and Lua can set it; bakes and fog ignore it (P5B-269)
 Lighting and shadows,Show light shafts in fog,Volumetric Fog (HDRP),Volumetric Fog,advanced,none,
 Post-processing,Add bloom around bright areas,Bloom,Bloom,common,done,guide/look.md
@@ -212,7 +212,7 @@ Post-processing,Change post-processing from script,Volume weight and profile,Set
 Post-processing,Add chromatic aberration,Chromatic Aberration,Chromatic Aberration,common,done,"Chromatic Aberration 0 to 1, zero at the centre (P5B-139)"
 Post-processing,Add film grain,Film Grain,Film Grain,common,done,"Film Grain and Grain Size, moving on the game clock (P5B-139)"
 Post-processing,Add screen-space reflections,Screen Space Reflection,Screen Space Reflections,advanced,none,
-Post-processing,Add lens flares from bright lights,Lens Flare (SRP),Lens Flares,advanced,none,
+Post-processing,Add lens flares from bright lights,Lens Flare (SRP),Lens Flares,advanced,none,P5B-284 planned
 Rendering at scale,Draw many copies of a mesh cheaply,GPU Instancing,Instanced Static Mesh,common,done,Automatic instancing
 Rendering at scale,Skip objects outside the camera's view,Frustum culling,Frustum culling,common,done,frustum.rs
 Rendering at scale,Swap to simpler meshes at a distance,LOD Group,Static Mesh LODs,common,done,Level of Detail on Mesh Renderer; guide/look.md
@@ -265,7 +265,7 @@ Physics,Shared friction and bounce assets with combine rules,Physic Material,Phy
 Physics,See colliders and contacts while playing,Physics Debugger,Show Collision,common,done,
 Physics,A ragdoll from a rigged character,Ragdoll Wizard,Physics Asset,common,done,P5B-111
 Physics,A drivable wheeled vehicle,Wheel Collider,Chaos Vehicles,common,done,Ray-cast wheels with an engine torque curve and up to 8 gears and a handbrake (P5B-115 and 224)
-Physics,Blend from a ragdoll back to animation; partial ragdolls,,Physical Animation,advanced,none,
+Physics,Blend from a ragdoll back to animation; partial ragdolls,,Physical Animation,advanced,none,P5B-282 planned
 Physics,Cloth,Cloth component,Chaos Cloth,advanced,none,
 Physics,Breakable objects,,Chaos Destruction,advanced,done,A Breakable turns into pieces when hit; Create Pieces cuts a convex mesh; joints break past a limit (P5B-275)
 Physics,Wind and force volumes,Wind Zone,Physics Volume and fields,advanced,partial,Force Volume pushes and drags Dynamic bodies in a box (P5B-250); wind reaches foliage only and has no volume
@@ -289,7 +289,7 @@ Animation,Bend an arm or leg to reach a target,Two Bone IK Constraint,Two Bone I
 Animation,Plant feet on uneven ground,Foot IK,Foot Placement node,advanced,done,Stick to Ground on Two Bone IK finds the ground and lowers the hips (P5B-252); no foot locking
 Animation,Turn the head toward a target,Multi-Aim Constraint,Look At node,advanced,done,Look At turns a bone to a target within limits with a neck share (P5B-252); not seen by a person
 Animation,Animate faces with blend shapes,Blend Shapes,Morph Targets,advanced,none,Import omits morph target weights; P5B-274 planned
-Animation,Group states into nested state machines,Sub-State Machine,Nested State Machine,advanced,none,
+Animation,Group states into nested state machines,Sub-State Machine,Nested State Machine,advanced,none,P5B-282 planned
 Audio,Import sound files and preview them,AudioClip,Sound Wave,common,done,"WAV, OGG, MP3, FLAC; scripting.md"
 Audio,Play a sound from an object,Audio Source,Audio Component,common,done,
 Audio,Loop ambience and start it automatically,"Loop, Play On Awake","Looping, Auto Activate",common,done,Loop and Play On Start
@@ -351,7 +351,7 @@ Game UI,"Animate UI elements, such as a fade or slide in",Animator on UI,Widget 
 Game UI,Style a single text with mixed colors or bold words,Rich Text tags,Rich Text Block,advanced,done,Rich Text tags for bold italic colour and size in one Text (P5B-253); bold needs a Bold Font
 Game UI,Size an element to fit its content,Content Size Fitter,Size To Content,advanced,done,Fit Width and Fit Height size a Text and with Size Parent its button (P5B-253); Texts only
 Game UI,Clip children to any panel's bounds,RectMask2D,Clip to Bounds,advanced,done,Clip Children on any Rect Transform cuts drawing and clicks and nests with scrolling lists (P5B-264)
-Game UI,Show UI in the 3D world such as a bar over a character,World Space Canvas,Widget Component,advanced,partial,Follow keeps an element over an object with no script (P5B-264); no world-space canvas or hiding by walls
+Game UI,Show UI in the 3D world such as a bar over a character,World Space Canvas,Widget Component,advanced,partial,Follow keeps an element over an object with no script (P5B-264); hiding by walls is planned in P5B-283
 Cameras,Place a perspective camera and set field of view and clip planes,Camera,Camera Component,common,done,
 Cameras,Use an orthographic camera,Orthographic projection,Orthographic projection mode,common,done,
 Cameras,Zoom by changing field of view from script,Camera.fieldOfView,Set Field Of View,common,done,Camera:set_fov
@@ -420,7 +420,7 @@ Particles and effects,Spawn new particles when one dies or hits,Sub Emitters mod
 Particles and effects,Draw a trail behind a moving object,Trail Renderer,,common,done,"Trail Renderer: Time, widths, colours and blend; 64 points, one sample per tick (P5B-163)"
 Particles and effects,Draw a line or beam between points,Line Renderer,Beam emitter,common,done,"Line Renderer: 2 to 256 points, set from Lua; no texture or end caps (P5B-163)"
 Particles and effects,Project a decal onto surfaces,Decal Projector,Decal Actor,common,done,guide/look.md Project a decal
-Particles and effects,Render particles as meshes,Mesh render mode,Mesh Renderer,advanced,none,
+Particles and effects,Render particles as meshes,Mesh render mode,Mesh Renderer,advanced,none,P5B-284 planned
 Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,GPU Compute Sim,advanced,none,
 "Terrain, foliage, water",Create a flat terrain with a collider,3D Object > Terrain,Landscape Mode: Create,common,done,guide/physics.md Add a terrain; P5B-103
 "Terrain, foliage, water",Make a terrain from a heightmap image,Import Raw,Landscape: Import from File,common,done,Create Terrain asset action and MCP terrain_create
@@ -638,8 +638,8 @@ Localization,Insert numbers and names into a translated sentence,Smart Strings,F
 Localization,Translate plural forms correctly,Smart Strings plural,FText plural forms,common,done,"{count, plural, one {...} other {...}}; rules for 22 languages (P5B-140)"
 Localization,"Show Chinese, Japanese, Korean and other non-Latin text",TMP font fallback,Composite Font,common,done,"Game Fonts list of project font files, packed into builds; no font is bundled (P5B-140)"
 Localization,Preview a language in the editor,Localization Scene Controls,Preview Language,common,done,Game view Language menu; places and plurals show as written while stopped (P5B-184)
-Localization,"Swap images, sounds or other assets per language",Asset Table,Localized assets,advanced,none,P5B-278 planned
+Localization,"Swap images, sounds or other assets per language",Asset Table,Localized assets,advanced,done,Pictures and Sounds in Project Settings > Localization; not fonts or prefabs or scenes (P5B-278)
 Localization,Find all text that needs translation automatically,,Gather Text,advanced,done,The Check list shows Text with no key or a missing key and untranslated cells (P5B-261); not prefabs or Lua
-Localization,Format numbers and dates for each language,,FText::AsNumber and AsDate,advanced,partial,Numbers percents and durations by language in places and host.locale.number; P5B-278 planned
+Localization,Format numbers and dates for each language,,FText::AsNumber and AsDate,advanced,done,Numbers and dates and times and money for 22 languages in places and host.locale (P5B-140 and P5B-278)
 Localization,Show right-to-left languages such as Arabic,,Bidirectional text,advanced,none,
 Localization,Test layouts with fake long translations,Pseudo-Localization,Pseudo-localization,advanced,done,Language menu Test: Long Text lengthens and accents the base language as a preview (P5B-261)

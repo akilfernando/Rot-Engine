@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 146 open rows of size `user` in
+This covers all 149 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (128 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (131 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 453 minutes of checks plus
+  grouped so each project is opened once. About 466 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 146 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, H5, I5, K6, O2, O3, O4, P4, T2, U3, W2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, T2, U3, W2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -414,6 +414,18 @@ A1 and A2 happen while you create the project, so they come first.
 - Works: In Test: Long Text every line with a key is longer, in square brackets, with accented letters you can still read, and the coin count and the name are still filled in. A line with no key is unchanged, which shows it was missed. The coin count reads 1,250 in English and is grouped the way a French reader expects in French. The Check list names each Text with no key and each empty cell; clicking a row selects the object or shows the key. `strings.csv` is unchanged and has no extra language.
 - Fault: A line cut off or overlapping its neighbours (that is a layout to fix, and the point of the test), boxes in place of letters, a place such as `{name}` shown unfilled, a number grouped wrongly for a language you read, a Check row that leads nowhere, or any change to `strings.csv`.
 
+### G16. Localization — Nobody has changed the language by hand and watched a picture and a sound follow (4 min)
+- Open: copy `examples/content/localization` again from main after P5B-278 to `~/rot-hands-on/localization` and open `sign.scene.json`, with an editor installed from that main. Turn the computer's sound down first.
+- Do: 1. Press **Play** in the **Game** view and turn **Mute Audio** off. Press the greeting button. 2. Tick **French** and press the button again. Untick it. **Stop**. 3. Choose **Edit > Project Settings… > Localization > Pictures and Sounds**. Select **Sign.png**, set `fr` to **None**, then play and tick **French** once more. **Stop** and press Ctrl+Z.
+- Works: Ticking French changes the sign, the date, the price and the button at once, and the button plays another tune. With `fr` at None the sign stays in English while the text is French, and one Ctrl+Z brings the French sign back.
+- Fault: The sign flashes white or changes late, the old tune plays, a sound restarts by itself, or the page does not make clear which picture a language uses.
+
+### G17. Localization — Nobody who reads the 22 languages has checked their dates and money (4 min for each language you read)
+- Open: the same copy, and [the localization guide](guide/localization.md).
+- Do: 1. In `strings.csv` change the date's style in the opened line to `short`, `long`, `time` and `date and time` in turn, as the guide shows. Play in a language you read well and look at each. 2. Do the same for a price of 1,234.50 and one below zero.
+- Works: Each looks as a shop or a newspaper in that language writes it.
+- Fault: A wrong order, month form, sign, side or space. Write down the language, the style, what it shows and what is right.
+
 ## H. Built games (terminal, no editor needed)
 
 Run each folder's `application`. If input is ignored, click the window.
@@ -558,6 +570,12 @@ menu, Space closes it.
 - Do: 1. Select **Worn Crate**, choose **Edit Material…** and open **Surface Shader**. Read the source: it has an `if`, a `for` loop and a helper function. 2. Change the material's `wear` value and watch the crate. 3. In the source, change the loop's bound to `100` and read the message under the field. Put it back. 4. Replace `for` with a `while` loop and read the message. Press Ctrl+Z until the source is as it was. 5. Add a small helper of your own, call it from `surface`, and apply.
 - Works: The crate shows patches of rust and paint, and `wear` moves the edge between them. A loop past 64 turns and a `while` are each refused with a line and column and a message that says what is allowed. Your own helper compiles and changes the crate.
 - Fault: A correct shader shows an error, a refusal gives no place or an unclear reason, the editor stalls while you type, or the crate draws plain. Say also whether the rules (counted `for` loops only, no `const` inside a function, at most 8 helpers) got in your way.
+
+### M3. Shaders — Nobody has set a shared Shader Value or a material's Shader Switches by hand (5 min)
+- Open: the same copy, copied again from main after P5B-272 (it gained **Mossy Rock**, **Clean Rock** and **Rain**), with an editor installed from that main.
+- Do: 1. Choose **Edit > Project Settings…** and open **Shader Values**. Drag the default of `wetness` to 1 and back to 0 while you watch the two rocks. Close the window. 2. Open the **Game** tab and press **Play** for 20 s, then **Stop**. 3. Select **Mossy Rock**, choose **Edit Material** and open **Surface Shader**. Under **Shader Switches** untick `moss`, look at the rock, then press Ctrl+Z. 4. Choose **Edit Graph…** on **Plain Crate**'s material and add a **Shared Value** and a **Switch** from **Add Node…**. Join them to the output so the crate darkens with `wetness`, then **Apply Graph**.
+- Works: Both rocks darken and shine as `wetness` rises, and no other object changes. In Play they get wet and dry about every 8 s, and Stop restores them. Without `moss` only Mossy Rock turns grey, and Clean Rock stays as it was. The graph's crate follows `wetness` too.
+- Fault: Only one rock changes, the rocks stay wet after Stop, the switch changes both rocks, the rock flashes plain while it compiles, or a graph message does not say which node is wrong.
 
 ## N. Belt Crossing copy (`~/rot-hands-on/belt-crossing`, open `loading-bay.scene.json`)
 

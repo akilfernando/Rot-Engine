@@ -4535,6 +4535,12 @@ fn lua_camera_switch_uses_destination_viewport_and_ignores_auxiliary_priority() 
 #[path = "lua_component_locale_tests.rs"]
 mod locale_table_tests;
 
+#[path = "lua_locale_dates_tests.rs"]
+mod locale_dates_tests;
+
+#[path = "lua_language_assets_tests.rs"]
+mod language_assets_tests;
+
 #[path = "lua_component_quality_tests.rs"]
 mod quality_tests;
 
@@ -4542,6 +4548,8 @@ mod quality_tests;
 mod camera_view_tests;
 #[path = "lua_component_post_tests.rs"]
 mod post_tests;
+#[path = "lua_component_shader_tests.rs"]
+mod shader_tests;
 #[path = "lua_component_wind_tests.rs"]
 mod wind_tests;
 

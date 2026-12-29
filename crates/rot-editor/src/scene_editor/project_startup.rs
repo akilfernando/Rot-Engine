@@ -7,6 +7,7 @@ use rot_scene::game_variables::GameVariable;
 use rot_scene::input::{ActionMap, InputSettings};
 use rot_scene::localization::{StringTable, MAX_FILE_BYTES, STRINGS_FILE};
 use rot_scene::physics_settings::{PhysicsSettings, LAYER_COUNT};
+use rot_scene::shader_values::ShaderValue;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -14,6 +15,7 @@ use std::path::{Component, Path, PathBuf};
 
 mod check_scenes;
 pub(crate) mod configurations;
+pub(crate) mod language_assets;
 mod output_folder;
 #[cfg(windows)]
 mod windows_scene;
@@ -78,6 +80,13 @@ struct Settings {
         deserialize_with = "rot_scene::game_variables::deserialize_checked"
     )]
     variables: Vec<GameVariable>,
+    /// Shader Values, absent when there are none.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "rot_scene::shader_values::deserialize_checked"
+    )]
+    shader_values: Vec<ShaderValue>,
     /// The project's Input Actions, used by every scene. Absent when there
     /// are none.
     #[serde(
@@ -869,39 +878,6 @@ impl ProjectDirectory {
         Observation::read_expected(&self.root, Some(&self.identity))
     }
 
-    pub(super) fn read_strings(&self) -> Result<Option<StringsFile>, String> {
-        Observation::rooted(&self.root, Some(&self.identity))?.string_table()
-    }
-
-    pub(super) fn replace_strings(&self, edit: &ProjectStringsEdit) -> Result<(), String> {
-        let observed = Observation::rooted(&self.root, Some(&self.identity))?;
-        observed.with_project_lock(|| {
-            let before = edit.before.as_deref();
-            let current = observed.read_strings_file()?;
-            if current.as_ref().map(|file| file.bytes.as_slice()) != before {
-                return Err(STRINGS_CHANGED.into());
-            }
-            let verify = || {
-                observed.verify_root()?;
-                if observed.read_strings_file()? != current {
-                    return Err(STRINGS_CHANGED.into());
-                }
-                Ok(())
-            };
-            match edit.after.as_deref() {
-                after if after == before => Ok(()),
-                Some(bytes) => {
-                    StringTable::parse_bytes(bytes)?;
-                    observed.publish_sibling(STRINGS_FILE, before.is_some(), bytes, verify)
-                }
-                None => {
-                    verify()?;
-                    observed.remove_sibling(STRINGS_FILE)
-                }
-            }
-        })
-    }
-
     pub(super) fn validated(&self) -> Result<Observation, String> {
         self.observe().map(Observation::validate)
     }
@@ -1222,21 +1198,6 @@ impl Observation {
         &self.root
     }
 
-    /// The bytes of the project's `strings.csv` and the table they parse to,
-    /// or `None` when the project has no such file. A malformed file is an
-    /// error that names the line.
-    pub(crate) fn string_table(&self) -> Result<Option<StringsFile>, String> {
-        let result = self
-            .read_strings_file()?
-            .map(|file| {
-                let table = StringTable::parse_bytes(&file.bytes)?;
-                Ok((file.bytes.into(), table.into()))
-            })
-            .transpose();
-        self.verify_root()?;
-        result
-    }
-
     pub(crate) fn play_scene_list(&self) -> Result<Vec<(String, String)>, String> {
         let scenes = match self.configuration() {
             Some(one) => one.scenes()?,
@@ -1393,22 +1354,6 @@ impl Observation {
             CHANGED,
             "Project settings exceed the 8 MiB size limit.",
         )
-    }
-
-    fn read_strings_file(&self) -> Result<Option<ObservedFile>, String> {
-        self.read_sibling(
-            STRINGS_FILE,
-            MAX_FILE_BYTES as u64,
-            STRINGS_CHANGED,
-            "strings.csv exceeds the 4 MiB size limit.",
-        )
-        .map_err(|failure| {
-            if failure == STRINGS_CHANGED {
-                failure
-            } else {
-                format!("Could not read {STRINGS_FILE}: {failure}")
-            }
-        })
     }
 
     fn read_sibling(
@@ -1932,6 +1877,7 @@ impl Observation {
             build: self.settings_value()?.build,
             configurations: self.settings_value()?.configurations,
             variables: self.settings_value()?.variables,
+            shader_values: self.settings_value()?.shader_values,
             actions: self.settings_value()?.actions,
         })
         .map_err(error)?;
@@ -2021,6 +1967,7 @@ impl Observation {
                         build: self.settings_value()?.build,
                         configurations: self.settings_value()?.configurations,
                         variables: self.settings_value()?.variables,
+                        shader_values: self.settings_value()?.shader_values,
                         actions: self.settings_value()?.actions,
                     })
                     .map_err(error)?;
@@ -2213,6 +2160,34 @@ impl Observation {
                 return Ok(());
             }
             settings.variables = variables;
+            self.publish_settings(&settings)
+        })
+    }
+
+    /// The project's Shader Values, checked.
+    pub(crate) fn shader_values(&self) -> Result<Vec<ShaderValue>, String> {
+        let values = self.settings_value()?.shader_values;
+        rot_scene::shader_values::validate(&values)?;
+        Ok(values)
+    }
+
+    /// Replace the whole Shader Values list if it is still `expected`.
+    pub(super) fn replace_shader_values(
+        &self,
+        expected: &[ShaderValue],
+        values: Vec<ShaderValue>,
+    ) -> Result<(), String> {
+        rot_scene::shader_values::validate(&values)?;
+        self.with_lock(|| {
+            self.verify_settings()?;
+            let mut settings = self.settings_value()?;
+            if settings.shader_values != expected {
+                return Err(CHANGED.into());
+            }
+            if settings.shader_values == values {
+                return Ok(());
+            }
+            settings.shader_values = values;
             self.publish_settings(&settings)
         })
     }
@@ -2507,6 +2482,7 @@ impl Observation {
             || !settings.build.is_default()
             || !settings.configurations.is_default()
             || !settings.variables.is_empty()
+            || !settings.shader_values.is_empty()
             || !settings.actions.is_empty()
         {
             let bytes = serde_json::to_vec(settings).map_err(error)?;
@@ -2530,6 +2506,7 @@ impl Observation {
                 build,
                 configurations,
                 variables,
+                shader_values,
                 actions,
                 ..
             } = self.settings_value().unwrap_or_default();
@@ -2542,6 +2519,7 @@ impl Observation {
                 build,
                 configurations,
                 variables,
+                shader_values,
                 actions,
                 ..Default::default()
             })

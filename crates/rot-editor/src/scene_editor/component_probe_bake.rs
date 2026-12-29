@@ -512,6 +512,7 @@ impl ComponentWorkspace {
             let authored = self.session.detached_copy();
             let meshes = self.meshes.clone();
             let textures = self.textures.clone();
+            let shader_values = self.shader_values.shown();
             let cancel = Arc::new(AtomicBool::new(false));
             let faces = Arc::new(AtomicU32::new(0));
             let worker_cancel = Arc::clone(&cancel);
@@ -537,7 +538,8 @@ impl ComponentWorkspace {
                     &Default::default(),
                 )
                 .map_err(|error| error.to_string())
-                .and_then(|frame| {
+                .and_then(|mut frame| {
+                    frame.set_shader_values(shader_values);
                     let inputs = |position| ProbeCaptureInputs {
                         frame: &frame,
                         meshes: &meshes,

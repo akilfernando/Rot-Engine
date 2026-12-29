@@ -484,7 +484,7 @@ fn encode_panorama(faces: &[Vec3], job: &Job<'_>) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use rot_assets::{decode_texture_source, TextureFormat, TextureRole, TextureSourceFormat};
     use rot_scene::{Fog, Object, OpaqueMaterial, Scene, Sky, Transform};
@@ -655,7 +655,7 @@ mod tests {
         scene
     }
 
-    fn vulkan_baker() -> ProbeBaker {
+    pub(crate) fn vulkan_baker() -> ProbeBaker {
         let mut setup = eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle();
         setup.instance_descriptor.backends = wgpu::Backends::VULKAN;
         crate::configure_setup(&mut setup);

@@ -13,6 +13,8 @@ pub(crate) struct SizeReport {
     pub(crate) bytes: u64,
     /// The largest files by path inside the build, largest first.
     pub(crate) largest: Vec<(String, u64)>,
+    /// The files only other languages use, and their total size.
+    pub(crate) languages: (usize, u64),
 }
 
 impl SizeReport {
@@ -23,7 +25,18 @@ impl SizeReport {
 
     fn from_files(mut files: Vec<(String, u64)>) -> Self {
         files.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        let folder = format!("{}/", rot_app::creation::LANGUAGE_ASSETS_DIRECTORY);
+        let languages = files
+            .iter()
+            .filter(|(path, _)| {
+                path.split_once(&folder)
+                    .is_some_and(|(scene, _)| scene.is_empty() || scene.ends_with('/'))
+            })
+            .fold((0, 0), |(files, bytes), (_, size)| {
+                (files + 1, bytes + size)
+            });
         Self {
+            languages,
             files: files.len(),
             bytes: files.iter().map(|(_, size)| size).sum(),
             largest: files.into_iter().take(LARGEST).collect(),

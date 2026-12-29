@@ -105,6 +105,16 @@ fn value_kind(material: &OpaqueMaterial, name: &str, method: &str) -> mlua::Resu
     if let Some(lanes) = parameter_lanes(material, name) {
         return Ok(ValueKind::Parameter(lanes));
     }
+    if material.shader_switches.contains_key(name)
+        || material
+            .surface_shader
+            .as_deref()
+            .is_some_and(|source| declares_switch(source, name))
+    {
+        return Err(mlua::Error::runtime(format!(
+            "{method}: \"{name}\" is a shader switch, which a script cannot change; use set_material with a material that has it set"
+        )));
+    }
     let parameters: Vec<&str> = parameter_names(material).collect();
     let mut accepted = VALUE_NAMES.join(", ");
     if !parameters.is_empty() {
@@ -114,6 +124,16 @@ fn value_kind(material: &OpaqueMaterial, name: &str, method: &str) -> mlua::Resu
     Err(mlua::Error::runtime(format!(
         "{method}: \"{name}\" is not a value of this material; use {accepted}"
     )))
+}
+
+/// Whether the shader has `override name`.
+fn declares_switch(source: &str, name: &str) -> bool {
+    source.split(';').any(|declaration| {
+        let mut words = declaration
+            .split(|c: char| c.is_whitespace() || c == ':')
+            .filter(|word| !word.is_empty());
+        words.any(|word| word == "override") && words.next() == Some(name)
+    })
 }
 
 fn parameter_names(material: &OpaqueMaterial) -> impl Iterator<Item = &str> {

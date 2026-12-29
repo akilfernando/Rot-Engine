@@ -12,6 +12,8 @@ pub(crate) struct PlayScenes {
     pub saves: rot_support::save_data::SaveStore,
     /// The project's `strings.csv`, when it has one that parses.
     pub strings: Option<Arc<rot_scene::localization::StringTable>>,
+    /// The project's `localized-assets.csv`, when it has one that parses.
+    pub language_assets: Option<Arc<rot_scene::localization::assets::LanguageAssets>>,
     /// The Game view's Language preview: Play starts in it over the saved
     /// choice and saves nothing because of it.
     pub preview_language: Option<String>,

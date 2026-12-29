@@ -737,6 +737,22 @@ Normal From Height cannot be used in **Vertex Offset**, and its Height
 cannot use another Normal From Height; **Apply Graph** names the node.
 The mesh needs tangents, as for **Output** **Normal**.
 
+### Use shared values and switches
+
+**Shared Value**, under **Sources**, reads a
+[Shader Value](#values-every-material-can-read) of the project. Pick it in
+**Shader Value**: a Number gives a Float, a Color or Vector 3 a Color. The
+graph does not read a Vector 2 or Vector 4.
+
+**Switch**, under **Maths**, gives its **On** or its **Off** input. Both
+take two Floats or two Colors. **Switch Name** is the tick each material
+shows under **Shader Switches** and **On by Default** is what a material
+that does not set it uses. Nodes with the same name are one switch, and a
+graph has up to four. What only one side reads is left out of the compiled
+shader when the switch is on the other side; see
+[Turn parts of a shader on and off per material](#turn-parts-of-a-shader-on-and-off-per-material).
+Both nodes work in **Vertex Offset** and inside a Material Function.
+
 ### See a node's output
 
 Select a node and **Node Preview**, under the material preview, shows its
@@ -958,6 +974,42 @@ stripes, checks, gradients or a grid in world space.
     frame, and hold a point more than a million units out at that
     distance. Every function may call them, `vertex_offset` too.
 
+### Turn parts of a shader on and off per material
+
+One shader can serve mossy and clean rock, and clean rock does not pay for
+the moss. Declare a **switch** at the top of the source and test it:
+
+```wgsl
+override moss: bool = true;
+
+fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {
+    if moss {
+        return mix(base, vec3<f32>(0.1, 0.3, 0.05), texture_a(uv).r);
+    }
+    return base;
+}
+```
+
+After **Compile and Apply**, **Shader Switches** shows a tick for each
+one. A material stores only the ticks that differ from the shader's
+defaults. A shader declares up to four switches; a name follows the same
+rules as a Shader Value's. Test one in an `if`, with `!`, `&&` and `||`, or
+in `select`. The side that is off is left out of the compiled shader, with
+the textures and helpers only it uses.
+
+Materials with the same shader and the same ticks share their compiled
+shader, and only the combinations in use are compiled, in the editor and in
+a build. After a tick changes, the shader compiles in the background;
+until it is ready the object keeps the look it had. A Material Instance
+overrides a switch like any other row. A switch cannot change during Play:
+a script that wants the other look calls `set_material` with a material
+that has it. If an edited shader loses a switch, the materials that set it
+keep the setting, say so under **Shader Switches**, and draw without it.
+
+For MCP, `shader_switches` in `scene_material_set` holds the settings and
+`material_inspect` lists `shader_switches_declared`. An older editor
+refuses a material file that has `shader_switches`.
+
 In a shadow the light takes the camera's place: `view_direction` points
 to the light and `fresnel` uses the mesh's normal. A Mask `alpha` that
 uses neither cuts the same holes in the shadow as on screen. One that
@@ -1016,6 +1068,47 @@ rust through worn paint with
 [worn-paint.wgsl](../../examples/content/material-shader/worn-paint.wgsl):
 a helper sums four layers of noise in a `for` loop, and an `if` picks
 rust or paint by the result. Raise its `wear` for more rust.
+
+The two rocks in front share
+[rock.wgsl](../../examples/content/material-shader/rock.wgsl). **Clean
+Rock Paint** has the `moss` tick off under **Shader Switches**, so its
+shader has no moss in it. Both read `shared.wetness`: press **Play** and
+the **Rain** object's script sets it once a tick, and both rocks darken and
+shine together. Its default is in **Edit › Project Settings… › Shader
+Values**.
+
+## Values every material can read
+
+A **Shader Value** is a named value of the whole project that any material
+shader reads. Set `wetness` once and every ground, wall and crate that reads
+it darkens together.
+
+1. Choose **Edit › Project Settings… › Shader Values** and press **Add
+   Shader Value**. Give it a name, a type (Number, Vector 2 to 4, or Color)
+   and a default. A project has up to eight. A name has letters, digits and
+   `_`, does not start with a digit, and is not a word WGSL or the engine
+   uses, such as `var` or `uv`.
+2. In a material's **Surface WGSL Source**, read it as `shared.` and its
+   name: `return base * (1.0 - 0.6 * shared.wetness);`. A Number is an
+   `f32`, a Vector a `vec2<f32>` to `vec4<f32>` and a Color a `vec3<f32>`
+   of linear red, green and blue. Every function and helper may read one,
+   `vertex_offset` too; none may assign to it. A name the project does not
+   have is refused with its line and column.
+3. In a script, call `host.shader.set("wetness", 0.8)`. Every material that
+   reads it changes in the next frame, on screen, in shadows and in every
+   camera and render texture. See
+   [Shader Values](../LUA-API.md#shader-values).
+
+While you edit, every view shows the defaults, and baked probes keep them.
+In Play a value holds until a script sets it again, through scene loads
+too. It is back at its default when Play starts or stops. Saves do not
+store it, and in a network session each game has its own. A Timeline
+cannot key one yet.
+
+Renaming or removing a value does not change your materials. One that still
+reads the old name draws without its shader until you correct it, and a
+build stops and names it. The values are in `.rot-project.json` only when
+there are some; an editor from before them refuses to open those settings.
 
 ## Add water
 

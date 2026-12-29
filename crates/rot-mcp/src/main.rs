@@ -30,6 +30,7 @@ mod project_scene_tools;
 mod project_start;
 mod reflection_tools;
 mod runtime_tools;
+mod shader_value_tools;
 mod sorting_layer_tools;
 mod timeline_file_tools;
 mod timeline_tools;
@@ -820,6 +821,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if player_view_tools::supported(name) {
         return player_view_tools::valid(name, arguments);
+    }
+    if shader_value_tools::supported(name) {
+        return shader_value_tools::valid(arguments);
     }
     if game_variable_tools::supported(name) {
         return game_variable_tools::valid(arguments);
@@ -1918,6 +1922,7 @@ fn tools() -> Value {
     tools.extend(physics_material_tools::list());
     tools.extend(sorting_layer_tools::list());
     tools.extend(game_variable_tools::list());
+    tools.extend(shader_value_tools::list());
     tools.extend(animation_tools::list());
     tools.push(timeline_tools::definition());
     tools.extend(music_tools::list());
@@ -4327,6 +4332,7 @@ mod tests {
                 "project_physics_material_edit",
                 "project_sorting_layers_set",
                 "project_game_variables_set",
+                "project_shader_values_set",
                 "scene_animation_set",
                 "scene_timeline_shot_inspect",
                 "project_music_list",

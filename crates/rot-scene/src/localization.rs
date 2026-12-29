@@ -5,7 +5,12 @@ use crate::game_ui::{MAX_UI_KEY_BYTES, MAX_UI_TEXT_BYTES};
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::Arc};
 
+pub mod assets;
 pub mod check;
+pub mod currency;
+mod currency_table;
+pub mod date;
+mod date_table;
 pub mod format;
 pub mod language;
 pub mod number;
@@ -152,10 +157,7 @@ impl StringTable {
             return Err(too_large());
         }
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        let mut reader = Reader {
-            chars: text.chars().peekable(),
-            line: 1,
-        };
+        let mut reader = Reader::new(STRINGS_FILE, text);
         let mut table = Self::default();
         let mut header = false;
         while let Some((line, cells)) = reader.record()? {
@@ -310,12 +312,23 @@ fn push_cell(out: &mut String, cell: &str) {
     }
 }
 
+/// Reads CSV records from one of the localization files, which its errors
+/// name.
 struct Reader<'a> {
+    file: &'static str,
     chars: std::iter::Peekable<std::str::Chars<'a>>,
     line: usize,
 }
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
+    fn new(file: &'static str, text: &'a str) -> Self {
+        Self {
+            file,
+            chars: text.chars().peekable(),
+            line: 1,
+        }
+    }
+
     /// The next record and the line it starts on, or `None` at the end.
     fn record(&mut self) -> Result<Option<(usize, Vec<String>)>, String> {
         if self.chars.peek().is_none() {
@@ -342,7 +355,8 @@ impl Reader<'_> {
                 match self.chars.next() {
                     None => {
                         return Err(format!(
-                            "{STRINGS_FILE} line {start}: a quoted cell is never closed"
+                            "{} line {start}: a quoted cell is never closed",
+                            self.file
                         ))
                     }
                     Some('"') if self.chars.peek() == Some(&'"') => {
@@ -360,7 +374,8 @@ impl Reader<'_> {
             }
             if !matches!(self.chars.peek(), None | Some(',' | '\n' | '\r')) {
                 return Err(format!(
-                    "{STRINGS_FILE} line {start}: text after a closing quote"
+                    "{} line {start}: text after a closing quote",
+                    self.file
                 ));
             }
         } else {

@@ -466,7 +466,7 @@
       "source": "https://github.com/unicode-org/cldr/blob/96e54b273d2da4ec6fbad350ba19ff23fa24a588/LICENSE",
       "accessed": "2026-12-13",
       "packages": [],
-      "component": "Unicode CLDR 49 cardinal plural rules and parent locales adapted in rot-scene."
+      "component": "Unicode CLDR 49 cardinal plural rules, parent locales, date and time patterns, month names, currency patterns, symbols and digits adapted in rot-scene."
     },
     {
       "path": "licenses/unicode-UCD-16.0.0.txt",

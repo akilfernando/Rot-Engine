@@ -225,6 +225,10 @@ fn report(
         "largest": largest,
         "seconds": (seconds * 100.0).round() / 100.0,
     });
+    if let (files @ 1.., bytes) = sizes.languages {
+        report["language_files"] = json!(files);
+        report["language_bytes"] = json!(bytes);
+    }
     if let Some(name) = &build.configuration {
         report["configuration"] = json!(name);
     }
@@ -255,6 +259,13 @@ fn text(report: &serde_json::Value) -> String {
     );
     if let Some(name) = report["configuration"].as_str() {
         text.push_str(&format!("  Config   {name}\n"));
+    }
+    if let Some(bytes) = report["language_bytes"].as_u64() {
+        text.push_str(&format!(
+            "  Language {} files ({}) used by language\n",
+            number("language_files"),
+            size(bytes)
+        ));
     }
     if let Some(bytes) = report["archive_bytes"].as_u64() {
         text.push_str(&format!("  Archive  {}\n", size(bytes)));
