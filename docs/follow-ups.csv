@@ -135,7 +135,7 @@ Cameras,flaw,"`bench_chase_camera_1000_static_colliders` is about 8% slower (154
 Cameras,flaw,Mouse look speed depends on the fixed tick rate (axis value × Look Speed × tick),P5B-102,small,done
 Cameras,flaw,A follow camera's look action that is deleted or retyped afterwards (behavior_action_set or remove) is caught at Play start only; scene validation does not check it,P5B-102,small,open
 Cameras,not verified,Follow camera look was not turned by input in a built game (neutral input only) or by a real AI client,P5B-102,small,open
-"Terrain, foliage, water",flaw,"Undo history has no cap and a terrain stroke entry holds the file twice (about 0.9 MB at 257 × 257 with layers, computed not measured)",P5B-103,small,open
+"Terrain, foliage, water",flaw,"Undo history has no cap and a terrain step, a stroke or Shape Terrain, holds the file twice (about 0.9 MB at 257 × 257 with layers, computed)","P5B-103, 288",small,open
 "Terrain, foliage, water",not verified,Terrain undo with a real AI client,P5B-103,small,open
 "Terrain, foliage, water",left out,"Resizing or resampling a terrain, and terrain settings in the Inspector",P5B-103,package,open
 Prefabs,left out,Prefab variants,P5B-104,package,done
@@ -1235,7 +1235,7 @@ Visual scripting,left out,"The dialog cannot switch a breakpoint off without rem
 "Terrain, foliage, water",not verified,"Moving a point of a 588 metre road every tick in Play cost 158 ms a tick in a debug build under load; no release timing was taken",P5B-277,small,open
 "Terrain, foliage, water",left out,"Path Mesh has no junctions between roads, and Flatten Along Path levels only the one terrain under most of the road",P5B-277,package,open
 "Terrain, foliage, water",flaw,"Beside a Path Mesh the Mesh Renderer still shows its unused Geometry, such as Cube, and lets it be changed; nothing says the road replaces it",P5B-277,small,open
-"Terrain, foliage, water",flaw,"While a terrain is selected its Collider wireframe covers the ground, so it is hard to see what a sculpt or Hole stroke does",P5B-277,small,open
+"Terrain, foliage, water",flaw,"While a terrain is selected its Collider wireframe covers the ground, so it is hard to see what a sculpt or Hole stroke does",P5B-277,small,done
 Prefabs,not verified,"Nobody has added or removed a child object on a placed prefab or variant by hand, or used the Added and Removed rows; checks were tests and injected events",P5B-281,user,open
 Prefabs,left out,"An added child cannot be applied while it points outside the prefab, has a camera that draws to a texture or has a script without a file",P5B-281,small,open
 Prefabs,flaw,"An object put back with Revert goes last under its parent, not where the prefab has it",P5B-281,small,open
@@ -1281,3 +1281,8 @@ Networking,left out,"Poses and Animators travel as JSON, about 60 bytes a pose; 
 Networking,left out,"Near has two answers, sent or not: no lower send rate far away, and no per-prefab limit on how many objects one game gets",P5B-289,package,open
 Networking,left out,"The net-session sample has no Send To object, because tests pin its scenes; the guide says how to add one",P5B-289,small,open
 Networking,flaw,"UDP needs the same local address as the TCP connection: a phone that changes networks loses both and must join again",P5B-289,small,open
+"Terrain, foliage, water",not verified,"Nobody has used Shape Terrain or the Noise, Stamp and Erode brushes by hand; tests and driven screenshots only",P5B-288,user,open
+"Terrain, foliage, water",not verified,"Terrain shapes were timed in debug builds only (257 × 257: noise 74 ms, ten erosion passes 9 s, load about 11); time them in release",P5B-288,small,open
+"Terrain, foliage, water",left out,"Plants keep their places when terrain is shaped or sculpted, so they float or sink until erased and repainted; nothing offers to drop them",P5B-288,small,open
+"Terrain, foliage, water",left out,"An AI app's whole-terrain erosion shows no progress and cannot be cancelled except by closing the project; it is bounded at 50 passes",P5B-288,small,open
+"Terrain, foliage, water",left out,"Create Terrain in an image's Asset Actions is Linux only; Windows has Assets > Create > Terrain from Selected Image",P5B-288,small,open
