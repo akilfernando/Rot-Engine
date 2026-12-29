@@ -126,6 +126,11 @@ impl Sink {
         each!(self, device => device.line())
     }
 
+    #[cfg(test)]
+    pub(super) fn cues(&self) -> Vec<&super::beat::VoiceCue> {
+        each!(self, device => device.cues().collect())
+    }
+
     pub(super) fn set_clock(&mut self, clock: Option<&BeatClock>, leads: bool) {
         each!(self, device => device.set_clock(clock, leads))
     }

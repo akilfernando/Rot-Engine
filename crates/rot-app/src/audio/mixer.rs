@@ -1426,6 +1426,11 @@ impl<B: Backend> Device<B> {
         &self.line
     }
 
+    #[cfg(test)]
+    pub(super) fn cues(&self) -> impl Iterator<Item = &VoiceCue> {
+        self.voices.iter().map(|voice| &voice.cue)
+    }
+
     /// A beat of the game's clock on the line.
     fn target(&self, (run, beat, on): (u64, i64, BeatUnit)) -> Target {
         let epoch = self.clock.filter(|(now, _)| *now == run);

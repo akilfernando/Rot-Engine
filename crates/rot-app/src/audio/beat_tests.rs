@@ -754,3 +754,88 @@ fn a_clock_changes_no_sample_of_sounds_that_do_not_use_it() {
         .all(|(a, b)| a[0].to_bits() == b[0].to_bits() && a[1].to_bits() == b[1].to_bits());
     assert!(same && plain.len() == clocked.len());
 }
+
+/// A 16-bit stereo WAV file of `clip`, opened as a streamed sound.
+fn streamed(folder: &std::path::Path, name: &str, clip: &AudioClip) -> Arc<ResolvedSound> {
+    let bytes = clip.frames.len() as u32 * 4;
+    let mut wav = Vec::from(*b"RIFF");
+    wav.extend((bytes + 36).to_le_bytes());
+    wav.extend(*b"WAVEfmt ");
+    wav.extend(16u32.to_le_bytes());
+    wav.extend([1u16, 2].map(u16::to_le_bytes).concat());
+    wav.extend([RATE, RATE * 4].map(u32::to_le_bytes).concat());
+    wav.extend([4u16, 16].map(u16::to_le_bytes).concat());
+    wav.extend(*b"data");
+    wav.extend(bytes.to_le_bytes());
+    for sample in clip.frames.iter().flatten() {
+        wav.extend(((sample * 32_767.0) as i16).to_le_bytes());
+    }
+    std::fs::write(folder.join(name), wav).unwrap();
+    let file = std::path::Path::new(name);
+    let stream = rot_assets::SoundStream::packaged(folder, file, name).unwrap();
+    Arc::new(ResolvedSound::Streaming(stream).with_beat(clip.beat))
+}
+
+#[test]
+fn streamed_music_and_a_streamed_layer_started_on_a_bar_are_in_step() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let loop_on = |channel| AudioClip {
+        beat: Some(SoundBeat::new(120.0)),
+        ..clicks(RATE, 2.0, channel, 0.9, &[0.0, 0.5, 1.0, 1.5])
+    };
+    let mut sounds = sounds();
+    sounds.insert("calm".into(), streamed(&root, "calm.wav", &loop_on(0)));
+    sounds.insert("battle".into(), streamed(&root, "layer.wav", &loop_on(1)));
+    let script = "hits = false
+        if at(1) then b:play{on = 'bar'} end";
+    let mut engine = engine(60.0, &sounds);
+    let runtime = engine
+        .reset_component(&scene(leading(), script), 0)
+        .unwrap();
+    let mut game = Game {
+        engine,
+        runtime,
+        output: Output::offline_at(sounds, RATE),
+        rate: 60.0,
+        sample_rate: RATE,
+        played: 0.0,
+        samples: Vec::new(),
+        said: Vec::new(),
+    };
+    game.commit();
+    // Frames rendered when each stream was last seen waiting.
+    let mut began = std::collections::BTreeMap::new();
+    while game.runtime.tick() < 600 {
+        // An offline render outruns a device, so wait for the decoder.
+        let deadline = Instant::now() + std::time::Duration::from_secs(60);
+        for cue in game.output.device.as_ref().unwrap().cues() {
+            for stream in lock(&cue.shared.streams).iter() {
+                let now = game.samples.len();
+                let began = began.entry(Arc::as_ptr(stream)).or_insert(now);
+                if cue.waiting() {
+                    *began = now;
+                }
+                let need = now - *began + BUFFERED_FRAMES * 2;
+                while stream.sent.load(Ordering::Acquire) < need {
+                    assert!(Instant::now() < deadline, "the stream stopped");
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            }
+        }
+        game.tick();
+    }
+    assert_eq!(began.len(), 2, "both are streamed");
+    let gaps: Vec<usize> = game
+        .clicks(0, 0.3)
+        .windows(2)
+        .map(|two| two[1] - two[0])
+        .collect();
+    assert!(gaps.len() >= 18 && gaps.iter().all(|gap| *gap == 24_000));
+    // From bar 2, at 2 s, to 10 s.
+    let off = game.off_the_music();
+    assert!(
+        off.len() >= 15 && off.iter().all(|off| *off <= 1),
+        "{off:?}"
+    );
+}
