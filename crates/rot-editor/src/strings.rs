@@ -2698,6 +2698,7 @@ editor_text! {
     UiImage => "Image",
     UiSortOrder => "Sort Order",
     UiReferenceHeight => "Reference Height",
+    UiWorldCanvas => "World Canvas",
     UiSpace => "Space",
     UiSpaceHint => "World draws it on a flat surface in the scene, at this object.",
     UiSpaceScreen => "Screen",

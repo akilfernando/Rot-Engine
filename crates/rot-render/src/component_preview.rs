@@ -699,6 +699,10 @@ fn framed_camera_in<'a>(
     let mut points = lights
         .chain(draw.lod_fit_points(meshes, included))
         .chain(draw.foliage_fit_points(meshes, included))
+        .chain(super::world_ui::fit_points(
+            draw.ui_world.map(|frame| &**frame),
+            |object| mesh_owner_ids.contains(object),
+        ))
         .peekable();
     if objects.peek().is_none() && points.peek().is_none() {
         return None;

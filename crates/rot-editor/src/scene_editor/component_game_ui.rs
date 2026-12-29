@@ -46,6 +46,32 @@ impl ComponentWorkspace {
                     objects.push(canvas(id.clone()));
                     None
                 }
+                // On the selected object, as a door's panel or a bar over
+                // someone's head; a canvas inside a canvas would be part of
+                // the outer one.
+                Action::CreateWorldCanvas => {
+                    let existing = &self.session.scene().objects;
+                    let parent = self.selected_index.filter(|&selected| {
+                        !std::iter::successors(Some(selected), |&index| self.parents[index]).any(
+                            |index| {
+                                (existing[index].components.iter())
+                                    .any(|part| matches!(part.kind, Component::UiCanvas(_)))
+                            },
+                        )
+                    });
+                    let kind = Component::UiCanvas(UiCanvas {
+                        reference_height: 360.0,
+                        world: Some(Default::default()),
+                        ..Default::default()
+                    });
+                    objects.push(object(
+                        id.clone(),
+                        action.label(),
+                        parent.map(|index| existing[index].id.clone()),
+                        vec![component(&id, "canvas", kind)],
+                    ));
+                    None
+                }
                 Action::CreateUiText => Some(Component::UiText(UiText {
                     text: Text::UiCaption.plain().into(),
                     ..UiText::default()

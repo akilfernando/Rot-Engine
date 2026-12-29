@@ -9,7 +9,9 @@
 use super::particles::Camera;
 use eframe::{egui, egui_wgpu};
 use glam::{DVec3, Mat4, Vec3};
-use rot_scene::game_ui::world::{UiWorldFrame, UiWorldSurface, UiWorldView, MAX_CANVAS_PIXELS};
+use rot_scene::game_ui::world::{
+    UiFaceCamera, UiWorldFrame, UiWorldSurface, UiWorldView, MAX_CANVAS_PIXELS,
+};
 use std::{
     collections::HashMap,
     sync::{
@@ -115,6 +117,116 @@ fn world_view(view_projection: Mat4, eye_mode: [f32; 4]) -> Option<UiWorldView> 
         row(1),
         perspective,
     )
+}
+
+/// The camera of a view whose eye is not at hand, as when picking.
+fn view_of(view_projection: Mat4) -> Option<UiWorldView> {
+    // Every ray of a perspective view meets at the eye, where W is 0.
+    let perspective = view_projection.row(3).truncate() != Vec3::ZERO;
+    let eye = view_projection.as_dmat4().inverse() * glam::DVec4::Z;
+    let eye = if perspective {
+        (eye.truncate() / eye.w).as_vec3()
+    } else {
+        Vec3::ZERO
+    };
+    world_view(
+        view_projection,
+        eye.extend(f32::from(u8::from(perspective))).to_array(),
+    )
+}
+
+/// The nearest canvas a ray meets on a side that shows, and how far along
+/// it: what a click in the Scene view selects.
+pub(super) fn picked<'a>(
+    draw: &super::DrawScene<'a>,
+    view_projection: Mat4,
+    origin: DVec3,
+    direction: DVec3,
+) -> Option<(&'a str, f64)> {
+    let frame = draw.ui_world?;
+    let view = view_of(view_projection)?;
+    frame
+        .shown()
+        .filter(|(_, canvas, _)| {
+            draw.unpickable
+                .is_none_or(|ids| !ids.contains(&canvas.object))
+        })
+        .filter_map(|(_, canvas, object)| {
+            let hit = canvas
+                .settings
+                .surface(object, &view)?
+                .meet(origin, direction)?;
+            let shows = hit.inside() && (hit.front || canvas.settings.double_sided);
+            shows.then_some((canvas.object.as_str(), hit.distance))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+/// Points around the canvases of `selected` objects, to frame them by.
+pub(super) fn fit_points(
+    frame: Option<&UiWorldFrame>,
+    selected: impl Fn(&str) -> bool,
+) -> Vec<DVec3> {
+    let any = UiWorldView::new(DVec3::ZERO, DVec3::NEG_Z, DVec3::Y, false);
+    let mut points = Vec::new();
+    let shown = frame.into_iter().flat_map(UiWorldFrame::shown);
+    for (_, canvas, object) in shown.filter(|(_, canvas, _)| selected(&canvas.object)) {
+        let Some(surface) = any.and_then(|view| canvas.settings.surface(object, &view)) else {
+            continue;
+        };
+        if canvas.settings.face_camera == UiFaceCamera::Off {
+            points.extend(corners(&surface));
+        } else {
+            // It may turn any way.
+            let reach = surface.right.length().hypot(surface.up.length());
+            points
+                .extend([DVec3::splat(-reach), DVec3::splat(reach)].map(|at| surface.center + at));
+        }
+    }
+    points
+}
+
+/// Where the edges of the canvases of `selected` objects are in a view drawn
+/// in `rect`.
+pub fn edges(
+    frame: &UiWorldFrame,
+    view_projection: Mat4,
+    rect: egui::Rect,
+    selected: impl Fn(&str) -> bool,
+) -> Vec<[egui::Pos2; 2]> {
+    let Some(view) = view_of(view_projection) else {
+        return Vec::new();
+    };
+    let mut edges = Vec::new();
+    for (_, canvas, object) in frame.shown() {
+        let Some(surface) = selected(&canvas.object)
+            .then(|| canvas.settings.surface(object, &view))
+            .flatten()
+        else {
+            continue;
+        };
+        let corners = corners(&surface).map(|at| view_projection.as_dmat4() * at.extend(1.0));
+        for index in 0..4 {
+            // Only the part in front of the eye.
+            let (a, b) = (corners[index], corners[(index + 1) % 4]);
+            let near = 1e-3;
+            if a.w < near && b.w < near {
+                continue;
+            }
+            let cut = |from: glam::DVec4, to: glam::DVec4| {
+                if from.w >= near {
+                    from
+                } else {
+                    from.lerp(to, (near - from.w) / (to.w - from.w))
+                }
+            };
+            edges.push([cut(a, b), cut(b, a)].map(|at| {
+                let (x, y) = ((at.x / at.w) as f32, (at.y / at.w) as f32);
+                rect.min + egui::vec2(x + 1.0, 1.0 - y) * 0.5 * rect.size()
+            }));
+        }
+    }
+    edges
 }
 
 fn corners(surface: &UiWorldSurface) -> [DVec3; 4] {

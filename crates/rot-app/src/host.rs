@@ -1028,6 +1028,7 @@ impl<A: Application> Host<A> {
                         self.report(advanced);
                     }
                 }
+                self.navigation.world_ui = self.runtime.app_mut().world_ui(ctx);
                 let (viewport, split) = {
                     let app = self.runtime.app();
                     let content = app.content();

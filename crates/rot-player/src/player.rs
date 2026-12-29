@@ -240,6 +240,8 @@ pub struct PlayerApp {
     hud_cache: HudCache,
     ui_painter: rot_app::hud::GameUiPainter,
     ui_navigation: rot_app::GameUiNavigation,
+    /// The Canvases in the world.
+    world_ui: rot_app::GameUiWorld,
     ui_start: bool,
     host_running: bool,
     hud_controls: HudControls,
@@ -344,6 +346,7 @@ impl PlayerApp {
             hud_cache: HudCache::default(),
             ui_painter: Default::default(),
             ui_navigation: Default::default(),
+            world_ui: Default::default(),
             ui_start: false,
             host_running: false,
             hud_controls: HudControls::default(),
@@ -879,6 +882,7 @@ impl PlayerApp {
 
     /// The project's fonts for game text, in order.
     pub fn set_game_fonts(&mut self, fonts: Arc<rot_app::game_fonts::GameFonts>) {
+        self.world_ui.set_fonts(fonts.clone());
         self.ui_painter.set_fonts(fonts);
     }
 
@@ -1470,6 +1474,7 @@ impl Application for PlayerApp {
         self.cancel_hud_input();
         self.hud_controls.reset();
         self.ui_navigation = Default::default();
+        self.world_ui.start_session();
         self.ui_start = false;
         self.needs_reset = true;
         self.last_input = None;
@@ -1745,6 +1750,12 @@ impl Application for PlayerApp {
             )?;
         }
         Ok(input)
+    }
+
+    fn world_ui(&mut self, ctx: &egui::Context) -> Option<rot_app::WorldUi> {
+        let canvases = self.content.draw_frame().ui_world();
+        self.world_ui
+            .painter(ctx, canvases, self.content.textures())
     }
 
     fn take_game_ui_effect(&mut self) -> rot_scene::game_ui::UiEffect {

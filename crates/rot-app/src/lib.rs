@@ -3,6 +3,7 @@ pub mod audio;
 pub mod creation;
 pub use rot_render::{
     player_view_projection, transform_camera_output_projection, transform_camera_projection,
+    world_ui::WorldUi,
 };
 mod gamepad;
 pub use gamepad::Gamepads;
@@ -24,7 +25,9 @@ pub use game_ui_follow::{follow_on, game_ui_camera};
 mod game_ui_navigation;
 mod game_ui_sliced;
 mod game_ui_text;
+mod game_ui_world;
 pub use game_ui_navigation::{GameUiInput, GameUiNavigation};
+pub use game_ui_world::GameUiWorld;
 mod host;
 pub mod hud;
 pub mod language_textures;
@@ -565,6 +568,11 @@ pub trait Application: 'static {
         _pad: Option<&mut rot_scene::input::GamepadFrame>,
     ) -> Result<GameUiInput, String> {
         Ok(GameUiInput::default())
+    }
+    /// What paints this frame's Canvases in the world, just before it is
+    /// drawn; none in a game without one.
+    fn world_ui(&mut self, _ctx: &egui::Context) -> Option<rot_render::world_ui::WorldUi> {
+        None
     }
     fn take_game_ui_effect(&mut self) -> rot_scene::game_ui::UiEffect {
         rot_scene::game_ui::UiEffect::default()

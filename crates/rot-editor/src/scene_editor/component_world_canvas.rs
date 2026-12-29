@@ -1,13 +1,16 @@
-//! A Canvas in the world while editing: its Inspector rows.
+//! A Canvas in the world while editing: its Inspector rows, its outline in
+//! the Scene view, and its picture by itself in Edit Canvas.
 use super::component_game_ui::selection;
 use super::*;
 use crate::scene_editor::component_field;
 use crate::ui_kit;
 use rot_scene::game_ui::world::{
-    UiFaceCamera, UiWorldCanvas, MAX_CANVAS_METRES, MAX_CANVAS_REACH, MAX_PIXELS_PER_METRE,
+    UiFaceCamera, UiWorldCanvas, UiWorldFrame, MAX_CANVAS_METRES, MAX_CANVAS_REACH,
+    MAX_PIXELS_PER_METRE,
 };
-use rot_scene::game_ui::UiCanvas;
+use rot_scene::game_ui::{UiCanvas, UiFrame};
 use rot_scene::physics_settings::{PhysicsSettings, LAYER_COUNT};
+use std::sync::Arc;
 
 /// Space, and what a Canvas in the world adds.
 pub(super) fn fields(ui: &mut egui::Ui, canvas: &mut UiCanvas, layers: Option<&PhysicsSettings>) {
@@ -126,5 +129,59 @@ fn blocked_by(ui: &mut egui::Ui, blocked: &mut u32, layers: &PhysicsSettings) {
     });
     if *blocked != before {
         component_field::note(ui, Text::UiBlockedBy);
+    }
+}
+
+impl ComponentWorkspace {
+    /// The project's fonts for the Canvases in the world of the scene shown;
+    /// nothing without one.
+    pub(super) fn world_canvas_fonts(&mut self) -> Option<Arc<rot_app::game_fonts::GameFonts>> {
+        let playing = self.runtime.displayed_frame();
+        let playing = playing.and_then(|frame| frame.draw_frame.as_ref()?.ui_world());
+        let stopped = self.preview.as_ref().ok();
+        if playing.is_none() && stopped.and_then(|preview| preview.ui_world()).is_none() {
+            return None;
+        }
+        Some(self.game_project_fonts().fonts.clone())
+    }
+}
+
+/// The world canvas a selected object is or is in, as a frame of its own
+/// with its width over its height, for Edit Canvas.
+pub(in crate::scene_editor) fn to_design(
+    frame: &UiWorldFrame,
+    parents: &[Option<usize>],
+    selected: Option<usize>,
+) -> Option<(
+    UiFrame,
+    Option<Arc<rot_scene::game_ui::fit::UiFitPlan>>,
+    f32,
+)> {
+    std::iter::successors(selected, |&index| parents.get(index).copied().flatten()).find_map(
+        |index| {
+            let canvas =
+                (frame.plan.canvases.iter()).position(|entry| entry.owner_index == index)?;
+            let entry = &frame.plan.canvases[canvas];
+            let [width, height] = entry.settings.pixels();
+            let aspect = width as f32 / height as f32;
+            Some((frame.ui(canvas), entry.fit.clone(), aspect))
+        },
+    )
+}
+
+/// The edges of the selected canvases where the Scene view draws them.
+pub(super) fn draw_outlines(
+    ui: &egui::Ui,
+    interaction: &rot_render::ViewportInteraction,
+    frame: &UiWorldFrame,
+    selected: impl Fn(&str) -> bool,
+) {
+    let view_projection = glam::Mat4::from_cols_array_2d(&interaction.projection)
+        * glam::Mat4::from_cols_array_2d(&interaction.view);
+    let edges = rot_render::world_ui::edges(frame, view_projection, interaction.rect, selected);
+    let painter = ui.painter().with_clip_rect(interaction.rect);
+    let stroke = egui::Stroke::new(1.5, crate::editor_theme::colors(ui).accent);
+    for [from, to] in edges {
+        painter.line_segment([from, to], stroke);
     }
 }

@@ -3450,6 +3450,9 @@ mod input_tests {
 }
 
 #[cfg(test)]
+#[path = "game_ui_world_script_tests.rs"]
+mod game_ui_world_script_tests;
+#[cfg(test)]
 mod lifecycle_tests;
 #[cfg(test)]
 #[path = "lua_game_ui_dropdown_tests.rs"]

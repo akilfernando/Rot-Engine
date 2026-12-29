@@ -336,6 +336,59 @@ fn a_view_draws_only_the_canvases_it_can_see_and_farthest_first() {
 }
 
 #[test]
+fn the_scene_view_selects_frames_and_outlines_a_canvas() {
+    let turned = Transform {
+        rotation: [0.0, std::f32::consts::PI, 0.0],
+        ..at(3.0, 0.0, 0.0)
+    };
+    let canvases = vec![
+        pose(at(0.0, 1.0, 0.0), "sign", sized(2.0, 1.0), 0),
+        pose(at(0.0, 1.0, -1.0), "hidden", sized(2.0, 1.0), 0),
+        pose(turned, "back", sized(1.0, 1.0), 0),
+    ];
+    let frame = frame(scene(false, [0.0; 3]), canvases);
+    let meshes = BTreeMap::new();
+    let projection = Mat4::perspective_rh(1.0, 1.0, 0.1, 100.0);
+    let view = Mat4::look_to_rh(Vec3::new(0.0, 0.0, 8.0), -Vec3::Z, Vec3::Y);
+    let view_projection = projection * view;
+    let pick = |at: Vec3| {
+        let ndc = view_projection.project_point3(at);
+        let draw = crate::DrawScene::from_frame(&frame);
+        crate::pick(draw, &meshes, view_projection, ndc.x, ndc.y)
+    };
+    assert_eq!(pick(Vec3::new(0.9, 1.4, 0.0)).as_deref(), Some("sign"));
+    assert_eq!(pick(Vec3::new(1.1, 1.4, 0.0)), None);
+    assert_eq!(
+        pick(Vec3::new(3.0, 0.0, 0.0)),
+        None,
+        "its back shows nothing"
+    );
+
+    let framed = |id: &str| {
+        let ids = [id].into();
+        crate::component_preview::framed_camera_in_frame(
+            &frame,
+            &ids,
+            std::iter::empty(),
+            &meshes,
+            1.0,
+            None,
+        )
+    };
+    let target = framed("sign").unwrap().target;
+    assert!((target[1] - 1.0).abs() < 1e-3, "{target:?}");
+    assert!(framed("nothing").is_none());
+
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(100.0, 100.0));
+    let world = frame.ui_world().unwrap();
+    let lines = edges(world, view_projection, rect, |id| id == "sign");
+    assert_eq!(lines.len(), 4);
+    let corner = view_projection.project_point3(Vec3::new(-1.0, 0.5, 0.0));
+    let corner = egui::pos2(corner.x + 1.0, 1.0 - corner.y) * 50.0;
+    assert!(lines[0][0].distance(corner) < 0.01, "{lines:?}");
+}
+
+#[test]
 #[ignore = "offscreen Vulkan readback of canvases in the world"]
 fn world_canvas_gpu_probe() {
     let red = [255, 0, 0];

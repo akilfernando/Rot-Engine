@@ -25,6 +25,8 @@ pub(super) struct GameView {
     show_debug_draw: bool,
     ui_painter: rot_app::hud::GameUiPainter,
     canvas_design: canvas_design::CanvasDesign,
+    /// Paints the Canvases in the world.
+    canvases: rot_app::GameUiWorld,
     ui_navigation: rot_app::GameUiNavigation,
     ui_source: Option<(u64, Option<u64>, String)>,
     preview: Option<GamePreview>,
@@ -133,6 +135,7 @@ impl Default for GameView {
             show_debug_draw: true,
             ui_painter: Default::default(),
             canvas_design: Default::default(),
+            canvases: Default::default(),
             ui_navigation: Default::default(),
             ui_source: None,
             preview: None,
@@ -552,6 +555,7 @@ impl ComponentWorkspace {
                 })
                 .unwrap_or_default();
             self.game_view.ui_painter.set_fonts(loaded.fonts.clone());
+            self.game_view.canvases.set_fonts(loaded.fonts.clone());
             self.game_view.project_fonts = Some(loaded);
         }
         self.game_view.project_fonts.get_or_insert_default()
@@ -718,6 +722,9 @@ impl ComponentWorkspace {
             self.shader_values.shown(),
             frame.is_none() && !directing,
         );
+        if frame.is_none() {
+            self.preview_world_language();
+        }
         // A stopped Canvas shows the Language menu's choice.
         let preview_strings = if frame.is_none() {
             self.preview_strings()
@@ -777,6 +784,22 @@ impl ComponentWorkspace {
         if let Some(canvas) = canvas.as_mut().filter(|_| frame.is_none()) {
             canvas.prompts = self.preview_prompts(canvas);
         }
+        // Edit Canvas shows the selected Canvas in the world by itself, flat.
+        let world_design = draw
+            .and_then(SceneDrawFrame::ui_world)
+            .filter(|_| designing)
+            .and_then(|canvases| {
+                super::component_world_canvas::to_design(
+                    canvases,
+                    &self.parents,
+                    self.selected_index,
+                )
+            });
+        let (world_canvas, world_fit, design_aspect) = match world_design {
+            Some((canvas, fit, aspect)) => (Some(canvas), fit, Some(aspect)),
+            None => (None, None, None),
+        };
+        canvas = world_canvas.or(canvas);
         #[cfg(any(unix, windows))]
         if !draws_world && canvas.is_some() && ui.clip_rect().intersect(output).is_positive() {
             self.game_view.canvas_capture_layout =
@@ -837,7 +860,10 @@ impl ComponentWorkspace {
                 camera.and_then(|camera| camera.aspect_ratio),
             ))
         };
-        let content = primary.unwrap_or(output);
+        let content = match design_aspect {
+            Some(aspect) => aspect_rect(output, dpi, Some(aspect)),
+            None => primary.unwrap_or(output),
+        };
         let game_locked = self.runtime.input_cursor_locked();
         let ui_source = frame.as_ref().map(|frame| {
             (
@@ -850,11 +876,16 @@ impl ComponentWorkspace {
             self.game_view.ui_source = ui_source;
             self.game_view.ui_navigation = Default::default();
             self.game_view.ui_painter.start_session();
+            self.game_view.canvases.start_session();
         }
         // Fitted Texts size their rectangles, measured with the game's
         // fonts, for input, the Edit Canvas and painting alike.
         let mut fitted_canvas = false;
-        if let Some(fit) = draw.and_then(SceneDrawFrame::ui_fit) {
+        let fit = match design_aspect {
+            Some(_) => world_fit.as_ref(),
+            None => draw.and_then(SceneDrawFrame::ui_fit),
+        };
+        if let Some(fit) = fit {
             if let Some(fitted) = canvas.as_ref().and_then(|canvas| {
                 self.game_view
                     .ui_painter
@@ -973,6 +1004,12 @@ impl ComponentWorkspace {
                     )
                 },
             );
+            self.game_view.navigation.world_ui = self.game_view.canvases.painter(
+                &ctx,
+                draw.ui_world(),
+                self.shown_textures
+                    .textures(&self.textures, language_assets.as_ref()),
+            );
             rot_render::render_game_draw_frame(
                 &mut viewport_ui,
                 draw,
@@ -1031,6 +1068,13 @@ impl ComponentWorkspace {
         }
 
         if designing {
+            if design_aspect.is_some() {
+                viewport_ui.painter().rect_filled(
+                    output,
+                    0.0,
+                    viewport_ui.visuals().extreme_bg_color,
+                );
+            }
             self.paint_edit_canvas(
                 &mut viewport_ui,
                 content,
