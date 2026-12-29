@@ -61,6 +61,9 @@ pub struct ComponentSession {
     /// Changed prefab fields the last prefab refresh dropped; see
     /// [`Self::take_prefab_drops`].
     prefab_drops: Vec<String>,
+    /// Moves whose Undo steps a prefab refresh ended, each with the revision
+    /// that made it; see [`Self::saved_moves`].
+    ended_moves: Vec<(u64, u64)>,
 }
 
 #[derive(Clone)]
@@ -607,6 +610,7 @@ impl ComponentSession {
             held_redo: None,
             saved: None,
             prefab_drops: Vec::new(),
+            ended_moves: Vec::new(),
         })
     }
 
@@ -626,6 +630,7 @@ impl ComponentSession {
             held_redo: None,
             saved: None,
             prefab_drops: Vec::new(),
+            ended_moves: Vec::new(),
         }
     }
 
@@ -663,6 +668,7 @@ impl ComponentSession {
             held_redo: None,
             saved: None,
             prefab_drops: Vec::new(),
+            ended_moves: Vec::new(),
         }
     }
 
@@ -743,6 +749,7 @@ impl ComponentSession {
             held_redo: None,
             saved: Some(saved),
             prefab_drops: Vec::new(),
+            ended_moves: Vec::new(),
         }
     }
 
@@ -2138,6 +2145,7 @@ impl ComponentSession {
         // An externally changed source is the new baseline. Historical
         // indexed object snapshots predate that source and may refer to
         // removed parts. Keep the accepted scene and start new history.
+        self.remember_moves();
         self.undo.clear();
         self.redo.clear();
         self.held_redo = None;

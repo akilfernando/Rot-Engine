@@ -1,5 +1,6 @@
 use super::super::open_scenes::tests::{beside, hierarchy, project, write};
 use super::*;
+use crate::scene_editor::project_startup::SCENE_FILENAME_TAKEN;
 use std::fs;
 
 const TOWN: &str = "town.scene.json";
@@ -226,6 +227,14 @@ fn a_scene_is_not_left_while_something_is_held_or_asked() {
     editor.close_pending = true;
     refused(&mut editor);
     editor.close_pending = false;
+    // Asset work puts its object or Undo step in the active scene when done.
+    let (_worker, reply) = std::sync::mpsc::channel();
+    editor.asset_import = Some(reply);
+    refused(&mut editor);
+    editor.asset_import = None;
+    editor.terrain_placement = Some(None);
+    refused(&mut editor);
+    editor.terrain_placement = None;
 
     // A changed Inspector value is applied to the scene it was typed for.
     editor.select(Some("own".into()));
@@ -281,4 +290,16 @@ fn one_open_scene_offers_and_keeps_nothing_new() {
     assert_eq!(fs::read(&editor.path).unwrap(), bytes);
     let folders = fs::read_dir(folder.path().join("open-scenes")).map(Iterator::count);
     assert_eq!(folders.unwrap_or(0), 0);
+}
+
+#[test]
+fn save_scene_as_does_not_take_the_name_of_an_open_scene_without_a_file() {
+    let (_folder, mut editor) = town_and_park();
+    fs::remove_file(editor.path.with_file_name(PARK)).unwrap();
+    assert_eq!(
+        editor.save_variant(PARK).err().as_deref(),
+        Some(SCENE_FILENAME_TAKEN)
+    );
+    assert!(!editor.path.with_file_name(PARK).exists());
+    assert_eq!(editor.open_scenes.others.len(), 1);
 }

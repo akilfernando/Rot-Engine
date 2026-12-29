@@ -229,10 +229,10 @@ fn a_scene_takes_its_half_back_alone_only_when_the_other_file_is_as_before() {
     move_all(&mut from, &mut to, &["gate"]);
     let id = from.pending_move(true).unwrap();
     assert_eq!(to.saved_moves(), [(id, false)]);
-    assert!(to.has_unsaved_move());
+    assert_eq!(to.unsaved_moves(), [id]);
     to.save(folder.path().join("to.json")).unwrap();
     assert_eq!(to.saved_moves(), [(id, true)]);
-    assert!(!to.has_unsaved_move());
+    assert!(to.unsaved_moves().is_empty());
     from.end_move(id, false);
     assert!(from.undo(from.revision()).is_err());
     from.end_move(id, true);
@@ -242,6 +242,32 @@ fn a_scene_takes_its_half_back_alone_only_when_the_other_file_is_as_before() {
     // Its Redo would take the objects out of every scene.
     assert!(from.redo(from.revision()).is_err());
     assert_eq!(object(&from, "gate").name, "Gate");
+}
+
+/// A changed prefab ends the Undo steps of a scene that uses it. Whether the
+/// scene's file has the moved objects must not be forgotten with them.
+#[test]
+fn a_prefab_refresh_after_a_move_keeps_what_the_file_has() {
+    let folder = tempfile::tempdir().unwrap();
+    let library = library();
+    let mut from = town();
+    let mut to = session(Vec::new());
+    place(&mut to, &library, "house", "one");
+    from.save(folder.path().join("from.json")).unwrap();
+    to.save(folder.path().join("to.json")).unwrap();
+    move_all(&mut from, &mut to, &["gate"]);
+    let id = from.pending_move(true).unwrap();
+    let later = library.resolve("house-later").unwrap();
+    to.refresh_prefab(to.revision(), "house", &later.hash, &later.source)
+        .unwrap();
+    assert_eq!(to.history_position(), (0, 0));
+    assert_eq!(to.move_step(id), Some(MoveStep::Ended));
+    assert_eq!(to.saved_moves(), [(id, false)]);
+    assert_eq!(to.unsaved_moves(), [id]);
+    assert!(step_scene_move(&mut from, &mut to, true).is_err());
+    to.save(folder.path().join("to.json")).unwrap();
+    assert_eq!(to.saved_moves(), [(id, true)]);
+    assert!(to.unsaved_moves().is_empty());
 }
 
 fn library() -> PrefabLibrary {

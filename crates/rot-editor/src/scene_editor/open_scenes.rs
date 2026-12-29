@@ -505,7 +505,7 @@ impl ComponentWorkspace {
         if let Ok(view) = self.workspace.scene_view(&scene.path) {
             scene.document.scene_view = view;
         }
-        self.settle_linked_files(&mut scene.document);
+        self.settle_scene(&mut scene);
         self.open_scenes.others.push(scene);
         self.open_scenes_changed();
         Ok(())
@@ -588,7 +588,9 @@ impl ComponentWorkspace {
     /// prefabs and materials, as opening it does. It stays unchanged in its
     /// Undo steps and its unsaved mark; a scene with Undo steps is brought
     /// up to date when it is the active one.
-    fn settle_linked_files(&self, document: &mut ParkedDocument) -> bool {
+    /// Changed prefab fields that the prefab no longer has are added to
+    /// `drops`.
+    fn settle_linked_files(&self, document: &mut ParkedDocument, drops: &mut Vec<String>) -> bool {
         let session = &mut document.session;
         let Some(pin) = session.pin_opened() else {
             return false;
@@ -616,9 +618,11 @@ impl ComponentWorkspace {
                     &resolved.hash,
                     &resolved.source,
                 );
+                let prefab = self.prefab_display_name(id);
+                let dropped = session.take_prefab_drops().into_iter();
+                drops.extend(dropped.map(|field| format!("{prefab}: {field}")));
             }
         }
-        session.take_prefab_drops();
         for (id, resolved) in &self.material_resolved {
             if session.scene().materials.contains_key(id)
                 && document.material_hashes.get(id) != Some(&resolved.hash)
@@ -636,13 +640,26 @@ impl ComponentWorkspace {
         changed
     }
 
+    /// [`Self::settle_linked_files`], saying in the Console what it dropped.
+    fn settle_scene(&mut self, scene: &mut OpenScene) -> bool {
+        let mut drops = Vec::new();
+        let changed = self.settle_linked_files(&mut scene.document, &mut drops);
+        let file = scene.file();
+        let drops: Vec<_> = drops
+            .iter()
+            .map(|field| format!("{file}: {field}"))
+            .collect();
+        self.warn_prefabs(&drops);
+        changed
+    }
+
     /// The project's prefabs or materials changed: show them in the others.
-    fn settle_open_scenes(&mut self) {
+    pub(super) fn settle_open_scenes(&mut self) {
         self.open_scenes.linked_files_changed = false;
         let mut others = std::mem::take(&mut self.open_scenes.others);
         let mut changed = false;
         for scene in &mut others {
-            changed |= self.settle_linked_files(&mut scene.document);
+            changed |= self.settle_scene(scene);
         }
         self.open_scenes.others = others;
         if changed {
@@ -678,7 +695,7 @@ impl ComponentWorkspace {
         for scene in &mut others {
             if scene.look_at_file(&mut ended) {
                 changed = true;
-                self.settle_linked_files(&mut scene.document);
+                self.settle_scene(scene);
             }
         }
         for gone in &ended {

@@ -2,6 +2,7 @@
 //! closing one, and what crash recovery keeps for each.
 use super::open_scenes::{file_name, OnDisk, OpenScene};
 use super::*;
+use rot_scene::component_scene::MoveStep;
 use std::path::Path;
 
 /// An unsaved scene about to be closed, by its number.
@@ -28,6 +29,7 @@ impl ComponentWorkspace {
             && !self.close_pending
             && self.open_scenes.closing.is_none()
             && self.open_scenes.moving.is_none()
+            && !self.asset_work_pending()
             && self.scene_picker.is_none()
             && self.open_path.is_none()
             && self.new_scene.is_none()
@@ -35,6 +37,15 @@ impl ComponentWorkspace {
             && !self.save_layout_open()
             && !self.view_dialog_open()
             && !self.music_composer.is_open()
+    }
+
+    /// Whether a file is being written or read whose Undo step or object
+    /// goes to the scene that is active when it is done.
+    fn asset_work_pending(&self) -> bool {
+        #[cfg(any(target_os = "linux", windows))]
+        return self.asset_worker_busy() || self.terrain_placement.is_some();
+        #[cfg(not(any(target_os = "linux", windows)))]
+        false
     }
 
     /// Edit the other scene `number`, and select `object` of it or what was
@@ -241,6 +252,32 @@ impl ComponentWorkspace {
         }
     }
 
+    /// What closing without saving means for objects moved in or out of the
+    /// scene: the other scene's Undo has them, or nothing does.
+    pub(super) fn discarded_moves(&self, index: usize) -> Option<Text> {
+        let unsaved = self.open_scenes.others[index]
+            .document
+            .session
+            .unsaved_moves();
+        let others = self.open_scenes.others.iter().enumerate();
+        let sessions: Vec<_> = others
+            .filter(|(other, _)| *other != index)
+            .map(|(_, scene)| &scene.document.session)
+            .chain([&self.session])
+            .collect();
+        let held = |id: &u64| {
+            let mut steps = sessions.iter().filter_map(|session| session.move_step(*id));
+            steps.any(|step| step != MoveStep::Ended)
+        };
+        if unsaved.is_empty() {
+            None
+        } else if unsaved.iter().all(held) {
+            Some(Text::MoveDiscarded)
+        } else {
+            Some(Text::MoveDiscardedLost)
+        }
+    }
+
     pub(super) fn close_beside_ui(&mut self, ctx: &egui::Context) {
         let Some(mut closing) = self.open_scenes.closing.take() else {
             return;
@@ -254,9 +291,8 @@ impl ComponentWorkspace {
                 ui.set_width((ctx.content_rect().width() - 2.0 * SPACE_XL).clamp(260.0, 400.0));
                 kit::dialog_heading(ui, Text::ComponentUnsaved.plain());
                 ui.label(self.open_scenes.others[index].file());
-                let session = &self.open_scenes.others[index].document.session;
-                if session.has_unsaved_move() {
-                    ui.label(Text::MoveDiscarded.plain());
+                if let Some(text) = self.discarded_moves(index) {
+                    ui.label(text.plain());
                 }
                 if let Some(error) = &closing.error {
                     ui.colored_label(editor_theme::colors(ui).error, error);

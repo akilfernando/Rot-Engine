@@ -614,6 +614,8 @@ pub enum MoveStep {
     NextRedo,
     /// Later steps are in the way.
     Buried,
+    /// A prefab refresh ended this scene's Undo steps.
+    Ended,
 }
 
 impl ComponentSession {
@@ -630,11 +632,24 @@ impl ComponentSession {
             Some(MoveStep::NextUndo)
         } else if self.pending_move(false) == Some(id) {
             Some(MoveStep::NextRedo)
+        } else if self.moves().any(|half| half.id == id) {
+            Some(MoveStep::Buried)
         } else {
-            self.moves()
-                .any(|half| half.id == id)
-                .then_some(MoveStep::Buried)
+            self.ended_moves
+                .iter()
+                .any(|(ended, _)| *ended == id)
+                .then_some(MoveStep::Ended)
         }
+    }
+
+    /// The Undo steps are about to end, but what they moved stays: another
+    /// scene must still learn whether this scene's file has it.
+    pub(super) fn remember_moves(&mut self) {
+        let done = self
+            .undo
+            .iter()
+            .filter_map(|entry| Some((entry.moved?.id, entry.creation_revision)));
+        self.ended_moves.extend(done);
     }
 
     fn moves(&self) -> impl Iterator<Item = MoveHalf> + '_ {
@@ -647,19 +662,21 @@ impl ComponentSession {
     /// the state it was saved in is not older than the step.
     pub fn saved_moves(&self) -> Vec<(u64, bool)> {
         self.history_entries()
-            .filter_map(|entry| Some((entry.moved?, entry.creation_revision)))
-            .map(|(half, step)| (half.id, self.saved_state.is_some_and(|saved| saved >= step)))
+            .filter_map(|entry| Some((entry.moved?.id, entry.creation_revision)))
+            .chain(self.ended_moves.iter().copied())
+            .map(|(id, step)| (id, self.saved_state.is_some_and(|saved| saved >= step)))
             .collect()
     }
 
-    /// Whether objects moved in or out since the scene was saved.
-    pub fn has_unsaved_move(&self) -> bool {
-        self.undo.iter().any(|entry| {
-            entry.moved.is_some()
-                && self
-                    .saved_state
-                    .is_none_or(|saved| saved < entry.creation_revision)
-        })
+    /// The moves in or out since the scene was saved.
+    pub fn unsaved_moves(&self) -> Vec<u64> {
+        self.undo
+            .iter()
+            .filter_map(|entry| Some((entry.moved?.id, entry.creation_revision)))
+            .chain(self.ended_moves.iter().copied())
+            .filter(|(_, step)| self.saved_state.is_none_or(|saved| saved < *step))
+            .map(|(id, _)| id)
+            .collect()
     }
 
     /// The other scene of move `id` closed. With `alone`, its file is as it

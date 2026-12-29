@@ -1309,5 +1309,7 @@ Hierarchy,left out,"The Scene view does not draw the lights, probes, baked light
 Hierarchy,left out,"An object dropped on another open scene always goes to its top; it cannot be dropped on an object there",P5B-290,small,open
 Hierarchy,left out,"Applying a prefab in one scene ends the Undo steps of another open scene that has an instance, when that scene becomes active",P5B-290,small,open
 Hierarchy,left out,"An AI app cannot open a scene beside the active one, change the active one or move objects between two",P5B-290,small,open
+Hierarchy,not verified,"Removing a collision or sorting layer, or moving or deleting an asset, may not count unsaved uses in a scene beside the active one",P5B-290,small,open
+Hierarchy,not verified,"A foliage or tilemap tool left active while changing scenes was read about but not tried when both scenes share an object ID",P5B-290,small,open
 Scenes and game flow,left out,"References between scenes, and light or navigation baked over several open scenes",P5B-290,package,open
 Scenes and game flow,left out,"Extra players and Play Checks do not load the scenes open beside the active one",P5B-290,small,open

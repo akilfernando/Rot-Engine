@@ -1,5 +1,5 @@
 //! Create a saved v23 sibling while the active document owns its drafts.
-use super::super::project_startup::{PreparedSibling, PublishedSibling};
+use super::super::project_startup::{PreparedSibling, PublishedSibling, SCENE_FILENAME_TAKEN};
 use super::{ComponentWorkspace, OpenedScene};
 use crate::{editor_theme, strings::Text, ui_kit as kit};
 use eframe::egui;
@@ -254,8 +254,16 @@ impl ComponentWorkspace {
         None
     }
 
-    fn save_variant(&mut self, filename: &str) -> Result<OpenedScene, String> {
+    pub(super) fn save_variant(&mut self, filename: &str) -> Result<OpenedScene, String> {
         let project = self.startup_project.as_ref().map_err(Clone::clone)?;
+        // An open scene keeps its name while its file is missing.
+        if self
+            .open_scenes
+            .number_of(&self.path.with_file_name(filename))
+            .is_some()
+        {
+            return Err(SCENE_FILENAME_TAKEN.into());
+        }
         let mut scene = self.session.scene().clone();
         scene.id = new_scene_id();
         let sibling = project.prepare_scene(filename, &scene)?.publish()?;
@@ -335,7 +343,6 @@ impl ComponentWorkspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene_editor::project_startup::SCENE_FILENAME_TAKEN;
     use crate::workspace::Action;
     use rot_scene::component_scene::ComponentSession;
     use std::{fs, path::Path};

@@ -216,6 +216,7 @@ impl ComponentWorkspace {
                 other.changed();
                 Ok(self.session.revision())
             }
+            Some((MoveStep::Ended, other)) => refuse(Text::MoveUndoEnded, other.file()),
             Some((_, other)) if undo => refuse(Text::MoveUndoLater, other.file()),
             Some((_, other)) => refuse(Text::MoveRedoChanged, other.file()),
             None => refuse(Text::MoveOtherGone, ""),
