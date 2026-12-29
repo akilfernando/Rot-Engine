@@ -6,10 +6,14 @@ Extract the entire archive into a directory you can write to:
   cd rot-engine
   ./rot-editor --scene examples/button-counter/counter.scene.json
 
-You can also launch ./rot-editor, choose Open Project and enter the absolute
-path to the examples/button-counter project folder in Location. Keep
-rot-editor, rot-player and rot-mcp side by side.
-From another working directory, use absolute paths to the editor and scene.
+You can also launch ./rot-editor, choose Open Project, then use Browse
+to select the examples/button-counter folder and click Open. You can
+enter the absolute folder path in Location instead. The folder opens
+its configured Startup Scene, counter.scene.json. To open a specific
+scene directly, use File → Open Scene or enter its absolute file path in
+Location. Keep rot-editor, rot-player and rot-mcp side by side. When
+launching from another working directory, use absolute paths to the
+editor and scene.
 You can edit the extracted example in place or copy its entire folder,
 including .rot-project.json and Assets, to a new project location.
 

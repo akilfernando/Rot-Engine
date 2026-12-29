@@ -15,9 +15,13 @@ Open your first project
 2. Use Extract All to unpack every file into a new, short path, for example
    C:\RotTrial. Keep rot-editor.exe, rot-player.exe and rot-mcp.exe together
    inside rot-engine. Open only projects and scripts you trust.
-3. Double-click rot-editor.exe. Choose Open Project. In Location enter
-   the full path of the examples\button-counter folder. Or open PowerShell
-   in the extracted rot-engine folder and run
+3. Double-click rot-editor.exe and choose Open Project. Use Browse to
+   select the examples\button-counter folder and click Open. You can
+   also enter its full path in Location. Opening the folder loads its
+   configured Startup Scene, counter.scene.json. To open a specific scene
+   directly, choose File > Open Scene or enter its full file path in
+   Location. To open Counter from PowerShell, run this in the extracted
+   rot-engine folder.
 
      .\rot-editor.exe --scene .\examples\button-counter\counter.scene.json
 
