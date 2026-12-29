@@ -427,12 +427,11 @@ impl ComponentWorkspace {
                     .components
                     .iter()
                     .filter_map(|component| {
-                        preview.scene().lighting.light(&component.id).map(|light| {
-                            (
-                                component.id.clone(),
-                                matches!(light.kind, rot_scene::LightKind::Spot { .. }),
-                            )
-                        })
+                        preview
+                            .scene()
+                            .lighting
+                            .light(&component.id)
+                            .map(|light| (component.id.clone(), light.kind.is_turned()))
                     })
                     .collect();
                 let root = &mut roots[root_slot];
@@ -660,12 +659,11 @@ impl ComponentWorkspace {
                 let owner = &objects[index];
                 let world = self.preview_world[index];
                 let lights = owner.components.iter().filter_map(|component| {
-                    preview.scene().lighting.light(&component.id).map(|light| {
-                        (
-                            component.id.clone(),
-                            matches!(light.kind, rot_scene::LightKind::Spot { .. }),
-                        )
-                    })
+                    preview
+                        .scene()
+                        .lighting
+                        .light(&component.id)
+                        .map(|light| (component.id.clone(), light.kind.is_turned()))
                 });
                 let selected = &mut roots[root];
                 let position = selected.nodes.len();

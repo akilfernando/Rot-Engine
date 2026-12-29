@@ -1145,6 +1145,7 @@ fn reference_lighting(
                     LightKind::Directional { .. } => normal
                         .dot(rotate(glam::DVec3::Z, light.transform.rotation).normalize())
                         .max(0.),
+                    LightKind::Area { .. } => unreachable!("the scenes compared hold none"),
                     LightKind::Point { range, .. } | LightKind::Spot { range, .. } => {
                         let delta =
                             glam::DVec3::from_array(light.transform.translation.map(f64::from))

@@ -8,8 +8,8 @@ use crate::component_scene::{
 };
 use crate::foliage::FoliageRows;
 use crate::{
-    Light, LightKind, Lighting, Object, PlayerView, ResolvedPlayerView, ResolvedPoses, Scene,
-    SceneError, Transform, MAX_CLUSTERED_LOCAL_LIGHTS, MAX_DIRECTIONAL_LIGHTS,
+    AreaShape, Light, LightKind, Lighting, Object, PlayerView, ResolvedPlayerView, ResolvedPoses,
+    Scene, SceneError, Transform, MAX_CLUSTERED_LOCAL_LIGHTS, MAX_DIRECTIONAL_LIGHTS,
 };
 pub(crate) use camera::orbit_pose;
 use camera::ActiveSelection;
@@ -24,13 +24,18 @@ pub struct LightRuntimeOverride {
     pub intensity: Option<f32>,
     pub color: Option<[f32; 3]>,
     pub enabled: Option<bool>,
-    /// A Point or Spot light's range, 0.1..10000.
+    /// A Point, Spot or Area light's range, 0.1..10000.
     pub range: Option<f32>,
     /// A Spot light's outer half-angle in degrees, 1..90. Its inner angle is
     /// held below it.
     pub spot_angle: Option<f32>,
     /// Bit `n` lights objects on collision layer `n`.
     pub affects_layers: Option<u32>,
+    /// A rectangle Area light's sides, 0.01..1000.
+    pub width: Option<f32>,
+    pub height: Option<f32>,
+    /// A disc Area light's radius, 0.01..500.
+    pub radius: Option<f32>,
 }
 
 impl LightRuntimeOverride {
@@ -39,9 +44,17 @@ impl LightRuntimeOverride {
     pub fn draws(&self) -> bool {
         self.intensity.is_some()
             || self.color.is_some()
-            || self.range.is_some()
-            || self.spot_angle.is_some()
             || self.affects_layers.is_some()
+            || self.shapes()
+    }
+
+    /// Whether it changes the light's kind: its range, cone or shape.
+    pub fn shapes(&self) -> bool {
+        self.range.is_some()
+            || self.spot_angle.is_some()
+            || self.width.is_some()
+            || self.height.is_some()
+            || self.radius.is_some()
     }
 
     /// Check the values a script or a Timeline set.
@@ -75,11 +88,23 @@ impl LightRuntimeOverride {
                 "spot angle on {id} must be finite in 1..=90 degrees"
             )));
         }
+        let within = |value: Option<f32>, (low, high): (f32, f32)| {
+            value.is_none_or(|value| (low..=high).contains(&value))
+        };
+        if !within(self.width, crate::AREA_SIZE)
+            || !within(self.height, crate::AREA_SIZE)
+            || !within(self.radius, crate::AREA_RADIUS)
+        {
+            return Err(SceneError::Invalid(format!(
+                "area light size on {id} must be in 0.01..=1000 and radius in 0.01..=500"
+            )));
+        }
         Ok(())
     }
 
-    /// The light's kind with this range and spot angle. A spot's inner
-    /// angle is held below its outer one; a directional light has neither.
+    /// The light's kind with this range, spot angle and area shape. A spot's
+    /// inner angle is held below its outer one; a value the kind does not
+    /// have is left out.
     pub fn shape(&self, kind: &LightKind) -> LightKind {
         let mut kind = kind.clone();
         match &mut kind {
@@ -97,6 +122,18 @@ impl LightRuntimeOverride {
                 if let Some(angle) = self.spot_angle {
                     *outer_degrees = angle;
                     *inner_degrees = inner_degrees.min(angle * 0.99);
+                }
+            }
+            LightKind::Area { shape, range, .. } => {
+                *range = self.range.unwrap_or(*range);
+                match shape {
+                    AreaShape::Rectangle { width, height } => {
+                        *width = self.width.unwrap_or(*width);
+                        *height = self.height.unwrap_or(*height);
+                    }
+                    AreaShape::Disc { radius } => {
+                        *radius = self.radius.unwrap_or(*radius);
+                    }
                 }
             }
         }
@@ -1422,8 +1459,10 @@ pub fn chase_sample<'a>(
 struct LightOwner {
     id: String,
     owner_index: usize,
-    is_spot: bool,
+    /// See [`LightKind::is_turned`].
+    is_turned: bool,
     is_directional: bool,
+    has_cookie: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -1987,9 +2026,12 @@ impl ComponentDrawPlan {
                         intensity,
                         kind,
                         affects_layers,
+                        cookie,
                     } => {
                         let (count, limit) = match kind {
-                            LightKind::Point { .. } | LightKind::Spot { .. } => {
+                            LightKind::Point { .. }
+                            | LightKind::Spot { .. }
+                            | LightKind::Area { .. } => {
                                 (&mut point_lights, MAX_CLUSTERED_LOCAL_LIGHTS)
                             }
                             LightKind::Directional { .. } => {
@@ -2004,8 +2046,9 @@ impl ComponentDrawPlan {
                         light_owners.push(LightOwner {
                             id: component.id.clone(),
                             owner_index: index,
-                            is_spot: matches!(kind, LightKind::Spot { .. }),
-                            is_directional: matches!(kind, LightKind::Directional { .. }),
+                            is_turned: kind.is_turned(),
+                            is_directional: kind.is_directional(),
+                            has_cookie: cookie.is_some(),
                         });
                         lights.insert(
                             component.id.clone(),
@@ -2017,6 +2060,7 @@ impl ComponentDrawPlan {
                                 intensity: *intensity,
                                 kind: kind.clone(),
                                 affects_layers: *affects_layers,
+                                cookie: cookie.clone(),
                             },
                         );
                     }
@@ -2693,9 +2737,9 @@ impl ComponentDrawPlan {
             for entry in &self.light_owners {
                 let pose = component_light_transform(
                     world[entry.owner_index],
-                    entry.is_directional,
+                    (entry.is_directional, entry.has_cookie),
                     &scene.objects[entry.owner_index].id,
-                    entry.is_spot.then_some(rotations[entry.owner_index]),
+                    entry.is_turned.then_some(rotations[entry.owner_index]),
                 )?;
                 let light = lights.get_mut(&entry.id).expect("planned light");
                 light.transform = pose;
@@ -2710,7 +2754,7 @@ impl ComponentDrawPlan {
                     if let Some(color) = ov.color {
                         light.color = color;
                     }
-                    if ov.range.is_some() || ov.spot_angle.is_some() {
+                    if ov.shapes() {
                         light.kind = ov.shape(&light.kind);
                     }
                     if let Some(layers) = ov.affects_layers {
@@ -2826,9 +2870,9 @@ impl ComponentDrawPlan {
             for entry in &self.light_owners {
                 let pose = component_light_transform(
                     world[entry.owner_index],
-                    entry.is_directional,
+                    (entry.is_directional, entry.has_cookie),
                     &scene.objects[entry.owner_index].id,
-                    entry.is_spot.then_some(rotations[entry.owner_index]),
+                    entry.is_turned.then_some(rotations[entry.owner_index]),
                 )?;
                 let light = lights.get_mut(&entry.id).expect("planned light");
                 light.transform = pose;
@@ -2943,7 +2987,7 @@ fn component_draw_matrix(world: DMat4, id: &str) -> Result<Mat4, SceneError> {
 
 fn component_light_transform(
     world: DMat4,
-    is_directional: bool,
+    (is_directional, has_cookie): (bool, bool),
     id: &str,
     rotation: Option<DQuat>,
 ) -> Result<Transform, SceneError> {
@@ -2954,6 +2998,12 @@ fn component_light_transform(
     if let Some(rotation) = rotation {
         let (z, y, x) = rotation.normalize().to_euler(EulerRot::ZYX);
         transform.rotation = [x as f32, y as f32, z as f32];
+    } else if is_directional && has_cookie {
+        transform.rotation = crate::lighting::turned_sun_rotation(world).ok_or_else(|| {
+            SceneError::Invalid(format!(
+                "world direction on {id} exceeds renderer precision"
+            ))
+        })?;
     } else if is_directional {
         let direction = world.z_axis.truncate();
         let magnitude = direction.abs().max_element();

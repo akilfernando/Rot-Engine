@@ -68,6 +68,12 @@ pub(crate) fn scene(entry: &RuntimeField) -> ComponentScene {
     let mut component = match (entry.component, entry.field) {
         ("light", "kind.outer_degrees") => json!({"color": [1, 1, 1], "intensity": 1,
             "kind": {"type": "spot", "range": 5, "inner_degrees": 10, "outer_degrees": 30}}),
+        ("light", "kind.shape.radius") => json!({"color": [1, 1, 1], "intensity": 1,
+            "kind": {"type": "area", "range": 5, "shape": {"type": "disc", "radius": 1}}}),
+        ("light", "kind.shape.width" | "kind.shape.height") => {
+            json!({"color": [1, 1, 1], "intensity": 1, "kind": {"type": "area", "range": 5,
+                "shape": {"type": "rectangle", "width": 2, "height": 1}}})
+        }
         ("light", _) => {
             json!({"color": [1, 1, 1], "intensity": 1, "kind": {"type": "point", "range": 5}})
         }

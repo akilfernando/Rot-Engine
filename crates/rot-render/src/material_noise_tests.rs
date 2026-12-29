@@ -54,6 +54,7 @@ fn noise_works_in_every_function_and_vertex_offset() {
             reflections: true,
             light_probes: true,
             baked_lighting: true,
+            light_shapes: true,
         },
     ] {
         assert_valid_module(

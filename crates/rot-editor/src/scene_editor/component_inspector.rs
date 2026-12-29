@@ -63,6 +63,7 @@ pub(super) enum AddComponent {
     Light,
     DirectionalLight,
     SpotLight,
+    AreaLight,
     ReflectionProbe,
     LightProbe,
     LightProbeVolume,
@@ -131,6 +132,7 @@ impl AddComponent {
             Self::Light => Text::ComponentLight,
             Self::DirectionalLight => Text::LabelCreateDirectionalLight,
             Self::SpotLight => Text::LabelCreateSpotLight,
+            Self::AreaLight => Text::LabelCreateAreaLight,
             Self::ReflectionProbe => Text::ReflectionProbe,
             Self::LightProbe => Text::LightProbe,
             Self::LightProbeVolume => Text::LightProbeVolume,
@@ -267,10 +269,11 @@ impl AddComponent {
                     source_kind: Some(ScriptSourceKind::Asset),
                     movement: ScriptMovement::Ordinary,
                 },
-                Self::Light | Self::DirectionalLight | Self::SpotLight => {
+                Self::Light | Self::DirectionalLight | Self::SpotLight | Self::AreaLight => {
                     let light = match self {
                         Self::DirectionalLight => Light::directional(None),
                         Self::SpotLight => Light::spot(None),
+                        Self::AreaLight => Light::area(None),
                         _ => Light::point(None),
                     };
                     Component::Light {
@@ -278,6 +281,7 @@ impl AddComponent {
                         intensity: light.intensity,
                         kind: light.kind,
                         affects_layers: light.affects_layers,
+                        cookie: light.cookie,
                     }
                 }
             },
@@ -528,6 +532,10 @@ pub(super) fn component_label(component: &Component) -> Text {
             kind: LightKind::Spot { .. },
             ..
         } => Text::LabelCreateSpotLight,
+        Component::Light {
+            kind: LightKind::Area { .. },
+            ..
+        } => Text::LabelCreateAreaLight,
         Component::Light { .. } => Text::LabelCreateDirectionalLight,
         Component::Collider { .. } => Text::ComponentCollider,
         Component::RigidBody { .. } => Text::ComponentRigidBody,
@@ -543,6 +551,7 @@ pub(super) fn mesh_renderer_heading(ordinal: Option<usize>) -> std::borrow::Cow<
 }
 
 use super::component_workspace::component_animation_preview::{self, PreviewControls, PreviewEdit};
+use super::component_workspace::component_collider::area_light;
 
 #[path = "component_collider_inspector.rs"]
 mod collider_inspector;
@@ -1155,14 +1164,28 @@ pub(super) fn components(
                 intensity,
                 kind,
                 affects_layers,
+                cookie,
             } => {
                 submit |= light_fields(ui, color, intensity, kind);
+                let past_limit = cookie.is_some()
+                    && super::component_workspace::component_light_cookie::past_limit(
+                        scene_objects,
+                        &component.id,
+                    );
+                submit |= super::component_workspace::component_light_cookie::fields(
+                    ui,
+                    kind,
+                    cookie,
+                    assets,
+                    legacy_display,
+                    past_limit,
+                );
                 submit |= super::component_shadows::affects_layers_field(
                     ui,
                     affects_layers,
                     collision_layers,
                 );
-                if matches!(kind, LightKind::Spot { .. } | LightKind::Directional { .. })
+                if (kind.is_turned() || kind.is_directional())
                     && ui
                         .add_enabled(allow_light_aim, egui::Button::new(Text::SpotAim.plain()))
                         .on_hover_text(Text::SpotAimOwnerEffect.plain())
@@ -2687,7 +2710,8 @@ pub(super) fn light_fields(
     submit
         | match kind {
             LightKind::Point { range, shadow } => {
-                light_range(ui, range) | local_shadow_fields(ui, shadow)
+                light_range(ui, range)
+                    | local_shadow_fields(ui, shadow, Text::LightingUiLocalLightCastsShadows)
             }
             LightKind::Spot {
                 range,
@@ -2712,7 +2736,17 @@ pub(super) fn light_fields(
                         0.0..=90.0,
                         Text::SpotConeHint,
                     )
-                    | local_shadow_fields(ui, shadow)
+                    | local_shadow_fields(ui, shadow, Text::LightingUiLocalLightCastsShadows)
+            }
+            LightKind::Area {
+                shape,
+                range,
+                two_sided,
+                shadow,
+            } => {
+                area_light::fields(ui, shape, two_sided)
+                    | light_range(ui, range)
+                    | local_shadow_fields(ui, shadow, Text::AreaShadowsTip)
             }
             LightKind::Directional { shadow } => shadow_fields(ui, shadow),
         }
@@ -2781,9 +2815,9 @@ fn shadow_fields(ui: &mut egui::Ui, shadow: &mut SunShadow) -> bool {
     softness | advanced.body_returned.unwrap_or(false)
 }
 
-fn local_shadow_fields(ui: &mut egui::Ui, shadow: &mut LocalShadow) -> bool {
+fn local_shadow_fields(ui: &mut egui::Ui, shadow: &mut LocalShadow, tip: Text) -> bool {
     let toggle = crate::ui_kit::checkbox_row(ui, &mut shadow.enabled, Text::Shadows.plain())
-        .on_hover_text(Text::LightingUiLocalLightCastsShadows.plain())
+        .on_hover_text(tip.plain())
         .changed();
     let softness = super::component_shadows::softness_field(ui, &mut shadow.softness);
     let advanced = egui::CollapsingHeader::new(Text::ComponentAdvancedShadows.plain())

@@ -184,6 +184,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::Light { kind, .. } => match kind {
             LightKind::Point { .. } => AddComponent::Light,
             LightKind::Spot { .. } => AddComponent::SpotLight,
+            LightKind::Area { .. } => AddComponent::AreaLight,
             LightKind::Directional { .. } => AddComponent::DirectionalLight,
         },
         Component::Animator {

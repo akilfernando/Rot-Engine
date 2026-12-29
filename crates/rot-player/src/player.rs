@@ -56,6 +56,8 @@ mod language_assets_tests;
 #[cfg(test)]
 mod lens_sample_tests;
 #[cfg(test)]
+mod light_shapes_sample_tests;
+#[cfg(test)]
 mod loading_screen_sample_tests;
 #[cfg(test)]
 mod material_instance_sample_tests;

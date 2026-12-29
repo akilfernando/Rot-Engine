@@ -54,6 +54,7 @@ fn every_kind_of_light_has_a_tick_per_named_layer_and_each_change_is_one_undo_st
     for add in [
         AddComponent::Light,
         AddComponent::SpotLight,
+        AddComponent::AreaLight,
         AddComponent::DirectionalLight,
     ] {
         let mut rig = light_rig(add);
@@ -148,4 +149,57 @@ fn mcp_sets_affects_layers_and_a_replace_without_them_keeps_them() {
     assert_eq!(affects(&rig), AFFECTS_ALL_LAYERS);
     rig.editor.command(Action::Undo);
     assert_eq!(affects(&rig), 1 << HERO, "one Undo step");
+}
+
+#[test]
+fn mcp_keeps_a_cookie_it_does_not_name_and_null_takes_it_off() {
+    let mut rig = Rig::new(|scene| {
+        let mut light = AddComponent::DirectionalLight.instance("sun".into());
+        if let Component::Light { cookie, .. } = &mut light.kind {
+            *cookie = Some(rot_scene::LightCookie {
+                size: 3.0,
+                ..rot_scene::LightCookie::new("leaves")
+            });
+        }
+        scene.objects[0].components.push(light);
+    });
+    let object = rig.editor.session.scene().objects[0].id.clone();
+    let cookie = |rig: &Rig| match &rig.editor.session.scene().objects[0].components[0].kind {
+        Component::Light { cookie, .. } => cookie.clone(),
+        _ => unreachable!(),
+    };
+    let replace = |rig: &mut Rig, kind: serde_json::Value, extra: serde_json::Value| {
+        let mut component = json!({"id":"sun","enabled":true,"type":"light",
+            "color":[1.0,1.0,1.0],"intensity":2.0,"kind":kind});
+        for (key, value) in extra.as_object().unwrap() {
+            component[key] = value.clone();
+        }
+        let revision = rig.editor.session.revision().to_string();
+        let reply = rig.editor.ai_command(
+            "scene",
+            "scene_components_edit",
+            &json!({"expected_session_token":"scene","expected_revision":revision,
+                "edits":[{"operation":"replace","object_id":object,"component":component}]}),
+        );
+        assert_eq!(reply["ok"], true, "{reply}");
+    };
+    let uses = rig.editor.ai_command(
+        "scene",
+        "asset_inspect",
+        &json!({"usage_asset_id":"leaves"}),
+    );
+    assert_eq!(uses["result"]["uses"][0]["slot"], "light_cookie", "{uses}");
+
+    replace(&mut rig, json!({"type":"directional"}), json!({}));
+    assert_eq!(cookie(&rig).unwrap().size, 3.0, "kept when omitted");
+    // A Point Light has no cookie to keep.
+    replace(&mut rig, json!({"type":"point","range":4.0}), json!({}));
+    assert_eq!(cookie(&rig), None);
+    rig.editor.command(Action::Undo);
+    replace(
+        &mut rig,
+        json!({"type":"directional"}),
+        json!({"cookie":null}),
+    );
+    assert_eq!(cookie(&rig), None);
 }

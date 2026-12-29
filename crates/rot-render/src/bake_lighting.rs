@@ -12,6 +12,7 @@
 //! Directions come from a hash of the vertex's quantized world position and
 //! normal, and work is split into fixed chunks, so a bake is byte-identical
 //! for any number of threads.
+pub use crate::bake_area_light::AreaLight;
 use crate::lightmap_layout::Layout;
 use glam::Vec3;
 use std::{
@@ -93,6 +94,7 @@ pub enum Light {
         inverse_range_sq: f32,
         spot: Option<Spot>,
     },
+    Area(AreaLight),
 }
 
 /// The sky's radiance as nine L2 coefficients, as the real-time diffuse sky
@@ -115,6 +117,8 @@ impl Sky {
 pub struct Input {
     pub surfaces: Vec<Surface>,
     pub lights: Vec<Light>,
+    /// The picture a light shines through, by its place in `lights`.
+    pub cookies: std::collections::BTreeMap<usize, crate::bake_cookie::Cookie>,
     pub sky: Option<Sky>,
 }
 
@@ -530,13 +534,18 @@ impl Tracer<'_> {
     fn direct(&self, point: Vec3, normal: Vec3, facing: Vec3) -> Vec3 {
         let origin = point + facing * offset(point);
         let mut total = Vec3::ZERO;
-        for light in &self.input.lights {
+        for (index, light) in self.input.lights.iter().enumerate() {
+            // The light its picture lets through, if it has one.
+            let through = |light: Vec3| match self.input.cookies.get(&index) {
+                Some(cookie) => light * cookie.at(point),
+                None => light,
+            };
             match *light {
                 Light::Directional { to_light, color } => {
                     let direction = to_light.normalize_or_zero();
                     let nl = normal.dot(direction);
                     if nl > 0.0 && !self.bvh.blocked(origin, direction, f32::INFINITY) {
-                        total += color * nl;
+                        total += through(color * nl);
                     }
                 }
                 Light::Local {
@@ -571,8 +580,17 @@ impl Tracer<'_> {
                         .bvh
                         .blocked(origin, to_light / distance, distance * 0.9999)
                     {
-                        total += color * nl * attenuation;
+                        total += through(color * nl * attenuation);
                     }
+                }
+                Light::Area(light) => {
+                    total += light.arriving(point, normal, sample_shift(point, facing), |to| {
+                        let to_light = to - origin;
+                        let distance = to_light.length();
+                        !self
+                            .bvh
+                            .blocked(origin, to_light / distance, distance * 0.9999)
+                    });
                 }
             }
         }

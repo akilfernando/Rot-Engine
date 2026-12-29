@@ -25,6 +25,7 @@ enum Kind {
     Spot,
     Directional,
     Audio,
+    Area,
 }
 
 impl Kind {
@@ -37,6 +38,7 @@ impl Kind {
             Self::Camera => SceneIcon::Camera,
             Self::Point => SceneIcon::PointLight,
             Self::Spot => SceneIcon::SpotLight,
+            Self::Area => SceneIcon::AreaLight,
             Self::Directional => SceneIcon::DirectionalLight,
             Self::Audio => SceneIcon::AudioSource,
         }
@@ -199,6 +201,7 @@ pub(super) fn guides(
                 Component::Light { kind, .. } => match kind {
                     LightKind::Point { .. } => Kind::Point,
                     LightKind::Spot { .. } => Kind::Spot,
+                    LightKind::Area { .. } => Kind::Area,
                     LightKind::Directional { .. } => Kind::Directional,
                 },
                 Component::AudioSource(source) => {
@@ -528,6 +531,13 @@ fn icon(
         Kind::Spot => {
             path(&[(-1., -5.), (1., -5.), (6., 5.), (-6., 5.)], true);
             line(p(0., -3.), p(0., 3.));
+        }
+        // A lit panel and the light falling from it.
+        Kind::Area => {
+            path(&[(-6., -5.), (6., -5.), (6., -2.), (-6., -2.)], true);
+            for x in [-4., 0., 4.] {
+                line(p(x, 0.5), p(x * 1.3, 5.));
+            }
         }
         Kind::Directional => {
             for x in [-4., 0., 4.] {
@@ -948,6 +958,7 @@ mod tests {
                                 shadow: Default::default(),
                             },
                             affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                            cookie: None,
                         },
                     ),
                     audio("disabled", false),
@@ -1022,6 +1033,7 @@ mod tests {
             Kind::Camera,
             Kind::Point,
             Kind::Spot,
+            Kind::Area,
             Kind::Directional,
             Kind::Audio,
         ] {

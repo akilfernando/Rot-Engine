@@ -99,6 +99,9 @@ impl Present<'_> {
                     "color" => light.and_then(|light| light.color).map(TimelineValue::Rgb),
                     "kind.range" => number(light.and_then(|light| light.range)),
                     "kind.outer_degrees" => number(light.and_then(|light| light.spot_angle)),
+                    "kind.shape.width" => number(light.and_then(|light| light.width)),
+                    "kind.shape.height" => number(light.and_then(|light| light.height)),
+                    "kind.shape.radius" => number(light.and_then(|light| light.radius)),
                     _ => None,
                 }
             }
@@ -345,6 +348,9 @@ impl PropertyWrites {
             entry.range = entry.range.or(light.range);
             entry.spot_angle = entry.spot_angle.or(light.spot_angle);
             entry.affects_layers = entry.affects_layers.or(light.affects_layers);
+            entry.width = entry.width.or(light.width);
+            entry.height = entry.height.or(light.height);
+            entry.radius = entry.radius.or(light.radius);
         }
         for (id, mesh) in std::mem::take(&mut self.meshes) {
             let entry = writes.meshes.entry(id).or_default();

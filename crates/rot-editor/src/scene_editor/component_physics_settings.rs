@@ -582,6 +582,7 @@ mod tests {
                 intensity: light.intensity,
                 kind: light.kind,
                 affects_layers: !(1 << 31 | 1),
+                cookie: None,
             },
         });
         authored.save_new(&path).unwrap();
@@ -654,6 +655,7 @@ mod tests {
                 kind: light.kind,
                 // Every layer but Default.
                 affects_layers: !1,
+                cookie: None,
             },
         });
         authored.save_new(&path).unwrap();

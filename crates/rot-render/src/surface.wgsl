@@ -86,7 +86,8 @@ struct LocalLight {
 };
 @group(2) @binding(0) var<uniform> lighting: Lighting;
 @group(2) @binding(1) var ibl_specular: texture_cube<f32>;
-@group(2) @binding(2) var ibl_brdf_lut: texture_2d<f32>;
+// One 64x64 layer; light_shapes.rs binds larger pages here.
+@group(2) @binding(2) var ibl_brdf_lut: texture_2d_array<f32>;
 @group(2) @binding(3) var ibl_sampler: sampler;
 @group(2) @binding(4) var<uniform> ibl: IblUniform;
 @group(2) @binding(5) var<uniform> cluster_params: ClusterParams;
@@ -971,7 +972,7 @@ fn shade(input: Output, normal: vec3<f32>) -> vec4<f32> {
         let roughness = clamp(response.y, 0.08, 1.0);
         let nv = max(dot(n, view), 1e-4);
         let reflect_dir = reflect(-view, n);
-        let brdf = textureSampleLevel(ibl_brdf_lut, ibl_sampler, vec2<f32>(nv, roughness), 0.0).rg;
+        let brdf = textureSampleLevel(ibl_brdf_lut, ibl_sampler, vec2<f32>(nv, roughness), 0, 0.0).rg;
         let f_ss = f0_amb * brdf.x + vec3<f32>(brdf.y);
         let e_ss = brdf.x + brdf.y;
         let f_avg = f0_amb + (vec3<f32>(1.0) - f0_amb) * (1.0 / 21.0);

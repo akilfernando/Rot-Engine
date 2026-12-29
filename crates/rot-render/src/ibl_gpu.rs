@@ -380,8 +380,11 @@ pub(super) struct IblGpuShared {
     dummy_lut: wgpu::Texture,
     dummy_lut_view: wgpu::TextureView,
     sampler: wgpu::Sampler,
+    cookie_sampler: wgpu::Sampler,
     bake: std::sync::OnceLock<BakePipelines>,
     brdf_view: Option<wgpu::TextureView>,
+    /// The light shape pages, for views with an Area Light.
+    pages: Option<super::light_shapes::Pages>,
     sky: Option<SkyPipelines>,
     panorama_sampler: wgpu::Sampler,
     /// The one uploaded panorama; scenes use a single sky image at a time.
@@ -471,10 +474,17 @@ pub(super) struct IblGpu {
     dummy_cube_view: wgpu::TextureView,
     _dummy_lut: wgpu::Texture,
     dummy_lut_view: wgpu::TextureView,
+    dummy_lut_array: wgpu::TextureView,
     pub sampler: wgpu::Sampler,
+    /// Repeats a cookie and blends its mips.
+    pub cookie_sampler: wgpu::Sampler,
     pub uniform_buffer: wgpu::Buffer,
     current_uniform: IblUniform,
     brdf_view: Option<wgpu::TextureView>,
+    /// The same table as the lighting group binds it.
+    brdf_array: Option<wgpu::TextureView>,
+    /// The light shape pages, while the view draws with them.
+    pages: Option<wgpu::TextureView>,
     pub(super) local: super::local_reflections::View,
     pub(super) light: super::light_probes::View,
     /// Static scenery's baked lighting.
@@ -596,8 +606,10 @@ impl IblGpu {
             dummy_lut,
             dummy_lut_view,
             sampler,
+            cookie_sampler: super::light_shapes::cookie_sampler(device),
             bake: std::sync::OnceLock::new(),
             brdf_view: None,
+            pages: None,
             sky: None,
             panorama_sampler,
             panorama: None,
@@ -622,12 +634,16 @@ impl IblGpu {
         Self {
             _dummy_cube: dummy_cube,
             dummy_cube_view,
+            dummy_lut_array: super::light_shapes::array_view(&dummy_lut),
             _dummy_lut: dummy_lut,
             dummy_lut_view,
             sampler,
+            cookie_sampler: shared.cookie_sampler.clone(),
             uniform_buffer,
             current_uniform,
             brdf_view: None,
+            brdf_array: None,
+            pages: None,
             local: super::local_reflections::View::new(
                 shared.dummy_local_cube.clone(),
                 shared.dummy_local_packets.clone(),
@@ -647,8 +663,37 @@ impl IblGpu {
             .map_or(&self.dummy_cube_view, |baked| &baked.specular_view)
     }
 
+    /// Binding 2 of the lighting group: the light shape pages while the view
+    /// draws with them, else the sky's table alone.
     pub fn lut_view(&self) -> &wgpu::TextureView {
-        self.brdf_view.as_ref().unwrap_or(&self.dummy_lut_view)
+        self.pages
+            .as_ref()
+            .or(self.brdf_array.as_ref())
+            .unwrap_or(&self.dummy_lut_array)
+    }
+
+    /// Bind the light shape pages with these cookies on them, or with None
+    /// let the pages go.
+    pub fn prepare_pages(
+        &mut self,
+        shared: &mut IblGpuShared,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        cookies: Option<&[std::sync::Arc<rot_assets::Texture>]>,
+    ) -> super::light_shapes::Prepared {
+        let mut prepared = super::light_shapes::Prepared::default();
+        let pages = cookies.map(|cookies| {
+            let pages = shared
+                .pages
+                .get_or_insert_with(|| super::light_shapes::Pages::new(device, queue, 0));
+            let table = self.brdf_view.as_ref().unwrap_or(&self.dummy_lut_view);
+            prepared = pages.prepare(device, queue, encoder, table, cookies);
+            pages.view().clone()
+        });
+        prepared.binding = self.pages != pages;
+        self.pages = pages;
+        prepared
     }
 
     fn bake_pipelines(device: &wgpu::Device) -> BakePipelines {
@@ -854,6 +899,10 @@ impl IblGpu {
         }
 
         self.brdf_view = shared.brdf_view.clone();
+        self.brdf_array = self
+            .brdf_view
+            .as_ref()
+            .map(|view| super::light_shapes::array_view(view.texture()));
         true
     }
 

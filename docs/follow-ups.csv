@@ -1290,3 +1290,10 @@ Audio,not verified,"On a real audio device the beat clock ran only muted, in one
 Editor shell,flaw,"Preview Sound plays aloud in a driven test window: ROT_EDITOR_MUTE_AUDIO mutes Play only, so the click track was checked offline and not in the editor",P5B-286,small,open
 Audio,flaw,"In a full mixer a sound waiting for its beat holds a voice and can be stolen before it starts, with no message",P5B-286,small,open
 Extensibility,left out,"Scripts that run by themselves on import or around a build: today one runs only when a person chooses it, so the user must agree first",P5B-68,package,open
+Lighting and shadows,not verified,"Nobody has judged Area Lights, their grips or Cookies by eye or by hand; open examples/content/light-shapes, resize Window Light, change the lamp's Cookie and bake",P5B-280,user,open
+Lighting and shadows,left out,An Area Light's real-time shadow is drawn from its middle and does not widen with distance; a wide window has the shadow of a point,P5B-280,package,open
+Lighting and shadows,left out,"Scripts, Visual Script and Timeline cannot change a light's Cookie, a render texture cannot be one, and Point and Area Lights take none",P5B-280,small,open
+Lighting and shadows,left out,A disc draws as sixteen sides and costs twice a rectangle (4.4 ms against 1.9 ms over a full 1080p image on Iris Xe); fewer sides far away would save most of it,P5B-280,small,open
+Lighting and shadows,not verified,"Area Light and Cookie cost was timed in a debug build on one integrated GPU under load, without shadows; no discrete GPU was timed",P5B-280,hardware,open
+Lighting and shadows,flaw,"A Point Light's own shadow darkens open ground by up to a third along the seam between its cube faces, before and after P5B-280; an Area Light steps around it",P5B-280,small,open
+Lighting and shadows,flaw,"After Bake Lighting some boxes (light-shapes' Wall Near Window and Wall Beside Window) show flat light and a step beside longer walls, with Point Lights too; cause not known",P5B-280,small,open

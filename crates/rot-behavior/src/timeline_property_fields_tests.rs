@@ -368,11 +368,17 @@ fn the_preview_equals_play_for_every_place_a_write_lands_and_the_new_fields() {
     for entry in keyable_fields() {
         let new = matches!(
             (entry.component, entry.field),
-            ("light", "kind.range" | "kind.outer_degrees")
-                | (
-                    "camera",
-                    "view.clip.near" | "view.clip.far" | "view.vertical_size"
-                )
+            (
+                "light",
+                "kind.range"
+                    | "kind.outer_degrees"
+                    | "kind.shape.width"
+                    | "kind.shape.height"
+                    | "kind.shape.radius"
+            ) | (
+                "camera",
+                "view.clip.near" | "view.clip.far" | "view.vertical_size"
+            )
         );
         if new || !chosen.iter().any(|seen| seen.lands == entry.lands) {
             chosen.push(entry);

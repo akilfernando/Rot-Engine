@@ -18,8 +18,8 @@ use crate::component_scene::{
 use crate::timeline::{
     curve_problem, CurveHandles, TimelineEase, MAX_TIMELINE_KEYS, MAX_TIMELINE_TRACKS,
 };
-use crate::LightKind;
 use crate::SceneError;
+use crate::{AreaShape, LightKind};
 
 /// Longest field name a track may hold, in bytes.
 pub const MAX_PROPERTY_FIELD: usize = 128;
@@ -373,8 +373,9 @@ pub fn component_type(component: &Component) -> &'static str {
 /// Whether the component holds the field now. A camera's field of view is
 /// there only while its view is a Transform Perspective, its size only while
 /// it is a Transform Orthographic and its clip planes only on a Transform
-/// view; a light's range only on a point or spot light, its spot angle only
-/// on a spot light.
+/// view; a light has its range unless it is directional, its spot angle only
+/// as a spot light, and its width and height or its radius only as an area
+/// light of that shape.
 pub fn holds(component: &Component, field: &str) -> bool {
     match (component, field) {
         (Component::Camera { view, .. }, "view.vertical_fov_degrees") => {
@@ -394,6 +395,24 @@ pub fn holds(component: &Component, field: &str) -> bool {
         }
         (Component::Light { kind, .. }, "kind.outer_degrees") => {
             matches!(kind, LightKind::Spot { .. })
+        }
+        (Component::Light { kind, .. }, "kind.shape.width" | "kind.shape.height") => {
+            matches!(
+                kind,
+                LightKind::Area {
+                    shape: AreaShape::Rectangle { .. },
+                    ..
+                }
+            )
+        }
+        (Component::Light { kind, .. }, "kind.shape.radius") => {
+            matches!(
+                kind,
+                LightKind::Area {
+                    shape: AreaShape::Disc { .. },
+                    ..
+                }
+            )
         }
         _ => true,
     }
@@ -828,6 +847,15 @@ impl DrawnWrites<'_> {
                     ("kind.range", TimelineValue::Number(range)) => light.range = Some(*range),
                     ("kind.outer_degrees", TimelineValue::Number(angle)) => {
                         light.spot_angle = Some(*angle);
+                    }
+                    ("kind.shape.width", TimelineValue::Number(width)) => {
+                        light.width = Some(*width);
+                    }
+                    ("kind.shape.height", TimelineValue::Number(height)) => {
+                        light.height = Some(*height);
+                    }
+                    ("kind.shape.radius", TimelineValue::Number(radius)) => {
+                        light.radius = Some(*radius);
                     }
                     _ => {}
                 }

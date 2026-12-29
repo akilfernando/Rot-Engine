@@ -3102,6 +3102,7 @@ f 1 2 3
                     shadow: Default::default(),
                 },
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                cookie: None,
             },
         };
         scene.objects[0].enabled = false;
@@ -3325,6 +3326,7 @@ f 1 2 3
                     shadow: Default::default(),
                 },
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                cookie: None,
             },
         };
         authored.objects[0].components.push(lamp("accent"));
