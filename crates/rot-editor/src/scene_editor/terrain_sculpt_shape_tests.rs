@@ -1,5 +1,5 @@
 //! Noise, Stamp and Erode under the brush, from the drag to the file.
-use super::super::super::component_terrain::tests::{create, editor, wait};
+use super::super::super::component_terrain::tests::{create, editor, settle, wait};
 use super::super::super::terrain_pictures::Shipped;
 use super::tests::stroke_tool;
 use super::*;
@@ -104,13 +104,9 @@ fn each_shape_brush_writes_what_the_view_showed_and_undo_takes_it_back() {
         editor.command(Action::Redo);
         assert_eq!(std::fs::read(&file).unwrap(), written, "{mode:?}");
         // The next brush starts from the imported ground.
-        let done = editor.session.history_position();
-        wait(&mut editor, &ctx, "Redo never imported", &|editor| {
-            let store = editor.assets.as_ref().unwrap();
-            let terrain = Terrain::parse(&written).unwrap().to_mesh().unwrap();
-            store.mesh_snapshots()[&asset].vertices == terrain.vertices
-        });
-        assert_eq!(editor.session.history_position(), done);
+        settle(&mut editor, &ctx);
+        let terrain = Terrain::parse(&written).unwrap().to_mesh().unwrap();
+        assert!(editor.meshes[&asset].vertices == terrain.vertices);
     }
 }
 

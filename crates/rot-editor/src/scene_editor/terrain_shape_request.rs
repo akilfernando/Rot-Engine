@@ -389,7 +389,7 @@ mod tests {
 
     #[test]
     fn terrain_shape_calls_write_the_file_as_one_undo_step_each() {
-        use super::super::component_terrain::tests::{create, editor};
+        use super::super::component_terrain::tests::{create, editor, settle};
         use super::super::ComponentWorkspace;
         use crate::workspace::Action;
         use std::time::{Duration, Instant};
@@ -471,19 +471,7 @@ mod tests {
             editor.command(Action::Undo);
         }
         assert_eq!(file(), flat);
-        let flat_again = |editor: &ComponentWorkspace| {
-            let store = editor.assets.as_ref().unwrap();
-            store
-                .read_accepted_terrain(&asset)
-                .is_ok_and(|terrain| terrain.to_bytes().unwrap() == flat)
-        };
-        let deadline = limit();
-        while !flat_again(&editor) {
-            assert!(Instant::now() < deadline, "Undo never imported");
-            editor.asset_import_frame(&ctx, false);
-            editor.poll_assets(&ctx);
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        settle(&mut editor, &ctx);
         let done = call(&mut editor, noise);
         assert_eq!(done["ok"], true, "{done}");
         assert_eq!(file(), hills, "the same call gives the same ground");

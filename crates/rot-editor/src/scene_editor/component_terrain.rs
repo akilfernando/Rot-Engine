@@ -130,7 +130,7 @@ impl ComponentWorkspace {
 #[cfg(test)]
 pub(super) mod tests {
     use super::super::ComponentWorkspace;
-    use crate::scene_editor::project_assets::TerrainEdit;
+    use crate::scene_editor::project_assets::{ImportResult, TerrainEdit};
     use crate::workspace::{Action, Workspace};
     use rot_scene::component_scene::{
         Component, ComponentScene, ComponentSession, Geometry, HistoryOrigin,
@@ -167,6 +167,42 @@ pub(super) mod tests {
             editor.asset_import_frame(ctx, false);
             editor.poll_assets(ctx);
             std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Wait until the asset worker has done all it was asked. Undo and Redo
+    /// each ask it to look at the files, and its queue holds one request.
+    pub(in crate::scene_editor::component_workspace) fn settle(
+        editor: &mut ComponentWorkspace,
+        ctx: &eframe::egui::Context,
+    ) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut reply = None;
+        loop {
+            assert!(Instant::now() < deadline, "the asset worker never settled");
+            editor.poll_assets(ctx);
+            // A write to a file that is not there does nothing but answer.
+            let catalog = editor.assets.as_ref().unwrap().state_identity();
+            let nothing = TerrainEdit::Sculpt {
+                source: "Assets/Nothing.terrain".into(),
+                brushes: Vec::new(),
+                picture: None,
+            };
+            match &reply {
+                None => {
+                    let worker = editor.asset_watcher.as_ref().unwrap();
+                    reply = worker.edit_terrain(nothing, catalog).ok();
+                }
+                Some(answer) => {
+                    if let Ok(result) = answer.try_recv() {
+                        let result: ImportResult = result;
+                        assert!(!result.errors.is_empty());
+                        editor.poll_assets(ctx);
+                        return;
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(2));
         }
     }
 

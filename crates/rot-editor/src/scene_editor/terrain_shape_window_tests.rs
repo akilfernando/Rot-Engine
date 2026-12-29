@@ -210,6 +210,22 @@ fn a_road_follows_the_preview_and_plants_stay_where_they_were() {
             .unwrap()
             .clone()
     };
+    let group = foliage(&editor).id;
+    let brush = rot_scene::foliage::Brush {
+        mode: rot_scene::foliage::BrushMode::Paint,
+        center: [0.0, 0.0],
+        radius: 10.0,
+        count: 20,
+        seed: 1,
+    };
+    let revisions = (
+        editor.session.revision(),
+        editor.assets.as_ref().unwrap().revision(),
+    );
+    let (changed, count) = editor
+        .stamp_foliage(&plants, &group, brush, revisions.0, revisions.1)
+        .unwrap();
+    assert!(changed && count > 0);
     let planted = foliage(&editor);
     editor.select(Some(terrain));
     editor.command(Action::ShapeTerrain);
