@@ -445,6 +445,37 @@ can do nothing with it, and gets no answer. But someone who can read the
 traffic, for example on the same open Wi-Fi, can read the key and forge
 updates. Do not host for strangers over a network you do not trust.
 
+### What another game can send
+
+A changed game can send any place, spawn, value or message the rules
+allow. None of these ends your game, and it is the same for a player whose
+host has a changed game:
+
+- **A place that cannot be used**, for example one that takes a collider
+  or light below the object out of the world, or turns a sphere collider
+  below an unevenly scaled parent. It is left out: the object stays where
+  it was and follows the next good one. If a parent moves later so that a
+  place no longer works, the object goes back to where it was.
+- **A spawn that cannot be used**, such as an uneven scale on a prefab
+  with a sphere collider. The other spawns of the tick appear.
+- **A body thrown out of the world.** In a session it stops at the end of
+  the world with a line in the Console.
+
+The Console names the player once for each kind.
+
+Your own scripts decide what a message means, and a changed game can send
+one your script did not expect, such as a number where it reads a table.
+If a script fails while it handles a message, a shared value or a player
+who joins or leaves, Play in the editor stops and shows the error. A built
+game and a server write the error once for each player and go on without
+the rest of that handler. A mistake anywhere else, for example in
+`on_update`, still ends the game, so check what you read there too:
+
+```lua
+local score = host.net.value(capsule, "score")
+if type(score) ~= "number" then score = 0 end
+```
+
 ## Spawn objects in every game
 
 Players, projectiles and pickups are spawned while playing, like

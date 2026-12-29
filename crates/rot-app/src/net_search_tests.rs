@@ -485,3 +485,97 @@ fn whatever_a_changed_player_sends_the_host_plays_on() {
 fn whatever_a_changed_host_sends_the_player_plays_on() {
     search(0x5EED_0296, true);
 }
+
+/// What a game that hears only honest updates sends and ends up with, as
+/// one number, to compare two builds with. It is not pinned: the bits of a
+/// physics step may differ between machines.
+#[test]
+#[ignore = "prints a digest of an honest session, to compare builds"]
+fn the_digest_of_an_honest_session() {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    for id in [1, 2] {
+        let mut engine = super::misuse_tests::engine();
+        let mut runtime = engine.reset_component(&everything(), 0).unwrap();
+        let other = 3 - id;
+        let status = if id == 1 {
+            NetStatus::Hosting
+        } else {
+            NetStatus::Connected
+        };
+        let mut inbox = vec![
+            NetEvent::Status {
+                status,
+                id: Some(id),
+                error: None,
+            },
+            NetEvent::PeerJoined(other),
+        ];
+        // Half are the other game's, for a host by an order to its script.
+        let theirs = ["cart", "tube", "puppet", "actor"];
+        inbox.extend(theirs.map(|object| NetEvent::Message {
+            from: other,
+            name: "do".into(),
+            payload: json!({"op": "owner", "id": object, "peer": other}),
+        }));
+        if id == 2 {
+            let mine = ["crate", "truck", "ball", "bob"];
+            inbox = inbox.into_iter().take(2).collect();
+            inbox.extend(mine.map(|object| NetEvent::Owner {
+                object: object.into(),
+                peer: 2,
+            }));
+        }
+        let (mut frames, mut state) = (DefaultHasher::new(), DefaultHasher::new());
+        let mut sent = 0;
+        for tick in 1..=900u64 {
+            let turn = tick as f32 * 0.02;
+            if tick % 3 == 0 {
+                let poses = ["cart", "tube", "puppet"].map(|object| SyncPose {
+                    translation: [turn.sin() * 4.0, turn.cos(), turn * 0.5],
+                    rotation: [0.0, 0.0, (turn * 0.1).sin(), (turn * 0.1).cos()],
+                    velocity: (object == "puppet").then_some(([1.0, 0.0, 0.0], [0.0; 3])),
+                    ..at(object, 0.0)
+                });
+                inbox.push(NetEvent::Sync {
+                    from: other,
+                    tick,
+                    objects: poses.to_vec(),
+                });
+            }
+            if tick % 60 == 5 {
+                inbox.push(NetEvent::Anim {
+                    from: other,
+                    tick,
+                    objects: vec![super::misuse_tests::anim("actor", 1.5)],
+                });
+                inbox.push(NetEvent::Spawn {
+                    from: other,
+                    object: net_object_id(other, tick),
+                    asset: ["shot", "stack"][(tick / 60 % 2) as usize].into(),
+                    pose: Transform {
+                        translation: [turn, 5.0, 0.0],
+                        ..Transform::default()
+                    },
+                });
+            }
+            if tick % 60 == 35 && tick > 120 {
+                inbox.push(NetEvent::Despawn {
+                    from: other,
+                    object: net_object_id(other, tick - 150),
+                });
+            }
+            runtime.set_net_inbox(std::mem::take(&mut inbox));
+            engine.step(&mut runtime).unwrap();
+            for command in runtime.take_net_outbox() {
+                format!("{command:?}").hash(&mut frames);
+                sent += 1;
+            }
+            for object in &runtime.component_scene().unwrap().objects {
+                let place = runtime.object_translation(&object.id);
+                (&object.id, place.map(|place| place.map(f32::to_bits))).hash(&mut state);
+            }
+        }
+        let (frames, state) = (frames.finish(), state.finish());
+        println!("DIGEST game {id}: {sent} sent, frames {frames:x}, state {state:x}");
+    }
+}

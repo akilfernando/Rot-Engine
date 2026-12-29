@@ -11,7 +11,6 @@ use rapier3d_f64::math::{Pose, Rotation, Vector};
 use rot_scene::RigidBodyType;
 
 use super::PhysicsState;
-use crate::net::MAX_SYNC_VELOCITY;
 
 /// A body's linear and angular velocity.
 pub(crate) type BodyVelocity = ([f32; 3], [f32; 3]);
@@ -145,13 +144,7 @@ impl PhysicsState {
         if slot.body_type != RigidBodyType::Dynamic || slot.driven {
             return None;
         }
-        // Other games end the session over a faster one, which a body that
-        // another game's hits can have here.
-        let within = |velocity: [f32; 3]| {
-            velocity.map(|value| value.clamp(-MAX_SYNC_VELOCITY, MAX_SYNC_VELOCITY))
-        };
-        let (linear, angular) = self.component_velocities(&slot.component_id)?;
-        Some((within(linear), within(angular)))
+        self.component_velocities(&slot.component_id)
     }
 }
 
@@ -332,19 +325,17 @@ mod tests {
         assert!(after[1] < before[1], "gravity acts again: {after:?}");
     }
 
-    /// Other games end the session over a velocity past the limit, so none
-    /// is sent, and a body that left the world is put back at rest.
+    /// A body out of the world is reported rather than written back, and is
+    /// put where its object still is, at rest.
     #[test]
-    fn a_body_faster_than_the_limit_is_sent_at_it_and_halts_where_it_was() {
+    fn a_body_out_of_the_world_is_put_back_at_rest() {
         let mut game = Driven::new();
         let ball = game.index("ball");
         let slot = game.physics.owner_to_body[ball].unwrap();
         let handle = game.physics.body_slots[slot].handle;
-        let fast = super::Vector::new(-2.0, 3.0e6, 0.0);
-        game.physics.world.bodies[handle].set_linvel(fast, true);
-        let (linear, angular) = game.physics.simulated_velocity(ball).unwrap();
-        assert_eq!((linear, angular), ([-2.0, 10_000.0, 0.0], [0.0; 3]));
-
+        let body = &mut game.physics.world.bodies[handle];
+        body.set_translation(super::Vector::new(0.0, 20_000.0, 0.0), true);
+        body.set_linvel(super::Vector::new(0.0, 300.0, 0.0), true);
         game.physics.step(1.0 / 60.0);
         let mut lost = Vec::new();
         let world = &game.world;

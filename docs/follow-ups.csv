@@ -1350,5 +1350,11 @@ Networking,left out,"on_predict meets moving platforms and other players where e
 Networking,left out,"A script on the host can move a predicted object but not set another part of its on_predict state, such as its speed",P5B-295,small,open
 Networking,left out,"on_predict input has no hold or tap interactions, and a predicted character cannot drop through a one-way platform",P5B-295,small,open
 Networking,flaw,"A changed game that sends no input stops its own character on the host, in the air as well; nothing makes it fall",P5B-295,small,open
-Networking,flaw,"With plain Net Sync a changed game can put a parent near the end of the world, so that a collider below it leaves the world and the host's Play ends",P5B-295,small,open
+Networking,flaw,"With plain Net Sync a changed game can put a parent near the end of the world, so that a collider below it leaves the world and the host's Play ends",P5B-295,small,done
 Networking,left out,"The Walk Controller starter still moves in on_update, because on_predict goes through Dynamic bodies; its guide has the other form",P5B-295,small,open
+Networking,not verified,"Nobody has played beside a changed game by hand: only tests sent what one may, over 127.0.0.1",P5B-296,user,open
+Networking,flaw,"A script that reads a shared value of an unexpected type in on_update still ends the game, also in a built host; only handlers of messages are caught",P5B-296,package,open
+Networking,flaw,"A script, controller:move or host.move that moves an object a player left near the end of the world steps out of it and ends the tick",P5B-296,package,open
+Networking,flaw,"A player who holds a child near the end of the world and keeps sending keeps another player's parent of it from moving",P5B-296,small,open
+Networking,left out,"Messages whose handlers are slow, and spawns that must be tried again, still cost the host time; a player is not removed for either",P5B-296,package,open
+Networking,flaw,"An object message for an object spawned in the same tick is dropped, as its scripts are not there yet; a shared value now waits a tick",P5B-296,small,open
