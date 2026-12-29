@@ -660,10 +660,21 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     app.set_physics_settings(manifest.physics.clone());
     app.set_game_variables(manifest.game_variables.clone());
     {
-        use rot_scene::localization::{StringTable, MAX_FILE_BYTES, STRINGS_FILE};
+        use rot_scene::localization::{
+            assets::{LanguageAssets, ASSETS_FILE},
+            StringTable, MAX_FILE_BYTES, STRINGS_FILE,
+        };
         match root.read_optional(STRINGS_FILE, MAX_FILE_BYTES) {
             Ok(Some(bytes)) => match StringTable::parse_bytes(&bytes) {
                 Ok(table) => app.set_string_table(std::sync::Arc::new(table)),
+                Err(error) => localization_problem(&error),
+            },
+            Ok(None) => {}
+            Err(error) => localization_problem(&error),
+        }
+        match root.read_optional(ASSETS_FILE, MAX_FILE_BYTES) {
+            Ok(Some(bytes)) => match LanguageAssets::parse_bytes(&bytes) {
+                Ok(assets) => app.set_language_assets(std::sync::Arc::new(assets)),
                 Err(error) => localization_problem(&error),
             },
             Ok(None) => {}

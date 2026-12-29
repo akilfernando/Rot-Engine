@@ -480,6 +480,14 @@ impl ComponentWorkspace {
                         localization_published = true;
                         Ok(())
                     }
+                    ProjectFileEdit::LanguageAssets(edit) => {
+                        project
+                            .map_err(Clone::clone)
+                            .and_then(|project| project.replace_language_assets(edit))
+                            .map_err(SceneError::Invalid)?;
+                        localization_published = true;
+                        Ok(())
+                    }
                     ProjectFileEdit::Terrain {
                         path,
                         before,

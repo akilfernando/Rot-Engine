@@ -2549,6 +2549,10 @@ fn process(
                                 .map(|player| player.quality_settings())
                                 .unwrap_or_default(),
                         );
+                        let session = match &scenes.language_assets {
+                            Some(assets) => session.with_language_assets(assets.clone()),
+                            None => session,
+                        };
                         match &scenes.strings {
                             Some(table) => {
                                 let session =

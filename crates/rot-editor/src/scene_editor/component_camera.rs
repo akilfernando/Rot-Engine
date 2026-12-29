@@ -262,7 +262,7 @@ impl ComponentWorkspace {
             draw,
             &[],
             &self.meshes,
-            &self.textures,
+            self.shown_textures.for_frame(&self.textures, draw),
             &mut preview.navigation,
             surface,
         );

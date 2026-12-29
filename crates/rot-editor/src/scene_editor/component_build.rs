@@ -14,8 +14,9 @@ use crate::{
 use eframe::egui;
 use rot_app::creation::{
     BuildScene, CreationManifest, DrawDependencies, PlayerWindow, RuntimeScene, SceneCatalog,
-    StartupTransition, DESCRIPTOR_NAME, FORMAT, NO_ANIMATION_VERSION, NO_AUDIO_VERSION,
-    SCENE_CATALOG_NAME, STARTUP_TARGET_DIRECTORY, STARTUP_TRANSITION_NAME, VERSION,
+    StartupTransition, DESCRIPTOR_NAME, FORMAT, LANGUAGE_ASSETS_DIRECTORY, NO_ANIMATION_VERSION,
+    NO_AUDIO_VERSION, SCENE_CATALOG_NAME, STARTUP_TARGET_DIRECTORY, STARTUP_TRANSITION_NAME,
+    VERSION,
 };
 use rot_assets::{cook_cache::CookCache, AssetKind, AssetStore};
 use rot_scene::component_scene::{ComponentSession, SavedComponentPin};
@@ -31,6 +32,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 mod cook;
+mod language_assets;
 mod notice;
 mod play_check;
 pub(super) mod play_players;
@@ -304,12 +306,26 @@ struct BuildRequest {
     play_check: Option<play_check::BuildPlayCheck>,
     /// The project's `strings.csv`: the bytes to copy and their parse.
     strings: Option<(Arc<[u8]>, Arc<rot_scene::localization::StringTable>)>,
+    /// The project's `localized-assets.csv`: the bytes to copy and their parse.
+    language_file: Option<super::project_startup::language_assets::LanguageAssetsFile>,
+    /// What other languages use instead of this scene's pictures and sounds.
+    language_assets: language_assets::Packed,
 }
 
 impl BuildRequest {
+    #[cfg(test)]
     fn capture(
         session: &ComponentSession,
         store: Option<&AssetStore>,
+    ) -> Result<Self, BuildFailure> {
+        Self::capture_with(session, store, None)
+    }
+
+    /// `languages` is the project's `localized-assets.csv`.
+    fn capture_with(
+        session: &ComponentSession,
+        store: Option<&AssetStore>,
+        languages: Option<&super::project_startup::language_assets::LanguageAssetsFile>,
     ) -> Result<Self, BuildFailure> {
         let source = session.saved_pin().ok_or_else(|| {
             BuildFailureKind::SceneUnavailable.detail("Save the scene before building.")
@@ -369,11 +385,21 @@ impl BuildRequest {
             .active_animation_clip_ids()
             .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error.to_string()))?;
         let sounds = scene.sound_asset_references();
+        let language_assets =
+            languages.map_or_else(language_assets::Packed::default, |(_, table)| {
+                language_assets::Packed::collect(
+                    table,
+                    &dependencies.texture_roles,
+                    &sounds.assets,
+                    store,
+                )
+            });
         let ids = dependencies
             .meshes
             .iter()
             .chain(dependencies.texture_roles.keys())
             .chain(&sounds.assets)
+            .chain(language_assets.ids())
             .chain(&script_ids)
             .cloned()
             .chain(
@@ -404,6 +430,8 @@ impl BuildRequest {
             game_variables: Vec::new(),
             actions,
             strings: None,
+            language_file: languages.cloned(),
+            language_assets,
             project_root,
             project_owner,
             source,
@@ -872,6 +900,10 @@ impl BuildUi {
                 // Byte counts are decimal strings, as archive_bytes is.
                 result["files"] = report.files.into();
                 result["bytes"] = report.bytes.to_string().into();
+                if let (files @ 1.., bytes) = report.languages {
+                    result["language_files"] = files.into();
+                    result["language_bytes"] = bytes.to_string().into();
+                }
                 result["largest"] = report
                     .largest
                     .iter()
@@ -3895,6 +3927,10 @@ mod development_test;
 #[cfg(test)]
 #[path = "component_build/destination_test.rs"]
 mod destination_test;
+
+#[cfg(test)]
+#[path = "component_build/language_assets_test.rs"]
+mod language_assets_test;
 
 #[cfg(test)]
 #[path = "component_build/texture_compression_test.rs"]

@@ -252,6 +252,7 @@ impl ComponentWorkspace {
         {
             return State::Finished(Err("stale_capture".into()));
         }
+        let textures = self.shown_textures.for_frame(&self.textures, &frame.draw);
         let world = frame.draws_world.then(|| {
             let screen_color = self.screen_color.for_view(
                 self.screen_color_renderer.as_ref(),
@@ -280,7 +281,7 @@ impl ComponentWorkspace {
             rot_render::GameCaptureWorld {
                 frame: &frame.draw,
                 meshes: &self.meshes,
-                textures: &self.textures,
+                textures,
                 camera: frame.camera,
                 navigation: rot_render::NavigationOptions {
                     view_key: rot_render::ViewKey::Game,
@@ -319,7 +320,7 @@ impl ComponentWorkspace {
                     painter,
                     content,
                     fitted.as_ref().unwrap_or(canvas),
-                    &self.textures,
+                    textures,
                 );
             }
             if let Some((hud, rows)) = &frame.hud {

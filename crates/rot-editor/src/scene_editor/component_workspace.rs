@@ -827,6 +827,8 @@ pub(super) struct ComponentWorkspace {
     pub(super) input_action_map: rot_scene::input::ActionMap,
     meshes: rot_app::MeshMap,
     textures: rot_app::TextureMap,
+    /// `textures` as the last frame's language draws them.
+    shown_textures: rot_app::language_textures::ShownTextures,
     navigation: rot_render::NavigationOptions,
     viewport_aspect: Option<f32>,
     preview: Result<rot_render::component_preview::ComponentPreview, rot_scene::SceneError>,
@@ -1280,6 +1282,7 @@ impl ComponentWorkspace {
             game_variables,
             localization_settings: None,
             localization_check: Default::default(),
+            shown_textures: Default::default(),
             physics_settings,
             physics_debug: Default::default(),
             physics_removal: None,
@@ -2065,6 +2068,7 @@ impl ComponentWorkspace {
                     self.version_control.request();
                     self.meshes = snapshot.store.mesh_snapshots();
                     self.textures = snapshot.store.texture_snapshots();
+                    self.shown_textures = Default::default();
                     if self.runtime_asset_revision.is_none()
                         || self.assets.as_ref().is_none_or(|previous| {
                             previous.revision() != snapshot.store.revision()
@@ -5486,7 +5490,7 @@ impl ComponentWorkspace {
                 &draw,
                 selection.as_slice(),
                 &self.meshes,
-                &self.textures,
+                self.shown_textures.for_frame(&self.textures, &draw),
                 &mut self.navigation,
                 surface,
             )

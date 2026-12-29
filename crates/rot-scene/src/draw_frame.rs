@@ -257,6 +257,9 @@ pub struct SceneDrawFrame {
     /// A Timeline's fade over the game picture: colour and alpha. Picture
     /// only; never saved and never read by scripts.
     screen_fade: Option<[f32; 4]>,
+    /// The pictures and sounds the shown language uses instead of the ones
+    /// named here; none in a project without the table.
+    language_assets: Option<Arc<crate::localization::assets::AssetChoices>>,
 }
 
 impl SceneDrawFrame {
@@ -291,6 +294,7 @@ impl SceneDrawFrame {
             debug_shapes: None,
             object_layers: None,
             screen_fade: None,
+            language_assets: None,
         }
     }
 
@@ -326,6 +330,7 @@ impl SceneDrawFrame {
             debug_shapes: None,
             object_layers: None,
             screen_fade: None,
+            language_assets: None,
         }
     }
 
@@ -337,6 +342,20 @@ impl SceneDrawFrame {
 
     pub fn set_screen_fade(&mut self, fade: Option<[f32; 4]>) {
         self.screen_fade = fade;
+    }
+
+    /// What the shown language uses instead of the pictures and sounds this
+    /// frame names. Hosts pick with it once, where textures are drawn and
+    /// where a sound starts; everything else names the original.
+    pub fn language_assets(&self) -> Option<&Arc<crate::localization::assets::AssetChoices>> {
+        self.language_assets.as_ref()
+    }
+
+    pub fn set_language_assets(
+        &mut self,
+        choices: Option<&Arc<crate::localization::assets::AssetChoices>>,
+    ) {
+        self.language_assets = choices.cloned();
     }
 
     /// Every object's layer for cameras' Culling Layers; none while no

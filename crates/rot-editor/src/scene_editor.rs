@@ -66,6 +66,7 @@ mod graph_canvas;
 mod hud_commands;
 mod hud_interaction;
 mod lighting_viewport;
+mod localized_assets;
 mod material_commands;
 mod model_placement;
 mod nonvisual;

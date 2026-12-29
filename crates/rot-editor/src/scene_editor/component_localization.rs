@@ -17,6 +17,8 @@ use std::{ops::Bound, sync::Arc};
 
 const MAX_KEY_PAGE: usize = 64;
 
+#[path = "component_localization_assets.rs"]
+mod assets;
 #[path = "component_localization_check.rs"]
 mod check;
 #[path = "component_localization_languages.rs"]
@@ -58,6 +60,9 @@ pub(super) struct LocalizationSettings {
     font_files: Vec<String>,
     /// The Check list shows in place of the table.
     checking: bool,
+    /// Pictures and Sounds shows in place of the table.
+    showing_assets: bool,
+    assets: assets::AssetsPage,
     /// The translation cell to focus once, chosen from the Check list.
     focus_language: Option<String>,
 }
@@ -93,6 +98,13 @@ impl LocalizationSettings {
         self.rebuild_keys();
     }
 
+    /// Show an original in Pictures and Sounds, from a Check row.
+    fn show_asset(&mut self, asset: String) {
+        self.checking = false;
+        self.showing_assets = true;
+        self.assets.select(asset);
+    }
+
     fn rebuild_keys(&mut self) {
         self.keys.clear();
         if let Ok(file) = &self.file {
@@ -123,9 +135,11 @@ impl ComponentWorkspace {
         if let Some(mut settings) = self.localization_settings.take() {
             settings.set_file(self.read_localization());
             settings.player = None;
+            settings.assets.forget();
             self.localization_settings = Some(settings);
         }
         self.game_view.forget_language_table();
+        self.localization_check.forget_assets();
     }
 
     fn publish_localization(
@@ -350,6 +364,8 @@ impl ComponentWorkspace {
                 player: None,
                 font_files: Vec::new(),
                 checking: false,
+                showing_assets: false,
+                assets: Default::default(),
                 focus_language: None,
             };
             settings.set_file(self.read_localization());
@@ -361,11 +377,16 @@ impl ComponentWorkspace {
         if settings.checking && settings.file.is_ok() {
             ui.separator();
             self.show_localization_check(ui, &mut settings);
+        } else if settings.showing_assets && settings.file.is_ok() {
+            ui.separator();
+            self.show_localized_assets(ui, editable, &mut settings);
         }
         if refresh && edit.is_none() {
             settings.set_file(self.read_localization());
             settings.player = None;
+            settings.assets.forget();
             self.game_view.forget_language_table();
+            self.localization_check.forget_assets();
         }
         if let Some(edit) = edit {
             let key = match &edit {
@@ -422,6 +443,16 @@ impl LocalizationSettings {
                 component_field::remember_test_field(ui, Text::LocalizationCheck, check.id);
                 if check.clicked() {
                     self.checking = !self.checking;
+                    self.showing_assets = false;
+                }
+                let assets = ui
+                    .selectable_label(self.showing_assets, Text::LocalizedAssets.plain())
+                    .on_hover_text(Text::LocalizedAssetsHint.plain());
+                #[cfg(test)]
+                component_field::remember_test_field(ui, Text::LocalizedAssets, assets.id);
+                if assets.clicked() {
+                    self.showing_assets = !self.showing_assets;
+                    self.checking = false;
                 }
                 refresh
             })
@@ -468,7 +499,7 @@ impl LocalizationSettings {
                 }
             }
         }
-        if self.checking {
+        if self.checking || self.showing_assets {
             return (refresh, edit);
         }
         if let Ok(file) = &self.file {

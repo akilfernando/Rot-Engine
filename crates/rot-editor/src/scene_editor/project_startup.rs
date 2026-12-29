@@ -14,6 +14,7 @@ use std::path::{Component, Path, PathBuf};
 
 mod check_scenes;
 pub(crate) mod configurations;
+pub(crate) mod language_assets;
 mod output_folder;
 #[cfg(windows)]
 mod windows_scene;
@@ -869,39 +870,6 @@ impl ProjectDirectory {
         Observation::read_expected(&self.root, Some(&self.identity))
     }
 
-    pub(super) fn read_strings(&self) -> Result<Option<StringsFile>, String> {
-        Observation::rooted(&self.root, Some(&self.identity))?.string_table()
-    }
-
-    pub(super) fn replace_strings(&self, edit: &ProjectStringsEdit) -> Result<(), String> {
-        let observed = Observation::rooted(&self.root, Some(&self.identity))?;
-        observed.with_project_lock(|| {
-            let before = edit.before.as_deref();
-            let current = observed.read_strings_file()?;
-            if current.as_ref().map(|file| file.bytes.as_slice()) != before {
-                return Err(STRINGS_CHANGED.into());
-            }
-            let verify = || {
-                observed.verify_root()?;
-                if observed.read_strings_file()? != current {
-                    return Err(STRINGS_CHANGED.into());
-                }
-                Ok(())
-            };
-            match edit.after.as_deref() {
-                after if after == before => Ok(()),
-                Some(bytes) => {
-                    StringTable::parse_bytes(bytes)?;
-                    observed.publish_sibling(STRINGS_FILE, before.is_some(), bytes, verify)
-                }
-                None => {
-                    verify()?;
-                    observed.remove_sibling(STRINGS_FILE)
-                }
-            }
-        })
-    }
-
     pub(super) fn validated(&self) -> Result<Observation, String> {
         self.observe().map(Observation::validate)
     }
@@ -1222,21 +1190,6 @@ impl Observation {
         &self.root
     }
 
-    /// The bytes of the project's `strings.csv` and the table they parse to,
-    /// or `None` when the project has no such file. A malformed file is an
-    /// error that names the line.
-    pub(crate) fn string_table(&self) -> Result<Option<StringsFile>, String> {
-        let result = self
-            .read_strings_file()?
-            .map(|file| {
-                let table = StringTable::parse_bytes(&file.bytes)?;
-                Ok((file.bytes.into(), table.into()))
-            })
-            .transpose();
-        self.verify_root()?;
-        result
-    }
-
     pub(crate) fn play_scene_list(&self) -> Result<Vec<(String, String)>, String> {
         let scenes = match self.configuration() {
             Some(one) => one.scenes()?,
@@ -1393,22 +1346,6 @@ impl Observation {
             CHANGED,
             "Project settings exceed the 8 MiB size limit.",
         )
-    }
-
-    fn read_strings_file(&self) -> Result<Option<ObservedFile>, String> {
-        self.read_sibling(
-            STRINGS_FILE,
-            MAX_FILE_BYTES as u64,
-            STRINGS_CHANGED,
-            "strings.csv exceeds the 4 MiB size limit.",
-        )
-        .map_err(|failure| {
-            if failure == STRINGS_CHANGED {
-                failure
-            } else {
-                format!("Could not read {STRINGS_FILE}: {failure}")
-            }
-        })
     }
 
     fn read_sibling(

@@ -46,6 +46,8 @@ mod kept;
 #[cfg(test)]
 mod kept_music_sample_tests;
 #[cfg(test)]
+mod language_assets_tests;
+#[cfg(test)]
 mod lens_sample_tests;
 #[cfg(test)]
 mod loading_screen_sample_tests;
@@ -188,6 +190,7 @@ pub struct PlayerApp {
     physics_settings: rot_scene::physics_settings::PhysicsSettings,
     game_variables: Vec<rot_scene::game_variables::GameVariable>,
     string_table: Option<Arc<rot_scene::localization::StringTable>>,
+    language_assets: Option<Arc<rot_scene::localization::assets::LanguageAssets>>,
     localization: rot_scene::localization::LocalizationSettings,
     system_languages: Arc<[String]>,
     quality_settings: rot_scene::quality::QualitySettings,
@@ -303,6 +306,7 @@ impl PlayerApp {
             physics_settings: Default::default(),
             game_variables: Vec::new(),
             string_table: None,
+            language_assets: None,
             localization: Default::default(),
             system_languages: Arc::default(),
             quality_settings: Default::default(),
@@ -625,6 +629,9 @@ impl PlayerApp {
         // A later Reset rebuilds the session from this table and the saved
         // language; without it every localized key would resolve to nothing.
         candidate.string_table = self.string_table.clone();
+        candidate.language_assets = self.language_assets.clone();
+        candidate.localization = self.localization.clone();
+        candidate.system_languages = self.system_languages.clone();
         candidate.quality_settings = self.quality_settings;
         candidate.window_state = self.window_state;
         candidate.asynchronous_start = self.asynchronous_start;
@@ -815,6 +822,17 @@ impl PlayerApp {
     /// player's saved choice or a script says otherwise.
     pub fn set_string_table(&mut self, table: Arc<rot_scene::localization::StringTable>) {
         self.string_table = Some(table);
+        self.needs_reset = true;
+    }
+
+    /// The game's `localized-assets.csv`: the pictures and sounds each
+    /// language uses instead of the ones the game names. Their textures and
+    /// sounds are loaded with the scene's own.
+    pub fn set_language_assets(
+        &mut self,
+        assets: Arc<rot_scene::localization::assets::LanguageAssets>,
+    ) {
+        self.language_assets = Some(assets);
         self.needs_reset = true;
     }
 
@@ -1478,6 +1496,9 @@ impl Application for PlayerApp {
                 .with_physics_settings(self.physics_settings.clone())
                 .with_game_variables(&self.game_variables)
                 .with_gamepad_labels(self.input_settings.gamepad_labels);
+            if let Some(assets) = &self.language_assets {
+                session = session.with_language_assets(assets.clone());
+            }
             if let Some(table) = &self.string_table {
                 session = session.with_string_table(table.clone()).with_localization(
                     &self.localization,

@@ -31,6 +31,8 @@ pub const NO_AUDIO_VERSION: u32 = 5;
 pub const NO_ANIMATION_VERSION: u32 = 6;
 pub const VERSION: u32 = 7;
 pub const MAX_DESCRIPTOR_BYTES: usize = 8 * 1024 * 1024;
+/// Where a build keeps what only other languages use, beside `assets`.
+pub const LANGUAGE_ASSETS_DIRECTORY: &str = "assets/languages";
 pub const STARTUP_TRANSITION_NAME: &str = "startup-transition.json";
 pub const STARTUP_TARGET_DIRECTORY: &str = "transition";
 const STARTUP_TARGET_MANIFEST: &str = "transition/app.json";
@@ -105,7 +107,8 @@ impl StartupTransition {
         let scene = manifest.runtime_scene(SceneSnapshot::Components(target))?;
         let dependencies = scene.draw_dependencies()?;
         if !dependencies.matches_meshes(&manifest.meshes)
-            || manifest.texture_roles.as_ref() != Some(&dependencies.texture_roles)
+            || manifest.texture_roles.is_none()
+            || !manifest.scene_textures().eq(&dependencies.texture_roles)
         {
             return Err(
                 "Start Transition resources differ from the destination scene dependencies".into(),
@@ -1082,6 +1085,11 @@ pub struct CreationManifest {
     /// them. Omitted when none does, so an existing descriptor is unchanged.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub texture_settings: BTreeMap<String, rot_assets::TextureImportSettings>,
+    /// The textures and sounds above that no scene names: another language
+    /// uses them instead of one it does (`localized-assets.csv`). Omitted
+    /// when there are none, so an existing descriptor is unchanged.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub language_assets: BTreeSet<String>,
 }
 
 // A present null is invalid, rather than becoming an omitted time unit.
@@ -1203,6 +1211,15 @@ impl CreationManifest {
                 .is_none_or(|sounds| !sounds.contains_key(id))
         }) {
             return Err("Streamed sounds must be present in the sound map".into());
+        }
+        if self.language_assets.iter().any(|id| {
+            !self.textures.contains_key(id)
+                && !self
+                    .sounds
+                    .as_ref()
+                    .is_some_and(|sounds| sounds.contains_key(id))
+        }) {
+            return Err("Language assets must be present in the texture or sound map".into());
         }
         for (id, pin) in &self.cooked_sounds {
             let path = self.sounds.as_ref().and_then(|sounds| sounds.get(id));
@@ -1404,8 +1421,7 @@ impl CreationManifest {
         }
         let referenced = scene.sound_asset_references();
         match &self.sounds {
-            Some(sounds) if referenced.uses_sound && sounds.keys().eq(referenced.assets.iter()) => {
-            }
+            Some(_) if referenced.uses_sound && self.scene_sounds().eq(&referenced.assets) => {}
             None if !referenced.uses_sound => {}
             _ => {
                 return Err(
@@ -1494,8 +1510,7 @@ impl CreationManifest {
         }
         let referenced = session.sound_asset_references();
         match &self.sounds {
-            Some(sounds) if referenced.uses_sound && sounds.keys().eq(referenced.assets.iter()) => {
-            }
+            Some(_) if referenced.uses_sound && self.scene_sounds().eq(&referenced.assets) => {}
             None if !referenced.uses_sound => {}
             _ => {
                 return Err(
@@ -1510,6 +1525,22 @@ impl CreationManifest {
             );
         }
         Ok(())
+    }
+
+    /// The textures a scene itself names, with their roles.
+    fn scene_textures(&self) -> impl Iterator<Item = (&String, &rot_assets::TextureRole)> {
+        self.texture_roles
+            .iter()
+            .flatten()
+            .filter(|(id, _)| !self.language_assets.contains(*id))
+    }
+
+    /// The sounds a scene itself names.
+    fn scene_sounds(&self) -> impl Iterator<Item = &String> {
+        self.sounds
+            .iter()
+            .flat_map(BTreeMap::keys)
+            .filter(|id| !self.language_assets.contains(*id))
     }
 
     pub fn sound_pin(
@@ -3012,6 +3043,7 @@ mod tests {
             initial_camera: None,
             development: false,
             texture_settings: BTreeMap::new(),
+            language_assets: BTreeSet::new(),
         };
         std::fs::write(
             directory.path().join(DESCRIPTOR_NAME),

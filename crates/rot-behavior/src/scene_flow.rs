@@ -6,7 +6,11 @@ use crate::{
 use mlua::{Lua, Table, Value};
 use rot_scene::audio_mixer::{AudioBus, AudioMixerSettings, AudioMixerState};
 use rot_scene::input::{ActionMap, BindingChange, BindingCommand, SessionBindings};
-use rot_scene::localization::{self, StringTable};
+use rot_scene::localization::{
+    self,
+    assets::{AssetChoices, LanguageAssets},
+    StringTable,
+};
 use rot_scene::physics_settings::PhysicsSettings;
 use rot_scene::quality::{
     PlayerQuality, QualityChoice, QualitySettings, RenderScale, ResolvedQuality,
@@ -43,6 +47,11 @@ pub(super) struct Locale {
     shown: Arc<str>,
     /// The project's fallback language, when it is one of `tables`.
     fallback: Option<String>,
+    /// The project's pictures and sounds by language, when it has any.
+    assets: Option<Arc<LanguageAssets>>,
+    /// What the shown language uses from `assets`; none when it uses only
+    /// originals.
+    choices: Option<Arc<AssetChoices>>,
     /// The system's languages, read once by the host before the run.
     system: Arc<[String]>,
     /// The editor chose the start language to preview it: the saved choice
@@ -63,6 +72,16 @@ impl Locale {
             .fallback_language()
             .and_then(|fallback| self.tables.get(fallback));
         self.current = localization::over_fallback(own, fallback.map(|table| &**table));
+        self.choices = self
+            .assets
+            .as_ref()
+            .map(|assets| assets.choices(&self.language, self.fallback_language()))
+            .filter(|choices| !choices.is_empty())
+            .map(|choices| match &self.choices {
+                // Frames and hosts notice a change by this pointer.
+                Some(shown) if **shown == choices => Arc::clone(shown),
+                _ => Arc::new(choices),
+            });
     }
 
     /// The fallback language while a language other than it is shown.
@@ -206,6 +225,16 @@ impl SceneSession {
                 .insert(language.clone(), Arc::new(table.strings_for(column)));
         }
         locale.language = table.languages.first().cloned().unwrap_or_default();
+        locale.refresh();
+        self
+    }
+
+    /// Seed a fresh Play session with the project's pictures and sounds by
+    /// language. Everything a script, a save or a message names stays the
+    /// original.
+    pub fn with_language_assets(mut self, assets: Arc<LanguageAssets>) -> Self {
+        let locale = Arc::make_mut(&mut self.locale);
+        locale.assets = Some(assets);
         locale.refresh();
         self
     }
@@ -479,6 +508,12 @@ impl SceneFlow {
     /// The current language's strings, for the Canvas to show.
     pub(super) fn ui_strings(&self) -> (&Arc<BTreeMap<String, String>>, &Arc<str>) {
         (&self.session.locale.current, &self.session.locale.shown)
+    }
+
+    /// What the shown language uses instead of the project's pictures and
+    /// sounds.
+    pub(super) fn language_assets(&self) -> Option<&Arc<AssetChoices>> {
+        self.session.locale.choices.as_ref()
     }
 
     /// What a Text's `{action:jump}` places show now.
