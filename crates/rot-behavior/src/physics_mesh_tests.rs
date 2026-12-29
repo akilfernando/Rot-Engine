@@ -48,6 +48,7 @@ fn grid(width: u32, depth: u32) -> Arc<Mesh> {
         skin_joints: None,
         skin_weights: None,
         colors: None,
+        shapes: Vec::new(),
     })
 }
 

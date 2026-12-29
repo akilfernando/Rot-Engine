@@ -488,6 +488,7 @@ fn benchmark_vertex_snap_100k() {
         skin_joints: None,
         skin_weights: None,
         colors: None,
+        shapes: Vec::new(),
     };
     for y in 0..side {
         for x in 0..side {

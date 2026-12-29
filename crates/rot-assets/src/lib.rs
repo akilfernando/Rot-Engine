@@ -67,6 +67,10 @@ pub mod fixtures;
 #[cfg(test)]
 mod import_scale_tests;
 pub mod runtime_fields;
+mod shapes;
+#[cfg(test)]
+mod shapes_tests;
+pub use shapes::{valid_shape_name, MeshShape, MAX_MESH_SHAPES, MAX_SHAPE_NAME_BYTES};
 mod terrain;
 mod terrain_path;
 mod texture;
@@ -153,6 +157,9 @@ pub struct Mesh {
     /// Complete linear RGBA vertex colors in UNORM16. Absent colors are white.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colors: Option<Vec<[u16; 4]>>,
+    /// Blend shapes, in source order with names of their own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shapes: Vec<MeshShape>,
 }
 impl Mesh {
     pub fn has_complete_uvs(&self) -> bool {
@@ -183,6 +190,11 @@ impl Mesh {
             + self.skin_joints.as_ref().map_or(0, |j| j.len() * 8)
             + self.skin_weights.as_ref().map_or(0, |w| w.len() * 16)
             + self.colors.as_ref().map_or(0, |colors| colors.len() * 8)
+            + self
+                .shapes
+                .iter()
+                .map(MeshShape::payload_bytes)
+                .sum::<usize>()
     }
     pub fn uv_diagnostic(&self) -> Option<&'static str> {
         (!self.has_complete_uvs())
@@ -356,6 +368,9 @@ pub(crate) fn scale_mesh(mesh: &mut Mesh, scale: Option<ImportScale>) {
     if factor != 1.0 {
         for vertex in &mut mesh.vertices {
             vertex.position = vertex.position.map(|value| value * factor);
+        }
+        for delta in mesh.shapes.iter_mut().flat_map(|s| &mut s.positions) {
+            *delta = delta.map(|value| value * factor);
         }
     }
 }
@@ -2073,6 +2088,7 @@ impl AssetStore {
             skin_joints: None,
             skin_weights: None,
             colors: None,
+            shapes: Vec::new(),
         };
         validate_mesh(&mesh)?;
         Ok(mesh)
@@ -2131,6 +2147,25 @@ fn binary_mesh_length(
             ))
         })
 }
+/// The cooked length of a whole mesh, its blend shapes included.
+fn cooked_mesh_length(mesh: &Mesh) -> Result<usize, AssetError> {
+    binary_mesh_length(
+        mesh.vertices.len(),
+        mesh.indices.len(),
+        mesh.texcoords.is_some(),
+        mesh.tangents.is_some(),
+        mesh.has_complete_skinning(),
+        mesh.colors.is_some(),
+    )?
+    .checked_add(shapes::cooked_length(&mesh.shapes))
+    .filter(|&bytes| bytes <= MAX_CACHE_BYTES)
+    .ok_or_else(|| {
+        error(format!(
+            "mesh with its blend shapes exceeds {} MiB",
+            MAX_CACHE_BYTES / (1024 * 1024)
+        ))
+    })
+}
 #[cfg(test)]
 fn encode_cache(hash: &str, mesh: &Mesh) -> Result<Vec<u8>, AssetError> {
     encode_mesh_cache(hash, mesh, MeshNormalPolicy::Flat)
@@ -2161,21 +2196,19 @@ fn encode_binary_mesh(
     }
     validate_mesh(mesh)?;
     let has_skinning = mesh.has_complete_skinning();
-    let length = binary_mesh_length(
-        mesh.vertices.len(),
-        mesh.indices.len(),
-        mesh.texcoords.is_some(),
-        mesh.tangents.is_some(),
-        has_skinning,
-        mesh.colors.is_some(),
-    )?;
+    let length = cooked_mesh_length(mesh)?;
     let mut bytes = Vec::with_capacity(length);
     bytes.extend_from_slice(magic);
     bytes.extend_from_slice(&version.to_le_bytes());
     let flags = if mesh.texcoords.is_some() { 1 << 31 } else { 0 }
         | if mesh.tangents.is_some() { 1 << 30 } else { 0 }
         | if has_skinning { 1 << 29 } else { 0 }
-        | if mesh.colors.is_some() { 1 << 28 } else { 0 };
+        | if mesh.colors.is_some() { 1 << 28 } else { 0 }
+        | if mesh.shapes.is_empty() {
+            0
+        } else {
+            shapes::COOKED_FLAG
+        };
     bytes.extend_from_slice(&((mesh.vertices.len() as u32) | flags).to_le_bytes());
     bytes.extend_from_slice(&(mesh.indices.len() as u32).to_le_bytes());
     bytes.extend_from_slice(hash.as_bytes());
@@ -2221,6 +2254,7 @@ fn encode_binary_mesh(
     for index in &mesh.indices {
         bytes.extend_from_slice(&index.to_le_bytes());
     }
+    shapes::encode(&mesh.shapes, &mut bytes);
     let checksum = cache_checksum(&bytes);
     bytes[CACHE_SEMANTIC_BYTES..CACHE_HEADER_BYTES].copy_from_slice(checksum.as_ref());
     Ok(bytes)
@@ -2284,8 +2318,9 @@ fn decode_binary_mesh(
     let has_tangents = version >= 3 && raw_count & (1 << 30) != 0;
     let has_skinning = version >= 3 && raw_count & (1 << 29) != 0;
     let has_colors = version >= 3 && raw_count & (1 << 28) != 0;
+    let has_shapes = version >= 3 && raw_count & shapes::COOKED_FLAG != 0;
     let vertex_count = (if version >= 3 {
-        raw_count & !(0b1111 << 28)
+        raw_count & !(0b1_1111 << 27)
     } else {
         raw_count
     }) as usize;
@@ -2299,8 +2334,12 @@ fn decode_binary_mesh(
         has_colors,
     )?;
     // Reject count overflows, truncation and trailing bytes before mesh allocation.
-    if bytes.len() != length
-        || cache_checksum(bytes).as_ref() != &bytes[CACHE_SEMANTIC_BYTES..CACHE_HEADER_BYTES]
+    // Shapes follow the indices and are checked as they are read.
+    if (if has_shapes {
+        bytes.len() <= length || bytes.len() > MAX_CACHE_BYTES
+    } else {
+        bytes.len() != length
+    }) || cache_checksum(bytes).as_ref() != &bytes[CACHE_SEMANTIC_BYTES..CACHE_HEADER_BYTES]
     {
         return Err(error("invalid binary mesh length/checksum"));
     }
@@ -2388,7 +2427,7 @@ fn decode_binary_mesh(
             .map(|row| std::array::from_fn(|i| u16::from_le_bytes([row[i * 2], row[i * 2 + 1]])))
             .collect()
     });
-    let indices = bytes[index_start..]
+    let indices = bytes[index_start..length]
         .as_chunks::<4>()
         .0
         .iter()
@@ -2402,6 +2441,11 @@ fn decode_binary_mesh(
         skin_joints,
         skin_weights,
         colors,
+        shapes: if has_shapes {
+            shapes::decode(&bytes[length..])?
+        } else {
+            Vec::new()
+        },
     };
     validate_mesh(&mesh)?;
     Ok(mesh)
@@ -2819,7 +2863,7 @@ pub fn validate_mesh(mesh: &Mesh) -> Result<(), AssetError> {
     {
         return Err(error("mesh contains invalid or out-of-bounds geometry"));
     }
-    Ok(())
+    mesh.validate_shapes()
 }
 
 /// Imports triangle-only Wavefront OBJ. Positions, optional texture/normal
@@ -2886,6 +2930,7 @@ pub fn parse_obj_with_normal_policy(
         skin_joints: None,
         skin_weights: None,
         colors: None,
+        shapes: Vec::new(),
     };
     for (number, line) in source.lines().enumerate() {
         let words: Vec<_> = line
@@ -3260,6 +3305,7 @@ mod tests {
             skin_joints: None,
             skin_weights: None,
             colors: None,
+            shapes: Vec::new(),
         };
         assert!(!serde_json::to_string(&legacy)
             .unwrap()

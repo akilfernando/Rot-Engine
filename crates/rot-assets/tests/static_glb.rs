@@ -1023,14 +1023,18 @@ fn blender_and_cc0_real_world_gltf_features_import_with_warnings() {
             {"bufferView":1,"byteOffset":0,"componentType":5126,"count":3,"type":"VEC3"},
             {"bufferView":2,"byteOffset":0,"componentType":5126,"count":3,"type":"VEC4"},
             {"bufferView":3,"byteOffset":0,"componentType":5126,"count":2,"type":"SCALAR"},
-            {"bufferView":3,"byteOffset":8,"componentType":5126,"count":6,"type":"VEC4"}
+            {"bufferView":3,"byteOffset":8,"componentType":5126,"count":6,"type":"VEC4"},
+            {"bufferView":3,"byteOffset":8,"componentType":5126,"count":6,"type":"SCALAR"}
         ],
         "animations":[{
             "channels":[
                 {"sampler":0,"target":{"node":0,"path":"rotation"}},
-                {"sampler":0,"target":{"node":0,"path":"weights"}}
+                {"sampler":1,"target":{"node":0,"path":"weights"}}
             ],
-            "samplers":[{"input":3,"output":4,"interpolation":"CUBICSPLINE"}]
+            "samplers":[
+                {"input":3,"output":4,"interpolation":"CUBICSPLINE"},
+                {"input":3,"output":5,"interpolation":"CUBICSPLINE"}
+            ]
         }]
     });
 
@@ -1073,19 +1077,27 @@ fn blender_and_cc0_real_world_gltf_features_import_with_warnings() {
     );
     assert!(!model.omitted_vertex_colors());
     assert!(model.clips.contains_key("Clip 1"));
+    // The morph target and the weights that play it import too.
+    assert!(!model.omitted_blend_shapes());
+    let shaped = model
+        .nodes
+        .values()
+        .filter_map(|node| store.mesh(node.mesh_id.as_deref()?))
+        .find(|mesh| !mesh.shapes.is_empty())
+        .unwrap();
+    assert_eq!(shaped.shapes[0].name, "Shape 1");
+    assert_eq!(shaped.shapes[0].vertices, [1, 2], "the first is at 0");
 
     for snippet in [
         "additional scene(s) ignored",
         "Ignored optional glTF extension(s): KHR_materials_ior.",
         "Skeletal skinning omitted",
-        "Morph targets omitted",
         "Generated default UVs",
         "Skipped 1 non-triangle primitive(s)",
         "sampler wrap mode approximated as Repeat",
         "duplicate material name disambiguated",
         "roughness map omitted (unsupported image format)",
         "cubic spline interpolation imported as linear keys",
-        "morph target weights omitted",
     ] {
         assert!(
             model

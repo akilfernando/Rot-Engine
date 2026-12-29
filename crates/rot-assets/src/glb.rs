@@ -12,6 +12,9 @@ mod camera;
 
 #[path = "glb_color.rs"]
 mod color;
+#[path = "glb_shapes.rs"]
+mod shapes;
+pub(crate) use shapes::ClipShapeTrack;
 #[cfg(test)]
 #[path = "glb_emissive.rs"]
 mod emissive_tests;
@@ -124,6 +127,10 @@ pub struct ModelClip {
     pub duration: f32,
     /// Sorted, unique animated node properties. Structural for Refresh.
     pub targets: Vec<ClipTarget>,
+    /// The nodes whose blend shape weights it moves, sorted. Refresh may
+    /// change them. A clip has targets or shapes, or both.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shapes: Vec<String>,
     /// For a retargeted copy, the model it was baked from. Copies live in
     /// memory only.
     #[serde(skip)]
@@ -177,14 +184,27 @@ impl ModelInfo {
             .any(|warning| warning == VERTEX_COLORS_OMITTED)
     }
 
+    /// Whether the import predates blend shapes and left out morph targets
+    /// or the weights a clip animates.
+    pub fn omitted_blend_shapes(&self) -> bool {
+        self.warnings.iter().any(|warning| {
+            warning == shapes::TARGETS_OMITTED
+                || warning.starts_with("Animation ") && warning.ends_with(shapes::WEIGHTS_OMITTED)
+        })
+    }
+
     /// Refresh may change key times and values, never what a clip animates.
+    /// It may add clips that move only blend shapes: older scenes do not
+    /// name them, and a model accepted before shapes has none of them.
     /// Retargeted copies follow their sources and are not compared.
-    pub(super) fn same_clip_structure(&self, other: &Self) -> bool {
-        self.own_clips().count() == other.own_clips().count()
-            && self
-                .own_clips()
-                .zip(other.own_clips())
-                .all(|(a, b)| a.0 == b.0 && a.1.id == b.1.id && a.1.targets == b.1.targets)
+    pub(super) fn same_clip_structure(&self, prior: &Self) -> bool {
+        prior.own_clips().all(|(name, old)| {
+            self.clips
+                .get(name)
+                .is_some_and(|new| new.id == old.id && new.targets == old.targets)
+        }) && self
+            .own_clips()
+            .all(|(name, new)| new.targets.is_empty() || prior.clips.contains_key(name))
     }
 }
 
@@ -220,6 +240,10 @@ pub struct ModelNode {
     /// Generated lower-detail meshes of `mesh_id`, most detailed first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lod_mesh_ids: Vec<String>,
+    /// The weights its blend shapes start with, by name, above 0. Those of
+    /// a split mesh are on its surfaces' nodes too. Refresh may change them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub shape_weights: BTreeMap<String, f32>,
 }
 
 impl ModelNode {
@@ -454,6 +478,8 @@ pub(crate) struct ClipPayload<'a> {
     pub(crate) version: u32,
     pub(crate) duration: f32,
     pub(crate) tracks: &'a [ClipTrack],
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    pub(crate) shapes: &'a [ClipShapeTrack],
 }
 
 /// A `rot-clip` payload read back, as retargeting reads its source.
@@ -655,6 +681,7 @@ struct Node<'a> {
     translation: Option<[f64; 3]>,
     rotation: Option<[f64; 4]>,
     scale: Option<[f64; 3]>,
+    weights: Option<Vec<f64>>,
 }
 
 fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
@@ -665,9 +692,13 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 
 #[derive(Deserialize)]
 struct SourceMesh {
-    #[serde(default, rename = "name")]
-    _name: String,
+    #[serde(default)]
+    name: String,
     primitives: Vec<Primitive>,
+    weights: Option<Vec<f64>>,
+    /// Holds the names of the morph targets, by convention.
+    #[serde(default, deserialize_with = "present")]
+    extras: Option<Box<RawValue>>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -677,7 +708,7 @@ struct Primitive {
     material: Option<usize>,
     mode: Option<u32>,
     #[serde(default)]
-    targets: Vec<serde::de::IgnoredAny>,
+    targets: Vec<shapes::Target>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -720,7 +751,8 @@ struct BufferView {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Accessor {
-    buffer_view: usize,
+    /// Absent where a sparse accessor changes zeros.
+    buffer_view: Option<usize>,
     #[serde(default)]
     byte_offset: usize,
     component_type: u32,
@@ -734,7 +766,7 @@ struct Accessor {
     #[serde(rename = "max")]
     _max: Option<Vec<f32>>,
     #[serde(default, deserialize_with = "present")]
-    sparse: Option<serde::de::IgnoredAny>,
+    sparse: Option<Box<RawValue>>,
 }
 
 #[derive(Deserialize)]
@@ -1546,6 +1578,7 @@ impl Node<'_> {
             camera: None,
             skin: None,
             lod_mesh_ids: Vec::new(),
+            shape_weights: BTreeMap::new(),
         };
         if let Some(matrix) = matrix {
             if !matrix_close(matrix, PlacementPose::from_local(&definition).matrix()) {
@@ -1721,7 +1754,10 @@ struct Decoder<'a> {
     has_skins: bool,
     omitted_skins: bool,
     skinned_meshes: Vec<(String, usize, String)>,
+    /// The current importer reads morph targets.
+    blend_shapes: bool,
     has_morph_targets: bool,
+    shapes: shapes::Shapes,
     omitted_vertex_colors: bool,
     omitted_sparse_vertex_colors: bool,
     light_definitions: Vec<punctual::AdmittedLight>,
@@ -1794,7 +1830,10 @@ impl Decoder<'_> {
                 "unsupported GLB {shape} accessor layout or count"
             )));
         }
-        let (view, bytes) = self.view(accessor.buffer_view)?;
+        let view = accessor
+            .buffer_view
+            .ok_or_else(|| error("unsupported GLB accessor without a bufferView"))?;
+        let (view, bytes) = self.view(view)?;
         let alignment = match component_type {
             5121 => 1,
             5123 => 2,
@@ -1968,7 +2007,13 @@ impl Decoder<'_> {
         }
     }
 
-    fn mesh(&mut self, primitive: &Primitive, textured: bool) -> Result<ModelResource, AssetError> {
+    /// Decode one primitive of source mesh `source_mesh`.
+    fn mesh(
+        &mut self,
+        source_mesh: usize,
+        primitive: &Primitive,
+        textured: bool,
+    ) -> Result<ModelResource, AssetError> {
         let topology = match primitive.mode.unwrap_or(4) {
             4 => SurfaceTopology::Triangles,
             5 => SurfaceTopology::Strip,
@@ -1979,9 +2024,8 @@ impl Decoder<'_> {
                 ))
             }
         };
-        if !primitive.targets.is_empty() {
-            self.has_morph_targets = true;
-        }
+        self.has_morph_targets |= !primitive.targets.is_empty();
+        let shaped = self.blend_shapes && !primitive.targets.is_empty();
         let positions = self.vectors::<3>(primitive.attributes.positions, "VEC3")?;
         let colors = match primitive.attributes.color {
             Some(index) if self.vertex_colors => {
@@ -2045,6 +2089,13 @@ impl Decoder<'_> {
             .uv
             .map(|i| self.vectors::<2>(i, "VEC2"))
             .transpose()?;
+        // What a morph target adds to a normal is measured by its length here.
+        let source_normal_lengths = normal.as_ref().filter(|_| shaped).map(|normals| {
+            normals
+                .iter()
+                .map(|n| n.iter().map(|x| x * x).sum::<f32>().sqrt())
+                .collect::<Vec<_>>()
+        });
         if let Some(normals) = &mut normal {
             if normals.len() != positions.len() {
                 return Err(error("GLB mesh attribute counts are invalid"));
@@ -2075,6 +2126,7 @@ impl Decoder<'_> {
         if uv.as_ref().is_some_and(|uv| uv.len() != positions.len()) {
             return Err(error("GLB mesh attribute counts are invalid"));
         }
+        let normal_lengths = normal.as_ref().and(source_normal_lengths);
         if textured && uv.is_none() {
             uv = Some(vec![[0.0, 0.0]; positions.len()]);
             self.generated_default_uvs = true;
@@ -2152,7 +2204,11 @@ impl Decoder<'_> {
             skin_joints: src_joints.as_ref().map(|_| Vec::with_capacity(vertices)),
             skin_weights: src_weights.as_ref().map(|_| Vec::with_capacity(vertices)),
             colors: colors.as_ref().map(|_| Vec::with_capacity(vertices)),
+            shapes: Vec::new(),
         };
+        let source_count = positions.len();
+        // Each built vertex's source, for the morph targets.
+        let mut sources: Vec<u32> = Vec::new();
         const UNUSED: u32 = u32::MAX;
         let mut remap = normal.as_ref().map(|_| vec![UNUSED; positions.len()]);
         let mut push_triangle = |triangle: [u32; 3]| {
@@ -2168,6 +2224,9 @@ impl Decoder<'_> {
                 mesh.indices.extend(triangle);
             } else {
                 for (index, position) in triangle.into_iter().zip(points) {
+                    if shaped {
+                        sources.push(index);
+                    }
                     mesh.indices.push(mesh.vertices.len() as u32);
                     mesh.vertices.push(Vertex {
                         position,
@@ -2227,6 +2286,9 @@ impl Decoder<'_> {
                     continue;
                 }
                 remap[index] = mesh.vertices.len() as u32;
+                if shaped {
+                    sources.push(index as u32);
+                }
                 mesh.vertices.push(Vertex { position, normal });
                 if let (Some(source), Some(target)) = (&uv, &mut mesh.texcoords) {
                     target.push(source[index]);
@@ -2253,6 +2315,15 @@ impl Decoder<'_> {
                 mesh.tangents = Some(compute_mesh_tangents(&mesh.vertices, &mesh.indices, uvs));
             }
         }
+        if shaped {
+            let built = shapes::Built {
+                mesh: &mesh,
+                sources: &sources,
+                normal_lengths: normal_lengths.as_deref(),
+            };
+            mesh.shapes =
+                self.primitive_shapes(source_mesh, &primitive.targets, &built, source_count);
+        }
         validate_mesh(&mesh)?;
         // Discard a neutral stream after compaction or corner expansion.
         // Unused vertices must not change the packaged mesh identity.
@@ -2269,6 +2340,9 @@ impl Decoder<'_> {
                     true,
                 )?;
             }
+        }
+        if !mesh.shapes.is_empty() {
+            crate::cooked_mesh_length(&mesh)?;
         }
         Ok(ModelResource {
             bytes: None,
@@ -2827,6 +2901,7 @@ impl Decoder<'_> {
         &mut self,
         node: &mut ModelNode,
         path: &str,
+        source_mesh: usize,
         primitive: &Primitive,
         material: Option<String>,
     ) -> Result<(String, bool), AssetError> {
@@ -2837,7 +2912,7 @@ impl Decoder<'_> {
                 .any(|role| material.texture(role).is_some())
         });
         let resource = self
-            .mesh(primitive, textured)
+            .mesh(source_mesh, primitive, textured)
             .map_err(|failure| error(format!("GLB primitive at {path:?}: {failure}")))?;
         let has_skinning = matches!(
             &resource.payload,
@@ -2951,7 +3026,15 @@ impl Decoder<'_> {
             .validate_world()
             .map_err(|e| error(format!("GLB node {path:?}: {e}")))?;
         let node_skin = node.skin;
+        let source_mesh = node.mesh.unwrap_or_default();
         let children = node.children.clone();
+        if self.blend_shapes
+            && surface_primitives
+                .iter()
+                .any(|primitive| !primitive.targets.is_empty())
+        {
+            definition.shape_weights = self.default_weights(index, source_mesh, &path);
+        }
         let mut occurrences = BTreeMap::new();
         for primitive in surface_primitives {
             let material = primitive
@@ -2978,9 +3061,19 @@ impl Decoder<'_> {
                     camera: None,
                     skin: None,
                     lod_mesh_ids: Vec::new(),
+                    shape_weights: if primitive.targets.is_empty() {
+                        BTreeMap::new()
+                    } else {
+                        definition.shape_weights.clone()
+                    },
                 };
-                let (mesh_id, has_skinning) =
-                    self.attach_primitive(&mut child, &child_path, &primitive, material)?;
+                let (mesh_id, has_skinning) = self.attach_primitive(
+                    &mut child,
+                    &child_path,
+                    source_mesh,
+                    &primitive,
+                    material,
+                )?;
                 if let Some(skin_idx) = node_skin {
                     if self.skeletal_skinning && has_skinning {
                         self.skinned_meshes
@@ -2991,8 +3084,13 @@ impl Decoder<'_> {
                 }
                 self.model.info.nodes.insert(child_path, child);
             } else {
-                let (mesh_id, has_skinning) =
-                    self.attach_primitive(&mut definition, &path, &primitive, material)?;
+                let (mesh_id, has_skinning) = self.attach_primitive(
+                    &mut definition,
+                    &path,
+                    source_mesh,
+                    &primitive,
+                    material,
+                )?;
                 if let Some(skin_idx) = node_skin {
                     if self.skeletal_skinning && has_skinning {
                         self.skinned_meshes.push((path.clone(), skin_idx, mesh_id));
@@ -3069,6 +3167,8 @@ struct ClipFallbacks {
     missing_target: bool,
     matrix_target: bool,
     morph_weights: bool,
+    no_shapes: bool,
+    clamped_weights: bool,
     cubic_spline: bool,
 }
 
@@ -3240,8 +3340,16 @@ impl Decoder<'_> {
             }
             let mut fallbacks = ClipFallbacks::default();
             let mut tracks = Vec::with_capacity(animation.channels.len());
+            let mut shapes = Vec::new();
             for channel in &animation.channels {
-                if let Some(track) = self.track(&name, animation, channel, &mut fallbacks)? {
+                if self.blend_shapes && channel.target.path == "weights" {
+                    match self.shape_track(animation, channel, &mut fallbacks) {
+                        Ok(track) => shapes.extend(track),
+                        Err(failure) => self.model.info.warnings.push(format!(
+                            "Animation {name:?}: blend shape weights left out: {failure}."
+                        )),
+                    }
+                } else if let Some(track) = self.track(&name, animation, channel, &mut fallbacks)? {
                     tracks.push(track);
                 }
             }
@@ -3259,7 +3367,17 @@ impl Decoder<'_> {
                 self.model
                     .info
                     .warnings
-                    .push(format!("Animation {name:?}: morph target weights omitted."));
+                    .push(format!("Animation {name:?}{}", shapes::WEIGHTS_OMITTED));
+            }
+            if fallbacks.no_shapes {
+                self.model.info.warnings.push(format!(
+                    "Animation {name:?}: skipped weights of a node without blend shapes."
+                ));
+            }
+            if fallbacks.clamped_weights {
+                self.model.info.warnings.push(format!(
+                    "Animation {name:?}: blend shape weights limited to 0 to 1."
+                ));
             }
             if fallbacks.cubic_spline {
                 self.model.info.warnings.push(format!(
@@ -3267,22 +3385,30 @@ impl Decoder<'_> {
                 ));
             }
             tracks.sort_by(|a, b| (&a.node, a.property).cmp(&(&b.node, b.property)));
-            let before_dedup = tracks.len();
+            shapes.sort_by(|a, b| a.node.cmp(&b.node));
+            let before_dedup = tracks.len() + shapes.len();
             tracks.dedup_by(|a, b| a.node == b.node && a.property == b.property);
-            if tracks.len() != before_dedup {
+            shapes.dedup_by(|a, b| a.node == b.node);
+            if tracks.len() + shapes.len() != before_dedup {
                 self.model.info.warnings.push(format!(
                     "Animation {name:?}: duplicate animation channel ignored."
                 ));
             }
-            if tracks.is_empty() {
+            self.drop_still_shapes(&mut shapes, tracks.is_empty());
+            if tracks.is_empty() && shapes.is_empty() {
                 self.model.info.warnings.push(format!(
                     "Animation {name:?}: skipped clip with no supported transform tracks."
                 ));
                 continue;
             }
-            let duration = tracks
-                .iter()
-                .map(|track| *track.times.last().expect("nonempty keys"))
+            let key_times = || {
+                tracks
+                    .iter()
+                    .map(|track| &track.times)
+                    .chain(shapes.iter().map(|track| &track.times))
+            };
+            let duration = key_times()
+                .map(|times| *times.last().expect("nonempty keys"))
                 .fold(0.0_f32, f32::max);
             if duration <= 0. {
                 self.model
@@ -3291,7 +3417,7 @@ impl Decoder<'_> {
                     .push(format!("Animation {name:?}: skipped zero-duration clip."));
                 continue;
             }
-            if tracks.iter().map(|track| track.times.len()).sum::<usize>() > MAX_CLIP_KEYS {
+            if key_times().map(Vec::len).sum::<usize>() > MAX_CLIP_KEYS {
                 return Err(error(format!(
                     "GLB animation {name:?} exceeds {MAX_CLIP_KEYS} total keys"
                 )));
@@ -3302,6 +3428,7 @@ impl Decoder<'_> {
                 version: 1,
                 duration,
                 tracks: &tracks,
+                shapes: &shapes,
             })?;
             if bytes.len() > MAX_CLIP_BYTES {
                 return Err(error(format!(
@@ -3321,6 +3448,7 @@ impl Decoder<'_> {
                             property: track.property,
                         })
                         .collect(),
+                    shapes: shapes.into_iter().map(|track| track.node).collect(),
                     from: None,
                 },
             );
@@ -3434,6 +3562,7 @@ pub(super) struct ImportFeatures {
     pub vertex_colors: bool,
     pub unlit_materials: bool,
     pub emissive_strength: bool,
+    pub blend_shapes: bool,
 }
 
 const VERTEX_COLORS_OMITTED: &str = "Vertex colors omitted.";
@@ -3452,6 +3581,7 @@ impl ImportFeatures {
         vertex_colors: true,
         unlit_materials: true,
         emissive_strength: true,
+        blend_shapes: true,
     };
 }
 
@@ -3478,6 +3608,7 @@ pub(super) fn decode_accepted(
         vertex_colors,
         unlit_materials,
         emissive_strength,
+        blend_shapes,
     } = features;
     let material_extensions: Vec<&str> = [
         (unlit_materials, UNLIT_EXTENSION),
@@ -3603,7 +3734,9 @@ pub(super) fn decode_accepted(
         has_skins: false,
         omitted_skins: false,
         skinned_meshes: Vec::new(),
+        blend_shapes,
         has_morph_targets: false,
+        shapes: Default::default(),
         omitted_vertex_colors: false,
         omitted_sparse_vertex_colors: false,
         light_definitions,
@@ -3688,13 +3821,15 @@ pub(super) fn decode_accepted(
             .warnings
             .push("Skeletal skinning omitted; meshes imported in bind pose.".into());
     }
-    if decoder.has_morph_targets {
+    if decoder.has_morph_targets && !blend_shapes {
         decoder
             .model
             .info
             .warnings
-            .push("Morph targets omitted.".into());
+            .push(shapes::TARGETS_OMITTED.into());
     }
+    let shape_warnings = decoder.shape_warnings();
+    decoder.model.info.warnings.extend(shape_warnings);
     if decoder.omitted_vertex_colors {
         decoder
             .model
@@ -4311,6 +4446,7 @@ mod tests {
                 vertex_colors: true,
                 unlit_materials: true,
                 emissive_strength: true,
+                blend_shapes: true,
             },
         )
         .unwrap();

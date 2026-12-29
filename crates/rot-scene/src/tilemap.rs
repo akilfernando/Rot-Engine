@@ -785,6 +785,7 @@ impl Tilemap {
             skin_joints: None,
             skin_weights: None,
             colors: None,
+            shapes: Vec::new(),
         })
     }
 

@@ -335,6 +335,23 @@ pub(super) fn apply_import_scale(
     Ok(())
 }
 
+/// Accept `decoded` as an older importer would have.
+#[cfg(test)]
+pub(super) fn publish_for_test(store: &mut AssetStore, bytes: Vec<u8>, decoded: DecodedModel) {
+    let mut registry = store.registry.clone();
+    let info = decoded.info.clone();
+    registry.models.insert(info.id.clone(), info);
+    let registry = mutations::encode_registry(registry).unwrap();
+    let candidate = PreparedModel {
+        bytes,
+        decoded,
+        registry: Some(registry),
+    };
+    store
+        .publish_model_if(candidate, &mut false, || true)
+        .unwrap();
+}
+
 #[cfg(test)]
 pub(super) fn decode_generation(
     info: &ModelInfo,
@@ -447,6 +464,7 @@ pub(super) fn decode_generation_cached(
             vertex_colors: !info.omitted_vertex_colors(),
             unlit_materials: !info.ignored_unlit_materials(),
             emissive_strength: !info.ignored_emissive_strength(),
+            blend_shapes: !info.omitted_blend_shapes(),
         },
     )?;
     let mut decoded = decoded;
@@ -553,6 +571,13 @@ impl Registry {
             }) {
                 return Err(error("invalid static model UV transform"));
             }
+            if model.nodes.values().any(|node| {
+                node.shape_weights.iter().any(|(name, weight)| {
+                    !crate::valid_shape_name(name) || !(0.0..=1.0).contains(weight)
+                })
+            }) {
+                return Err(error("invalid static model blend shape weights"));
+            }
             crate::validate_lods(&model.lods)?;
             if model.nodes.values().any(|node| {
                 node.lod_mesh_ids.len() > model.lods.len()
@@ -578,13 +603,18 @@ impl Registry {
                 validate_id(&clip.id)?;
                 if clip.id != glb::resource_id(id, "clip", name)
                     || !ids.insert(&clip.id)
-                    || clip.targets.is_empty()
+                    || clip.targets.is_empty() && clip.shapes.is_empty()
                     || !(clip.duration > 0. && clip.duration.is_finite())
                     || clip.targets.windows(2).any(|pair| pair[0] >= pair[1])
                     || clip
                         .targets
                         .iter()
                         .any(|target| !model.nodes.contains_key(&target.node))
+                    || clip.shapes.windows(2).any(|pair| pair[0] >= pair[1])
+                    || clip
+                        .shapes
+                        .iter()
+                        .any(|node| !model.nodes.contains_key(node))
                 {
                     return Err(error("invalid static model animation clip catalog entry"));
                 }
@@ -1421,6 +1451,7 @@ mod tests {
                 vertex_colors: true,
                 unlit_materials: true,
                 emissive_strength: true,
+                blend_shapes: true,
             },
         )
         .unwrap();
@@ -1929,6 +1960,7 @@ mod tests {
                 vertex_colors: true,
                 unlit_materials: true,
                 emissive_strength: true,
+                blend_shapes: true,
             },
         )
         .unwrap();
@@ -2042,6 +2074,7 @@ mod tests {
                 vertex_colors: true,
                 unlit_materials: true,
                 emissive_strength: true,
+                blend_shapes: true,
             },
         )
         .unwrap();

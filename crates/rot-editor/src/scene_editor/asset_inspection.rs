@@ -419,6 +419,7 @@ mod tests {
                     property: rot_assets::ClipProperty::Translation,
                 })
                 .collect(),
+            shapes: Vec::new(),
             from: None,
         };
         let model = rot_assets::ModelInfo {

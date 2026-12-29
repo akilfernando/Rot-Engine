@@ -274,6 +274,7 @@ impl Terrain {
             skin_joints: None,
             skin_weights: None,
             colors,
+            shapes: Vec::new(),
         })
     }
 
