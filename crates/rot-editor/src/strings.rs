@@ -775,6 +775,8 @@ editor_text! {
     MeshLodScreenHeightHint => "Switch to this level below this percentage of the view height.",
     MeshLodSkinned => "An enabled Skin uses the base geometry at every distance.",
     MeshLodUseModel => "Use Model LODs",
+    MeshCrossFade => "Cross-Fade",
+    MeshCrossFadeHint => "Fades between levels in Play over 0.3 s. Blend materials change at once.",
     MeshLodUseModelHint => "Fill the list with the model's generated LODs.",
     ComponentTint => "Tint",
     EmissionColor => "Emission Color",

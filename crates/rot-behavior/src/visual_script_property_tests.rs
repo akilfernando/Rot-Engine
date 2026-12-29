@@ -98,6 +98,7 @@ fn every_property_reads_the_saved_value_and_a_set_shows_on_the_next_tick_held_to
             tint: [0.5, 0.25, 1.0, 0.5],
             material: None,
             lod_levels: Vec::new(),
+            cross_fade: false,
             cast_shadows: Default::default(),
             is_static: false,
         },

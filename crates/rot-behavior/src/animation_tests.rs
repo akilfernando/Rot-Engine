@@ -841,6 +841,7 @@ pub(crate) fn build_sm_scene(
                 tint: [1.0; 4],
                 material: None,
                 lod_levels: Vec::new(),
+                cross_fade: false,
                 cast_shadows: Default::default(),
                 is_static: false,
             },

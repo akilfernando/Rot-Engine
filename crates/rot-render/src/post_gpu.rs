@@ -1051,6 +1051,7 @@ mod tests {
                 visible_range: 0..count,
                 instances,
                 casts_shadows: true,
+                fade: Default::default(),
             }
         };
         let ambient_packed = PackedLighting::try_pack(&Lighting::Authored {

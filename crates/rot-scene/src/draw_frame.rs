@@ -955,21 +955,36 @@ pub struct HierarchyDraw {
 /// Immutable LODs aligned with projected renderer rows. No vector is allocated
 /// for a projection without LOD data.
 #[derive(Clone, Debug, Default)]
-pub struct MeshLodRows(Option<Arc<Vec<Option<MeshLodRow>>>>);
+pub struct MeshLodRows(Option<Arc<Vec<Option<MeshLods>>>>);
 
-type MeshLodRow = Arc<[MeshLodLevel]>;
+/// One renderer's levels of detail, and whether it fades between them.
+#[derive(Clone, Debug)]
+pub struct MeshLods {
+    pub levels: Arc<[MeshLodLevel]>,
+    pub cross_fade: bool,
+}
+
+impl MeshLods {
+    /// Levels that change at once.
+    pub fn new(levels: &[MeshLodLevel]) -> Self {
+        Self {
+            levels: Arc::from(levels),
+            cross_fade: false,
+        }
+    }
+}
 
 impl MeshLodRows {
-    pub fn set_row(rows: &mut Vec<Option<MeshLodRow>>, index: usize, levels: MeshLodRow) {
+    pub fn set_row(rows: &mut Vec<Option<MeshLods>>, index: usize, lods: MeshLods) {
         rows.resize(index, None);
-        rows.push(Some(levels));
+        rows.push(Some(lods));
     }
 
-    pub fn new(rows: Vec<Option<MeshLodRow>>) -> Self {
+    pub fn new(rows: Vec<Option<MeshLods>>) -> Self {
         Self((!rows.is_empty()).then(|| Arc::new(rows)))
     }
 
-    pub fn row(&self, index: usize) -> Option<&MeshLodRow> {
+    pub fn row(&self, index: usize) -> Option<&MeshLods> {
         self.0.as_deref()?.get(index).and_then(Option::as_ref)
     }
 
@@ -1705,6 +1720,7 @@ impl ComponentDrawPlan {
                         tint,
                         material,
                         lod_levels,
+                        cross_fade,
                         cast_shadows,
                         is_static,
                     } => {
@@ -1730,7 +1746,10 @@ impl ComponentDrawPlan {
                             MeshLodRows::set_row(
                                 &mut lod_rows,
                                 base.objects.len(),
-                                Arc::from(lod_levels.as_slice()),
+                                MeshLods {
+                                    cross_fade: *cross_fade,
+                                    ..MeshLods::new(lod_levels)
+                                },
                             );
                         }
                         base.objects.push(draw);
@@ -2450,8 +2469,8 @@ impl ComponentDrawPlan {
                             obj.material = Some(id);
                         }
                     }
-                    if let Some(levels) = self.lod_rows.row(slot) {
-                        MeshLodRows::set_row(&mut lod_rows, kept_objects.len(), Arc::clone(levels));
+                    if let Some(lods) = self.lod_rows.row(slot) {
+                        MeshLodRows::set_row(&mut lod_rows, kept_objects.len(), lods.clone());
                     }
                     crate::ShadowCastRows::set_row(
                         &mut shadow_rows,
@@ -2812,12 +2831,17 @@ mod tests {
                 tint: [1.; 4],
                 material: None,
                 lod_levels: vec![lod.clone()],
+                cross_fade: true,
                 cast_shadows: Default::default(),
                 is_static: false,
             },
         });
         let old_profile = serde_json::to_value(&scene.objects[0].components[0]).unwrap();
         assert!(old_profile.get("lod_levels").is_none());
+        assert!(
+            old_profile.get("cross_fade").is_none(),
+            "off is not written"
+        );
         assert_eq!(
             serde_json::from_value::<ComponentInstance>(old_profile).unwrap(),
             scene.objects[0].components[0],
@@ -2826,7 +2850,11 @@ mod tests {
         let frame = ComponentDrawPlan::build_initial_frame(&scene, 0, &Default::default()).unwrap();
         let levels = frame.hierarchy().unwrap().lod_rows();
         assert!(levels.row(0).is_none());
-        assert_eq!(levels.row(1).unwrap().as_ref(), std::slice::from_ref(&lod));
+        assert_eq!(
+            levels.row(1).unwrap().levels.as_ref(),
+            std::slice::from_ref(&lod)
+        );
+        assert!(levels.row(1).unwrap().cross_fade);
         let plan = ComponentDrawPlan::new(
             &scene,
             &hierarchy,
@@ -2853,16 +2881,9 @@ mod tests {
             )
             .unwrap();
         assert_eq!(frame.scene().objects.len(), 1);
-        assert_eq!(
-            frame
-                .hierarchy()
-                .unwrap()
-                .lod_rows()
-                .row(0)
-                .unwrap()
-                .as_ref(),
-            std::slice::from_ref(&lod)
-        );
+        let shown = frame.hierarchy().unwrap().lod_rows().row(0).unwrap();
+        assert_eq!(shown.levels[..], [lod]);
+        assert!(shown.cross_fade);
         assert!(frame.hierarchy().unwrap().lod_rows().row(1).is_none());
         assert!(matches!(
             scene.objects[0].collider_geometry(),
@@ -2922,6 +2943,7 @@ mod tests {
                         tint: [1.0; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -3248,6 +3270,7 @@ mod tests {
                             tint: [1.0; 4],
                             material: None,
                             lod_levels: Vec::new(),
+                            cross_fade: false,
                             cast_shadows: Default::default(),
                             is_static: false,
                         },

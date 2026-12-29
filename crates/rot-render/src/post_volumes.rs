@@ -160,6 +160,7 @@ mod tests {
                 geometry: Geometry::Cube,
                 material: Some("red".into()),
                 lod_levels: Vec::new(),
+                cross_fade: false,
                 tint: [1.; 4],
                 cast_shadows: Default::default(),
                 is_static: false,

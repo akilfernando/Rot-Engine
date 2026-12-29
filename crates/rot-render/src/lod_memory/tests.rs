@@ -19,6 +19,7 @@ struct Rig {
     context: egui::Context,
     scene: Scene,
     levels: MeshLodRows,
+    cross_fade: bool,
     navigation: NavigationOptions,
     time: f32,
     camera: u64,
@@ -40,6 +41,7 @@ impl Rig {
             context: egui::Context::default(),
             scene,
             levels: MeshLodRows::default(),
+            cross_fade: false,
             navigation: NavigationOptions {
                 view_key: ViewKey::Game,
                 lod_switching: switching,
@@ -54,14 +56,20 @@ impl Rig {
     }
 
     fn set_levels(&mut self, levels: &[(f32, Geometry)]) {
-        let levels: Arc<[MeshLodLevel]> = levels
+        let levels: Vec<_> = levels
             .iter()
             .map(|(screen_height, geometry)| MeshLodLevel {
                 screen_height: *screen_height,
                 geometry: geometry.clone(),
             })
             .collect();
-        self.levels = MeshLodRows::new(vec![Some(levels); self.scene.objects.len()]);
+        self.levels = MeshLodRows::new(vec![
+            Some(rot_scene::MeshLods {
+                cross_fade: self.cross_fade,
+                ..rot_scene::MeshLods::new(&levels)
+            });
+            self.scene.objects.len()
+        ]);
     }
 
     /// One frame from `eye` along -Z, one 60 Hz tick after the last.
@@ -337,4 +345,222 @@ fn an_off_screen_caster_keeps_its_level() {
     assert_eq!(casts(&rig.draw(edge)), ball);
     assert_eq!(casts(&rig.draw(far)), cube);
     assert_eq!(casts(&rig.draw(edge)), cube);
+}
+
+/// The rows of the two levels while one of two groups fades: how many of
+/// each shape arrive and how many leave, and the arriving cut.
+fn fading(callback: &SceneCallback) -> Vec<(Option<Primitive>, bool, u32, u32)> {
+    callback
+        .groups
+        .iter()
+        .filter(|group| group.fade.is_shared())
+        .map(|group| {
+            let bits = group.instances[0].normal[0][3].to_bits();
+            (
+                group.primitive,
+                group.fade.is_leaving(),
+                bits & 127,
+                bits >> 7 & 1,
+            )
+        })
+        .collect()
+}
+
+const SPHERE: Option<Primitive> = Some(Primitive::Sphere);
+
+fn cross_fading(switching: LodSwitching, ids: &[&str]) -> Rig {
+    let mut rig = Rig::new(switching, ids);
+    rig.cross_fade = true;
+    rig.set_levels(&[(THRESHOLD, Geometry::Cube)]);
+    rig
+}
+
+/// A fade draws both levels with one cut for 0.3 s of game time, then only
+/// the new one, in the groups an object that never faded has.
+#[test]
+fn a_fade_draws_both_levels_for_its_time() {
+    let mut rig = cross_fading(LodSwitching::Play, &["ball"]);
+    assert_eq!(rig.at(0.22), BALL);
+    let near = Vec3::Z * distance(0.221);
+    let far = Vec3::Z * distance(0.178);
+    assert_eq!(fading(&rig.draw(near)), []);
+    // 0.3 s is 18 ticks: the first shows one tick of the change.
+    for tick in 1..18 {
+        let cut = (tick as f32 / 18.0 * 64.0).round() as u32;
+        assert_eq!(
+            fading(&rig.draw(far)),
+            [(None, false, cut, 0), (SPHERE, true, cut, 1)],
+            "tick {tick}"
+        );
+        // A frame drawn again, or a paused game, holds the fade.
+        if tick == 9 {
+            for _ in 0..3 {
+                assert_eq!(fading(&rig.redraw(far)).len(), 2);
+                assert_eq!(fading(&rig.redraw(far))[0].2, cut);
+            }
+        }
+    }
+    let after = rig.draw(far);
+    assert_eq!(fading(&after), []);
+    assert_eq!(shapes(&after), CUBE);
+
+    let mut other = cross_fading(LodSwitching::Play, &["ball"]);
+    let plain = other.redraw(far);
+    let rows = |callback: &SceneCallback| -> Vec<u8> {
+        callback
+            .groups
+            .iter()
+            .flat_map(|group| bytemuck::cast_slice::<_, u8>(&group.instances).to_vec())
+            .collect()
+    };
+    assert_eq!(rows(&after), rows(&plain), "nothing is left of the fade");
+}
+
+/// A fade that turns back keeps its cut and swaps its sides; a third level
+/// waits for the end.
+#[test]
+fn a_fade_can_turn_back_and_a_third_level_waits() {
+    let mut rig = cross_fading(LodSwitching::Play, &["ball"]);
+    let near = Vec3::Z * distance(0.221);
+    let far = Vec3::Z * distance(0.178);
+    rig.draw(near);
+    for _ in 0..6 {
+        rig.draw(far);
+    }
+    assert_eq!(fading(&rig.redraw(far))[0].2, 21);
+    // One tick later, on the way back: the ball arrives, with the pixels it
+    // still had.
+    assert_eq!(
+        fading(&rig.draw(near)),
+        [(SPHERE, false, 25, 1), (None, true, 25, 0)]
+    );
+    for _ in 0..6 {
+        assert_eq!(fading(&rig.draw(near)).len(), 2);
+    }
+    assert_eq!(fading(&rig.draw(near)), []);
+    assert_eq!(shapes(&rig.draw(near)), BALL);
+
+    // Ball, cube, then a ball again as the third level.
+    let ball = Geometry::Primitive {
+        shape: Primitive::Sphere,
+    };
+    let mut rig = cross_fading(LodSwitching::Play, &["ball"]);
+    rig.set_levels(&[(THRESHOLD, Geometry::Cube), (0.17, ball)]);
+    rig.draw(near);
+    rig.draw(far);
+    let third = Vec3::Z * distance(0.15);
+    for _ in 0..16 {
+        let sides = fading(&rig.draw(third));
+        let sides: Vec<_> = sides.iter().map(|row| (row.0, row.1)).collect();
+        assert_eq!(sides, [(None, false), (SPHERE, true)]);
+    }
+    assert_eq!(
+        fading(&rig.draw(third))
+            .iter()
+            .map(|row| (row.0, row.1))
+            .collect::<Vec<_>>(),
+        [(SPHERE, false), (None, true)],
+        "the next fade starts when the first ends"
+    );
+}
+
+/// Where a change cannot or should not fade it is made at once.
+#[test]
+fn a_change_that_cannot_fade_is_made_at_once() {
+    let near = Vec3::Z * distance(0.221);
+    let far = Vec3::Z * distance(0.178);
+    let half_way = |switching| {
+        let mut rig = cross_fading(switching, &["ball"]);
+        rig.draw(near);
+        rig.draw(far);
+        rig
+    };
+    let whole = |callback: &SceneCallback, message: &str| {
+        assert_eq!(fading(callback), [], "{message}");
+        assert_eq!(shapes(callback), CUBE, "{message}");
+    };
+    for switching in [LodSwitching::Steady, LodSwitching::Plain] {
+        let mut rig = half_way(switching);
+        whole(&rig.redraw(far), "the Scene view and captures");
+    }
+
+    let mut rig = half_way(LodSwitching::Play);
+    assert_eq!(fading(&rig.redraw(far)).len(), 2);
+    rig.navigation.lod_switching = LodSwitching::Steady;
+    whole(&rig.redraw(far), "Play stopped");
+
+    let mut rig = half_way(LodSwitching::Play);
+    rig.cross_fade = false;
+    rig.set_levels(&[(THRESHOLD, Geometry::Cube)]);
+    whole(&rig.draw(far), "the setting went off");
+
+    let mut rig = half_way(LodSwitching::Play);
+    rig.time += 5.0;
+    whole(&rig.draw(far), "a long step");
+
+    // Time stands still while a script moves the camera.
+    let mut rig = cross_fading(LodSwitching::Play, &["ball"]);
+    rig.draw(near);
+    whole(&rig.redraw(far), "a paused game");
+
+    let mut rig = half_way(LodSwitching::Play);
+    rig.scene.materials.insert(
+        "glass".into(),
+        rot_scene::OpaqueMaterial {
+            alpha_mode: rot_scene::AlphaMode::Blend,
+            ..Default::default()
+        },
+    );
+    rig.scene.objects[0].material = Some("glass".into());
+    whole(&rig.draw(far), "blended");
+
+    // Out of the view and back.
+    let mut rig = half_way(LodSwitching::Play);
+    rig.scene.objects[0].transform.translation[0] = 500.0;
+    rig.draw(far);
+    rig.scene.objects[0].transform.translation[0] = 0.0;
+    whole(&rig.draw(far), "first sight again");
+
+    // The renderer had no pipeline ready.
+    let mut rig = half_way(LodSwitching::Play);
+    let drawn = rig.draw(far);
+    for group in &drawn.groups {
+        if let crate::lod_fade::GroupFade::Arriving(refusal) = &group.fade {
+            refusal.refuse();
+        }
+    }
+    whole(&rig.draw(far), "refused");
+}
+
+/// With the setting on and nothing changing, a view draws exactly what it
+/// draws with it off.
+#[test]
+fn the_setting_alone_changes_no_row() {
+    let ids = ["a", "b", "c"];
+    let mut rigs = [false, true].map(|cross_fade| {
+        let mut rig = Rig::new(LodSwitching::Play, &ids);
+        rig.cross_fade = cross_fade;
+        rig.set_levels(&[(THRESHOLD, Geometry::Cube)]);
+        for (object, z) in rig.scene.objects.iter_mut().zip([0.0, -4.0, 0.0]) {
+            object.transform.translation[2] = z;
+        }
+        rig
+    });
+    let eye = Vec3::Z * distance(0.221);
+    for _ in 0..3 {
+        let [off, on] = rigs.each_mut().map(|rig| rig.draw(eye));
+        assert_eq!(off.groups.len(), on.groups.len());
+        for (off, on) in off.groups.iter().zip(&on.groups) {
+            assert!(!on.fade.is_shared());
+            assert_eq!((&off.key, off.primitive), (&on.key, on.primitive));
+            assert_eq!(
+                (off.range.clone(), off.visible_range.clone()),
+                (on.range.clone(), on.visible_range.clone())
+            );
+            assert_eq!(
+                bytemuck::cast_slice::<_, u8>(&off.instances),
+                bytemuck::cast_slice::<_, u8>(&on.instances)
+            );
+        }
+    }
 }

@@ -1,5 +1,5 @@
 //! Per-view mesh LOD selection from authored render geometry.
-use crate::{frustum, object_mesh, primitives};
+use crate::{frustum, lod_fade::Share, object_mesh, primitives};
 use glam::{Mat4, Vec3};
 use rot_assets::Mesh;
 use rot_scene::{
@@ -26,7 +26,13 @@ impl<'a> EffectiveGeometry<'a> {
         }
     }
 
-    fn from_level(geometry: &'a Geometry, meshes: &'a BTreeMap<String, Arc<Mesh>>) -> Self {
+    /// Whether this is the object's own geometry, not a level of detail.
+    pub fn is_base_of(self, object: &Object) -> bool {
+        self.asset == object.mesh.as_deref()
+            && self.primitive == object.mesh.is_none().then_some(object.primitive).flatten()
+    }
+
+    pub fn from_level(geometry: &'a Geometry, meshes: &'a BTreeMap<String, Arc<Mesh>>) -> Self {
         match geometry {
             Geometry::Cube => Self {
                 asset: None,
@@ -104,12 +110,23 @@ impl Wanted {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Choice {
     pub level: usize,
+    pub leaving: Option<Leaving>,
+}
+
+/// The level an object fades from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Leaving {
+    pub level: usize,
+    /// The pixels of the level it fades to.
+    pub arriving: Share,
 }
 
 pub(super) struct Selected<'a> {
     pub geometry: EffectiveGeometry<'a>,
     /// The union of the available levels' local bounds.
     pub bounds: Option<[Vec3; 2]>,
+    /// The geometry it fades from and the share `geometry` has.
+    pub leaving: Option<(EffectiveGeometry<'a>, Share)>,
 }
 
 /// Returns the effective asset and the union of the available local bounds,
@@ -131,6 +148,7 @@ pub(super) fn select<'a>(
         cache,
         |wanted| Choice {
             level: wanted.level,
+            leaving: None,
         },
     );
     (selected.geometry, selected.bounds)
@@ -159,6 +177,7 @@ pub(super) fn select_with<'a>(
         return Selected {
             geometry: base,
             bounds: None,
+            leaving: None,
         };
     };
     let height = projected_height(clip_from_local, lo, hi).map(|height| height * bias);
@@ -170,9 +189,18 @@ pub(super) fn select_with<'a>(
             .min_by_key(|(index, _)| (index.abs_diff(level), *index))
             .map_or(base, |(_, geometry)| geometry)
     };
+    let geometry = nearest(choice.level);
     Selected {
-        geometry: nearest(choice.level),
+        geometry,
         bounds: Some([lo, hi]),
+        // Two levels may draw the same mesh, one of them while its own is
+        // missing.
+        leaving: choice
+            .leaving
+            .map(|leaving| (nearest(leaving.level), leaving.arriving))
+            .filter(|(from, _)| {
+                (from.asset, from.primitive) != (geometry.asset, geometry.primitive)
+            }),
     }
 }
 
@@ -240,7 +268,7 @@ pub(super) fn verify_vulkan(device: &wgpu::Device, queue: &wgpu::Queue) {
     let mut object = Object::cube("prop", None);
     object.mesh = Some("quad".into());
     scene.objects.push(object);
-    let lod_rows = MeshLodRows::new(vec![Some(Arc::from([MeshLodLevel {
+    let lod_rows = MeshLodRows::new(vec![Some(rot_scene::MeshLods::new(&[MeshLodLevel {
         screen_height: 0.3,
         geometry: Geometry::Imported {
             asset: "triangle".into(),
@@ -572,10 +600,10 @@ mod tests {
             scene
         };
         let scene = scene_body([("near", -2.0), ("far", -12.0), ("hidden", 3.0)]);
-        let levels = Arc::from([level(0.2, Geometry::Cube)]);
+        let levels = rot_scene::MeshLods::new(&[level(0.2, Geometry::Cube)]);
         let lods = MeshLodRows::new(vec![
-            Some(Arc::clone(&levels)),
-            Some(Arc::clone(&levels)),
+            Some(levels.clone()),
+            Some(levels.clone()),
             Some(levels),
         ]);
         let meshes = BTreeMap::new();

@@ -138,12 +138,14 @@ fn piece_objects(
                 geometry,
                 material,
                 lod_levels,
+                cross_fade,
                 is_static,
                 ..
             } = &mut kind
             {
                 *geometry = Geometry::Imported { asset };
                 lod_levels.clear();
+                *cross_fade = false;
                 *is_static = false;
                 if cut {
                     *material = None;

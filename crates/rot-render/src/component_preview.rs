@@ -1051,6 +1051,7 @@ pub fn project_editor_keeping_lights(
                     tint,
                     material,
                     lod_levels,
+                    cross_fade,
                     cast_shadows,
                     is_static,
                 } => {
@@ -1080,7 +1081,10 @@ pub fn project_editor_keeping_lights(
                         rot_scene::MeshLodRows::set_row(
                             &mut lod_rows,
                             scene.objects.len(),
-                            Arc::from(lod_levels.as_slice()),
+                            rot_scene::MeshLods {
+                                cross_fade: *cross_fade,
+                                ..rot_scene::MeshLods::new(lod_levels)
+                            },
                         );
                     }
                     scene.objects.push(draw);
@@ -1918,6 +1922,7 @@ mod tests {
                             tint: [1.0; 4],
                             material: None,
                             lod_levels: Vec::new(),
+                            cross_fade: false,
                             cast_shadows: Default::default(),
                             is_static: false,
                         },

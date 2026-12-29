@@ -52,6 +52,9 @@ mod light_probes;
 mod lighting_gpu;
 pub mod lightmap_layout;
 mod local_reflections;
+mod lod_fade;
+#[cfg(test)]
+mod lod_fade_probe;
 mod lod_memory;
 #[cfg(test)]
 mod matched_sdr;
@@ -880,6 +883,7 @@ pub fn install_with_sample_limit(
         let mut renderer = render.renderer.write();
         if let Some(old) = renderer.callback_resources.get::<Resources>() {
             resources.shared.surface_banks.workers = old.shared.surface_banks.workers.clone();
+            resources.shared.lod_fades.workers = old.shared.lod_fades.workers.clone();
             resources.shared.shadow_masks.workers = old.shared.shadow_masks.workers.clone();
         }
         renderer.callback_resources.insert(resources)
@@ -2344,10 +2348,7 @@ impl<'a> DrawScene<'a> {
 
     /// A row's own levels of detail. A skinned row has none: it keeps its
     /// original mesh and validated joint palette.
-    fn lod_levels(
-        self,
-        index: usize,
-    ) -> Option<&'a Arc<[rot_scene::component_scene::MeshLodLevel]>> {
+    fn lod_levels(self, index: usize) -> Option<&'a rot_scene::MeshLods> {
         self.lod_rows
             .and_then(|rows| rows.row(index))
             .filter(|_| self.skin_ranges.get(index).is_none_or(|range| range.1 == 0))
@@ -2362,7 +2363,7 @@ impl<'a> DrawScene<'a> {
         view_projection: Mat4,
         cache: &mut mesh_lod::MeshBoundsCache<'a>,
     ) -> (mesh_lod::EffectiveGeometry<'a>, Option<[Vec3; 2]>) {
-        if let Some(levels) = self.lod_levels(index) {
+        if let Some(rot_scene::MeshLods { levels, .. }) = self.lod_levels(index) {
             mesh_lod::select(
                 object,
                 levels,
@@ -2394,7 +2395,8 @@ impl<'a> DrawScene<'a> {
                 {
                     return None;
                 }
-                let [lo, hi] = mesh_lod::level_bounds(rows.row(index)?, meshes, &mut bounds)?;
+                let [lo, hi] =
+                    mesh_lod::level_bounds(&rows.row(index)?.levels, meshes, &mut bounds)?;
                 let matrix = matrix.as_dmat4();
                 Some(std::array::from_fn::<_, 8, _>(|index| {
                     let coordinates = std::array::from_fn(|axis| {
@@ -4121,6 +4123,19 @@ fn pack_view_lighting(draw: DrawScene<'_>) -> (PackedLighting, Option<rot_scene:
     (lighting, shadow, invalid_lighting)
 }
 
+/// One mesh a row draws: its level of detail, or one of the two it fades
+/// between.
+struct Drawn<'a> {
+    mesh: Option<&'a Arc<rot_assets::Mesh>>,
+    key: Option<&'a str>,
+    primitive: Option<rot_scene::Primitive>,
+    imported: bool,
+    /// The renderer's own geometry, which a lighting bake covers.
+    base_geometry: bool,
+    /// The pixels it draws while it fades, and whether it is the level left.
+    fade: Option<(lod_fade::Share, bool)>,
+}
+
 struct PreparedDraws {
     groups: Vec<DrawGroup>,
     particles: Option<ParticleDraws>,
@@ -4321,6 +4336,9 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     // Capture still pairs the full keys with the recorded source indices.
     let no_materials = !track && scene.materials.is_empty();
     let mut unbound_groups = BTreeMap::new();
+    // Both sides of the cross-fades, after every other opaque group so
+    // those keep their order.
+    let mut fading = BTreeMap::new();
     let mut source_groups = track.then(BTreeMap::new);
     let mut source_order = track.then(Vec::new);
     let mut blended = Vec::new();
@@ -4494,6 +4512,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         mesh: mesh.cloned(),
         lod_bounds: None,
         occluder_hint: Default::default(),
+        fade: Default::default(),
         instances: Vec::new(),
         range: 0..0,
         visible_range: 0..0,
@@ -4520,24 +4539,37 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         if cast_only && !shadow_enabled {
             continue;
         }
+        let material = object.material.as_ref().and_then(|id| {
+            resolved_materials
+                .get(id.as_str())
+                .or_else(|| scene.materials.get(id))
+        });
+        let alpha_mode = material.map_or(rot_scene::AlphaMode::Opaque, |m| m.alpha_mode);
         let mut remembered = false;
+        // Blended draws cannot share pixels with a dither pattern.
+        let mut fades_between = None;
+        let mut leaving = None;
         let (mesh, key, primitive, imported, lod_bounds, base_geometry) = if HAS_LOD {
             let levels = lod_tracker
                 .as_mut()
                 .and_then(|tracker| Some((tracker, draw.lod_levels(order_idx)?)));
-            let (geometry, bounds) = if let Some((tracker, levels)) = levels {
+            let (geometry, bounds) = if let Some((tracker, lods)) = levels {
+                let may_fade = lods.cross_fade && alpha_mode != rot_scene::AlphaMode::Blend;
+                fades_between = may_fade.then_some(&lods.levels);
                 let selected = mesh_lod::select_with(
                     object,
-                    levels,
+                    &lods.levels,
                     meshes,
                     view_projection * matrix,
                     draw.lod_bias,
                     &mut mesh_bounds,
                     |wanted| {
                         remembered = true;
-                        tracker.choose(&object.id, matrix.w_axis.truncate(), wanted)
+                        let position = matrix.w_axis.truncate();
+                        tracker.choose(&object.id, position, wanted, may_fade)
                     },
                 );
+                leaving = selected.leaving;
                 (selected.geometry, selected.bounds)
             } else {
                 draw.geometry_at(
@@ -4549,14 +4581,13 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                     &mut mesh_bounds,
                 )
             };
-            let base_primitive = object.mesh.is_none().then_some(object.primitive).flatten();
             (
                 geometry.mesh,
                 geometry.mesh.and(geometry.asset),
                 geometry.primitive,
                 geometry.asset.is_some(),
                 bounds,
-                geometry.asset == object.mesh.as_deref() && geometry.primitive == base_primitive,
+                geometry.is_base_of(object),
             )
         } else {
             let mesh = draw.mesh(object, meshes);
@@ -4591,12 +4622,6 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         } else {
             None
         };
-        let material = object.material.as_ref().and_then(|id| {
-            resolved_materials
-                .get(id.as_str())
-                .or_else(|| scene.materials.get(id))
-        });
-        let alpha_mode = material.map_or(rot_scene::AlphaMode::Opaque, |m| m.alpha_mode);
         let mut occluder_extent = 0.;
         // A Foliage plant with a Wind Response: it sways in the vertex stage.
         let sway = order_idx
@@ -4656,6 +4681,12 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             culled_objects += 1;
         }
         let visible = visible && !cast_only;
+        if !visible {
+            leaving = None;
+            if let Some(tracker) = lod_tracker.as_mut().filter(|_| remembered) {
+                tracker.unseen();
+            }
+        }
         if !visible
             && (!shadow_enabled || alpha_mode == rot_scene::AlphaMode::Blend || !cast.casts())
         {
@@ -4664,132 +4695,173 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             }
             continue;
         }
-        if visible {
-            triangles += mesh.map_or(12, |mesh| mesh.indices.len() as u64 / 3);
-        }
-        let baked = match (baked_texels, draw.static_rows) {
-            (Some(texels), Some(rows)) if visible => baked_start(
-                rows.row(order_idx).and_then(|row| row.baked),
-                texels,
-                mesh,
-                imported,
-                base_geometry && skin_range.1 == 0,
-                material,
-                draws_lightmaps.then_some(&mut lightmaps),
-            ),
-            _ => static_light::Row::NONE,
+        let drawn = Drawn {
+            mesh,
+            key,
+            primitive,
+            imported,
+            base_geometry,
+            fade: leaving.map(|(_, arriving)| (arriving, false)),
         };
-        let binding = draw_material_binding(imported, mesh, material);
-        let double_sided = material.is_some_and(|material| material.double_sided);
-        let mut base_color = object.color;
-        if let Some(material) = material {
-            for (channel, tint) in base_color[..3].iter_mut().zip(material.tint) {
-                *channel *= tint;
-            }
-        }
-        let is_selected = visible && !selected.is_empty() && selected.contains(&object.id.as_str());
-        base_color[3] = if is_selected { 0.35 } else { 0.0 };
-        let mut instance = make_instance(
-            object,
-            matrix,
-            skin_range,
-            material,
-            &binding,
-            base_color,
-            is_selected,
-        );
-        if let (Some(response), Some((center, extents))) = (sway, local_bounds) {
-            instance.color = foliage_wind::tag(response, center.y - extents.y);
-        }
-        if let Some(layers) = draw.object_layers {
-            let flag = &mut instance.normal[2][3];
-            *flag = light_layers::tag(*flag, layers.layer_of(&object.id));
-        }
-        let sprite = draw
-            .sprites
-            .and_then(|sprites| sprites.get(object.material.as_deref()?));
-        if let Some(uv) = sprite.and_then(|sprite| sprite.uv_transform) {
-            instance.uv_transform = uv;
-        }
-        if alpha_mode == rot_scene::AlphaMode::Blend {
-            let world_pos = skinned_aabb.map_or_else(|| matrix.w_axis.truncate(), |(c, _)| c);
-            let depth = transparent_depth(world_pos);
-            blended.push((
-                sprite.map_or(0, |sprite| sprite.sorting_order),
-                depth,
-                order_idx,
-                key,
-                primitive,
-                binding,
-                double_sided,
+        let left = leaving.map(|(geometry, arriving)| Drawn {
+            mesh: geometry.mesh,
+            key: geometry.mesh.and(geometry.asset),
+            primitive: geometry.primitive,
+            imported: geometry.asset.is_some(),
+            base_geometry: geometry.is_base_of(object),
+            fade: Some((arriving.other(), true)),
+        });
+        for drawn in std::iter::once(drawn).chain(left) {
+            let Drawn {
                 mesh,
-                instance,
-            ));
-        } else {
-            let group_key = (
                 key,
                 primitive,
-                binding,
-                double_sided,
-                alpha_mode,
-                cast.casts(),
-            );
-            if track {
-                let (visible_sources, hidden_sources): &mut (Vec<usize>, Vec<usize>) =
-                    source_groups
-                        .as_mut()
-                        .expect("armed draw sources")
-                        .entry(group_key)
-                        .or_default();
-                if visible {
-                    visible_sources.push(order_idx);
-                } else {
-                    hidden_sources.push(order_idx);
-                }
-            }
-            let create = || {
-                (
-                    make_group(
-                        key,
-                        primitive,
-                        binding,
-                        double_sided,
-                        alpha_mode,
-                        mesh,
-                        cast.casts(),
-                    ),
-                    Vec::new(),
-                    Vec::new(),
-                )
-            };
-            let entry = if no_materials {
-                unbound_groups
-                    .entry((key, primitive, cast.casts()))
-                    .or_insert_with(create)
-            } else {
-                grouped.entry(group_key).or_insert_with(create)
-            };
-            if HAS_LOD {
-                if let Some([lo, hi]) = lod_bounds {
-                    entry.0.lod_bounds =
-                        Some(entry.0.lod_bounds.map_or([lo, hi], |[old_lo, old_hi]| {
-                            [old_lo.min(lo), old_hi.max(hi)]
-                        }));
-                }
-            }
+                imported,
+                base_geometry,
+                fade,
+            } = drawn;
             if visible {
-                if !is_selected {
-                    entry
-                        .0
-                        .occluder_hint
-                        .consider(occluder_extent, entry.0.instances.len());
+                triangles += mesh.map_or(12, |mesh| mesh.indices.len() as u64 / 3);
+            }
+            let baked = match (baked_texels, draw.static_rows) {
+                (Some(texels), Some(rows)) if visible => baked_start(
+                    rows.row(order_idx).and_then(|row| row.baked),
+                    texels,
+                    mesh,
+                    imported,
+                    base_geometry && skin_range.1 == 0,
+                    material,
+                    draws_lightmaps.then_some(&mut lightmaps),
+                ),
+                _ => static_light::Row::NONE,
+            };
+            let share = fade.map(|(share, _)| share);
+            let is_leaving = fade.is_some_and(|(_, leaving)| leaving);
+            // The level arrived at casts the pair's shadow.
+            let casts = cast.casts() && !is_leaving;
+            let binding = draw_material_binding(imported, mesh, material);
+            let double_sided = material.is_some_and(|material| material.double_sided);
+            let mut base_color = object.color;
+            if let Some(material) = material {
+                for (channel, tint) in base_color[..3].iter_mut().zip(material.tint) {
+                    *channel *= tint;
                 }
-                entry.0.instances.push(instance);
-                if baked_texels.is_some() {
-                    entry.2.push(baked);
-                }
+            }
+            let is_selected =
+                visible && !selected.is_empty() && selected.contains(&object.id.as_str());
+            base_color[3] = if is_selected { 0.35 } else { 0.0 };
+            let mut instance = make_instance(
+                object,
+                matrix,
+                skin_range,
+                material,
+                &binding,
+                base_color,
+                is_selected,
+            );
+            if let (Some(response), Some((center, extents))) = (sway, local_bounds) {
+                instance.color = foliage_wind::tag(response, center.y - extents.y);
+            }
+            if let Some(share) = share {
+                instance.normal[0][3] = share.lane();
+            }
+            if let Some(layers) = draw.object_layers {
+                let flag = &mut instance.normal[2][3];
+                *flag = light_layers::tag(*flag, layers.layer_of(&object.id));
+            }
+            let sprite = draw
+                .sprites
+                .and_then(|sprites| sprites.get(object.material.as_deref()?));
+            if let Some(uv) = sprite.and_then(|sprite| sprite.uv_transform) {
+                instance.uv_transform = uv;
+            }
+            if alpha_mode == rot_scene::AlphaMode::Blend {
+                let world_pos = skinned_aabb.map_or_else(|| matrix.w_axis.truncate(), |(c, _)| c);
+                let depth = transparent_depth(world_pos);
+                blended.push((
+                    sprite.map_or(0, |sprite| sprite.sorting_order),
+                    depth,
+                    order_idx,
+                    key,
+                    primitive,
+                    binding,
+                    double_sided,
+                    mesh,
+                    instance,
+                ));
             } else {
-                entry.1.push(instance);
+                let group_key = (key, primitive, binding, double_sided, alpha_mode, casts);
+                if track {
+                    let (visible_sources, hidden_sources): &mut (Vec<usize>, Vec<usize>) =
+                        source_groups
+                            .as_mut()
+                            .expect("armed draw sources")
+                            .entry((fade.map(|_| is_leaving), group_key))
+                            .or_default();
+                    if visible {
+                        visible_sources.push(order_idx);
+                    } else {
+                        hidden_sources.push(order_idx);
+                    }
+                }
+                let create = || {
+                    (
+                        make_group(
+                            key,
+                            primitive,
+                            binding,
+                            double_sided,
+                            alpha_mode,
+                            mesh,
+                            casts,
+                        ),
+                        Vec::new(),
+                        Vec::new(),
+                    )
+                };
+                let entry = if let (Some(_), Some(memory)) = (share, draw.lod_memory) {
+                    let entry = fading.entry((is_leaving, group_key)).or_insert_with(create);
+                    entry.0.fade = if is_leaving {
+                        lod_fade::GroupFade::Leaving(memory.refusal.clone())
+                    } else {
+                        lod_fade::GroupFade::Arriving(memory.refusal.clone())
+                    };
+                    entry
+                } else if no_materials {
+                    unbound_groups
+                        .entry((key, primitive, casts))
+                        .or_insert_with(create)
+                } else {
+                    grouped.entry(group_key).or_insert_with(create)
+                };
+                if HAS_LOD {
+                    if let Some(levels) = fades_between
+                        .filter(|_| visible && draw.lod_memory.is_some_and(lod_memory::View::fades))
+                    {
+                        let base = mesh_lod::EffectiveGeometry::base(object, meshes);
+                        entry.0.fade.expect(base, levels, meshes);
+                    }
+                    if let Some([lo, hi]) = lod_bounds {
+                        entry.0.lod_bounds =
+                            Some(entry.0.lod_bounds.map_or([lo, hi], |[old_lo, old_hi]| {
+                                [old_lo.min(lo), old_hi.max(hi)]
+                            }));
+                    }
+                }
+                if visible {
+                    if !is_selected && share.is_none() {
+                        entry
+                            .0
+                            .occluder_hint
+                            .consider(occluder_extent, entry.0.instances.len());
+                    }
+                    entry.0.instances.push(instance);
+                    if baked_texels.is_some() {
+                        entry.2.push(baked);
+                    }
+                } else {
+                    entry.1.push(instance);
+                }
             }
         }
     }
@@ -4815,6 +4887,12 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         let order = source_order.as_mut().expect("armed draw order");
         grouped
             .into_iter()
+            .map(|(key, group)| ((None, key), group))
+            .chain(
+                fading
+                    .into_iter()
+                    .map(|((leaving, key), group)| ((Some(leaving), key), group)),
+            )
             .map(|(key, group)| {
                 let (visible, shadow) = sources.remove(&key).expect("sources for each group");
                 order.extend(visible);
@@ -4823,9 +4901,17 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             })
             .collect()
     } else if no_materials {
-        unbound_groups.into_values().map(finish_group).collect()
+        unbound_groups
+            .into_values()
+            .chain(fading.into_values())
+            .map(finish_group)
+            .collect()
     } else {
-        grouped.into_values().map(finish_group).collect()
+        grouped
+            .into_values()
+            .chain(fading.into_values())
+            .map(finish_group)
+            .collect()
     };
     use particles::TransparentDraw;
     let particle_draws = particles::draws(
@@ -5596,6 +5682,8 @@ struct SharedResources {
     local_pipelines: BTreeMap<(u32, LocalVariant), ScenePipelines>,
     /// Pipelines for materials with a surface function, made during prepare.
     surface_banks: material_shader::SurfaceBanks,
+    /// Pipelines for objects fading between levels of detail.
+    lod_fades: lod_fade::FadeBanks,
     /// Shadow cutouts of Mask materials whose function declares `alpha`.
     shadow_masks: shadow_gpu::MaskBanks,
     wireframe_supported: bool,
@@ -5855,6 +5943,7 @@ impl SharedResources {
             hdr_pipelines: BTreeMap::new(),
             local_pipelines: BTreeMap::new(),
             surface_banks: Default::default(),
+            lod_fades: Default::default(),
             shadow_masks: Default::default(),
             wireframe_supported: device
                 .features()
@@ -6481,6 +6570,8 @@ struct DrawGroup {
     /// skip the group. Shadows Only instances join a casting group after
     /// `visible_range`, like instances outside the view.
     casts_shadows: bool,
+    /// One side of a cross-fade between levels of detail.
+    fade: lod_fade::GroupFade,
 }
 impl DrawGroup {
     fn qualify_assets(&mut self) {
@@ -7145,6 +7236,17 @@ impl SceneCallback {
                 .pending_surface_shader
                 .store(true, std::sync::atomic::Ordering::Release);
         }
+        let fade_lane = (r.builtin_appearance && effective_mode == ShadingMode::Lit).then_some(
+            if applied_hdr {
+                lod_fade::Lane::Surface {
+                    samples,
+                    variant: local_variant,
+                }
+            } else {
+                lod_fade::Lane::Legacy { samples }
+            },
+        );
+        lod_fade::prepare(device, r, &self.groups, fade_lane);
         let sky_bind_changed = view.ibl.prepare(
             &mut r.ibl_shared,
             device,
@@ -7205,7 +7307,14 @@ impl SceneCallback {
             64,
             bytemuck::cast_slice(&self.camera_eye_mode),
         );
-        queue.write_buffer(&view.camera, 80, bytemuck::cast_slice(&self.wind));
+        // The spare lane beside the wind offsets the pattern of fades.
+        let [lean_x, lean_z, turns, _] = self.wind;
+        let pattern = taa_plan.map_or(0.0, |_| lod_fade::phase(view.post.taa.history.draw()));
+        queue.write_buffer(
+            &view.camera,
+            80,
+            bytemuck::cast_slice(&[lean_x, lean_z, turns, pattern]),
+        );
         let velocity_plan =
             match velocity_rows {
                 Some(rows) => Some(view.velocity.plan(
@@ -7435,7 +7544,7 @@ impl SceneCallback {
              color_ops: &mut Option<frame_debugger::Trace<ColorOp>>| {
                 let group = &self.groups[idx];
                 let range = color_ranges.range(idx, group);
-                if range.is_empty() {
+                if range.is_empty() || group.fade.is_leaving() && r.lod_fades.lane.is_none() {
                     return;
                 }
                 let instances = range.len();

@@ -7,12 +7,17 @@
 //! once on first sight, a camera cut, a jump of the camera or the object and
 //! a change of LOD bias.
 //!
+//! In Play a renderer with Cross-Fade on changes over [`SECONDS`] of game
+//! time (`lod_fade`), so a paused game holds a fade as it is. An object that
+//! turns back while it fades fades back from where it was.
+//!
 //! The memory lives in the window's egui context, one [`Slot`] for each
 //! camera a view draws, and holds only the rows that camera drew last time.
 //! A slot not drawn in the previous pass is dropped. Captures, thumbnails
 //! and previews ask for no memory, so equal scenes give equal images.
 use crate::{
-    mesh_lod::{Choice, Wanted},
+    lod_fade::{Refusal, Share, SECONDS},
+    mesh_lod::{Choice, Leaving, Wanted},
     post_motion::continues,
     post_velocity::{hash_id, JUMP_METRES_PER_TICK},
     DrawScene, NavigationOptions, ViewKey,
@@ -35,8 +40,9 @@ pub enum LodSwitching {
     /// The view keeps the level it shows until the object is well past the
     /// level's Screen Height. For the Scene view and a stopped Game view.
     Steady,
-    /// As `Steady`, in game time: time going backwards or a long step takes
-    /// the right level at once. For a Game view in Play.
+    /// As `Steady`, in game time: renderers with Cross-Fade on fade to the
+    /// new level, and time going backwards or a long step takes the right
+    /// level at once. For a Game view in Play.
     Play,
 }
 
@@ -81,6 +87,22 @@ struct Row {
     height: Option<f32>,
     /// From the camera to the object.
     offset: Vec3,
+    /// Inside the view, not only casting into it.
+    seen: bool,
+    fade: Option<Fade>,
+}
+
+/// Seconds that adding up game time can be out by.
+const ROUNDING: f32 = 0.001;
+
+/// A change of level under way: `Row::shown` is the level arrived at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fade {
+    from: u32,
+    /// Game time when it began.
+    start: f32,
+    /// It turned back, so the two levels' pixels are swapped.
+    swapped: bool,
 }
 
 /// The camera a slot drew last.
@@ -145,6 +167,7 @@ struct Slot {
     pass: u64,
     shot: Shot,
     rows: Vec<Row>,
+    refusal: Refusal,
 }
 
 type Slots = Arc<Mutex<Vec<Slot>>>;
@@ -166,6 +189,12 @@ pub(crate) struct View {
     viewport: egui::ViewportId,
     pass: u64,
     shot: Shot,
+    /// The shot before, when what it showed still stands.
+    before: Option<Shot>,
+    /// Whether changes may fade in this view.
+    fades: bool,
+    /// Told when the renderer could not draw this frame's fades.
+    pub refusal: Refusal,
     prior: Vec<Row>,
     rows: Mutex<Vec<Row>>,
 }
@@ -197,6 +226,7 @@ pub(crate) fn begin(
     let viewport = context.viewport_id();
     let pass = context.cumulative_pass_nr();
     let mut prior = Vec::new();
+    let mut before = None;
     {
         let mut slots = slots.lock().expect("LOD memory");
         // A view closed, moved to another window or not drawn in the last
@@ -215,6 +245,13 @@ pub(crate) fn begin(
             let slot = slots.swap_remove(index);
             if slot.shot.leads_to(&shot, navigation.lod_switching) {
                 prior = slot.rows;
+                before = Some(slot.shot);
+                // The renderer drew the levels arrived at alone.
+                if slot.refusal.is_refused() {
+                    for row in &mut prior {
+                        row.fade = None;
+                    }
+                }
             }
         }
     }
@@ -225,12 +262,64 @@ pub(crate) fn begin(
         viewport,
         pass,
         shot,
+        before,
+        fades: navigation.lod_switching == LodSwitching::Play,
+        refusal: Refusal::default(),
         rows: Mutex::new(Vec::with_capacity(prior.len())),
         prior,
     })
 }
 
 impl View {
+    /// Whether a change of level may fade in this view.
+    pub fn fades(&self) -> bool {
+        self.fades
+    }
+
+    /// What a row that showed `row` shows now: its level, and the fade to it.
+    fn next(&self, row: &Row, wanted: &Wanted, may_fade: bool) -> (u32, Option<Fade>) {
+        let now = self.shot.time;
+        let fade = row
+            .fade
+            .filter(|fade| self.fades && row.seen && now - fade.start < SECONDS - ROUNDING);
+        if (wanted.kept[0]..=wanted.kept[1]).contains(&(row.shown as usize)) {
+            return (row.shown, fade);
+        }
+        let target = wanted.level as u32;
+        let before = self.before.unwrap_or(self.shot);
+        // The same moment drawn again.
+        if now == before.time
+            && self.shot.view_projection == before.view_projection
+            && row.height == wanted.height
+        {
+            return (row.shown, fade);
+        }
+        // While time stands still nothing can fade.
+        if !(self.fades && may_fade && row.seen && now > before.time) {
+            return (target, None);
+        }
+        match fade {
+            None => (
+                target,
+                Some(Fade {
+                    from: row.shown,
+                    start: before.time,
+                    swapped: false,
+                }),
+            ),
+            Some(fade) if fade.from == target => (
+                target,
+                Some(Fade {
+                    from: row.shown,
+                    start: now - (SECONDS - (now - fade.start)),
+                    swapped: !fade.swapped,
+                }),
+            ),
+            // A third level waits for the fade under way to end.
+            Some(_) => (row.shown, fade),
+        }
+    }
+
     /// Reads and writes the rows while the draw groups are built.
     pub fn tracker<'v, 'a>(&'v self) -> Tracker<'v, 'a> {
         Tracker {
@@ -252,6 +341,7 @@ impl View {
             pass: self.pass,
             shot: self.shot,
             rows,
+            refusal: self.refusal,
         });
     }
 }
@@ -267,9 +357,16 @@ pub(crate) struct Tracker<'v, 'a> {
 }
 
 impl<'a> Tracker<'_, 'a> {
-    /// The level object `id` at `position` shows this frame. Remembered
-    /// unless [`Self::forget`] follows.
-    pub fn choose(&mut self, id: &'a str, position: Vec3, wanted: Wanted) -> Choice {
+    /// The level object `id` at `position` shows this frame, and the one it
+    /// fades from when it `may_fade`. Remembered unless [`Self::forget`]
+    /// follows.
+    pub fn choose(
+        &mut self,
+        id: &'a str,
+        position: Vec3,
+        wanted: Wanted,
+        may_fade: bool,
+    ) -> Choice {
         let occurrence = match self.last {
             Some((last, count)) if last == id => count + 1,
             _ => 0,
@@ -281,20 +378,41 @@ impl<'a> Tracker<'_, 'a> {
         };
         let offset = self.view.shot.eye.map_or(Vec3::ZERO, |eye| position - eye);
         let levels = wanted.levels as u32;
-        let shown = self
+        let (shown, fade) = self
             .prior(key)
             .filter(|row| row.levels == levels && !jumped(row, wanted.height, offset))
-            .map(|row| row.shown as usize)
-            .filter(|shown| (wanted.kept[0]..=wanted.kept[1]).contains(shown))
-            .unwrap_or(wanted.level);
+            .map_or((wanted.level as u32, None), |row| {
+                let fade = row.fade.filter(|_| may_fade);
+                self.view.next(&Row { fade, ..row }, &wanted, may_fade)
+            });
         self.rows.push(Row {
             key,
-            shown: shown as u32,
+            shown,
             levels,
             height: wanted.height,
             offset,
+            seen: true,
+            fade,
         });
-        Choice { level: shown }
+        Choice {
+            level: shown as usize,
+            leaving: fade.map(|fade| {
+                let progress = (self.view.shot.time - fade.start) / SECONDS;
+                Leaving {
+                    level: fade.from as usize,
+                    arriving: Share::arriving(progress, fade.swapped),
+                }
+            }),
+        }
+    }
+
+    /// The row just chosen only casts a shadow into the view: whatever it
+    /// was changing to is what it shows.
+    pub fn unseen(&mut self) {
+        if let Some(row) = self.rows.last_mut() {
+            row.seen = false;
+            row.fade = None;
+        }
     }
 
     /// Drops the row just chosen: the view neither draws the object nor
