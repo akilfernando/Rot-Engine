@@ -487,6 +487,18 @@ A line through its enabled child objects, in Hierarchy order, that a camera can 
 | Smooth | `smooth` | boolean | true: a curve through every point. false: straight lines between them. The points are not a field: they are the object's enabled direct children in Hierarchy order, at their world positions, at most 1000; move, add, duplicate, delete or reorder them as objects. Fewer than two points draws nothing and a camera on it holds still. | `true` |
 | Closed | `closed` | boolean | true: the last point joins the first. | `false` |
 
+## Path Mesh
+
+Makes a road, track or wall along the Path on its object, drawn by the Mesh Renderer. Inspector header: **Path Mesh**. Catalog type: `path_mesh`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Width | `width` | number | 0.05..100 metres across. The mesh runs along the path on the same object. The object's first mesh_renderer draws it in place of its geometry, with that renderer's material, tint and cast_shadows; lod_levels and is_static do not apply. A collider with shape mesh on the object uses the same mesh. | `4.0` |
+| Thickness | `thickness` | number | 0..50 metres down from the top; 0 makes a sheet seen from above only. | `0.30000001192092896` |
+| Texture Length | `uv_length` | number | 0.05..1000 metres of path one copy of the texture covers. A closed path rounds it so whole copies fit. | `4.0` |
+| Follow Ground | `follow_ground` | boolean | true: each point of the mesh takes the height of the terrain under or over it, the highest where terrains overlap. Only terrains count as ground. Over a hole or beside every terrain it keeps the path's shape, joined to the ground either side. | `false` |
+| Height Offset | `height_offset` | number | -100..100 metres the top is lifted above the path or the ground. | `0.05000000074505806` |
+
 ## Post Process Volume
 
 Overrides chosen post-processing values while a camera is inside its box, or everywhere. Inspector header: **Post Process Volume**. Catalog type: `post_process_volume`.

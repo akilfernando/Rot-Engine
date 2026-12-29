@@ -151,6 +151,8 @@ pub struct TimelinePreview {
     clips: Vec<PreviewClip>,
     /// The Timeline's fades, drawn over the Game view's picture.
     fades: Vec<crate::timeline_cues::TimelineFade>,
+    /// The project's meshes, for Path Meshes that follow the ground.
+    meshes: Arc<crate::path_mesh::MeshMap>,
 }
 
 struct Transforms {
@@ -395,6 +397,7 @@ impl TimelinePreview {
             clip_entries: timeline.clips.clone(),
             clips: Vec::new(),
             fades: timeline.fades.clone(),
+            meshes: Arc::default(),
         };
         let plan = ComponentDrawPlan::new(
             scene,
@@ -406,6 +409,12 @@ impl TimelinePreview {
         )?;
         preview.prepare_marks(timeline, &plan)?;
         Ok(preview)
+    }
+
+    /// The project's meshes, for Path Meshes that follow the ground.
+    pub fn set_meshes(&mut self, meshes: Arc<crate::path_mesh::MeshMap>) {
+        self.meshes = meshes;
+        self.plan = None;
     }
 
     /// Pose the Timeline's clips too, with the clips `load` decodes: a
@@ -486,6 +495,7 @@ impl TimelinePreview {
                 0,
                 &Default::default(),
             )?;
+            let plan = plan.with_ground(&self.scene, &self.hierarchy, &self.meshes);
             self.plan = Some((index, plan));
         }
         self.transforms.resolve(

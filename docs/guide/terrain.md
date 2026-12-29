@@ -73,6 +73,33 @@ a stroke, Undo and Redo leave it alone and say so. A connected AI app
 uses `terrain_sculpt` with a `center` in the terrain's own X and Z, or
 `stamps`, a list of up to 256 centres that make one stroke.
 
+## Cut holes
+
+A hole removes ground, for a cave mouth, a well or a tunnel entrance.
+
+1. In **Tools → Sculpt Terrain**, choose **Hole** and set the **Radius**.
+2. Click or drag to cut. Each grid square whose middle is inside the ring
+   goes, and always the one under the pointer. Hold **Shift** as you press
+   to fill holes instead: the ring still follows the ground that was there.
+3. **Edit → Undo** takes back the whole stroke.
+
+A hole is made of whole grid squares, so its edge is square and steps along
+a curve. The new terrain above has half-unit squares; use more samples for a
+finer edge, or cover the edge with rocks or a frame. There are no walls
+inside a hole: you see through it, and light comes through it.
+
+Nothing is drawn over a hole and it casts no shadow. Bodies, rays and clicks
+pass through it. Nav Agents plan around it. Decals do not show on it, and
+foliage brushes plant nothing over it. Plants that were already there stay:
+erase them with **Paint Foliage → Erase**. The heights and the paint under
+a hole are kept, so filling it brings back the ground exactly as it was.
+The brush leaves the last square of a terrain alone.
+
+A `.terrain` file with a hole is version 2, which editors from before holes
+refuse to read; they name the `holes` field in the message. Fill every hole
+and the file is version 1 again. A connected AI app uses `terrain_sculpt`
+with mode `hole` or `fill_hole`.
+
 ## Paint the ground with textures
 
 1. Give the terrain a material. Its **Base Color** map is the ground
@@ -175,6 +202,7 @@ Distance of 60 m and a light wind.
   detail for larger worlds.
 - A terrain cannot be resized or resampled after it is made, and its
   settings are not in the Inspector.
+- The edge of a hole follows the grid squares.
 - Layers have no roughness or mask maps, and the collider is a mesh, not
   a height field.
 - Layer normal maps are resampled to the largest one's size, at most

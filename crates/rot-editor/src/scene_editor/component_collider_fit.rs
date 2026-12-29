@@ -227,12 +227,13 @@ impl ComponentWorkspace {
         if self.authored_edit_pending() || self.ai_transition_pending() {
             return Err(("drafts_pending", Text::ColliderFinishEdit.plain().into()));
         }
-        let owner = self
+        let (owner_index, owner) = self
             .session
             .scene()
             .objects
             .iter()
-            .find(|owner| owner.id == owner_id)
+            .enumerate()
+            .find(|(_, owner)| owner.id == owner_id)
             .ok_or((
                 "object_not_found",
                 "The collider owner no longer exists.".into(),
@@ -316,7 +317,10 @@ impl ComponentWorkspace {
                 renderer
             };
 
+            // A Path Mesh is drawn in place of the Geometry.
+            let made = self.drawn_path_mesh(owner_index, renderer);
             let mesh = match geometry {
+                _ if made.is_some() => made.as_deref().expect("checked above"),
                 Geometry::Cube => rot_render::builtin_cube(),
                 Geometry::Primitive { shape } => rot_render::builtin_mesh(*shape).as_ref(),
                 Geometry::Imported { asset } => {

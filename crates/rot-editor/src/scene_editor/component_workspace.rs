@@ -171,12 +171,16 @@ use component_project_switch::ProjectSwitch;
 mod component_commands;
 #[path = "component_hud.rs"]
 mod component_hud;
+#[path = "component_path_ground.rs"]
+mod component_path_ground;
 #[path = "component_pieces.rs"]
 mod component_pieces;
 #[path = "component_placement.rs"]
 mod component_placement;
 #[path = "component_ragdoll.rs"]
 mod component_ragdoll;
+#[path = "component_road.rs"]
+mod component_road;
 #[path = "component_two_d.rs"]
 mod component_two_d;
 #[path = "component_version_control.rs"]
@@ -1232,6 +1236,11 @@ impl ComponentWorkspace {
             .map(|prior| std::mem::take(&mut prior.material_functions))
             .unwrap_or_default();
         asset_browser.selected = None;
+        let mut preview = preview;
+        if let Ok(preview) = &mut preview {
+            // Only a missing parent fails here, and that refused above.
+            let _ = preview.set_ground(session.scene(), &meshes);
+        }
         let fit = !session.scene().objects.is_empty();
         let (rows, parents) = hierarchy_rows(&session.scene().objects);
         let component_markers = component_markers::guides(session.scene(), &rows, &parents);
@@ -2081,6 +2090,7 @@ impl ComponentWorkspace {
                     );
                     self.version_control.request();
                     self.meshes = snapshot.store.mesh_snapshots();
+                    self.ground_preview();
                     self.textures = snapshot.store.texture_snapshots();
                     self.shown_textures = Default::default();
                     if self.runtime_asset_revision.is_none()
@@ -3033,7 +3043,9 @@ impl ComponentWorkspace {
             locked,
             layers,
         ) {
-            Ok((preview, world)) => {
+            Ok((mut preview, world)) => {
+                // Only a missing parent fails here, and that refused above.
+                let _ = preview.set_ground(scene, &self.meshes);
                 self.preview = Ok(preview.with_object_layers(scene, &self.physics_settings));
                 self.preview_world = world;
             }
@@ -3479,6 +3491,13 @@ impl ComponentWorkspace {
         }
         if let Some(result) = self.create_water(action, parent.clone()) {
             self.error = result.err().map(|error| error.to_string());
+            return;
+        }
+        if action == Action::CreateRoad {
+            self.error = self
+                .create_road(parent)
+                .err()
+                .map(|error| error.to_string());
             return;
         }
         if let Some(result) = self.create_two_d(action, parent.clone()) {
@@ -4129,6 +4148,7 @@ impl ComponentWorkspace {
                 Action::CreateWater,
                 Action::CreateTerrain,
                 Action::CreateDecal,
+                Action::CreateRoad,
             ] {
                 self.menu_action(ui, action);
             }
@@ -4643,6 +4663,13 @@ impl ComponentWorkspace {
                 self.open_create_pieces();
                 return Handled::Done;
             }
+            #[cfg(target_os = "linux")]
+            Action::FlattenAlongPath => {
+                self.flatten_along_path();
+                return Handled::Done;
+            }
+            #[cfg(not(target_os = "linux"))]
+            Action::FlattenAlongPath => return Handled::Package("not available on this platform"),
             Action::GroupSelection => {
                 self.group_selection_from_ui(None);
                 return Handled::Done;
@@ -4773,6 +4800,7 @@ impl ComponentWorkspace {
             | Action::CreateSprite
             | Action::CreateWater
             | Action::CreateDecal
+            | Action::CreateRoad
             | Action::CreatePhysicsSprite
             | Action::Create2dCamera
             | Action::CreateTilemap
@@ -6637,6 +6665,7 @@ impl ComponentWorkspace {
                             | Action::CreateSprite
                             | Action::CreateWater
                             | Action::CreateDecal
+                            | Action::CreateRoad
                             | Action::CreatePhysicsSprite
                             | Action::Create2dCamera
                             | Action::CreateTilemap
@@ -6731,6 +6760,7 @@ impl ComponentWorkspace {
                                 Action::ExportPackage
                                     | Action::ImportPackage
                                     | Action::CreateTerrain
+                                    | Action::FlattenAlongPath
                             )
                         || cfg!(any(target_os = "linux", windows))
                             && matches!(
@@ -6791,6 +6821,7 @@ impl ComponentWorkspace {
                             || self.play_from_view_refusal().is_none())
                         && (action != Action::CreateRagdoll || self.ragdoll_root().is_some())
                         && (action != Action::CreatePieces || self.pieces_target().is_some())
+                        && (action != Action::FlattenAlongPath || self.flatten_target().is_some())
                         && (action != Action::SaveAsPrefab
                             || self.can_save_as_prefab(false) && self.selected_index.is_some())
                         && (action != Action::ClearPlaySaveData || self.can_clear_play_save_data())

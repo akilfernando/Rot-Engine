@@ -178,6 +178,17 @@ impl PathTable {
         self.samples.iter().map(|sample| sample.position)
     }
 
+    /// The measured places in order with their distances.
+    pub(crate) fn measured(&self) -> impl Iterator<Item = (f64, DVec3)> + '_ {
+        self.samples
+            .iter()
+            .map(|sample| (sample.distance, sample.position))
+    }
+
+    pub(crate) fn smooth(&self) -> bool {
+        self.smooth
+    }
+
     fn stretches(&self) -> usize {
         if self.closed {
             self.points.len()

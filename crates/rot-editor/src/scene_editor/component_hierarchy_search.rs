@@ -97,6 +97,7 @@ fn addable_components() -> impl Iterator<Item = Component> {
         A::ForceVolume,
         A::Breakable,
         A::Path,
+        A::PathMesh,
         A::TargetGroup,
     ]
     .into_iter()

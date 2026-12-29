@@ -143,6 +143,7 @@ impl ComponentWorkspace {
                     | Action::SetGameCameraFromView
                     | Action::SculptTerrain
                     | Action::CreateTerrain
+                    | Action::FlattenAlongPath
             )
     }
 

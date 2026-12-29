@@ -489,6 +489,18 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "path_mesh",
+        headers: &[],
+        purpose: "Makes a road, track or wall along the Path on its object, drawn by the Mesh Renderer.",
+        fields: &[
+            f("width", &[T::PathMeshWidth]),
+            f("thickness", &[T::PathMeshThickness]),
+            f("uv_length", &[T::PathMeshUvLength]),
+            f("follow_ground", &[T::PathMeshFollowGround]),
+            f("height_offset", &[T::PathMeshHeightOffset]),
+        ],
+    },
+    Entry {
         key: "post_process_volume",
         headers: &[],
         purpose: "Overrides chosen post-processing values while a camera is inside its box, or everywhere.",
@@ -895,6 +907,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::CameraArea,
         A::AnimationPlayer,
         A::Path,
+        A::PathMesh,
         A::TargetGroup,
     ]
     .into_iter()
