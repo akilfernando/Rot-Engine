@@ -62,8 +62,58 @@ impl<'a> EffectiveGeometry<'a> {
     }
 }
 
-/// Returns the effective asset and the union of the available local bounds.
-/// Missing levels prefer the nearest available level, finer first at a tie.
+/// How far past a level's screen height an object must go before the level
+/// it shows changes, as a share of that height.
+pub(super) const MARGIN: f32 = 0.1;
+
+/// Where an object's height on screen puts it among its levels, 0 being its
+/// own geometry.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Wanted {
+    /// The share of the view's height it covers, LOD bias included; none
+    /// when it reaches the near plane.
+    pub height: Option<f32>,
+    /// The level for that height alone.
+    pub level: usize,
+    /// The finest and coarsest levels a view that already shows one keeps.
+    pub kept: [usize; 2],
+    /// How many levels the renderer has after its own geometry.
+    pub levels: usize,
+}
+
+impl Wanted {
+    fn new(height: Option<f32>, levels: &[MeshLodLevel]) -> Self {
+        let below = |share: f32| {
+            height.map_or(0, |height| {
+                levels
+                    .iter()
+                    .take_while(|level| height < level.screen_height * share)
+                    .count()
+            })
+        };
+        Self {
+            height,
+            level: below(1.0),
+            kept: [below(1.0 - MARGIN), below(1.0 + MARGIN)],
+            levels: levels.len(),
+        }
+    }
+}
+
+/// The level to draw and, while it fades in, the one it replaces.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Choice {
+    pub level: usize,
+}
+
+pub(super) struct Selected<'a> {
+    pub geometry: EffectiveGeometry<'a>,
+    /// The union of the available levels' local bounds.
+    pub bounds: Option<[Vec3; 2]>,
+}
+
+/// Returns the effective asset and the union of the available local bounds,
+/// for a view that does not remember what it showed.
 pub(super) fn select<'a>(
     object: &'a Object,
     levels: &'a [MeshLodLevel],
@@ -72,6 +122,31 @@ pub(super) fn select<'a>(
     bias: f32,
     cache: &mut MeshBoundsCache<'a>,
 ) -> (EffectiveGeometry<'a>, Option<[Vec3; 2]>) {
+    let selected = select_with(
+        object,
+        levels,
+        meshes,
+        clip_from_local,
+        bias,
+        cache,
+        |wanted| Choice {
+            level: wanted.level,
+        },
+    );
+    (selected.geometry, selected.bounds)
+}
+
+/// [`select`], with the level taken from `choose`. Missing levels prefer the
+/// nearest available level, finer first at a tie.
+pub(super) fn select_with<'a>(
+    object: &'a Object,
+    levels: &'a [MeshLodLevel],
+    meshes: &'a BTreeMap<String, Arc<Mesh>>,
+    clip_from_local: Mat4,
+    bias: f32,
+    cache: &mut MeshBoundsCache<'a>,
+    choose: impl FnOnce(Wanted) -> Choice,
+) -> Selected<'a> {
     let base = EffectiveGeometry::base(object, meshes);
     let variants = || {
         std::iter::once(base).chain(
@@ -81,20 +156,24 @@ pub(super) fn select<'a>(
         )
     };
     let Some([lo, hi]) = union_bounds(variants(), cache) else {
-        return (base, None);
+        return Selected {
+            geometry: base,
+            bounds: None,
+        };
     };
-    let desired = projected_height(clip_from_local, lo, hi).map_or(0, |height| {
-        levels
-            .iter()
-            .take_while(|level| height * bias < level.screen_height)
-            .count()
-    });
-    let geometry = variants()
-        .enumerate()
-        .filter(|(_, geometry)| geometry.is_available())
-        .min_by_key(|(index, _)| (index.abs_diff(desired), *index))
-        .map_or(base, |(_, geometry)| geometry);
-    (geometry, Some([lo, hi]))
+    let height = projected_height(clip_from_local, lo, hi).map(|height| height * bias);
+    let choice = choose(Wanted::new(height, levels));
+    let nearest = |level: usize| {
+        variants()
+            .enumerate()
+            .filter(|(_, geometry)| geometry.is_available())
+            .min_by_key(|(index, _)| (index.abs_diff(level), *index))
+            .map_or(base, |(_, geometry)| geometry)
+    };
+    Selected {
+        geometry: nearest(choice.level),
+        bounds: Some([lo, hi]),
+    }
 }
 
 pub(super) fn level_bounds<'a>(

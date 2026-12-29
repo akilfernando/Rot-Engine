@@ -1414,6 +1414,7 @@ impl ComponentWorkspace {
                 wording: &crate::strings::VIEWPORT,
                 show_editor_grid: true,
                 lens_effects: false,
+                lod_switching: rot_render::LodSwitching::Steady,
                 reset: fit,
                 selection_feedback: true,
                 ..Default::default()

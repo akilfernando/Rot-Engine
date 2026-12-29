@@ -1308,9 +1308,13 @@ shadow together.
 
 Open **Level of Detail** in a **Mesh Renderer** and choose **Add LOD**.
 Pick the alternate **Geometry** and set **Screen Height** as a percentage
-of the view. The renderer switches to the alternate below that height,
-so an object exactly at the threshold keeps the more detailed mesh.
-Give each additional level a lower percentage than the one before it.
+of the view. An object that comes into view below that height draws the
+alternate; one exactly at it keeps the more detailed mesh. While the
+object stays in view the mesh changes only once it is a tenth past the
+height, 18% or 22% for a height of 20%, so it does not flicker at the
+edge. A camera cut, a jump and another quality level take the mesh for
+the height at once. Give each additional level a lower percentage than
+the one before it.
 Scene, Game and builds choose a level for each view. The renderer uses a
 nearby available level if an alternate is missing. Colliders keep using
 the original geometry. Renderers with an enabled **Skin** also keep the

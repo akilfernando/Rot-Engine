@@ -41,6 +41,7 @@ mod gpu_workers;
 #[cfg(test)]
 mod timeline_fields_probe;
 pub use gpu_workers::GpuWorkers;
+pub use lod_memory::LodSwitching;
 mod ibl_gpu;
 mod instancing;
 #[cfg(test)]
@@ -51,6 +52,7 @@ mod light_probes;
 mod lighting_gpu;
 pub mod lightmap_layout;
 mod local_reflections;
+mod lod_memory;
 #[cfg(test)]
 mod matched_sdr;
 mod material_gpu;
@@ -1590,6 +1592,9 @@ pub struct NavigationOptions {
     /// view, previews, render textures and captures stay off and draw FXAA
     /// in its place, so they stay repeatable.
     pub temporal_aa: bool,
+    /// How objects change level of detail in this view. A host asks for a
+    /// memory in the views it keeps drawing; an image drawn once has none.
+    pub lod_switching: LodSwitching,
     /// Seconds for material shaders in this view, in place of the frame's
     /// Play clock. An editor sets it to animate materials while editing.
     pub shader_time: Option<f32>,
@@ -1661,6 +1666,7 @@ impl Default for NavigationOptions {
             lens_effects: true,
             motion_blur: false,
             temporal_aa: false,
+            lod_switching: LodSwitching::Plain,
             shader_time: None,
             show_stats: false,
             collider_overlay_available: false,
@@ -1963,6 +1969,10 @@ struct DrawScene<'a> {
     shader_values: Option<&'a rot_scene::shader_values::ShaderValues>,
     /// Multiplies a mesh's height on screen before its LOD level is chosen.
     lod_bias: f32,
+    /// Which of its view's cameras this draws, for the memory of levels.
+    lod_place: lod_memory::Place,
+    /// The levels this camera showed; none takes each from its height.
+    lod_memory: Option<&'a lod_memory::View>,
     /// The wind Foliage with a Wind Response sways in.
     wind: rot_scene::wind::Wind,
     /// The post-processing to draw: the scene's, or what a running game set.
@@ -2019,6 +2029,8 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             shader_time: 0.0,
             shader_values: None,
             lod_bias: 1.0,
+            lod_place: Default::default(),
+            lod_memory: None,
             wind: scene.wind.unwrap_or_default(),
             post_process: scene.post_process.as_ref(),
             post_volumes: &[],
@@ -2330,6 +2342,17 @@ impl<'a> DrawScene<'a> {
             })
     }
 
+    /// A row's own levels of detail. A skinned row has none: it keeps its
+    /// original mesh and validated joint palette.
+    fn lod_levels(
+        self,
+        index: usize,
+    ) -> Option<&'a Arc<[rot_scene::component_scene::MeshLodLevel]>> {
+        self.lod_rows
+            .and_then(|rows| rows.row(index))
+            .filter(|_| self.skin_ranges.get(index).is_none_or(|range| range.1 == 0))
+    }
+
     fn geometry_at(
         self,
         index: usize,
@@ -2339,13 +2362,7 @@ impl<'a> DrawScene<'a> {
         view_projection: Mat4,
         cache: &mut mesh_lod::MeshBoundsCache<'a>,
     ) -> (mesh_lod::EffectiveGeometry<'a>, Option<[Vec3; 2]>) {
-        // Preserve the original skinned mesh and its validated joint palette.
-        // Authored alternates currently apply to static mesh rows.
-        if let Some(levels) = self
-            .lod_rows
-            .and_then(|rows| rows.row(index))
-            .filter(|_| self.skin_ranges.get(index).is_none_or(|range| range.1 == 0))
-        {
+        if let Some(levels) = self.lod_levels(index) {
             mesh_lod::select(
                 object,
                 levels,
@@ -3833,6 +3850,17 @@ fn render_draw_scene_to(
         motion_vectors: post_velocity::wanted(post, navigation),
         ..draw
     };
+    let lod_memory = lod_memory::begin(
+        ui.ctx(),
+        navigation,
+        &draw,
+        view_projection,
+        camera_eye_mode,
+    );
+    let remembering = DrawScene {
+        lod_memory: lod_memory.as_ref(),
+        ..draw
+    };
     let PreparedDraws {
         groups,
         particles,
@@ -3843,7 +3871,7 @@ fn render_draw_scene_to(
         velocity,
     } = if navigation.frame_debugger.is_some() {
         build_draw_groups_for_capture(
-            &draw,
+            &remembering,
             scene,
             meshes,
             textures,
@@ -3855,7 +3883,7 @@ fn render_draw_scene_to(
         )
     } else {
         build_draw_groups::<false>(
-            &draw,
+            &remembering,
             scene,
             meshes,
             textures,
@@ -3866,6 +3894,9 @@ fn render_draw_scene_to(
             shadow_enabled,
         )
     };
+    if let Some(memory) = lod_memory {
+        memory.finish();
+    }
     let draw_rect = player_content.unwrap_or(rect);
     if paint_bars {
         ui.painter().rect_filled(rect, 0., egui::Color32::BLACK);
@@ -4258,6 +4289,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     let occluder_view =
         (!CAPTURE && (cfg!(test) || occlusion::enabled_from_env())).then(|| view_projection.row(3));
     let mut mesh_bounds = mesh_lod::MeshBoundsCache::new();
+    let mut lod_tracker = draw.lod_memory.map(lod_memory::View::tracker);
     type JointBoundsCache<'a> = BTreeMap<&'a str, Option<Vec<Option<(Vec3, Vec3)>>>>;
     let mut mesh_joint_bounds: JointBoundsCache<'_> = BTreeMap::new();
     let mut culled_objects = 0usize;
@@ -4488,15 +4520,35 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         if cast_only && !shadow_enabled {
             continue;
         }
+        let mut remembered = false;
         let (mesh, key, primitive, imported, lod_bounds, base_geometry) = if HAS_LOD {
-            let (geometry, bounds) = draw.geometry_at(
-                order_idx,
-                object,
-                matrix,
-                meshes,
-                view_projection,
-                &mut mesh_bounds,
-            );
+            let levels = lod_tracker
+                .as_mut()
+                .and_then(|tracker| Some((tracker, draw.lod_levels(order_idx)?)));
+            let (geometry, bounds) = if let Some((tracker, levels)) = levels {
+                let selected = mesh_lod::select_with(
+                    object,
+                    levels,
+                    meshes,
+                    view_projection * matrix,
+                    draw.lod_bias,
+                    &mut mesh_bounds,
+                    |wanted| {
+                        remembered = true;
+                        tracker.choose(&object.id, matrix.w_axis.truncate(), wanted)
+                    },
+                );
+                (selected.geometry, selected.bounds)
+            } else {
+                draw.geometry_at(
+                    order_idx,
+                    object,
+                    matrix,
+                    meshes,
+                    view_projection,
+                    &mut mesh_bounds,
+                )
+            };
             let base_primitive = object.mesh.is_none().then_some(object.primitive).flatten();
             (
                 geometry.mesh,
@@ -4607,6 +4659,9 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         if !visible
             && (!shadow_enabled || alpha_mode == rot_scene::AlphaMode::Blend || !cast.casts())
         {
+            if let Some(tracker) = lod_tracker.as_mut().filter(|_| remembered) {
+                tracker.forget();
+            }
             continue;
         }
         if visible {

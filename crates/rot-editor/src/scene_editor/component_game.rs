@@ -680,6 +680,11 @@ impl ComponentWorkspace {
         // Game view is sharp, as the Scene view always is.
         self.game_view.navigation.motion_blur =
             game_motion_blur(playing, frame.as_ref().map(|frame| &frame.ui_session));
+        self.game_view.navigation.lod_switching = if self.runtime.in_play_mode() {
+            rot_render::LodSwitching::Play
+        } else {
+            rot_render::LodSwitching::Steady
+        };
         // Play draws at the player's choice; otherwise the project's level.
         self.game_view.navigation.quality = match frame.as_ref().and_then(|frame| frame.quality) {
             Some(quality) => quality,

@@ -1,6 +1,8 @@
 //! Game-only presentation of multiple cameras in one renderer slot.
 use super::*;
 use camera_texture::{color_bytes, color_target, CameraTextureBank};
+use lod_memory::Place;
+use post_velocity::hash_id;
 use render_views::RegisteredCallback;
 use rot_scene::camera_output::CameraOutput;
 use rot_scene::component_scene::TransformCameraPose;
@@ -261,7 +263,10 @@ pub(super) fn render_game_draw_frame_to(
             aspect: output.pose.aspect_ratio,
             primary: false,
             scene: scene_packet(
-                draw.for_camera(Some(&output.component_id)),
+                DrawScene {
+                    lod_place: Place::Region(hash_id(&output.component_id)),
+                    ..draw.for_camera(Some(&output.component_id))
+                },
                 meshes,
                 textures,
                 navigation,
@@ -356,8 +361,10 @@ pub(super) fn scene_packet(
     let screen_color = crate::post_volumes::screen_color(&draw, navigation, view);
     let draw = DrawScene {
         motion_vectors: crate::post_velocity::wanted(post, navigation),
+        lod_bias: navigation.quality.lod_bias.get(),
         ..draw
     };
+    let lod_memory = crate::lod_memory::begin(context, navigation, &draw, camera, camera_eye_mode);
     let PreparedDraws {
         mut groups,
         particles,
@@ -366,7 +373,10 @@ pub(super) fn scene_packet(
         velocity,
         ..
     } = build_draw_groups::<false>(
-        &draw,
+        &DrawScene {
+            lod_memory: lod_memory.as_ref(),
+            ..draw
+        },
         scene,
         meshes,
         textures,
@@ -376,6 +386,9 @@ pub(super) fn scene_packet(
         camera_eye_mode,
         shadow.is_some() || !lighting.local_shadow_casters.is_empty(),
     );
+    if let Some(memory) = lod_memory {
+        memory.finish();
+    }
     for group in &mut groups {
         group.qualify_assets();
     }

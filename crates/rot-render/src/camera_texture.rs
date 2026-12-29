@@ -1,6 +1,8 @@
 //! Presentation-local camera targets and material bindings.
 use super::*;
+use lod_memory::Place;
 use material_gpu::RenderTargetId;
+use post_velocity::hash_id;
 use rot_scene::camera_output::{CameraOutput, RenderTextureName};
 
 pub(super) struct TexturePackets {
@@ -54,11 +56,13 @@ impl TexturePackets {
                     view_content_epoch: navigation.view_content_epoch,
                     shader_time: navigation.shader_time,
                     quality: navigation.quality,
+                    lod_switching: navigation.lod_switching,
                     ..Default::default()
                 };
                 let scene = camera_presentation::scene_packet(
                     DrawScene {
                         excluded_objects,
+                        lod_place: Place::Texture(hash_id(&output.component_id)),
                         particles: draw.prepared.and(draw.particles),
                         ..draw
                     }

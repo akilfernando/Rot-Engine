@@ -472,6 +472,8 @@ impl ComponentPreview {
             shader_time: 0.0,
             shader_values: None,
             lod_bias: 1.0,
+            lod_place: Default::default(),
+            lod_memory: None,
             wind: self.scene.wind.unwrap_or_default(),
             post_process: self.scene.post_process.as_ref(),
             post_volumes: self
@@ -1759,6 +1761,8 @@ mod tests {
             shader_time: 0.0,
             shader_values: None,
             lod_bias: 1.0,
+            lod_place: Default::default(),
+            lod_memory: None,
             wind: Default::default(),
             post_process: None,
             post_volumes: &[],
