@@ -12,6 +12,7 @@
 //! Directions come from a hash of the vertex's quantized world position and
 //! normal, and work is split into fixed chunks, so a bake is byte-identical
 //! for any number of threads.
+pub use crate::bake_area_light::AreaLight;
 use crate::lightmap_layout::Layout;
 use glam::Vec3;
 use std::{
@@ -93,6 +94,7 @@ pub enum Light {
         inverse_range_sq: f32,
         spot: Option<Spot>,
     },
+    Area(AreaLight),
 }
 
 /// The sky's radiance as nine L2 coefficients, as the real-time diffuse sky
@@ -573,6 +575,15 @@ impl Tracer<'_> {
                     {
                         total += color * nl * attenuation;
                     }
+                }
+                Light::Area(light) => {
+                    total += light.arriving(point, normal, sample_shift(point, facing), |to| {
+                        let to_light = to - origin;
+                        let distance = to_light.length();
+                        !self
+                            .bvh
+                            .blocked(origin, to_light / distance, distance * 0.9999)
+                    });
                 }
             }
         }

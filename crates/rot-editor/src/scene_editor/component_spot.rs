@@ -10,6 +10,7 @@ type AimError = (&'static str, String);
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum AimKind {
     Spot,
+    Area,
     Directional,
 }
 
@@ -29,6 +30,10 @@ impl AimKind {
                 ..
             } => Some(Self::Spot),
             Component::Light {
+                kind: LightKind::Area { .. },
+                ..
+            } => Some(Self::Area),
+            Component::Light {
                 kind: LightKind::Directional { .. },
                 ..
             } => Some(Self::Directional),
@@ -39,6 +44,7 @@ impl AimKind {
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Spot => "Spot Light",
+            Self::Area => "Area Light",
             Self::Directional => "Directional Light",
         }
     }
@@ -280,7 +286,9 @@ impl ComponentWorkspace {
                     format!("The {light} component no longer exists on this object."),
                 )
             })?;
-        if AimKind::from_component(&component.kind) != Some(kind) {
+        // The tool that aims a Spot Light aims an Area Light the same way.
+        let found = AimKind::from_component(&component.kind);
+        if found != Some(kind) && (kind, found) != (AimKind::Spot, Some(AimKind::Area)) {
             return Err((
                 "invalid_arguments",
                 format!("Choose a {light} component on its owner."),
@@ -301,7 +309,7 @@ impl ComponentWorkspace {
         let origin = self.spot_origin(owner_index).ok_or_else(unavailable)?;
         let target = self.spot_origin(target).ok_or_else(unavailable)?;
         let next = match kind {
-            AimKind::Spot => {
+            AimKind::Spot | AimKind::Area => {
                 let parent = self.parents[owner_index].map_or(DQuat::IDENTITY, |index| {
                     scene.world_rotation(index, &self.parents)
                 });
@@ -352,7 +360,7 @@ fn aimed_rotation(
     let Some(target) = offset.try_normalize() else {
         return Err((
             "invalid_arguments",
-            "The Spot Light and target share a world pivot. Move one first.".into(),
+            "The light and target share a world pivot. Move one first.".into(),
         ));
     };
     let parent = parent.normalize();
@@ -514,6 +522,7 @@ mod tests {
                     shadow: rot_scene::LocalShadow::default(),
                 },
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                cookie: None,
             },
         }];
         ComponentWorkspace::new(path.to_path_buf(), ComponentSession::new(scene).unwrap())
@@ -643,6 +652,7 @@ mod tests {
                 shadow: Default::default(),
             },
             affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+            cookie: None,
         };
         let revision = editor.session.put_object(0, lamp.clone()).unwrap();
         editor.refresh();

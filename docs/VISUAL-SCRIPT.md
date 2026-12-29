@@ -98,6 +98,9 @@ A value can be `{ "component": type, "field": name, "target": ... }`: a property
 | `light` (Light) | `intensity` (Intensity) | number | 0..16 | `Light.intensity`, `:set_intensity(value)` |
 | `light` (Light) | `kind.range` (Range) | number | 0.1..10000 | `Light.range`, `:set_range(value)` |
 | `light` (Light) | `kind.outer_degrees` (Spot Angle) | number | 1..90 | `Light.spot_angle`, `:set_spot_angle(value)` |
+| `light` (Light) | `kind.shape.width` (Width) | number | 0.01..1000 | `Light.width`, `:set_width(value)` |
+| `light` (Light) | `kind.shape.height` (Height) | number | 0.01..1000 | `Light.height`, `:set_height(value)` |
+| `light` (Light) | `kind.shape.radius` (Radius) | number | 0.01..500 | `Light.radius`, `:set_radius(value)` |
 | `mesh_renderer` (Mesh Renderer) | `enabled` (Enabled) | Boolean | — | `MeshRenderer.enabled`, `:set_enabled(value)` |
 | `mesh_renderer` (Mesh Renderer) | `tint` (Tint) | [r, g, b] vector | 0..1 | `MeshRenderer.tint`, `:set_tint(value)` |
 | `audio_source` (Audio Source) | `doppler` (Doppler) | number | 0..5 | `AudioSource.doppler`, `:set_doppler(value)` |

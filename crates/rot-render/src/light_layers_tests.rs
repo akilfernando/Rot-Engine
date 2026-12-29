@@ -54,9 +54,12 @@ fn lit(affects_layers: u32) -> Lighting {
         ("a-point", Light::point(None)),
         ("b-spot", Light::spot(None)),
         ("c-sun", Light::directional(None)),
+        ("d-area", Light::area(None)),
     ] {
         match &mut light.kind {
-            LightKind::Point { shadow: s, .. } | LightKind::Spot { shadow: s, .. } => *s = shadow,
+            LightKind::Point { shadow: s, .. }
+            | LightKind::Spot { shadow: s, .. }
+            | LightKind::Area { shadow: s, .. } => *s = shadow,
             LightKind::Directional { shadow } => {
                 *shadow = SunShadow {
                     enabled: true,
@@ -82,11 +85,11 @@ fn packed_lights_carry_the_layers_they_leave_out_and_a_bake_clears_them() {
 
     let hero = 1_u32 << HERO;
     let mut some = PackedLighting::try_pack(&lit(!hero)).unwrap();
-    assert_eq!(some.uniform.point_excluded_layers, [hero, hero, 0, 0]);
+    assert_eq!(some.uniform.point_excluded_layers, [hero, hero, hero, 0]);
     assert_eq!(some.uniform.sun_excluded_layers, [hero, 0, 0, 0]);
-    assert_eq!(some.local_lights.len(), 2);
+    assert_eq!(some.local_lights.len(), 3);
     assert!(some.local_lights.iter().all(|l| l.excluded_layers == hero));
-    assert_eq!(some.local_shadow_casters.len(), 2);
+    assert_eq!(some.local_shadow_casters.len(), 3);
     assert!(some
         .local_shadow_casters
         .iter()
@@ -164,6 +167,7 @@ fn sun(affects: u32) -> rot_scene::component_scene::ObjectNode {
                 intensity: light.intensity,
                 kind: light.kind,
                 affects_layers: affects,
+                cookie: None,
             },
         }],
     )

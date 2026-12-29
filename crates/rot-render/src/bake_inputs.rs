@@ -1,6 +1,8 @@
 //! What a lighting bake reads from a scene frame, the hash that tells when
 //! it is out of date, and the texture it writes.
-use crate::bake_lighting::{self, Cancelled, Input, Light, Response, Sky, Spot, Surface};
+use crate::bake_lighting::{
+    self, AreaLight, Cancelled, Input, Light, Response, Sky, Spot, Surface,
+};
 use crate::lightmap_layout::{self, Layout};
 use glam::{Mat3, Mat4, Vec3};
 use rot_assets::{Mesh, Texture, TextureFormat};
@@ -321,6 +323,25 @@ fn collect_lights(lighting: &Lighting) -> Vec<Light> {
                     to_light: crate::lighting_gpu::incoming_direction(light.transform.rotation),
                     color,
                 },
+                LightKind::Area {
+                    ref shape,
+                    range,
+                    two_sided,
+                    ..
+                } => {
+                    let [right, up, axis] = crate::light_shapes::axes(light.transform.rotation);
+                    Light::Area(AreaLight {
+                        center: Vec3::from_array(light.transform.translation),
+                        right,
+                        up,
+                        axis,
+                        half_size: shape.half_size(),
+                        sides: crate::light_shapes::sides(shape),
+                        two_sided,
+                        radiance: color / shape.area(),
+                        inverse_range_sq: range.recip().powi(2),
+                    })
+                }
                 LightKind::Point { .. } | LightKind::Spot { .. } => {
                     let packed = crate::lighting_gpu::pack_local_light(light);
                     let axis = packed.gpu.spot_axis_outer;
@@ -400,6 +421,20 @@ fn inputs_hash(
                     floats(&mut hasher, &spot.axis.to_array());
                     floats(&mut hasher, &[spot.outer_chord_sq, spot.inverse_width]);
                 }
+            }
+            Light::Area(light) => {
+                hasher.update([3, light.sides as u8, u8::from(light.two_sided)]);
+                for vector in [
+                    light.center,
+                    light.right,
+                    light.up,
+                    light.axis,
+                    light.radiance,
+                ] {
+                    floats(&mut hasher, &vector.to_array());
+                }
+                floats(&mut hasher, &light.half_size);
+                floats(&mut hasher, &[light.inverse_range_sq]);
             }
         }
     }

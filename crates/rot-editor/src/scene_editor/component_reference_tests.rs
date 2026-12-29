@@ -325,12 +325,12 @@ pub(crate) const ENTRIES: &[Entry] = &[
     },
     Entry {
         key: "light",
-        headers: &[T::LabelCreateLight, T::LabelCreateSpotLight, T::LabelCreateDirectionalLight],
-        purpose: "Lights the scene from a point, a cone or one direction, with optional shadows.",
+        headers: &[T::LabelCreateLight, T::LabelCreateSpotLight, T::LabelCreateAreaLight, T::LabelCreateDirectionalLight],
+        purpose: "Lights the scene from a point, a cone, a rectangle, a disc or one direction, with optional shadows.",
         fields: &[
             f("color", &[T::Color]),
             f("intensity", &[T::Intensity]),
-            f("kind", &[T::Shadows, T::Range, T::SpotInnerAngle, T::SpotOuterAngle, T::Quality]),
+            f("kind", &[T::Shadows, T::Range, T::SpotInnerAngle, T::SpotOuterAngle, T::ComponentColliderShape, T::UiWidth, T::UiHeight, T::ComponentRadius, T::AreaTwoSided, T::Quality]),
             f("affects_layers", &[T::LightAffectsLayers]),
         ],
     },
@@ -901,6 +901,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::Camera,
         A::Light,
         A::SpotLight,
+        A::AreaLight,
         A::DirectionalLight,
         A::ReflectionProbe,
         A::LightProbe,

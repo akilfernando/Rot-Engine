@@ -12,7 +12,7 @@ use rot_scene::{
     timeline::{Timeline, TimelineClip, TimelineTrack},
     timeline_preview::{pose_clips, PreviewClip},
     timeline_property::{self, ResolvedProperty, TimelinePropertyTrack, TimelineValue},
-    AnimatorEvent, AnimatorStateMachine, Clip, LightKind, Transform,
+    AnimatorEvent, AnimatorStateMachine, Clip, Transform,
 };
 use std::{
     cell::Cell,
@@ -602,7 +602,7 @@ impl AnimationPreview {
                     base.scene()
                         .lighting
                         .light(&component.id)
-                        .map(|_| (component.id.clone(), matches!(kind, LightKind::Spot { .. })))
+                        .map(|_| (component.id.clone(), kind.is_turned()))
                 })
                 .collect();
             nodes.push(Node {

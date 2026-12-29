@@ -1,5 +1,5 @@
 //! Fixed authored-diffuse uniform packet + clustered local-light storage packing.
-use super::light_layers;
+use super::{light_layers, light_shapes};
 use bytemuck::{Pod, Zeroable};
 use glam::{EulerRot, Quat, Vec3};
 use rot_scene::{Light, LightKind, Lighting, SceneError};
@@ -14,7 +14,10 @@ pub(super) struct LocalLightGpu {
     pub position_range: [f32; 4],
     pub color_inv_range_sq: [f32; 4],
     pub spot_axis_outer: [f32; 4],
-    /// x: spot inverse width (>0 for spot, 0 for point), y: shadow slot (-1 for none), z: outer cos.
+    /// x: spot inverse width for a spot, 0 for a point, and for an area light
+    /// minus one more than the row of its shape (`light_shapes`). y: shadow
+    /// slot (-1 for none). z: a spot's outer cos, or 2 for an area light with
+    /// one shadow tile.
     pub params: [f32; 3],
     /// Bit `n`: objects on layer `n` get no light from it (`light_layers`).
     pub excluded_layers: u32,
@@ -47,6 +50,7 @@ pub(super) struct LightingPacket {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct LocalShadowCaster {
     pub light_index: usize,
+    /// One tile around `incoming_axis`, against a point's six.
     pub is_spot: bool,
     pub position: Vec3,
     pub incoming_axis: Vec3,
@@ -73,6 +77,7 @@ pub(super) struct PackedLighting {
     pub shared_values: SharedRows,
     pub local_lights: Vec<LocalLightGpu>,
     pub local_shadow_casters: Vec<LocalShadowCaster>,
+    pub shapes: light_shapes::Shapes,
 }
 
 fn pack_spot_cone(rotation: [f32; 3], inner_degrees: f32, outer_degrees: f32) -> (Vec3, f32, f32) {
@@ -94,10 +99,56 @@ pub(super) struct PackedLocalLight {
     pub spot_cone: Option<[f32; 4]>,
     pub inv_range_sq: f32,
     pub inv_width: f32,
-    shadow_caster: Option<(bool, f32, rot_scene::LocalShadow)>,
+    /// Whether one tile holds it, along which axis and how wide.
+    shadow_caster: Option<(bool, Vec3, f32, rot_scene::LocalShadow)>,
+    /// The row of an area light's shape.
+    shape: Option<LocalLightGpu>,
+}
+
+/// Half the angle a one-sided area light's shadow covers, in degrees.
+pub(super) const AREA_SHADOW_DEGREES: f32 = 75.0;
+
+fn pack_area_light(light: &Light) -> Option<PackedLocalLight> {
+    let LightKind::Area {
+        shape,
+        range,
+        two_sided,
+        shadow,
+    } = &light.kind
+    else {
+        return None;
+    };
+    let color = Vec3::from(light.color) * light.intensity;
+    let axis = incoming_direction(light.transform.rotation);
+    // Range counts from the nearest point of the shape.
+    let reach = range + shape.reach();
+    let inv_range_sq = range.recip().powi(2);
+    Some(PackedLocalLight {
+        gpu: LocalLightGpu {
+            position_range: Vec3::from(light.transform.translation)
+                .extend(reach)
+                .to_array(),
+            color_inv_range_sq: color.extend(inv_range_sq).to_array(),
+            spot_axis_outer: axis.extend(0.0).to_array(),
+            params: [0.0, -1.0, if *two_sided { 0.0 } else { 2.0 }],
+            excluded_layers: light_layers::excluded(light.affects_layers),
+        },
+        // The Legacy SDR shader draws a one-sided light as a wide spot and a
+        // two-sided one as a point.
+        spot_cone: (!two_sided).then(|| axis.extend(2.0).to_array()),
+        inv_range_sq,
+        inv_width: if *two_sided { 0.0 } else { 0.5 },
+        shadow_caster: shadow
+            .enabled
+            .then_some((!two_sided, axis, AREA_SHADOW_DEGREES, *shadow)),
+        shape: Some(light_shapes::area_row(&light.transform, shape, *two_sided)),
+    })
 }
 
 pub(super) fn pack_local_light(light: &Light) -> PackedLocalLight {
+    if let Some(area) = pack_area_light(light) {
+        return area;
+    }
     let color = (Vec3::from(light.color) * light.intensity).to_array();
     let (range, spot, shadow) = match light.kind {
         LightKind::Point { range, shadow } => (range, None, shadow),
@@ -122,6 +173,7 @@ pub(super) fn pack_local_light(light: &Light) -> PackedLocalLight {
                 shadow,
             )
         }
+        LightKind::Area { .. } => unreachable!("packed above"),
         LightKind::Directional { .. } => unreachable!("caller checks local light kind"),
     };
     let inv_range_sq = range.recip().powi(2);
@@ -148,7 +200,15 @@ pub(super) fn pack_local_light(light: &Light) -> PackedLocalLight {
         spot_cone: spot.map(|_| spot_axis_outer),
         inv_range_sq,
         inv_width: spot_inv_width,
-        shadow_caster: shadow.enabled.then_some((is_spot, outer_degrees, shadow)),
+        shadow_caster: shadow.enabled.then(|| {
+            let axis = if is_spot {
+                Vec3::from_slice(&spot_axis_outer[..3])
+            } else {
+                Vec3::Y
+            };
+            (is_spot, axis, outer_degrees, shadow)
+        }),
+        shape: None,
     }
 }
 
@@ -185,7 +245,7 @@ impl LightingPacket {
                     packet.sun_excluded_layers[0] = light_layers::excluded(light.affects_layers);
                     packet.mode_counts[2] = 1;
                 }
-                LightKind::Point { .. } | LightKind::Spot { .. } => {
+                LightKind::Point { .. } | LightKind::Spot { .. } | LightKind::Area { .. } => {
                     let index = packet.mode_counts[1] as usize;
                     let packed = pack_local_light(light);
                     let point = &mut packet.points[index];
@@ -216,6 +276,7 @@ impl PackedLighting {
             shared_values: Default::default(),
             local_lights: Vec::new(),
             local_shadow_casters: Vec::new(),
+            shapes: Default::default(),
         }
     }
 
@@ -225,6 +286,7 @@ impl PackedLighting {
             shared_values: Default::default(),
             local_lights: Vec::new(),
             local_shadow_casters: Vec::new(),
+            shapes: Default::default(),
         }
     }
 
@@ -275,6 +337,7 @@ impl PackedLighting {
             shared_values: Default::default(),
             local_lights,
             local_shadow_casters: Vec::new(),
+            shapes: Default::default(),
         }
     }
 
@@ -288,6 +351,12 @@ impl PackedLighting {
             .copy_from_slice(&(Vec3::from(ambient.color) * ambient.intensity).to_array());
         let mut local_lights = Vec::new();
         let mut local_shadow_casters = Vec::new();
+        let mut shapes = light_shapes::Shapes {
+            used: lights
+                .values()
+                .any(|light| matches!(light.kind, LightKind::Area { .. })),
+            ..Default::default()
+        };
         for light in lights.values().filter(|light| light.enabled) {
             match light.kind {
                 LightKind::Directional { .. } => {
@@ -298,9 +367,14 @@ impl PackedLighting {
                     uniform.sun_excluded_layers[0] = light_layers::excluded(light.affects_layers);
                     uniform.mode_counts[2] = 1;
                 }
-                LightKind::Point { .. } | LightKind::Spot { .. } => {
+                LightKind::Point { .. } | LightKind::Spot { .. } | LightKind::Area { .. } => {
                     let packed = pack_local_light(light);
-                    let local = packed.gpu;
+                    let mut local = packed.gpu;
+                    if let Some(shape) = packed.shape {
+                        shapes.rows.push(shape);
+                        // Counted from the first shape until they are placed.
+                        local.params[0] = -(shapes.rows.len() as f32);
+                    }
                     let spot_cone = packed.spot_cone;
                     let inv_range_sq = packed.inv_range_sq;
                     let inv_width = packed.inv_width;
@@ -329,20 +403,12 @@ impl PackedLighting {
                     }
                     if index < rot_scene::MAX_CLUSTERED_LOCAL_LIGHTS {
                         local_lights.push(local);
-                        if let Some((is_spot, outer_degrees, shadow)) = caster {
+                        if let Some((is_spot, incoming_axis, outer_degrees, shadow)) = caster {
                             local_shadow_casters.push(LocalShadowCaster {
                                 light_index: index,
                                 is_spot,
                                 position: Vec3::from_array(light.transform.translation),
-                                incoming_axis: if is_spot {
-                                    Vec3::new(
-                                        spot_cone.unwrap()[0],
-                                        spot_cone.unwrap()[1],
-                                        spot_cone.unwrap()[2],
-                                    )
-                                } else {
-                                    Vec3::Y
-                                },
+                                incoming_axis,
                                 range: local.position_range[3],
                                 outer_degrees,
                                 depth_bias_texels: shadow.depth_bias_texels,
@@ -355,12 +421,21 @@ impl PackedLighting {
                 }
             }
         }
+        // The shapes follow the lights in one buffer.
+        let local_count = local_lights.len() as f32;
+        for light in local_lights
+            .iter_mut()
+            .filter(|light| light.params[0] < 0.0)
+        {
+            light.params[0] -= local_count;
+        }
         uniform.mode_counts[1] = local_lights.len() as u32;
         Ok(Self {
             uniform,
             shared_values: Default::default(),
             local_lights,
             local_shadow_casters,
+            shapes,
         })
     }
 
@@ -567,7 +642,7 @@ impl LightingGpu {
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
                         multisampled: false,
                     },
                     count: None,

@@ -1,4 +1,6 @@
 //! Viewport editing for one exact authored Collider.
+#[path = "component_area_light.rs"]
+pub(in crate::scene_editor) mod area_light;
 #[path = "component_foliage.rs"]
 pub(super) mod foliage;
 #[path = "collider_outlines.rs"]

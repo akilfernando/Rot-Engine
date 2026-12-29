@@ -54,6 +54,7 @@ fn every_kind_of_light_has_a_tick_per_named_layer_and_each_change_is_one_undo_st
     for add in [
         AddComponent::Light,
         AddComponent::SpotLight,
+        AddComponent::AreaLight,
         AddComponent::DirectionalLight,
     ] {
         let mut rig = light_rig(add);

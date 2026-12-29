@@ -271,8 +271,8 @@ fresh when you open another scene.
 
 Click an icon to select its owning object. Hover over it to see the object
 name and component type. **View Presets → Scene Icons** lists each kind
-of icon: **Camera**, **Point Light**, **Spot Light**, **Directional
-Light** and **Audio Source**. Clear a kind to hide its icons, or use
+of icon: **Camera**, **Point Light**, **Spot Light**, **Area
+Light**, **Directional Light** and **Audio Source**. Clear a kind to hide its icons, or use
 **Show All** and **Hide All**. A hidden kind cannot be hovered or clicked.
 The setting applies to the Scene view across projects.
 

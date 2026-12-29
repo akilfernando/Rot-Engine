@@ -578,7 +578,7 @@ pub fn catalog() -> Value {
         "light": {
             "color": required("RGB", "Three numbers in 0..1"),
             "intensity": required("number", "0..16"),
-            "kind": required("object", "{type:directional}, {type:point, range}, or {type:spot, range, inner_degrees, outer_degrees}; range 0.1..10000, 0 <= inner < outer <= 90. Optional shadow object defaults to disabled; enabled:boolean, depth_bias_texels and normal_bias_texels in 0..4, optional softness in 0..1 (0 sharp, 1 widens the edge over 4 shadow texels), quality:standard|high for directional.")
+            "kind": required("object", "{type:directional}, {type:point, range}, {type:spot, range, inner_degrees, outer_degrees}, or {type:area, shape, range, two_sided}: a flat shape, {type:rectangle, width, height} or {type:disc, radius} in the object's local XY plane, that lights from its whole face along local -Z and is not changed by the object's scale; range 0.1..10000, measured from the nearest point of an area shape, 0 <= inner < outer <= 90. Optional shadow object defaults to disabled; enabled:boolean, depth_bias_texels and normal_bias_texels in 0..4, optional softness in 0..1 (0 sharp, 1 widens the edge over 4 shadow texels), quality:standard|high for directional.")
         },
         "rigid_body": {
             "body_type": optional("enum", "dynamic", "dynamic, kinematic or static; one body per object, mutually exclusive with character_controller"),
@@ -804,12 +804,22 @@ pub fn catalog() -> Value {
     catalog["light"]["kind"]["range"] = optional(
         "number",
         5,
-        "0.1..10000 scene units. Reach of a point or spot light.",
+        "0.1..10000 scene units. Reach of a point, spot or area light.",
     );
     catalog["light"]["kind"]["outer_degrees"] = optional(
         "number",
         45,
         "1..90 degrees when set in Play. A spot light's outer half-angle; inner_degrees stays below it.",
+    );
+    catalog["light"]["kind"]["shape"] = json!({
+        "width": optional("number", 1, "0.01..1000 metres along local X. A rectangle area light's side. Intensity is the light straight ahead at a distance, as a point light's, whatever the size."),
+        "height": optional("number", 1, "0.01..1000 metres along local Y. A rectangle area light's side."),
+        "radius": optional("number", 0.5, "0.01..500 metres. A disc area light's radius."),
+    });
+    catalog["light"]["kind"]["two_sided"] = optional(
+        "boolean",
+        false,
+        "An area light also lights along local +Z.",
     );
     catalog["light"]["affects_layers"] = optional(
         "integer",
@@ -1504,11 +1514,14 @@ mod tests {
             Component::Light {
                 color: [0.5; 3],
                 intensity: 2.,
-                kind: LightKind::Point {
+                kind: LightKind::Spot {
                     range: 8.,
+                    inner_degrees: 20.,
+                    outer_degrees: 40.,
                     shadow: LocalShadow::default(),
                 },
                 affects_layers: 1 << 2,
+                cookie: None,
             },
             Component::MeshRenderer {
                 geometry: Geometry::Imported {

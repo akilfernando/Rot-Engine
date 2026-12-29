@@ -183,6 +183,10 @@ fn fields_that_are_not_numbers_toggles_or_colours_or_that_play_cannot_change_are
             "kind",
             "kind.outer_degrees",
             "kind.range",
+            "kind.shape.height",
+            "kind.shape.radius",
+            "kind.shape.width",
+            "kind.two_sided",
             "enabled"
         ]
     );
@@ -193,7 +197,7 @@ fn fields_that_are_not_numbers_toggles_or_colours_or_that_play_cannot_change_are
         .filter(|(_, keyable)| keyable.is_err())
         .map(|(name, _)| name.as_str())
         .collect();
-    assert_eq!(refused, ["affects_layers", "kind"]);
+    assert_eq!(refused, ["affects_layers", "kind", "kind.two_sided"]);
     assert!(fields("camera")
         .iter()
         .any(|(name, keyable)| name == "view.clip.far" && keyable.is_ok()));

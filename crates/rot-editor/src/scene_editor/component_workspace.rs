@@ -862,6 +862,7 @@ pub(super) struct ComponentWorkspace {
     collider_tool: component_collider::ColliderTool,
     /// Drags of the handles editor scripts draw in the Scene view.
     script_handles: component_collider::script_handles::Tool,
+    area_light_tool: component_collider::area_light::Tool,
     #[cfg(target_os = "linux")]
     terrain_tool: component_collider::terrain_sculpt::Tool,
     foliage_tool: component_collider::foliage::Tool,
@@ -1266,6 +1267,7 @@ impl ComponentWorkspace {
             inspector_scrub_release: viewport_transform::PointerRelease::Idle,
             collider_tool: Default::default(),
             script_handles: Default::default(),
+            area_light_tool: Default::default(),
             #[cfg(target_os = "linux")]
             terrain_tool: Default::default(),
             foliage_tool: Default::default(),
@@ -2952,6 +2954,7 @@ impl ComponentWorkspace {
         self.transform_tool.active()
             || self.collider_tool.active()
             || self.script_handles.active()
+            || self.area_light_tool.active()
             || self.tile_tool.stroking()
             || sculpting
     }
@@ -3006,6 +3009,7 @@ impl ComponentWorkspace {
         self.transform_tool.cancel();
         self.collider_tool.cancel();
         self.script_handles.cancel();
+        self.area_light_tool.cancel();
         self.transform_tool.invalidate_target();
         #[cfg(any(unix, windows))]
         {
@@ -3471,6 +3475,9 @@ impl ComponentWorkspace {
             Action::CreateLight => Some((AddComponent::Light, rot_scene::Light::point(None))),
             Action::CreateSpotLight => {
                 Some((AddComponent::SpotLight, rot_scene::Light::spot(None)))
+            }
+            Action::CreateAreaLight => {
+                Some((AddComponent::AreaLight, rot_scene::Light::area(None)))
             }
             Action::CreateDirectionalLight => Some((
                 AddComponent::DirectionalLight,
@@ -4182,6 +4189,7 @@ impl ComponentWorkspace {
             self.menu_action(ui, Action::CreateDirectionalLight);
             self.menu_action(ui, Action::CreateLight);
             self.menu_action(ui, Action::CreateSpotLight);
+            self.menu_action(ui, Action::CreateAreaLight);
         });
         self.menu_action(ui, Action::GameCamera);
         ui.menu_button(Text::UiMenu.plain(), |ui| {
@@ -4823,7 +4831,8 @@ impl ComponentWorkspace {
             | Action::CreateTilemap
             | Action::CreateLight
             | Action::CreateDirectionalLight
-            | Action::CreateSpotLight => {
+            | Action::CreateSpotLight
+            | Action::CreateAreaLight => {
                 self.create(action, None);
                 return Handled::Done;
             }
@@ -5613,15 +5622,16 @@ impl ComponentWorkspace {
                                 sphere,
                             );
                         }
-                        if matches!(
-                            component.kind,
-                            Component::Light {
-                                kind: rot_scene::LightKind::Spot { .. },
-                                ..
-                            }
-                        ) {
+                        if matches!(&component.kind, Component::Light { kind, .. } if kind.is_turned())
+                        {
                             if let Some(light) = preview.scene().lighting.light(&component.id) {
                                 super::lighting_viewport::spot_guide(ui, &interaction, light);
+                                component_collider::area_light::guide(
+                                    ui,
+                                    &interaction,
+                                    light,
+                                    self.area_light_tool.dragged(&component.id),
+                                );
                             }
                         }
                     }
@@ -6710,6 +6720,7 @@ impl ComponentWorkspace {
                             | Action::CreateLight
                             | Action::CreateDirectionalLight
                             | Action::CreateSpotLight
+                            | Action::CreateAreaLight
                             | Action::GroupSelection
                             | Action::PlaceSelectionOnGround
                             | Action::SaveAsPrefab
@@ -7997,6 +8008,7 @@ mod tests {
                     shadow: Default::default(),
                 },
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                cookie: None,
             },
         };
         scene.objects = vec![
@@ -8543,6 +8555,7 @@ mod tests {
                 intensity: sun.intensity,
                 kind: sun.kind,
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                cookie: None,
             },
         });
         let world = authored.world_matrices().unwrap()[0];
@@ -8911,6 +8924,7 @@ mod tests {
                 shadow: Default::default(),
             },
             affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+            cookie: None,
         };
         let result = editor.ai_command("scene", "scene_components_edit", &json!({
             "expected_session_token":"scene", "expected_revision":editor.session.revision().to_string(),
@@ -9028,6 +9042,7 @@ mod tests {
             intensity: 1.5,
             kind: LightKind::Directional { shadow },
             affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+            cookie: None,
         };
         let result = editor.ai_command("scene", "scene_components_edit", &json!({
             "expected_session_token":"scene", "expected_revision":editor.session.revision().to_string(),
@@ -9057,6 +9072,7 @@ mod tests {
                 intensity: 2.0,
                 kind: LightKind::Directional { shadow },
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                cookie: None,
             }
         );
         editor.command(Action::Undo);
@@ -9195,6 +9211,7 @@ mod tests {
                         intensity: spot.intensity,
                         kind: spot.kind,
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                        cookie: None,
                     },
                 }
             }],
@@ -10193,6 +10210,7 @@ mod tests {
                         intensity: 2.0,
                         kind: rot_scene::Light::point(None).kind,
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                        cookie: None,
                     },
                 },
             ],
@@ -10328,6 +10346,7 @@ mod tests {
                 intensity: 8.0,
                 kind: rot_scene::Light::point(None).kind,
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                cookie: None,
             },
         };
         let res = editor.ai_command(
@@ -10407,6 +10426,7 @@ mod tests {
                 intensity: 1.5,
                 kind: rot_scene::Light::point(None).kind,
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                cookie: None,
             },
         });
         scene.save_new(&path).unwrap();

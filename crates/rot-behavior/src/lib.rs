@@ -744,6 +744,7 @@ impl Runtime {
                             color,
                             intensity,
                             affects_layers,
+                            kind,
                             ..
                         } => {
                             if let Some(ov) = overrides.lights.get(&component.id) {
@@ -755,6 +756,9 @@ impl Runtime {
                                 }
                                 if let Some(layers) = ov.affects_layers {
                                     *affects_layers = layers;
+                                }
+                                if ov.shapes() {
+                                    *kind = ov.shape(kind);
                                 }
                                 if let Some(enabled) = ov.enabled {
                                     component.enabled = enabled;
@@ -2797,6 +2801,8 @@ mod kept_tests;
 #[cfg(test)]
 mod kinematic_tests;
 #[cfg(test)]
+mod lua_area_light_tests;
+#[cfg(test)]
 mod lua_cast_shadows_tests;
 #[cfg(test)]
 mod lua_component_tests;
@@ -2962,6 +2968,7 @@ mod input_tests {
                 intensity: 1.,
                 kind: rot_scene::Light::spot(None).kind,
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                cookie: None,
             },
         });
         authored.objects[1].components.push(ComponentInstance {
@@ -3160,6 +3167,7 @@ mod input_tests {
                 intensity: 1.,
                 kind: rot_scene::Light::point(None).kind,
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                cookie: None,
             },
         });
         let mut engine = Engine::new(Limits::default()).unwrap();

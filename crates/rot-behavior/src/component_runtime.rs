@@ -956,8 +956,7 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
         ov.intensity.is_some()
             || ov.color.is_some()
             || ov.enabled.is_some()
-            || ov.range.is_some()
-            || ov.spot_angle.is_some()
+            || ov.shapes()
             || ov.affects_layers.is_some()
     });
     overrides.meshes.retain(|id, ov| {
@@ -1064,6 +1063,16 @@ fn build_trial_overrides(
                 if let Some(layers) = ov.affects_layers {
                     entry.affects_layers = Some(layers);
                     visual_changed = true;
+                }
+                for (set, slot) in [
+                    (ov.width, &mut entry.width),
+                    (ov.height, &mut entry.height),
+                    (ov.radius, &mut entry.radius),
+                ] {
+                    if set.is_some() {
+                        *slot = set;
+                        visual_changed = true;
+                    }
                 }
             }
         }
@@ -7738,6 +7747,7 @@ mod tests {
                 intensity: 0.25,
                 kind,
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                cookie: None,
             },
         }
     }
@@ -9195,6 +9205,7 @@ mod tests {
                             shadow: Default::default(),
                         },
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                        cookie: None,
                     },
                 },
                 ComponentInstance {
@@ -9442,6 +9453,7 @@ mod tests {
                             shadow: Default::default(),
                         },
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                        cookie: None,
                     },
                 },
                 ComponentInstance {
@@ -9455,6 +9467,7 @@ mod tests {
                             shadow: Default::default(),
                         },
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                        cookie: None,
                     },
                 },
                 ComponentInstance {

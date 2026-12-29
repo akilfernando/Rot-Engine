@@ -2476,6 +2476,27 @@ impl ComponentWorkspace {
                     }
                 );
             }
+            if let Component::Light {
+                kind: rot_scene::LightKind::Area { range, .. },
+                ..
+            } = component.kind
+            {
+                response["area_world"] =
+                    self.spot_origin(row)
+                        .map_or(json!({"status":"unavailable"}), |origin| {
+                            let turn = self
+                                .session
+                                .scene()
+                                .world_rotation(row, &self.parents)
+                                .normalize();
+                            json!({"status":"resolved","origin":origin.to_array(),
+                            "forward":(turn * -glam::DVec3::Z).to_array(),
+                            "right":(turn * glam::DVec3::X).to_array(),
+                            "up":(turn * glam::DVec3::Y).to_array(),
+                            "range":range,
+                            "pose_source":"authored_world_pivot_and_rotation_chain"})
+                        });
+            }
             if matches!(
                 component.kind,
                 Component::Light {

@@ -13,7 +13,8 @@ Use the **Basic 3D** project so you have a cube, ground and a sun to light.
    has speckles or separates from its object.
 3. For a local light, use **Object → Light → Point Light** or **Spot
    Light**. It appears at the center of the Scene view; position it with
-   **Move**.
+   **Move**. For a window or a panel, see
+   [Light from a window or a panel](#light-from-a-window-or-a-panel).
 
 In [Rot Yard’s Gallery](../../examples/rot-yard/README.md), select **Hero
 Spot Light** in the Hierarchy, then Ctrl-click **Alcove Spot Light** to
@@ -22,6 +23,56 @@ Light** component, type `+=2` in **Range** and press Enter or Tab.
 The ranges go from 14 and 12 to 16 and 14. Each fixture keeps its own color,
 aim and cone angles. One **Edit → Undo** restores both ranges. You can also
 edit shared properties on a selection of **Point Lights**.
+
+## Light from a window or a panel
+
+An **Area Light** shines from a whole rectangle or disc, so it lights
+softly nearby and leaves a highlight of its own shape on a smooth floor.
+
+1. Choose **Object → Light → Area Light**. It shines along its blue
+   arrow, the way a Spot Light does: turn it with **Rotate**, or point it
+   with **Aim at**.
+2. Choose its **Shape**: **Rectangle** with a **Width** and a **Height**,
+   or **Disc** with a **Radius**, in metres. In the Scene view, drag one of
+   the four grips on its edge; both sides move, and one drag is one Undo
+   step. The object's scale does not change the size.
+3. **Range** counts from the nearest point of the shape. The light fades
+   to nothing there.
+4. **Two-Sided** lights from its back as well. Without it the back is dark.
+   A light has no surface of its own: to see the panel, put a glowing
+   material on a mesh beside it, a little behind the light.
+
+**Intensity** is the light straight ahead from far away, the same as a Point
+Light's of that Intensity. A larger shape with the same Intensity is not
+brighter; it spreads the same light over more surface. A one-sided light
+gives less toward its sides. Close to a small light the picture is brighter
+than a Point Light's, which holds back within about a metre.
+
+**Shadows are drawn from the middle of the shape**, not from all of it. The
+edge is as soft as **Softness** makes it, and does not widen with distance
+as a real window's would. Use one light for a panel up to about the size of
+the things it lights, or **Shadows** off for a wide, soft fill. A one-sided
+light's shadow covers 150 degrees ahead of it; past that, near its own
+plane, nothing is shaded. It uses one shadow map as a Spot Light does; a
+two-sided light uses six, as a Point Light does.
+
+**Bake Lighting** samples the whole shape, so the bounce it stores is soft
+where part of the light is hidden.
+
+The light on a matte surface is exact. The highlight on a shiny one is an
+approximation: right for a small or far light, and at worst about a seventh
+off the brightest point, on a half-rough metal floor the light nearly
+touches. The numbers are in
+[the decision note](../decisions/2026-12-29-area-lights.md).
+
+In **Legacy SDR** an Area Light draws as a Point Light, or as a half-turn
+wide Spot Light when it is one-sided. A scene with an Area Light opens only
+in an editor that has them; an older one reports the unknown kind and does
+not open the scene.
+
+In Lua, `light:set_width(3)`, `light:set_height(1)` and
+`light:set_radius(0.5)` change the size during Play, and a Timeline can key
+the same fields.
 
 ## Shape shadows
 
@@ -33,7 +84,7 @@ edit shared properties on a selection of **Point Lights**.
    Game view and a built game never draw it.
 2. To soften a shadow's edge, raise the light's **Softness** from 0
    (sharp) to 1, which widens the edge over four shadow texels. It works
-   for the sun and for Spot and Point Lights.
+   for the sun and for Spot, Point and Area Lights.
 3. To choose how far the sun's shadows reach, choose
    **Edit → Scene Display**, clear **Automatic** beside **Shadow Distance**,
    and type a distance in metres from 1 to 1000. Shadows fade out over the last tenth
@@ -57,8 +108,8 @@ only the hero.
 
 An object on an unticked layer gets no light from this light and casts no
 shadow from it. Ambient light, the sky and other lights still reach the
-object, and other lights still draw its shadow. This works for Point, Spot
-and Directional Lights, in **Surface HDR** and **Legacy SDR**, in the
+object, and other lights still draw its shadow. This works for Point, Spot,
+Area and Directional Lights, in **Surface HDR** and **Legacy SDR**, in the
 Scene view, Game and a built game.
 
 **What ignores it.** Baked lighting, Light Probes, Light Probe Volumes and
