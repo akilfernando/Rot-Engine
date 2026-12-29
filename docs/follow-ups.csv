@@ -24,7 +24,7 @@ Shaders,not verified,No release benchmark for graph outputs; the colour-only WGS
 Shaders,flaw,The material editor offers Terrain Layers on a material that has shader textures; choosing one is refused,P5B-92,small,open
 Shaders,not verified,Material Graph with a real AI client and in a built game,"P5B-92, 95, 99",user,open
 Shaders,flaw,A Sample Texture card does not show its slot or channel until selected,P5B-92,small,open
-Build and platforms,left out,Build profiles with several saved configurations,,package,open
+Build and platforms,left out,Build profiles with several saved configurations,,package,done
 Build and platforms,left out,An installer,,package,open
 Build and platforms,flaw,`rot-editor --build` uses a debug binary and is Linux only,P5B-89,package,open
 Build and platforms,flaw,The Build dialog does not refuse a destination inside `Assets`,P5B-89,small,done
@@ -1183,3 +1183,10 @@ Lighting and shadows,flaw,"Block sides nearly edge-on to the sun show dark strip
 Prefabs,not verified,"Nobody has changed an instance's prefab, or applied a value to a chosen prefab, by hand; checks were tests and injected events",P5B-270,user,open
 Prefabs,left out,"Apply All still writes only the instance's own prefab and leaves rows of inner prefabs and variants; it has no choice of prefab",P5B-270,small,open
 Prefabs,left out,"Change Prefab keeps an instance's own name, so a Lantern made a Brazier is still called Lantern until renamed",P5B-270,small,open
+Build and platforms,not verified,Nobody has made two build configurations or run an editor script from a terminal by hand; checks were tests and injected events,P5B-276,user,open
+Build and platforms,not verified,"Building configurations and running an editor script from a Windows terminal, with a drive-letter output folder, was only read, not run on a Windows machine",P5B-276,hardware,open
+Build and platforms,left out,"Player settings such as name, icon and window size are shared by every build configuration",P5B-276,package,open
+Build and platforms,left out,"No flag turns Development off for --build --config when the configuration has it on, and an AI build request cannot name a configuration",P5B-276,small,open
+Extensibility,left out,rot-editor --run --save sees an open editor only while that editor lets AI apps connect; otherwise only the guarded save protects the scene,P5B-276,small,open
+Extensibility,left out,"--arg cannot give an editor script a list of objects, assets, prefabs or scenes, or one scene; those keep their defaults",P5B-276,small,open
+Extensibility,left out,rot-editor --run edits one scene per command; a script over every scene needs a loop in the shell,P5B-276,small,open
