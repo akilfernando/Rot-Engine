@@ -8250,6 +8250,7 @@ mod tests {
             editor.session.scene().objects[editor.session.scene().objects.len() - 1].clone();
         if let Component::Animator { state_machine, .. } = &mut edited.components[0].kind {
             *state_machine = Some(rot_scene::AnimatorStateMachine {
+                groups: Vec::new(),
                 entry_state: "Idle".into(),
                 parameters: BTreeMap::from([("go".into(), rot_scene::AnimatorParam::Trigger {})]),
                 layers: Vec::new(),

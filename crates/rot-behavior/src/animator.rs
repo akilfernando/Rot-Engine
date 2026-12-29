@@ -382,7 +382,6 @@ impl ResolvedCondition {
 
 #[derive(Clone, Debug)]
 pub(super) struct ResolvedTransition {
-    pub(super) from: Option<usize>,
     pub(super) to: usize,
     pub(super) duration: f64,
     pub(super) has_exit_time: bool,
@@ -451,6 +450,11 @@ pub(super) struct ResolvedStateMachine {
     pub(super) param_indices: HashMap<String, usize>,
     pub(super) param_defaults: Vec<RuntimeParamValue>,
     pub(super) transitions: Vec<ResolvedTransition>,
+    /// For each state, the transitions that can leave it in the order they
+    /// are tried: its own, then its groups' from the nearest out.
+    outgoing: Vec<Vec<usize>>,
+    /// The Any State transitions, tried after `outgoing`.
+    from_any: Vec<usize>,
     layers: Vec<ResolvedLayer>,
     pub(super) touched_objects: Vec<usize>,
     pub(super) object_to_local: HashMap<usize, usize>,
@@ -883,11 +887,7 @@ pub(super) fn resolve_state_machine(
 
     let mut transitions = Vec::with_capacity(sm.transitions.len());
     for transition in &sm.transitions {
-        let from = transition
-            .from
-            .as_ref()
-            .and_then(|name| state_indices.get(name).copied());
-        let to = state_indices[&transition.to];
+        let to = state_indices[sm.entry_of(&transition.to)];
         let mut conditions = Vec::with_capacity(transition.conditions.len());
         for cond in &transition.conditions {
             let pid = param_indices[cond.parameter()];
@@ -914,7 +914,6 @@ pub(super) fn resolve_state_machine(
             });
         }
         transitions.push(ResolvedTransition {
-            from,
             to,
             duration: f64::from(transition.duration),
             has_exit_time: transition.has_exit_time,
@@ -931,6 +930,10 @@ pub(super) fn resolve_state_machine(
         param_indices,
         param_defaults,
         transitions,
+        outgoing: sm.outgoing_transitions(),
+        from_any: (0..sm.transitions.len())
+            .filter(|&index| sm.transitions[index].from.is_none())
+            .collect(),
         layers,
         touched_objects,
         object_to_local,
@@ -969,7 +972,9 @@ fn fire_transition(state: &mut RuntimeAnimatorState, transition: &ResolvedTransi
     state.state_time = 0.0;
 }
 
-/// Evaluate at most one eligible state transition if not already mid-cross-fade.
+/// Evaluate at most one eligible state transition if not already mid-cross-fade:
+/// the current state's own, then its groups', then Any State's, which never
+/// restart the current state.
 pub(super) fn evaluate_transitions(
     sm: &ResolvedStateMachine,
     state: &mut RuntimeAnimatorState,
@@ -977,19 +982,13 @@ pub(super) fn evaluate_transitions(
     if !state.started || state.blend.is_some() {
         return false;
     }
-    // Check explicit transitions from the current state first.
-    for transition in &sm.transitions {
-        if transition.from == Some(state.current_state) && transition_ready(state, transition) {
-            fire_transition(state, transition);
-            return true;
-        }
-    }
-    // Check AnyState transitions (never re-trigger self).
-    for transition in &sm.transitions {
-        if transition.from.is_none()
-            && transition.to != state.current_state
-            && transition_ready(state, transition)
-        {
+    let any = sm
+        .from_any
+        .iter()
+        .filter(|&&index| sm.transitions[index].to != state.current_state);
+    for &index in sm.outgoing[state.current_state].iter().chain(any) {
+        let transition = &sm.transitions[index];
+        if transition_ready(state, transition) {
             fire_transition(state, transition);
             return true;
         }

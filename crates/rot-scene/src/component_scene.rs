@@ -4872,6 +4872,7 @@ mod tests {
         };
         *playback_speed = 0.5;
         *state_machine = Some(AnimatorStateMachine {
+            groups: Vec::new(),
             layers: Vec::new(),
             entry_state: "Idle".into(),
             parameters: BTreeMap::from([("go".into(), AnimatorParam::Bool { default: false })]),

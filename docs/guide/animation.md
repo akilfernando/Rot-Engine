@@ -66,6 +66,48 @@ the parameters beside the graph show their live values.
 For a character controlled by a Lua script, [the Animator API](../LUA-API.md#animator)
 covers setting parameters, firing triggers and choosing states from code.
 
+### Put states in a group
+
+A group shows many states as one box, as a sub-state machine does in Unity.
+
+1. In the graph, drag over the states that belong together, or Shift-click
+   each one.
+2. Right-click one of them and choose **Group Selected**. They become one
+   box with the number of states inside, and it is selected: rename it and
+   choose its **Group Entry** beside the graph. A transition into the group
+   goes to the entry.
+3. Double-click the box, or press **Enter**, to open it. The path above the
+   graph, such as **Base Layer / Combat**, and the **Up to…** box lead back.
+
+Inside a group:
+
+- Drag from the edge of **Any in Combat** to add a transition that can leave
+  any state of the group, to a state inside or, dropped on **Up to…**,
+  outside. Choose the exact state it goes to beside the graph.
+- A state you add joins the group. **Set as Group Entry** in a state's menu
+  changes the entry.
+- Select states and choose **Group Selected** again to nest groups, up to 8
+  deep.
+
+Transitions are tried in this order: the state's own, those of its group,
+those of the groups around that one, then **Any State**. Within each, the
+first in the list wins. A transition from a group, like one from Any State,
+does not restart the state that is already playing.
+
+**Ungroup** in the box's menu takes a group apart. Transitions keep working
+as they did: one into the group goes to its entry, and one from the group
+becomes one from each state. **Delete** removes a group with its states. A
+group goes when its last state is deleted. Each command is one Undo step.
+
+During Play the box of a group is outlined while one of its states runs, and
+the state itself inside it.
+
+Groups arrange the graph and the transitions. A state keeps its own name, so
+scripts still call `animator:play("Slash")`, and a Timeline or a networked
+Animator uses the same names. A state and a group cannot share a name. A
+scene that uses groups does not open in an older editor, which reports the
+unknown field; ungroup them all to open it there.
+
 ## Blend idle, walk and run
 
 1. Add a **Float** parameter named `speed` and a state named `Locomotion`.

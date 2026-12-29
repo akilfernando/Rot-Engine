@@ -896,7 +896,7 @@ Scenes and game flow,left out,"A kept Timeline's sound clips, and crossfading on
 Scenes and game flow,flaw,"P5B-236's brief said Play Checks render audio; they render none, so kept sound in a Play Check is checked by runtime state only",P5B-236,small,open
 Animation,not verified,Nobody has dragged states or transitions by hand in the Animator graph; tests and ui_drive sent injected pointer events,P5B-234,user,open
 Animation,left out,"Animator layers play one clip each and have no states, so the graph shows another layer as one box; layer state machines need a package",P5B-234,package,open
-Animation,left out,Sub-state machines and editing a Blend Tree as a graph in the Animator pane,P5B-234,package,open
+Animation,left out,Editing a Blend Tree as a graph in the Animator pane; states group since P5B-282,P5B-234,package,open
 Animation,flaw,"Graph boxes and arrows are named for screen readers but Tab does not reach them; keyboard users edit through the Inspector lists",P5B-234,small,open
 Animation,flaw,Arrows are straight lines between box edges and can pass under other boxes; there is no routing around them,P5B-234,small,open
 Animation,not verified,"The Play test of the lit state and blend arrow injects a runtime snapshot; real Play was checked only in ui_drive screenshots",P5B-234,small,open
@@ -1225,3 +1225,4 @@ Visual scripting,not verified,"Nobody has called a Lua function from a Visual Sc
 Visual scripting,left out,"Breakpoints never stop in On Start or on_start before its first wait, as Play starts with stops off (decision 0024); the mark's tip says so",P5B-279,package,open
 Visual scripting,not verified,"The Visual Script Save that carries breakpoints to moved actions has a second path off Linux; the hosted Windows job now runs its test",P5B-279,hardware,done
 Visual scripting,left out,"The dialog cannot switch a breakpoint off without removing it, or name the object a stop is on; the Script Debugger does the first",P5B-279,small,open
+Animation,left out,"The Inspector's state list and the live Play Values list states flat, without the groups they are in; the graph and transition lists show them",P5B-282,small,open

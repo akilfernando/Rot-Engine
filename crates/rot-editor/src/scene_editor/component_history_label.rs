@@ -101,6 +101,7 @@ fn label(owner: &str, field: &str, kind: Text) -> Option<Text> {
         (_, "source_id") => Text::ComponentScript,
         (_, "parameters") => Text::AnimatorParameters,
         (_, "states") => Text::AnimatorStates,
+        (_, "groups") if kind == Text::ComponentAnimator => Text::AnimatorGroups,
         (_, "transitions") => Text::AnimatorTransitions,
         (_, "entry_state") => Text::AnimatorEntryState,
         (_, "state_machine") => Text::AnimatorStateMachine,

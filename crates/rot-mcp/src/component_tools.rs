@@ -55,6 +55,7 @@ fn animator_state_machine_schema() -> Value {
                     "default":{"type":["boolean","number"]}}),vec!["type"])},
             "transitions":{"type":"array","maxItems":MAX_ANIMATOR_TRANSITIONS,"items":{"type":"object"}},
             "layers":rot_scene::component_catalog::animator_layers_schema(),
+            "groups":rot_scene::component_catalog::animator_groups_schema(),
         }),
         vec!["entry_state", "states"],
     );
