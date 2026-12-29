@@ -2,8 +2,8 @@
 pub mod audio;
 pub mod creation;
 pub use rot_render::{
-    player_view_projection, transform_camera_output_projection, transform_camera_projection,
-    world_ui::WorldUi,
+    game_ui_views, player_view_projection, transform_camera_output_projection,
+    transform_camera_projection, world_ui::WorldUi, GameUiView,
 };
 mod gamepad;
 pub use gamepad::Gamepads;
@@ -27,7 +27,7 @@ mod game_ui_sliced;
 mod game_ui_text;
 mod game_ui_world;
 pub use game_ui_navigation::{GameUiInput, GameUiNavigation};
-pub use game_ui_world::GameUiWorld;
+pub use game_ui_world::{input::WorldPointer, GameUiWorld};
 mod host;
 pub mod hud;
 pub mod language_textures;
@@ -566,6 +566,20 @@ pub trait Application: 'static {
         _keyboard: bool,
         _pointer: bool,
         _pad: Option<&mut rot_scene::input::GamepadFrame>,
+    ) -> Result<GameUiInput, String> {
+        Ok(GameUiInput::default())
+    }
+    /// Whether a Canvas in the world may take the pointer.
+    fn world_ui_takes_pointer(&self) -> bool {
+        false
+    }
+    /// Give the pointer to the Canvas in the world under it, after the
+    /// Canvas on screen had its turn. `rect` is the whole Game image.
+    fn viewport_world_ui(
+        &mut self,
+        _ctx: &egui::Context,
+        _rect: egui::Rect,
+        _pointer: WorldPointer<'_>,
     ) -> Result<GameUiInput, String> {
         Ok(GameUiInput::default())
     }

@@ -445,8 +445,13 @@ impl ComponentWorld {
                 .is_some_and(|p| p.borrow().has_simulation() || p.borrow().holds_breaks())
     }
 
-    /// Lay the Timelines' screen fade on the draw frame, after a tick.
+    /// Lay the Timelines' screen fade on the draw frame, after a tick, and
+    /// what stands in front of its Canvases in the world.
     fn publish_fade(&self, frame: &mut rot_scene::SceneDrawFrame) {
+        if let Some(canvases) = frame.ui_world().cloned() {
+            let physics = self.physics.as_ref().map(|physics| physics.borrow());
+            frame.set_ui_blocker(physics.and_then(|physics| physics.ui_blocker(&canvases)));
+        }
         frame.set_screen_fade(self.timeline.screen_fade(&self.scene, |owner| {
             self.visual_overrides
                 .object_enabled

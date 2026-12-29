@@ -972,6 +972,39 @@ impl ComponentWorkspace {
             );
             claim_game_ui = game_input.pointer || game_input.keyboard;
         }
+        let world_ui = draw
+            .filter(|_| valid)
+            .and_then(|draw| Some((frame.as_ref()?, draw, draw.ui_world()?)))
+            .filter(|(.., canvases)| {
+                canvases.takes_pointer() || self.game_view.canvases.owns_pointer()
+            });
+        if let Some((frame, draw, canvases)) = world_ui {
+            let textures = self
+                .shown_textures
+                .textures(&self.textures, language_assets.as_ref());
+            self.game_view
+                .canvases
+                .painter(&ctx, Some(canvases), textures);
+            let views = rot_render::game_ui_views(
+                draw,
+                surface.rect,
+                dpi,
+                camera.or_else(|| draw.camera_pose()),
+            );
+            let input = self.runtime.world_ui_input(
+                &ctx,
+                frame,
+                &mut self.game_view.canvases,
+                &views,
+                takes_pointer.then_some(&self.game_view.ui_navigation),
+                !blocked
+                    && !hud_owns
+                    && !egui::Popup::is_any_open(&ctx)
+                    && ctx.input(|input| input.focused),
+            );
+            game_input.pointer |= input.pointer;
+            claim_game_ui |= input.pointer;
+        }
         if !buttons {
             self.game_view.ui_navigation.hide_buttons();
         }

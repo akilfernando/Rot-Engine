@@ -5570,10 +5570,12 @@ mod render_views;
 mod screen_color;
 mod screen_depth;
 pub use camera_presentation::{game_camera_content, render_game_draw_frame};
+mod game_ui_views;
 pub use game_capture::{
     queue_game_capture, GameCaptureImage, GameCaptureInput, GameCaptureOverlay,
     GameCaptureOverlayLayout, GameCaptureWorld,
 };
+pub use game_ui_views::{game_ui_views, GameUiView};
 pub use pixel_size::{pixel_size_layout, PixelSizeLayout};
 pub use post_extras::{lookup_table, LookupProblem};
 use render_views::{Resources, ViewResources};

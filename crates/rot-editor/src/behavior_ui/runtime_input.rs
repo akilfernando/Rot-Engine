@@ -118,6 +118,51 @@ impl RuntimeUi {
         input
     }
 
+    /// The pointer on the Canvases in the world, after
+    /// [`Self::game_ui_input`] had its turn.
+    pub(crate) fn world_ui_input(
+        &mut self,
+        ctx: &egui::Context,
+        frame: &crate::behavior_worker::Frame,
+        canvases: &mut rot_app::GameUiWorld,
+        views: &[rot_render::GameUiView],
+        screen_ui: Option<&rot_app::GameUiNavigation>,
+        free: bool,
+    ) -> rot_app::GameUiInput {
+        let shown = frame.draw_frame.as_ref().and_then(|draw| draw.ui_world());
+        let (Some(shown), Some(worker)) = (shown, &self.worker) else {
+            return rot_app::GameUiInput::default();
+        };
+        if self.stale
+            || !self.ready
+            || self.debug_snapshot().is_some()
+            || self.current_run() != Some(frame.key)
+        {
+            canvases.cancel_input();
+            return rot_app::GameUiInput::default();
+        }
+        let pointer = if !free || frame.capture_active {
+            rot_app::WorldPointer::None
+        } else if self.input_control.native.locked() {
+            rot_app::WorldPointer::Locked(&mut self.input_control.native)
+        } else {
+            rot_app::WorldPointer::Free
+        };
+        let input = canvases.interact(ctx, shown, views, screen_ui, &frame.ui_session, pointer);
+        for input in &input.events {
+            if let Err(error) = worker.try_request(crate::behavior_worker::Command::GameUi {
+                key: frame.key,
+                scene_id: frame.scene.id.clone(),
+                visit: frame.visit_number(),
+                input: input.clone(),
+            }) {
+                self.status = error.to_string();
+                break;
+            }
+        }
+        input
+    }
+
     pub(crate) fn input_raw_focus(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.input_control.native.isolate_grabbed_pointer(raw);
         self.input_control.raw_escape = (self.input_owned()

@@ -9,7 +9,7 @@
 use crate::game_fonts::GameFonts;
 use crate::game_ui::GameUiPainter;
 use crate::game_ui_text::FitCache;
-use crate::{egui, TextureMap};
+use crate::{egui, GameUiNavigation, TextureMap};
 use egui::{pos2, vec2, Rect};
 use rot_render::world_ui::{WorldUi, WorldUiCell, WorldUiMeshes, WorldUiPainter};
 use rot_scene::game_ui::world::{UiWorldEntry, UiWorldFrame};
@@ -72,6 +72,7 @@ impl GameUiWorld {
             canvases.painter.start_session();
             for canvas in canvases.canvases.values_mut() {
                 canvas.shown = None;
+                canvas.navigation = None;
             }
         }
     }
@@ -99,10 +100,15 @@ struct Shown {
     strings: Arc<std::collections::BTreeMap<String, String>>,
     language: Arc<str>,
     prompts: Arc<rot_scene::input::ActionPrompts>,
+    /// How its controls look under the pointer.
+    look: u64,
     /// Its images, by their address: a reload shows the new one.
     images: Vec<Option<Weak<rot_assets::Texture>>>,
     fonts: u64,
 }
+
+#[path = "game_ui_world_input.rs"]
+pub(crate) mod input;
 
 /// One canvas, by its object's ID.
 #[derive(Default)]
@@ -114,6 +120,8 @@ struct Canvas {
     shown: Option<Shown>,
     revision: u64,
     fit: FitCache,
+    /// Present while the pointer is on it or a control still answers.
+    navigation: Option<GameUiNavigation>,
 }
 
 impl Canvas {
@@ -141,6 +149,10 @@ impl Canvas {
                 .extend(row.scroll.iter().map(|scroll| scroll.id.clone()));
         }
     }
+
+    fn navigation_look(&self) -> u64 {
+        self.navigation.as_ref().map_or(0, GameUiNavigation::look)
+    }
 }
 
 struct Canvases {
@@ -161,6 +173,7 @@ struct Canvases {
     /// Font and image texels the renderer does not have yet.
     texels: egui::TexturesDelta,
     texture_limit: usize,
+    pointer: input::Pointer,
 }
 
 impl Canvases {
@@ -177,6 +190,7 @@ impl Canvases {
             revisions: 0,
             texels: egui::TexturesDelta::default(),
             texture_limit: 2048,
+            pointer: input::Pointer::default(),
         };
         canvases.set_fonts(fonts);
         canvases
@@ -236,12 +250,14 @@ impl Canvases {
     /// One pass of the context, whose new texels are kept for the renderer.
     fn pass(
         &mut self,
+        events: Vec<egui::Event>,
         mut run: impl FnMut(&mut Self, &mut egui::Ui),
     ) -> Vec<egui::epaint::ClippedShape> {
         let side = rot_scene::game_ui::world::MAX_CANVAS_PIXELS as f32;
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(side, side))),
             max_texture_side: Some(self.texture_limit),
+            events,
             ..Default::default()
         };
         let context = self.context.clone();
@@ -254,7 +270,7 @@ impl Canvases {
     /// Fonts take effect the pass after they are set.
     fn settle_fonts(&mut self) {
         if std::mem::take(&mut self.fonts_waiting) {
-            self.pass(|canvases, ui| {
+            self.pass(Vec::new(), |canvases, ui| {
                 canvases.fonts.family(ui.ctx());
             });
         }
@@ -295,6 +311,7 @@ impl WorldUiPainter for Canvases {
         let Some(canvas) = self.canvases.get_mut(&entry.object) else {
             return 0;
         };
+        let look = canvas.navigation_look();
         let overrides = Arc::downgrade(&frame.overrides);
         let images = canvas
             .images
@@ -304,6 +321,7 @@ impl WorldUiPainter for Canvases {
         let same = canvas.shown.as_mut().is_some_and(|shown| {
             let same = shown.pixels == pixels
                 && (shown.plan.as_ptr() == Arc::as_ptr(&entry.plan))
+                && shown.look == look
                 && shown.fonts == self.font_changes
                 && (Arc::ptr_eq(&shown.strings, &frame.strings) || shown.strings == frame.strings)
                 && shown.language == frame.language
@@ -339,6 +357,7 @@ impl WorldUiPainter for Canvases {
                 strings: Arc::clone(&frame.strings),
                 language: Arc::clone(&frame.language),
                 prompts: Arc::clone(&frame.prompts),
+                look,
                 images: images.collect(),
                 fonts: self.font_changes,
             });
@@ -348,7 +367,7 @@ impl WorldUiPainter for Canvases {
 
     fn paint(&mut self, frame: &UiWorldFrame, cells: &[WorldUiCell]) -> WorldUiMeshes {
         self.settle_fonts();
-        let shapes = self.pass(|canvases, ui| {
+        let shapes = self.pass(Vec::new(), |canvases, ui| {
             for cell in cells {
                 canvases.paint_cell(ui.ctx(), frame, cell);
             }
@@ -386,7 +405,7 @@ impl Canvases {
             whole(pixels),
             &ui,
             &self.textures,
-            None,
+            canvas.navigation.as_ref(),
         );
         ctx.transform_layer_shapes(
             layer,

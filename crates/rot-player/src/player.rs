@@ -1752,6 +1752,49 @@ impl Application for PlayerApp {
         Ok(input)
     }
 
+    fn world_ui_takes_pointer(&self) -> bool {
+        let canvases = self.content.draw_frame().ui_world();
+        self.runtime.is_some()
+            && (canvases.is_some_and(|canvases| canvases.takes_pointer())
+                || self.world_ui.owns_pointer())
+    }
+
+    fn viewport_world_ui(
+        &mut self,
+        ctx: &egui::Context,
+        rect: egui::Rect,
+        pointer: rot_app::WorldPointer<'_>,
+    ) -> Result<rot_app::GameUiInput, String> {
+        let frame = self.content.draw_frame();
+        let (Some(runtime), Some(canvases)) = (&self.runtime, frame.ui_world()) else {
+            return Ok(Default::default());
+        };
+        self.world_ui
+            .painter(ctx, Some(canvases), self.content.textures());
+        let camera = rot_app::game_ui_camera(frame, ctx);
+        let views = rot_app::game_ui_views(frame, rect, ctx.pixels_per_point(), camera);
+        let screen_ui = frame.ui().filter(|ui| ui.takes_pointer());
+        let input = self.world_ui.interact(
+            ctx,
+            canvases,
+            &views,
+            screen_ui.map(|_| &self.ui_navigation),
+            runtime.ui_session(),
+            pointer,
+        );
+        let devices = rot_scene::input::InputDevices {
+            gamepad_connected: self.gamepad_connected,
+            binding_change: None,
+            mouse_motion: [0.0; 3],
+            game_screen: self.game_screen,
+            device: None,
+        };
+        for event in &input.events {
+            self.dispatch_game_ui(event.clone(), devices.clone())?;
+        }
+        Ok(input)
+    }
+
     fn world_ui(&mut self, ctx: &egui::Context) -> Option<rot_app::WorldUi> {
         let canvases = self.content.draw_frame().ui_world();
         self.world_ui
@@ -1773,6 +1816,7 @@ impl Application for PlayerApp {
     fn cancel_viewport_input(&mut self) {
         self.cancel_hud_input();
         self.ui_navigation.cancel_input();
+        self.world_ui.cancel_input();
         self.cancel_action_input();
     }
 
