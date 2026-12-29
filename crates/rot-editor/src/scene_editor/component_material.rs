@@ -1186,7 +1186,9 @@ impl ComponentWorkspace {
                                 let selected = match draft.value.response {
                                     MaterialResponse::LegacyDiffuse => Text::Diffuse,
                                     MaterialResponse::Dielectric { .. } => Text::Nonmetallic,
-                                    MaterialResponse::Unlit => Text::ViewportShadingUnlit,
+                                    MaterialResponse::Unlit | MaterialResponse::Lit2d => {
+                                        Text::ViewportShadingUnlit
+                                    }
                                 };
                                 egui::ComboBox::from_id_salt("surface_response")
                                     .selected_text(selected.plain())

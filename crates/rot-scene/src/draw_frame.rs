@@ -233,6 +233,8 @@ pub struct RuntimeVisualOverrides {
     pub meshes: BTreeMap<String, MeshRuntimeOverride>,
     /// Lens Flares switched or dimmed.
     pub flares: BTreeMap<String, crate::lens_flare::FlareRuntimeOverride>,
+    /// Light 2Ds switched or changed.
+    pub lights_2d: BTreeMap<String, crate::light_2d::Light2dRuntimeOverride>,
     pub object_enabled: BTreeMap<usize, bool>,
     pub camera_fovs: BTreeMap<String, f32>,
     /// Transform cameras' clip planes and orthographic sizes.
@@ -248,6 +250,7 @@ impl RuntimeVisualOverrides {
         self.lights.is_empty()
             && self.meshes.is_empty()
             && self.flares.is_empty()
+            && self.lights_2d.is_empty()
             && self.object_enabled.is_empty()
             && self.camera_fovs.is_empty()
             && self.camera_lenses.is_empty()
@@ -1050,6 +1053,7 @@ pub struct HierarchyDraw {
     flares: Vec<crate::lens_flare::DrawFlare>,
     /// Waters a camera can be under.
     waters: Vec<crate::water_volume::DrawWater>,
+    lights_2d: Vec<crate::light_2d::DrawLight2d>,
     /// Cameras whose Post-processing is not Scene, sorted by ID.
     camera_looks: Option<Arc<[crate::camera_post::CameraLook]>>,
     /// Cameras that hide a layer, sorted by ID.
@@ -1138,6 +1142,7 @@ impl HierarchyDraw {
             post_volumes: Vec::new(),
             flares: Vec::new(),
             waters: Vec::new(),
+            lights_2d: Vec::new(),
             camera_looks: None,
             camera_culling: None,
             pixel_snap: None,
@@ -1174,6 +1179,11 @@ impl HierarchyDraw {
     /// Waters with Underwater on, in Hierarchy order.
     pub fn waters(&self) -> &[crate::water_volume::DrawWater] {
         &self.waters
+    }
+
+    /// The Light 2Ds that give light, in Hierarchy order.
+    pub fn lights_2d(&self) -> &[crate::light_2d::DrawLight2d] {
+        &self.lights_2d
     }
 
     pub fn post_volumes(&self) -> &[crate::post_volume::VolumeFrame] {
@@ -1261,6 +1271,7 @@ impl HierarchyDraw {
             post_volumes: Vec::new(),
             flares: Vec::new(),
             waters: Vec::new(),
+            lights_2d: Vec::new(),
             camera_looks: None,
             camera_culling: None,
             pixel_snap: None,
@@ -1295,6 +1306,7 @@ impl HierarchyDraw {
             post_volumes: Vec::new(),
             flares: Vec::new(),
             waters: Vec::new(),
+            lights_2d: Vec::new(),
             camera_looks: None,
             camera_culling: None,
             pixel_snap: None,
@@ -1532,6 +1544,8 @@ pub struct ComponentDrawPlan {
     camera_culling: Option<Arc<[crate::camera_culling::CameraCulling]>>,
     /// Whether a camera or a light leaves a layer out.
     needs_layers: bool,
+    /// The project's, for the draws a Light 2D reaches.
+    sorting_layers: crate::sorting_layers::SortingLayers,
     pixel_snap: Option<Arc<[Arc<str>]>>,
     cameras: BTreeMap<String, RuntimeCamera>,
     chase_cameras: Vec<PlannedChaseCamera>,
@@ -1657,7 +1671,7 @@ impl ComponentDrawPlan {
         scene: &ComponentScene,
         world: &[DMat4],
         enabled: Option<&[bool]>,
-        flares: &BTreeMap<String, crate::lens_flare::FlareRuntimeOverride>,
+        overrides: Option<&RuntimeVisualOverrides>,
     ) -> HierarchyDraw {
         draw.camera_looks.clone_from(&self.camera_looks);
         draw.camera_culling.clone_from(&self.camera_culling);
@@ -1696,9 +1710,19 @@ impl ComponentDrawPlan {
                         slot,
                         world[owner],
                         &draw.lighting,
-                        flares.get(&part.id),
+                        overrides.and_then(|set| set.flares.get(&part.id)),
                     );
                     draw.flares.extend(flare);
+                }
+                Component::Light2d(_) => {
+                    let light = crate::light_2d::DrawLight2d::resolve(
+                        &scene.objects[owner],
+                        slot,
+                        world[owner],
+                        &self.sorting_layers,
+                        overrides.and_then(|set| set.lights_2d.get(&part.id)),
+                    );
+                    draw.lights_2d.extend(light);
                 }
                 _ => {}
             }
@@ -1790,20 +1814,22 @@ impl ComponentDrawPlan {
         let mut foliage_groups = Vec::new();
         for (index, object) in scene.objects.iter().enumerate() {
             for (slot, component) in object.components.iter().enumerate() {
-                // A script or a Timeline may switch a flare that starts off.
-                if matches!(component.kind, Component::LensFlare(_))
-                    || component.enabled
-                        && matches!(
-                            component.kind,
-                            Component::ReflectionProbe(_)
-                                | Component::LightProbe(_)
-                                | Component::LightProbeVolume(_)
-                                | Component::PostProcessVolume(_)
-                                | Component::Water(crate::water::Water {
-                                    underwater: true,
-                                    ..
-                                })
-                        )
+                // A script or a Timeline may switch one that starts off.
+                if matches!(
+                    component.kind,
+                    Component::LensFlare(_) | Component::Light2d(_)
+                ) || component.enabled
+                    && matches!(
+                        component.kind,
+                        Component::ReflectionProbe(_)
+                            | Component::LightProbe(_)
+                            | Component::LightProbeVolume(_)
+                            | Component::PostProcessVolume(_)
+                            | Component::Water(crate::water::Water {
+                                underwater: true,
+                                ..
+                            })
+                    )
                 {
                     probe_owners.push((index, slot, hierarchy.effectively_enabled[index]));
                 }
@@ -2167,6 +2193,7 @@ impl ComponentDrawPlan {
                     | Component::AudioReverbZone(_)
                     | Component::PostProcessVolume(_)
                     | Component::LensFlare(_)
+                    | Component::Light2d(_)
                     | Component::CameraArea(_)
                     | Component::ForceVolume(_)
                     | Component::Breakable(_)
@@ -2254,6 +2281,7 @@ impl ComponentDrawPlan {
             camera_looks: crate::camera_post::camera_looks(scene),
             camera_culling: crate::camera_culling::camera_culling(scene),
             needs_layers: crate::camera_culling::needs_layers(scene),
+            sorting_layers: layers.clone(),
             pixel_snap: crate::camera_screen::pixel_snap_cameras(scene),
             cameras,
             chase_cameras,
@@ -2880,7 +2908,7 @@ impl ComponentDrawPlan {
                         scene,
                         world,
                         Some(effective),
-                        &overrides.flares,
+                        Some(overrides),
                     ),
                 ),
                 transform_camera,
@@ -2988,7 +3016,7 @@ impl ComponentDrawPlan {
                         scene,
                         world,
                         None,
-                        &BTreeMap::new(),
+                        None,
                     ),
                 ),
                 transform_camera,

@@ -44,6 +44,7 @@ fn row_label(kind: FileKind, file: &str, count: usize, instances: usize) -> Stri
         FileKind::Scene => Text::ProjectUsesScene,
         FileKind::Prefab => Text::ProjectUsesPrefab,
         FileKind::Material => Text::ProjectUsesMaterial,
+        FileKind::Atlas => Text::ProjectUsesAtlas,
         FileKind::ProjectSettings => Text::ProjectUsesSettings,
         FileKind::LocalizedAssets => Text::LocalizedAssets,
     };
@@ -204,7 +205,7 @@ impl Search {
                     if clicked {
                         pick = match row.kind {
                             FileKind::Scene => Some(Pick::OpenScene(row.file.clone())),
-                            FileKind::Prefab | FileKind::Material => {
+                            FileKind::Prefab | FileKind::Material | FileKind::Atlas => {
                                 Some(Pick::Select(row.file.clone()))
                             }
                             FileKind::ProjectSettings | FileKind::LocalizedAssets => None,
@@ -654,6 +655,7 @@ fn uses_reply(search: &Search, found: &ProjectUses) -> Value {
         FileKind::Scene => "scene",
         FileKind::Prefab => "prefab",
         FileKind::Material => "material",
+        FileKind::Atlas => "sprite_atlas",
         FileKind::ProjectSettings => "project_settings",
         FileKind::LocalizedAssets => "localized_assets",
     };

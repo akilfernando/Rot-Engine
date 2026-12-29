@@ -118,6 +118,8 @@ pub(super) struct ViewResources {
     pub(super) velocity: crate::post_velocity::View,
     pub(super) particles: Option<particles::ParticleGpu>,
     pub(super) world_ui: world_ui::View,
+    /// While the view draws a Lit sprite or tilemap.
+    pub(super) lights_2d: Option<crate::lights_2d::View>,
     /// Made on the first frame with `host.debug` line pieces.
     pub(super) debug_lines: Option<crate::debug_lines::DebugLinesGpu>,
     pub(super) instances: wgpu::Buffer,
@@ -216,6 +218,7 @@ impl ViewResources {
             velocity: Default::default(),
             particles: None,
             world_ui: Default::default(),
+            lights_2d: None,
             debug_lines: None,
             instances,
             instance_uploads: instancing::InstanceUploadTracker::default(),
@@ -245,6 +248,11 @@ impl ViewResources {
             content_epoch: 0,
             receipt: Weak::new(),
         }
+    }
+    /// The 2D lights that draw this group, if it is Lit and the view shows
+    /// light.
+    pub(super) fn lights_for(&self, group: &DrawGroup) -> Option<&crate::lights_2d::View> {
+        self.lights_2d.as_ref().filter(|_| group.binding.lit_2d)
     }
     pub(super) fn ensure_instance_capacity(
         &mut self,

@@ -1370,3 +1370,13 @@ Materials,flaw,"Height maps get their slide from world-space derivatives in 32-b
 Materials,not verified,"The height map and coat shaders were not compiled through HLSL for DX12; only Vulkan and Naga WGSL validation ran",P5B-292,small,open
 Materials,not verified,"No real AI client set a height map or a coat; MCP was checked in process only",P5B-292,small,open
 Materials,flaw,"The engine's nonmetallic response can give back more light than came in at a slant (1.18 for white in the coat energy test); found while measuring coats",P5B-292,small,open
+2D,left out,"Light 2D casts no shadows: Tilemap and box collider edges would have to be gathered each tick and masked for each Point light",P5B-287,package,open
+2D,left out,"Lit sprites have no normal maps, so a Light 2D has no direction; blend styles, freeform shapes and light textures are not there either",P5B-287,package,open
+2D,flaw,"Past 64 Point Light 2Ds in a view, or 8 sets of them, lights are dropped or merged and nothing on screen says so",P5B-287,small,open
+2D,not verified,"Light 2D with Pixel Size was reasoned about, not probed: the light texture takes the size of the scaled view",P5B-287,small,open
+2D,not verified,"Nobody has lit a level with Light 2D or made a Sprite Atlas by hand; open examples/content/torch-cellar, drag a light's radius grip and change Padding",P5B-287,user,open
+2D,flaw,"A packed sprite drawn smaller than one part in its Padding (a quarter at 4 px) reads a level that is too large and can shimmer",P5B-287,small,open
+2D,left out,"Game UI images, particles, decals and flares do not draw from Sprite Atlas pages; each reads its own texture",P5B-287,small,open
+2D,left out,"Sprite Atlas packing does not turn or trim pictures, so thin ones and ones with see-through edges leave room unused",P5B-287,small,open
+2D,left out,"A script that calls add_component keeps every packed picture in a build beside the page, whatever it adds",P5B-287,small,open
+2D,not verified,"Light 2D and Sprite Atlas cost was timed in debug builds on one integrated GPU under load; no release build or discrete GPU was timed",P5B-287,hardware,open

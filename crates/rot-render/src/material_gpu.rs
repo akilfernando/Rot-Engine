@@ -28,7 +28,8 @@ pub(super) struct BindingKey<Id = String> {
     pub missing_occlusion: bool,
     /// Missing UVs or tangents are a per-draw diagnostic, not global texture unavailability.
     pub missing: bool,
-    // bit0: linear filtering; bit1: clamp addressing.
+    // bit0: linear filtering; bit1: clamp addressing; the bits above are the
+    // deepest mip level to read, or 0 for all of them.
     pub sampling: u8,
     /// The material's surface function source: draws with different
     /// functions use different pipelines, so they never share a group.
@@ -39,6 +40,8 @@ pub(super) struct BindingKey<Id = String> {
     /// zero by default. A new value is a new binding, never
     /// a new pipeline.
     pub parameters: [u32; PARAMETER_WORDS],
+    /// A Lit sprite or tilemap: `lights_2d` draws it.
+    pub lit_2d: bool,
 }
 
 impl BindingKey<&str> {
@@ -64,6 +67,7 @@ impl BindingKey<&str> {
             sampling: self.sampling,
             surface: self.surface.map(str::to_owned),
             parameters: self.parameters,
+            lit_2d: self.lit_2d,
         }
     }
 }
@@ -92,6 +96,7 @@ impl BindingKey {
             sampling: self.sampling,
             surface: self.surface.as_deref(),
             parameters: self.parameters,
+            lit_2d: self.lit_2d,
         }
     }
 }
@@ -113,6 +118,15 @@ pub(super) fn effective_sampling(material: u8, texture: Option<&Arc<Texture>>) -
     }
     sampling
 }
+
+/// The sampler for a picture on an atlas page: the picture's own filter,
+/// clamped, and no level past the one its padding holds for.
+pub(super) fn page_sampling(material: u8, page: &rot_assets::atlas::Page) -> u8 {
+    effective_sampling(material, Some(&page.texture)) & 1 | 2 | (page.levels() << 2)
+}
+
+/// The most levels [`page_sampling`] asks for, from the widest padding.
+const MAX_PAGE_LEVELS: u8 = 4;
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct MaterialTextureInputs<'a> {
@@ -557,7 +571,7 @@ impl MaterialGpu {
                 },
             ],
         });
-        let samplers = (0..4)
+        let samplers = (0..4 * (MAX_PAGE_LEVELS + 1))
             .map(|mode| {
                 let filter = if mode & 1 != 0 {
                     wgpu::FilterMode::Linear
@@ -579,6 +593,10 @@ impl MaterialGpu {
                         wgpu::MipmapFilterMode::Linear
                     } else {
                         wgpu::MipmapFilterMode::Nearest
+                    },
+                    lod_max_clamp: match mode >> 2 {
+                        0 => wgpu::SamplerDescriptor::default().lod_max_clamp,
+                        levels => f32::from(levels),
                     },
                     ..Default::default()
                 })

@@ -1874,7 +1874,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
                 base_color: [mat.tint[0], mat.tint[1], mat.tint[2], 0.],
                 response: match mat.response {
                     MaterialResponse::LegacyDiffuse => [0.; 4],
-                    MaterialResponse::Unlit => [2., 0., 0., 0.],
+                    MaterialResponse::Unlit | MaterialResponse::Lit2d => [2., 0., 0., 0.],
                     MaterialResponse::Dielectric { roughness } => [
                         1.,
                         roughness,
@@ -2211,7 +2211,7 @@ fn verify_sky_and_ibl(device: &wgpu::Device, queue: &wgpu::Queue) {
                         base_color: [mat.tint[0], mat.tint[1], mat.tint[2], 0.],
                         response: match mat.response {
                             MaterialResponse::LegacyDiffuse => [0.; 4],
-                            MaterialResponse::Unlit => [2., 0., 0., 0.],
+                            MaterialResponse::Unlit | MaterialResponse::Lit2d => [2., 0., 0., 0.],
                             MaterialResponse::Dielectric { roughness } => [
                                 1.,
                                 roughness,
@@ -2692,7 +2692,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
                     base_color: [surface.tint[0], surface.tint[1], surface.tint[2], 0.],
                     response: match surface.response {
                         MaterialResponse::LegacyDiffuse => [0.; 4],
-                        MaterialResponse::Unlit => [2., 0., 0., 0.],
+                        MaterialResponse::Unlit | MaterialResponse::Lit2d => [2., 0., 0., 0.],
                         MaterialResponse::Dielectric { roughness } => [
                             1.,
                             roughness,

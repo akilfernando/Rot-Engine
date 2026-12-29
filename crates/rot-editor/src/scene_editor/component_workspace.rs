@@ -59,6 +59,8 @@ pub(super) mod component_foliage_settings;
 pub(super) mod component_game_ui;
 #[path = "component_lens_flare.rs"]
 pub(super) mod component_lens_flare;
+#[path = "component_light_2d.rs"]
+pub(super) mod component_light_2d;
 #[path = "component_light_cookie.rs"]
 pub(super) mod component_light_cookie;
 #[path = "component_navigation.rs"]
@@ -270,6 +272,8 @@ pub(super) mod physics_material_files;
 #[path = "project_uses.rs"]
 #[cfg_attr(windows, allow(dead_code))]
 pub(super) mod project_uses_scan;
+#[path = "sprite_atlas_files.rs"]
+pub(super) mod sprite_atlas_files;
 
 #[path = "component_property.rs"]
 pub(super) mod component_property;
@@ -427,6 +431,9 @@ mod component_inspector_lock_tests;
 #[cfg(test)]
 #[path = "component_lens_flare_tests.rs"]
 mod component_lens_flare_tests;
+#[cfg(test)]
+#[path = "component_light_2d_tests.rs"]
+mod component_light_2d_tests;
 #[cfg(test)]
 #[path = "component_live_sprite_tests.rs"]
 mod component_live_sprite_tests;
@@ -754,6 +761,8 @@ pub(super) struct ComponentWorkspace {
     /// Physics Material files in Assets by asset ID, refreshed with the
     /// clips.
     physics_material_files: BTreeMap<String, rot_assets::PhysicsMaterialFile>,
+    /// The project's Sprite Atlas files and what they packed.
+    sprite_atlases: sprite_atlas_files::SpriteAtlases,
     /// The readable Material Function files, with their digests.
     material_functions: rot_scene::MaterialFunctionLibrary,
     /// Material Function problems already told in the Console.
@@ -1286,6 +1295,10 @@ impl ComponentWorkspace {
             .as_deref_mut()
             .map(|prior| std::mem::take(&mut prior.physics_material_files))
             .unwrap_or_default();
+        let sprite_atlases = prior
+            .as_deref_mut()
+            .map(|prior| std::mem::take(&mut prior.sprite_atlases))
+            .unwrap_or_default();
         let material_functions = prior
             .as_deref_mut()
             .map(|prior| std::mem::take(&mut prior.material_functions))
@@ -1411,6 +1424,7 @@ impl ComponentWorkspace {
             timeline_sequences,
             material_function_files,
             physics_material_files,
+            sprite_atlases,
             material_functions,
             material_function_warnings: Default::default(),
             material_resolved,
@@ -2103,6 +2117,7 @@ impl ComponentWorkspace {
         }
         #[cfg(any(target_os = "linux", windows))]
         self.poll_assets(ctx);
+        self.sprite_atlas_frame(ctx);
         self.poll_version_control(ctx);
         self.reconcile_materials();
         self.update_sound_audition();
@@ -4238,6 +4253,7 @@ impl ComponentWorkspace {
                 Action::CreatePhysicsSprite,
                 Action::Create2dCamera,
                 Action::CreateTilemap,
+                Action::CreateLight2d,
             ] {
                 self.menu_action(ui, action);
             }
@@ -4916,6 +4932,7 @@ impl ComponentWorkspace {
             | Action::CreatePhysicsSprite
             | Action::Create2dCamera
             | Action::CreateTilemap
+            | Action::CreateLight2d
             | Action::CreateLight
             | Action::CreateDirectionalLight
             | Action::CreateSpotLight
@@ -5641,6 +5658,7 @@ impl ComponentWorkspace {
         self.navigation.world_ui =
             self.scene_canvases
                 .painter(ui.ctx(), canvases.as_ref(), &self.textures);
+        self.navigation.atlases = self.sprite_atlases.map();
         let interaction = if let Some(preview) = preview {
             preview.render(
                 ui,
@@ -6812,6 +6830,7 @@ impl ComponentWorkspace {
                             | Action::CreatePhysicsSprite
                             | Action::Create2dCamera
                             | Action::CreateTilemap
+                            | Action::CreateLight2d
                             | Action::CreateLight
                             | Action::CreateDirectionalLight
                             | Action::CreateSpotLight

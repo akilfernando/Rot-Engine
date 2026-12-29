@@ -53,6 +53,9 @@ pub struct SpriteRenderer {
     /// The clip that plays when Play starts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_clip: Option<String>,
+    /// Light 2Ds light it; off shows the picture's own colours.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lit: bool,
 }
 
 /// One frame cut from the sheet: a rectangle of its pixels and the point of
@@ -131,6 +134,7 @@ impl Default for SpriteRenderer {
             pixels_per_unit: Self::PIXELS_PER_UNIT,
             clips: Vec::new(),
             default_clip: None,
+            lit: false,
         }
     }
 }
@@ -554,7 +558,7 @@ impl SpriteRenderer {
         })
     }
 
-    /// Unlit, blended and seen from both sides, showing the authored cell.
+    /// Unlit or lit by Light 2Ds, blended and seen from both sides, showing the authored cell.
     /// Every cell, flipped or not, lies inside the texture, so it clamps.
     pub fn material(&self) -> OpaqueMaterial {
         let [x, y, u, v] = self.uv_transform(self.frame);
@@ -567,7 +571,7 @@ impl SpriteRenderer {
             uv_tiling: [x, y],
             uv_offset: [u, v],
             address: TextureAddress::Clamp,
-            response: MaterialResponse::Unlit,
+            response: MaterialResponse::sprite(self.lit),
             ..OpaqueMaterial::default()
         }
     }
@@ -586,6 +590,12 @@ impl SpriteRenderer {
             DVec4::new(f64::from(x), f64::from(y), 0.0, 1.0),
         )
     }
+}
+
+/// Whether a material in a draw plan is a Sprite Renderer's or a Tilemap's,
+/// which show one picture inside its edges and can take it from an atlas.
+pub fn draws_picture(material_id: &str) -> bool {
+    material_id.starts_with("sprite.") || material_id.starts_with("tilemap.")
 }
 
 #[cfg(test)]

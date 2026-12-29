@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 167 open rows of size `user` in
+This covers all 168 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (149 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (150 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 568 minutes of checks plus
+  grouped so each project is opened once. About 576 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 167 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, AR1, AS1, AT1, AU1, AV1, AV2, AW1, AX1, AY1, AZ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, AR1, AS1, AT1, AU1, AV1, AV2, AW1, AX1, AY1, AZ1, BA1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -1126,6 +1126,16 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/surface-layers ~/ro
 - Do: 1. Press **Play** in the **Game** tab and compare the two sides as the camera moves. **Stop**. 2. Select **Left Wall**, choose **Edit Material** and change **Height** below **Height Map**. 3. Select **Left Table Top**, choose **Edit Material** and change **Coat** and **Coat Roughness**. Press Ctrl+Z after each.
 - Works: The mortar sits behind the bricks and moves the right way as the camera moves. The coat adds a second, sharper highlight over the paint and the wood.
 - Fault: The bricks swim, stretch or show steps at a slant, or the coat makes the surface look lit from the wrong side or too bright.
+
+## BA. Torch cellar copy (`~/rot-hands-on/torch-cellar`, open `cellar.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/torch-cellar ~/rot-hands-on/torch-cellar`. Needs an editor installed from main after P5B-287.
+
+### BA1. 2D — Light a room and pack its pictures (8 min)
+- Open: the copy above.
+- Do: 1. Press **Play** and walk the keeper past the torches. **Stop**. 2. Choose **Object → 2D → Light 2D** and drag its radius grip in the **Scene** view. 3. Select **Barrel** and switch **Lit** off and on. 4. Select **Cellar.atlas**, change **Padding**, then press Ctrl+Z.
+- Works: Sprites brighten as they come near a light. With **Lit** off the barrel shows its own colours. The page picture under **Pages** changes with **Padding** and comes back.
+- Fault: Light shows square edges or steps, a sprite picks up a line of its neighbour on the page, or the grip does not follow the pointer.
 
 ## Decisions and things only you can supply
 

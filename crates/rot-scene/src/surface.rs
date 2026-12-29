@@ -675,6 +675,10 @@ pub enum MaterialResponse {
     },
     #[serde(deserialize_with = "deserialize_empty_variant")]
     Unlit,
+    /// A Lit sprite's or tilemap's: unlit, then multiplied by the Light 2Ds
+    /// that reach it. The draw plan makes it; no material file may name it.
+    #[serde(rename = "unlit", skip_deserializing)]
+    Lit2d,
 }
 
 impl MaterialResponse {
@@ -683,13 +687,22 @@ impl MaterialResponse {
         Self::Dielectric { roughness: 0.5 }
     }
 
+    /// How a sprite or a tilemap answers light.
+    pub(crate) fn sprite(lit: bool) -> Self {
+        if lit {
+            Self::Lit2d
+        } else {
+            Self::Unlit
+        }
+    }
+
     pub fn is_legacy(&self) -> bool {
         matches!(self, Self::LegacyDiffuse)
     }
 
     pub fn roughness(&self) -> Option<f32> {
         match *self {
-            Self::LegacyDiffuse | Self::Unlit => None,
+            Self::LegacyDiffuse | Self::Unlit | Self::Lit2d => None,
             Self::Dielectric { roughness } => Some(roughness),
         }
     }

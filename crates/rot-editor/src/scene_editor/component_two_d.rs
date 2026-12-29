@@ -1,4 +1,4 @@
-//! Create > 2D: Sprite, Physics Sprite and 2D Camera. Each is one Undo step.
+//! Create > 2D: Sprite, Physics Sprite, 2D Camera, Tilemap and Light 2D. Each is one Undo step.
 use super::ComponentWorkspace;
 use crate::scene_editor::component_workspace::component_inspector::AddComponent;
 use crate::workspace::Action;
@@ -128,6 +128,7 @@ impl ComponentWorkspace {
             Action::CreatePhysicsSprite => "physics-sprite",
             Action::Create2dCamera => "camera",
             Action::CreateTilemap => "tilemap",
+            Action::CreateLight2d => "light",
             _ => return None,
         };
         Some(
@@ -155,6 +156,9 @@ impl ComponentWorkspace {
                                 }
                                 Action::CreateTilemap => {
                                     vec![AddComponent::Tilemap.instance(component_id)]
+                                }
+                                Action::CreateLight2d => {
+                                    vec![AddComponent::Light2d.instance(component_id)]
                                 }
                                 _ => vec![AddComponent::SpriteRenderer.instance(component_id)],
                             };

@@ -336,6 +336,9 @@ impl BuildRequest {
                 })?;
             }
         }
+        fn asset_error(error: impl ToString) -> BuildFailure {
+            BuildFailureKind::AssetUnavailable.detail(error)
+        }
         let cache = CookCache(&self.project_root);
         let mut cook_dependencies = SceneDependencies::default();
         let mut sound = self.scene.sound_asset_references();
@@ -344,6 +347,8 @@ impl BuildRequest {
             texture_roles: mut roles,
             ..
         } = self.dependencies;
+        let atlases = self.atlases;
+        roles.retain(|id, _| !atlases.stands_in_for(id));
         let language_assets: BTreeSet<String> = self.language_assets.ids().cloned().collect();
         roles.extend(self.language_assets.textures);
         sound.assets.extend(self.language_assets.sounds);
@@ -385,6 +390,7 @@ impl BuildRequest {
             texture_settings: BTreeMap::new(),
             language_assets,
             sound_beats: BTreeMap::new(),
+            atlas_pages: BTreeMap::new(),
         };
         if let Some(bytes) = icon {
             let name = rot_app::creation::PACKAGED_PLAYER_ICON;
@@ -422,6 +428,13 @@ impl BuildRequest {
                         id.to_owned(),
                         super::super::script_assets::source(id, path, text),
                     );
+                    return Ok(());
+                }
+                if atlases.holds(id) && !roles.contains_key(id) {
+                    // Verified and known to the cook, but only a page ships.
+                    if let rot_assets::ExportPayload::Bytes(bytes) = &payload {
+                        cook_dependencies.source("asset", id, "atlas", bytes);
+                    }
                     return Ok(());
                 }
                 let (extension, map) = if mesh_ids.contains(id) {
@@ -514,6 +527,23 @@ impl BuildRequest {
             });
             cancelled()?;
             copied.map_err(|error| BuildFailureKind::AssetUnavailable.detail(error))?;
+            for page in atlases.pack().map_err(asset_error)? {
+                cancelled()?;
+                let (extension, bytes) = page.encode(&cache).map_err(asset_error)?;
+                let path = format!("assets/{}.{extension}", page.id);
+                files
+                    .write(stage.join(&path), bytes)
+                    .map_err(|error| error.to_string())?;
+                manifest.atlas_pages.insert(
+                    page.id,
+                    rot_app::creation::AtlasPage {
+                        path,
+                        filter: page.texture.sampling.filter,
+                        padding: page.padding,
+                        sprites: page.sprites,
+                    },
+                );
+            }
             for (id, bytes) in assets.clips() {
                 cancelled()?;
                 let path = format!("assets/{id}.json");
@@ -578,9 +608,11 @@ impl BuildRequest {
         manifest.validate()?;
         let resources = rot_app::ResourceRoot::new(stage)?;
         let scene = manifest.load_runtime_scene(&resources)?;
-        let asset_error = |error| BuildFailureKind::AssetUnavailable.detail(error);
         let meshes = manifest.load_meshes(&resources).map_err(asset_error)?;
         let textures = manifest.load_textures(&resources).map_err(asset_error)?;
+        let atlases = manifest
+            .load_atlases(&resources, &textures)
+            .map_err(asset_error)?;
         manifest.load_sounds(&resources).map_err(asset_error)?;
         let clips = manifest
             .load_clips(&resources, &Default::default())
@@ -621,7 +653,8 @@ impl BuildRequest {
             )
             .map_err(|error| asset_error(error.to_string()))?
         };
-        rot_app::Content::from_component_frame(frame, meshes, textures).map_err(asset_error)?;
+        rot_app::Content::from_packed_frame(frame, meshes, textures, atlases)
+            .map_err(asset_error)?;
         let descriptor = serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())?;
         if descriptor.len() > rot_app::creation::MAX_DESCRIPTOR_BYTES {
             return Err(BuildFailureKind::BuildFailed

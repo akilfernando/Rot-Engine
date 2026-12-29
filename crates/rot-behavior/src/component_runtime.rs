@@ -1005,6 +1005,19 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
             .flares
             .retain(|id, _| flares.contains(id.as_str()));
     }
+    if !overrides.lights_2d.is_empty() {
+        let lights: std::collections::HashSet<&str> = lookup
+            .scene
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .filter(|part| matches!(part.kind, Component::Light2d(_)))
+            .map(|part| part.id.as_str())
+            .collect();
+        overrides
+            .lights_2d
+            .retain(|id, _| lights.contains(id.as_str()));
+    }
     if overrides.ui.keys().any(|id| !lookup.contains_ui(id)) {
         Arc::make_mut(&mut overrides.ui).retain(|id, _| lookup.contains_ui(id));
     }
@@ -1020,6 +1033,7 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
 fn has_visual_writes(writes: &CallbackWrites) -> bool {
     !writes.lights.is_empty()
         || !writes.flares.is_empty()
+        || !writes.lights_2d.is_empty()
         || !writes.meshes.is_empty()
         || !writes.shapes.is_empty()
         || !writes.ui.is_empty()
@@ -1094,6 +1108,14 @@ fn build_trial_overrides(
                     }
                 }
             }
+        }
+        for (id, set) in &writes.lights_2d {
+            let entry = next.lights_2d.entry(id.clone()).or_default();
+            entry.enabled = set.enabled.or(entry.enabled);
+            entry.intensity = set.intensity.or(entry.intensity);
+            entry.color = set.color.or(entry.color);
+            entry.outer_radius = set.outer_radius.or(entry.outer_radius);
+            visual_changed = true;
         }
         for (id, set) in &writes.flares {
             let entry = next.flares.entry(id.clone()).or_default();
@@ -2369,6 +2391,11 @@ impl Engine {
                     | Component::Water(_)
                     | Component::ForceVolume(_)
                     | Component::Decal(_) => {}
+                    Component::Light2d(_) => {
+                        if next_overrides.lights_2d.remove(&updated.id).is_some() {
+                            overrides_changed = true;
+                        }
+                    }
                     Component::LensFlare(_) => {
                         if next_overrides.flares.remove(&updated.id).is_some() {
                             overrides_changed = true;
@@ -6636,6 +6663,7 @@ impl Engine {
             let mesh_tint_changed = trial_overrides_owned.as_ref().is_some_and(|next| {
                 next.meshes != world.visual_overrides.meshes
                     || next.flares != world.visual_overrides.flares
+                    || next.lights_2d != world.visual_overrides.lights_2d
                     || next.lights != world.visual_overrides.lights
                         && world.draw_plan.has_flares(&world.scene)
                     || next.shapes != world.visual_overrides.shapes

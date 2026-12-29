@@ -42,6 +42,8 @@ pub enum WriteLands {
     LightOverride,
     /// `RuntimeVisualOverrides::flares`.
     FlareOverride,
+    /// `RuntimeVisualOverrides::lights_2d`.
+    Light2dOverride,
     /// `RuntimeVisualOverrides::meshes`.
     MeshOverride,
     /// `RuntimeVisualOverrides::camera_fovs`.
@@ -137,6 +139,7 @@ const fn method(name: &'static str) -> Setter {
 
 const LIGHT: Component = ("light", "Light", "Light");
 const LENS_FLARE: Component = ("lens_flare", "Lens Flare", "LensFlare");
+const LIGHT_2D: Component = ("light_2d", "Light 2D", "Light2D");
 const MESH_RENDERER: Component = ("mesh_renderer", "Mesh Renderer", "MeshRenderer");
 const AUDIO_SOURCE: Component = ("audio_source", "Audio Source", "AudioSource");
 const UI_IMAGE: Component = ("ui_image", "Image", "UiImage");
@@ -254,6 +257,38 @@ pub const RUNTIME_FIELDS: &[RuntimeField] = &[
         ("intensity", method("set_intensity")),
         Some((0.0, 100.0)),
         FlareOverride,
+    ),
+    entry(
+        LIGHT_2D,
+        ("color", "Color"),
+        Color,
+        ("color", method("set_color")),
+        UNIT,
+        Light2dOverride,
+    ),
+    entry(
+        LIGHT_2D,
+        ("enabled", "Enabled"),
+        Toggle,
+        ("enabled", method("set_enabled")),
+        None,
+        Light2dOverride,
+    ),
+    entry(
+        LIGHT_2D,
+        ("intensity", "Intensity"),
+        Number,
+        ("intensity", method("set_intensity")),
+        Some((0.0, 100.0)),
+        Light2dOverride,
+    ),
+    entry(
+        LIGHT_2D,
+        ("outer_radius", "Outer Radius"),
+        Number,
+        ("outer_radius", method("set_outer_radius")),
+        Some((0.01, 10_000.0)),
+        Light2dOverride,
     ),
     entry(
         MESH_RENDERER,

@@ -113,6 +113,16 @@ impl Present<'_> {
                     _ => None,
                 }
             }
+            (WriteLands::Light2dOverride, field) => {
+                let light = self.overrides.lights_2d.get(id);
+                match field {
+                    "color" => light.and_then(|light| light.color).map(TimelineValue::Rgb),
+                    "enabled" => toggle(light.and_then(|light| light.enabled)),
+                    "intensity" => number(light.and_then(|light| light.intensity)),
+                    "outer_radius" => number(light.and_then(|light| light.outer_radius)),
+                    _ => None,
+                }
+            }
             (WriteLands::MeshOverride, "tint") => self
                 .overrides
                 .meshes
@@ -198,6 +208,7 @@ impl Present<'_> {
 pub(crate) struct PropertyWrites {
     pub(crate) lights: BTreeMap<String, LightRuntimeOverride>,
     flares: BTreeMap<String, rot_scene::lens_flare::FlareRuntimeOverride>,
+    lights_2d: BTreeMap<String, rot_scene::light_2d::Light2dRuntimeOverride>,
     pub(crate) meshes: BTreeMap<String, MeshRuntimeOverride>,
     pub(crate) fovs: BTreeMap<String, f32>,
     pub(crate) lenses: BTreeMap<String, CameraLensOverride>,
@@ -218,6 +229,7 @@ impl PropertyWrites {
     pub(crate) fn is_empty(&self) -> bool {
         self.lights.is_empty()
             && self.flares.is_empty()
+            && self.lights_2d.is_empty()
             && self.meshes.is_empty()
             && self.fovs.is_empty()
             && self.lenses.is_empty()
@@ -272,6 +284,7 @@ impl PropertyWrites {
         let drawn = DrawnWrites {
             lights: &mut self.lights,
             flares: &mut self.flares,
+            lights_2d: &mut self.lights_2d,
             meshes: &mut self.meshes,
             fovs: &mut self.fovs,
             lenses: &mut self.lenses,
@@ -362,6 +375,13 @@ impl PropertyWrites {
             entry.width = entry.width.or(light.width);
             entry.height = entry.height.or(light.height);
             entry.radius = entry.radius.or(light.radius);
+        }
+        for (id, light) in std::mem::take(&mut self.lights_2d) {
+            let entry = writes.lights_2d.entry(id).or_default();
+            entry.color = entry.color.or(light.color);
+            entry.enabled = entry.enabled.or(light.enabled);
+            entry.intensity = entry.intensity.or(light.intensity);
+            entry.outer_radius = entry.outer_radius.or(light.outer_radius);
         }
         for (id, flare) in std::mem::take(&mut self.flares) {
             let entry = writes.flares.entry(id).or_default();

@@ -282,6 +282,7 @@ impl ComponentWorkspace {
             draw.ui_world(),
             self.shown_textures.for_frame(&self.textures, draw),
         );
+        preview.navigation.atlases = self.sprite_atlases.map();
         let mut surface =
             rot_render::allocate_viewport(&mut child, draw.scene(), &[], &mut preview.navigation);
         surface.input_owned = true;

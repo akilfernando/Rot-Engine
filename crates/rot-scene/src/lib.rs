@@ -46,7 +46,7 @@ mod imported;
 pub use imported::ImportedPlacement;
 /// The standard humanoid bones, shared by clip retargeting and Create
 /// Ragdoll. It lives in rot-assets because model import bakes the copies.
-pub use rot_assets::humanoid;
+pub use rot_assets::{humanoid, SpriteAtlas};
 mod draw_frame;
 pub use draw_frame::{
     chase_sample, draw_matrix, raise_camera_priorities, ActiveCamera, CameraBlend,
@@ -90,6 +90,7 @@ pub mod foliage_cells;
 pub mod force_volume;
 pub mod game_variables;
 pub mod lens_flare;
+pub mod light_2d;
 pub mod look_at;
 pub mod physics_material;
 pub mod physics_settings;

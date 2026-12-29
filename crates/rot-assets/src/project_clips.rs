@@ -1,7 +1,9 @@
 //! Project-local Animation Clip files (`.anim.json`), Timeline files
-//! (`.timeline.json`), Material Function files (`.matfn.json`) and Physics
-//! Material files (`.physmat.json`) with their stable sidecar IDs. `rot-scene` reads the content itself.
+//! (`.timeline.json`), Material Function files (`.matfn.json`), Physics
+//! Material files (`.physmat.json`) and Sprite Atlas files (`.atlas`) with
+//! their stable sidecar IDs. `rot-scene` reads the content itself.
 use super::*;
+use crate::atlas::{MAX_SPRITE_ATLAS_BYTES, SPRITE_ATLAS_EXTENSION};
 use std::sync::Arc;
 
 pub const MAX_ANIMATION_CLIP_BYTES: usize = 4 * 1024 * 1024;
@@ -49,6 +51,13 @@ const PHYSICS_MATERIAL: Kind = Kind {
     max_bytes: MAX_PHYSICS_MATERIAL_BYTES,
 };
 
+const SPRITE_ATLAS: Kind = Kind {
+    extension: SPRITE_ATLAS_EXTENSION,
+    prefix: "atlas",
+    label: "Sprite Atlas file",
+    max_bytes: MAX_SPRITE_ATLAS_BYTES,
+};
+
 /// A clip or Timeline file's ID, path and bytes as read from `Assets/`.
 #[derive(Clone, Debug)]
 pub struct AnimationClipFile {
@@ -66,6 +75,9 @@ pub type MaterialFunctionFile = AnimationClipFile;
 
 /// A Physics Material file's ID, path and bytes, held as a clip file's are.
 pub type PhysicsMaterialFile = AnimationClipFile;
+
+/// A Sprite Atlas file's ID, path and bytes, held as a clip file's are.
+pub type SpriteAtlasFile = AnimationClipFile;
 
 impl PartialEq for AnimationClipFile {
     fn eq(&self, other: &Self) -> bool {
@@ -99,6 +111,11 @@ impl AssetStore {
         &self,
     ) -> (Vec<PhysicsMaterialFile>, Vec<ProjectFileIssue>) {
         self.read_motion_files(&PHYSICS_MATERIAL)
+    }
+
+    /// Every Sprite Atlas file in `Assets/`, read as clip files are.
+    pub fn read_project_sprite_atlases(&self) -> (Vec<SpriteAtlasFile>, Vec<ProjectFileIssue>) {
+        self.read_motion_files(&SPRITE_ATLAS)
     }
 
     fn read_motion_files(&self, kind: &Kind) -> (Vec<AnimationClipFile>, Vec<ProjectFileIssue>) {
@@ -224,14 +241,14 @@ pub(super) fn verify_timeline_sidecar(id: &str, bytes: &[u8]) -> Result<(), Asse
     Ok(())
 }
 
-/// Check a Material Function or Physics Material file's sidecar before
-/// the file moves; `None` for any other source.
+/// Check a Material Function, Physics Material or Sprite Atlas file's
+/// sidecar before the file moves; `None` for any other source.
 pub(super) fn verify_json_file_sidecar(
     source: &str,
     id: &str,
     bytes: &[u8],
 ) -> Option<Result<(), AssetError>> {
-    let kind = [&MATERIAL_FUNCTION, &PHYSICS_MATERIAL]
+    let kind = [&MATERIAL_FUNCTION, &PHYSICS_MATERIAL, &SPRITE_ATLAS]
         .into_iter()
         .find(|kind| source.ends_with(kind.extension))?;
     Some((|| {
@@ -302,6 +319,18 @@ pub fn publish_project_physics_material(
     after: Option<&[u8]>,
 ) -> Result<(), AssetError> {
     publish_motion_file(&PHYSICS_MATERIAL, project_root, source, id, before, after)
+}
+
+/// Write, replace or remove a Sprite Atlas file and its sidecar, guarded
+/// as [`publish_project_animation_clip`] is.
+pub fn publish_project_sprite_atlas(
+    project_root: &Path,
+    source: &str,
+    id: &str,
+    before: Option<&[u8]>,
+    after: Option<&[u8]>,
+) -> Result<(), AssetError> {
+    publish_motion_file(&SPRITE_ATLAS, project_root, source, id, before, after)
 }
 
 fn publish_motion_file(

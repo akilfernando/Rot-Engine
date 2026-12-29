@@ -28,6 +28,7 @@ enum Kind {
     Area,
     /// A Lens Flare on an object without a light, whose icon it would share.
     Flare,
+    Light2d,
 }
 
 impl Kind {
@@ -43,6 +44,7 @@ impl Kind {
             Self::Area => SceneIcon::AreaLight,
             Self::Directional => SceneIcon::DirectionalLight,
             Self::Flare => SceneIcon::LensFlare,
+            Self::Light2d => SceneIcon::Light2d,
             Self::Audio => SceneIcon::AudioSource,
         }
     }
@@ -273,6 +275,18 @@ pub(super) fn guides(
                         continue;
                     }
                     Kind::Flare
+                }
+                Component::Light2d(light) => {
+                    if light.kind == rot_scene::light_2d::Light2dKind::Point {
+                        guides.outlines.push((
+                            owner,
+                            Outline::Disc {
+                                radii: [light.inner_radius, light.outer_radius].map(f64::from),
+                                angle: f64::from(light.angle).to_radians(),
+                            },
+                        ));
+                    }
+                    Kind::Light2d
                 }
                 Component::LookAt(look) => {
                     guides.outlines.push((owner, Outline::look_at(look)));
@@ -588,6 +602,14 @@ fn icon(
                 );
             }
         }
+        // A lamp and the light it throws on a flat picture.
+        Kind::Light2d => {
+            painter.circle_stroke(position + egui::vec2(-3.0, 0.0), 2.5, stroke);
+            path(&[(6., -6.), (6., 6.)], false);
+            for y in [-3., 0., 3.] {
+                line(p(1., y * 0.5), p(4., y));
+            }
+        }
         Kind::Audio => {
             path(
                 &[
@@ -636,6 +658,12 @@ enum Outline {
         up: DVec3,
         /// Left-right and up-down, in radians.
         limits: [f64; 2],
+    },
+    /// What a Light 2D covers in its object's XY plane, whatever its scale:
+    /// a cone of `angle` radians around up, full inside the first radius.
+    Disc {
+        radii: [f64; 2],
+        angle: f64,
     },
 }
 
@@ -739,6 +767,26 @@ impl Outline {
             }
             // Drawn in the world by `draw`.
             Self::Arrow { .. } | Self::Sight(_) => Vec::new(),
+            Self::Disc { radii, angle } => {
+                let whole = angle >= std::f64::consts::TAU;
+                let point = |radius: f64, part: f64| {
+                    let turn = angle * (part - 0.5);
+                    radius * (DVec3::Y * turn.cos() + DVec3::X * turn.sin())
+                };
+                let mut segments: Vec<_> = (radii.into_iter().filter(|radius| *radius > 0.0))
+                    .flat_map(|radius| {
+                        (0..STEPS).map(move |step| {
+                            let part = |step: u32| f64::from(step) / f64::from(STEPS);
+                            (point(radius, part(step)), point(radius, part(step + 1)))
+                        })
+                    })
+                    .collect();
+                if !whole {
+                    let sides = [0.0, 1.0].map(|part| (DVec3::ZERO, point(radii[1], part)));
+                    segments.extend(sides);
+                }
+                segments
+            }
             Self::Limits {
                 forward,
                 up,
@@ -813,6 +861,20 @@ impl Outline {
         color: egui::Color32,
     ) {
         let world = transform_gizmo_egui::math::DMat4::from_cols_array(&world);
+        let world = match self {
+            Self::Disc { .. } => {
+                let up = world.y_axis.truncate().normalize_or_zero();
+                let normal = world.x_axis.truncate().cross(up).normalize_or_zero();
+                let axis = |axis: DVec3| axis.extend(0.0);
+                transform_gizmo_egui::math::DMat4::from_cols(
+                    axis(up.cross(normal)),
+                    axis(up),
+                    axis(normal),
+                    world.w_axis,
+                )
+            }
+            _ => world,
+        };
         let stroke = egui::Stroke::new(1.0, color);
         if let Self::Arrow { half, force } = *self {
             for (a, b) in Self::arrow(world, half, force) {

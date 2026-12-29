@@ -108,7 +108,10 @@ impl StartupTransition {
         let dependencies = scene.draw_dependencies()?;
         if !dependencies.matches_meshes(&manifest.meshes)
             || manifest.texture_roles.is_none()
-            || !manifest.scene_textures().eq(&dependencies.texture_roles)
+            || !manifest
+                .scene_textures()
+                .eq((dependencies.texture_roles.iter())
+                    .filter(|(id, _)| !manifest.only_packed(&dependencies, id)))
         {
             return Err(
                 "Start Transition resources differ from the destination scene dependencies".into(),
@@ -405,6 +408,11 @@ pub struct DrawDependencies {
     /// Alternates may be unavailable. Only accepted alternates are packaged.
     pub lod_meshes: BTreeSet<String>,
     pub texture_roles: BTreeMap<String, TextureRole>,
+    /// The textures that Sprite Renderers and Tilemaps draw.
+    pub sprite_textures: BTreeSet<String>,
+    /// Those of them that something else reads too, so a build must hold
+    /// the picture itself.
+    pub shared_textures: BTreeSet<String>,
 }
 
 impl DrawDependencies {
@@ -449,6 +457,7 @@ impl DrawDependencies {
             })
             .chain(rot_scene::material_script::script_materials(scene));
         let mut dependencies = Self::collect(meshes, materials)?;
+        let mut shared: BTreeSet<String> = dependencies.texture_roles.keys().cloned().collect();
         dependencies.lod_meshes = renderers()
             .flat_map(|(_, _, _, lods)| lods.iter().filter_map(|level| imported(&level.geometry)))
             .filter(|id| !dependencies.meshes.contains(id))
@@ -505,6 +514,11 @@ impl DrawDependencies {
                     .map(|baked| (&baked.texture, "Baked lighting")),
             )
         {
+            if matches!(component_name, "Sprite Renderer" | "Tilemap") {
+                dependencies.sprite_textures.insert(id.clone());
+            } else {
+                shared.insert(id.clone());
+            }
             if dependencies.meshes.contains(id)
                 || dependencies.lod_meshes.contains(id)
                 || dependencies
@@ -550,6 +564,8 @@ impl DrawDependencies {
                 ));
             }
         }
+        shared.retain(|id| dependencies.sprite_textures.contains(id));
+        dependencies.shared_textures = shared;
         Ok(dependencies)
     }
 
@@ -584,6 +600,8 @@ impl DrawDependencies {
             meshes,
             lod_meshes: BTreeSet::new(),
             texture_roles,
+            sprite_textures: BTreeSet::new(),
+            shared_textures: BTreeSet::new(),
         })
     }
 }
@@ -1119,6 +1137,21 @@ pub struct CreationManifest {
     /// none does, so an existing descriptor is unchanged.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sound_beats: BTreeMap<String, rot_assets::SoundBeat>,
+    /// Atlas pages by ID, which hold pictures of sprites and tilemaps.
+    /// Omitted when there are none, so an existing descriptor is unchanged.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub atlas_pages: BTreeMap<String, AtlasPage>,
+}
+
+/// One packed page of a build.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AtlasPage {
+    pub path: String,
+    pub filter: rot_assets::TextureFilterMode,
+    pub padding: u32,
+    /// Left, top, width and height in pixels by the picture's asset ID.
+    pub sprites: BTreeMap<String, [u32; 4]>,
 }
 
 // A present null is invalid, rather than becoming an omitted time unit.
@@ -1318,6 +1351,10 @@ impl CreationManifest {
                 }
             }
         }
+        for (id, page) in &self.atlas_pages {
+            rot_scene::validate_id(id).map_err(|error| error.to_string())?;
+            resource_path(&page.path)?;
+        }
         if let Some(animations) = &self.animations {
             let mut paths = std::collections::BTreeSet::new();
             for (id, path) in animations {
@@ -1427,20 +1464,21 @@ impl CreationManifest {
             }
         }
         let dependencies = scene.draw_dependencies()?;
-        for id in dependencies.meshes {
-            if !self.meshes.contains_key(&id) {
+        for id in &dependencies.meshes {
+            if !self.meshes.contains_key(id) {
                 return Err(format!("Application is missing the required mesh {id}."));
             }
         }
         if let Some(roles) = &self.texture_roles {
-            for (id, role) in dependencies.texture_roles {
-                match roles.get(&id) {
-                    Some(actual) if *actual == role => {}
+            for (id, role) in &dependencies.texture_roles {
+                match roles.get(id) {
+                    Some(actual) if actual == role => {}
                     Some(_) => {
                         return Err(format!(
                             "Application texture {id} has the wrong role for its material slot."
                         ))
                     }
+                    None if self.only_packed(&dependencies, id) => {}
                     None => {
                         return Err(format!("Application is missing the required texture {id}."))
                     }
@@ -1571,6 +1609,15 @@ impl CreationManifest {
             .filter(|(id, _)| !self.language_assets.contains(*id))
     }
 
+    /// Whether an atlas page alone holds the picture: only sprites and
+    /// tilemaps draw it, so the package has no texture of its own for it.
+    fn only_packed(&self, dependencies: &DrawDependencies, id: &str) -> bool {
+        !self.textures.contains_key(id)
+            && dependencies.sprite_textures.contains(id)
+            && !dependencies.shared_textures.contains(id)
+            && (self.atlas_pages.values()).any(|page| page.sprites.contains_key(id))
+    }
+
     /// The sounds a scene itself names.
     fn scene_sounds(&self) -> impl Iterator<Item = &String> {
         self.sounds
@@ -1658,6 +1705,35 @@ impl CreationManifest {
             textures.insert(id.clone(), texture);
         }
         Ok(textures)
+    }
+
+    /// The pages, with `textures` the ones the package holds beside them.
+    pub fn load_atlases(
+        &self,
+        root: &ResourceRoot,
+        textures: &TextureMap,
+    ) -> Result<Option<Arc<rot_assets::AtlasMap>>, String> {
+        if self.atlas_pages.is_empty() {
+            return Ok(None);
+        }
+        let mut map = rot_assets::AtlasMap::default();
+        for (id, page) in &self.atlas_pages {
+            let role = rot_assets::TextureRole::BaseColor;
+            let mut texture = Arc::unwrap_or_clone(root.texture_with_role(&page.path, role)?);
+            texture.sampling.filter = page.filter;
+            texture.sampling.edges = rot_assets::TextureEdgeMode::Clamp;
+            let page = rot_assets::atlas::Page {
+                id: id.clone(),
+                texture: Arc::new(texture),
+                compression: Default::default(),
+                padding: page.padding,
+                sprites: page.sprites.clone(),
+            };
+            page.validate()
+                .map_err(|error| format!("atlas page {id}: {error}"))?;
+            map.insert(&Arc::new(page), textures);
+        }
+        Ok(Some(Arc::new(map)))
     }
 
     pub fn load_meshes(&self, root: &ResourceRoot) -> Result<MeshMap, String> {
@@ -3115,6 +3191,7 @@ mod tests {
             texture_settings: BTreeMap::new(),
             language_assets: BTreeSet::new(),
             sound_beats: BTreeMap::new(),
+            atlas_pages: BTreeMap::new(),
         };
         std::fs::write(
             directory.path().join(DESCRIPTOR_NAME),

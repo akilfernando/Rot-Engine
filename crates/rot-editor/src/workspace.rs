@@ -230,6 +230,7 @@ pub(super) enum Action {
     CreatePhysicsSprite,
     Create2dCamera,
     CreateTilemap,
+    CreateLight2d,
     CreateLight,
     Play,
     Pause,
@@ -366,7 +367,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 164 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 165 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -416,6 +417,7 @@ impl Action {
         Self::CreatePhysicsSprite,
         Self::Create2dCamera,
         Self::CreateTilemap,
+        Self::CreateLight2d,
         Self::CreateLight,
         Self::Play,
         Self::Pause,
@@ -590,6 +592,7 @@ impl Action {
             Self::CreatePhysicsSprite => Text::LabelCreatePhysicsSprite.plain(),
             Self::Create2dCamera => Text::LabelCreate2dCamera.plain(),
             Self::CreateTilemap => Text::Tilemap.plain(),
+            Self::CreateLight2d => Text::Light2d.plain(),
             Self::CreateLight => Text::LabelCreateLight.plain(),
             Self::Play => Text::LabelPlay.plain(),
             Self::Pause => Text::LabelPause.plain(),
@@ -764,6 +767,7 @@ impl Action {
             Self::CreatePhysicsSprite => "Create physics sprite",
             Self::Create2dCamera => "Create 2D camera",
             Self::CreateTilemap => "Create tilemap",
+            Self::CreateLight2d => "Create light 2D",
             Self::CreateLight => "Create light",
             Self::Play => "Play",
             Self::Pause => "Pause",
@@ -1025,14 +1029,16 @@ pub(super) enum SceneIcon {
     AudioSource,
     AreaLight,
     LensFlare,
+    Light2d,
 }
 impl SceneIcon {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Camera,
         Self::PointLight,
         Self::SpotLight,
         Self::AreaLight,
         Self::DirectionalLight,
+        Self::Light2d,
         Self::LensFlare,
         Self::AudioSource,
     ];
@@ -1046,6 +1052,7 @@ impl SceneIcon {
             Self::DirectionalLight => "directional_light",
             Self::AudioSource => "audio_source",
             Self::LensFlare => "lens_flare",
+            Self::Light2d => "light_2d",
         }
     }
     pub fn label(self) -> Text {
@@ -1057,6 +1064,7 @@ impl SceneIcon {
             Self::DirectionalLight => Text::LabelCreateDirectionalLight,
             Self::AudioSource => Text::AudioSource,
             Self::LensFlare => Text::LensFlare,
+            Self::Light2d => Text::Light2d,
         }
     }
     fn bit(self) -> u8 {
@@ -1073,7 +1081,7 @@ impl Default for SceneIcons {
     }
 }
 impl SceneIcons {
-    pub const ALL: Self = Self(0b111_1111);
+    pub const ALL: Self = Self(0b1111_1111);
     pub const NONE: Self = Self(0);
     pub fn shows(self, kind: SceneIcon) -> bool {
         self.0 & kind.bit() != 0
@@ -1286,6 +1294,7 @@ impl Default for Preferences {
                         Action::PaintTiles,
                         Action::EraseTiles,
                         Action::CreateTilemap,
+                        Action::CreateLight2d,
                         Action::CreateCube,
                         Action::CreateSphere,
                         Action::CreateCapsule,
