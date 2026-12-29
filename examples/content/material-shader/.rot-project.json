@@ -1,0 +1,9 @@
+{
+  "shader_values": [
+    {
+      "name": "wetness",
+      "type": "number",
+      "default": 0.0
+    }
+  ]
+}

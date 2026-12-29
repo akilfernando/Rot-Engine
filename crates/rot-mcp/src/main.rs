@@ -30,6 +30,7 @@ mod project_scene_tools;
 mod project_start;
 mod reflection_tools;
 mod runtime_tools;
+mod shader_value_tools;
 mod sorting_layer_tools;
 mod timeline_file_tools;
 mod timeline_tools;
@@ -427,20 +428,22 @@ fn rule_hint(name: &str, arguments: &Value) -> Option<String> {
 }
 
 /// The arguments only scene_prefab change, and apply with a prefab_id, take.
-const PREFAB_LEVEL_ARGUMENTS: [&str; 5] = [
+const PREFAB_LEVEL_ARGUMENTS: [&str; 6] = [
     "object_ids",
     "preview",
     "prefab_id",
     "field",
     "script_property",
+    "removed_id",
 ];
 
 /// The arguments scene_prefab apply takes with a prefab_id, by property.
 fn prefab_level_fields(property: Option<&str>) -> Option<&'static [&'static str]> {
     Some(match property? {
-        "position" | "rotation" | "scale" | "tags" | "layer" => {
+        "position" | "rotation" | "scale" | "tags" | "layer" | "added_object" => {
             &["object_id", "property", "prefab_id"]
         }
+        "removed_object" => &["object_id", "property", "removed_id", "prefab_id"],
         "tint" | "static" | "material" | "added" | "removed" => {
             &["object_id", "property", "component_id", "prefab_id"]
         }
@@ -504,6 +507,9 @@ fn prefab_hint(args: &serde_json::Map<String, Value>) -> Option<String> {
                 &[],
             ),
             Some("tint" | "static") => (&["object_id", "property", "component_id"], &[]),
+            Some("removed_object") if action == "revert" => {
+                (&["object_id", "property", "removed_id"], &[])
+            }
             _ => (&["object_id", "property"], &[]),
         },
         _ => return None,
@@ -820,6 +826,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if player_view_tools::supported(name) {
         return player_view_tools::valid(name, arguments);
+    }
+    if shader_value_tools::supported(name) {
+        return shader_value_tools::valid(arguments);
     }
     if game_variable_tools::supported(name) {
         return game_variable_tools::valid(arguments);
@@ -1278,7 +1287,7 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 .is_some_and(|id| !id.is_empty() && id.len() <= 128)
             && matches!(
                 mode,
-                Some("raise" | "lower" | "smooth" | "flatten" | "paint")
+                Some("raise" | "lower" | "smooth" | "flatten" | "paint" | "hole" | "fill_hole")
             )
             && args.get("layer").is_none_or(|layer| {
                 mode == Some("paint") && layer.as_u64().is_some_and(|layer| layer <= 3)
@@ -1394,12 +1403,16 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 } else if args["property"] == "tint" || args["property"] == "static" {
                     keys(&["object_id", "property", "component_id"], &[])
                         && bounded("component_id", 128)
+                } else if action == "revert" && args["property"] == "removed_object" {
+                    keys(&["object_id", "property", "removed_id"], &[])
+                        && bounded("removed_id", 128)
                 } else {
                     keys(&["object_id", "property"], &[])
-                        && matches!(
-                            args["property"].as_str(),
-                            Some("position" | "rotation" | "scale")
-                        )
+                        && match args["property"].as_str() {
+                            Some("position" | "rotation" | "scale") => true,
+                            Some("added_object") => action == "revert",
+                            _ => false,
+                        }
                 }
             }
             _ => false,
@@ -1614,7 +1627,7 @@ fn tools() -> Value {
         ("scene_prefab", "Open, save or close Prefab Mode. Create, place, change, apply, revert or unpack a prefab from the scene, or make a Prefab Variant."),
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
         ("terrain_create", "Make a .terrain height file and import it as a mesh. With image, the file goes beside that project image and bright pixels are high ground; without one it is a flat Assets/Terrain.terrain (then Terrain 2, ...) of 129 by 129 samples, its ground a quarter of the way up so lower has room. Returns asset_id, source and asset_revision once the import has finished. Place it with scene_mesh and add a mesh collider to make it solid. Refuses to overwrite an existing .terrain. Not an Undo step; the file stays until deleted."),
-        ("terrain_sculpt", "Apply a round brush stamp, or a stroke of stamps, to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. mode paint moves the ground toward texture layer (0 is the material's Base Color map, 1 to 3 its terrain_layers) by strength 0 to 1. center is [x, z] in the terrain's own space, with [0, 0] its middle; stamps instead lists 1 to 256 centres applied in order as one stroke. The .terrain file is rewritten and reimported, so every object showing the mesh follows. Each call is one step in the shared Undo history, named Sculpt Terrain or Paint Terrain; scene_undo puts the file back and refuses if it changed on disk since. Returns asset_id, source, asset_revision and the new revision."),
+        ("terrain_sculpt", "Apply a round brush stamp, or a stroke of stamps, to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. mode paint moves the ground toward texture layer (0 is the material's Base Color map, 1 to 3 its terrain_layers) by strength 0 to 1. mode hole cuts the whole grid squares under the brush out of the ground, so bodies, rays and agents pass through; fill_hole puts them back; neither uses strength, which must still be above 0. center is [x, z] in the terrain's own space, with [0, 0] its middle; stamps instead lists 1 to 256 centres applied in order as one stroke. The .terrain file is rewritten and reimported, so every object showing the mesh follows. Each call is one step in the shared Undo history, named Sculpt Terrain or Paint Terrain; scene_undo puts the file back and refuses if it changed on disk since. Returns asset_id, source, asset_revision and the new revision."),
         ("asset_texture_settings", "Set a texture's own import settings, read back by asset_inspect: max_size (32 to 8192, a power of two; 8192 means no limit) drops whole mip levels until the longest edge fits; compression automatic (a build block-compresses by role) or none (a build ships the source; for pixel art and gradients); filter smooth or pixel; edges repeat or clamp. Omitted keys keep their values. Materials, sprites, UI images and particles that keep their default filter and edges follow the texture; a material's own Nearest or Clamp still wins. Only the texture is re-imported. One step in the shared Undo history. asset_inspect reports the result as build_format and build_gpu_bytes. Give asset_ids instead of asset_id to change up to 200 assets in one Undo step: every file is written or none is. On sounds, sound_load_type, sound_compression and sound_quality work as in asset_refresh. labels replaces the labels of any kind of asset ([] removes them); add_labels and remove_labels change single ones. An asset has at most 8 labels of 32 bytes, compared without case; asset_inspect lists them. With asset_ids, sound settings or labels the reply is changed (the number of assets) and asset_revision."),
         ("asset_import_scale", "Set an OBJ's or a GLB, glTF or FBX model's Import Scale, 0.0001 to 10000 (1 is the default). Positions, node offsets, bind poses and animated translations are multiplied by it, so a skinned clip keeps its shape. Refused while the open scene uses the model's meshes. The scale is written to the sidecar and the watcher re-imports the asset. One step in the shared Undo history. For a model, lods lists up to three descending triangle ratios (0.5 keeps half) for generated LOD meshes; [] removes them. asset_inspect lists each mesh's lod_mesh_ids; put them in a Mesh Renderer's lod_levels. retarget_from, on its own, lists up to 8 model IDs whose clips this model gets copies of, retargeted to its humanoid bones and named like \"Run (Runner)\"; [] removes them. humanoid, on its own, maps bones to nodes: {left_hand: node path or unique name, left_index_proximal: \"\" for no node, neck: null for automatic}; {} only reads; null resets every bone to automatic. It returns the whole map, the edited bones and the required bones missing. asset_inspect shows each model's humanoid_missing bones, retarget_from, retarget_problems and each copy's from."),
         ("asset_find_uses", "Find exact asset IDs and paths in the open scene, saved sibling scenes, prefabs, materials and project settings. The open_scene count includes unsaved edits and excludes its saved copy from files. For prefabs, instances list object_id, name, path and any inside_prefab. Check partial and unreadable before interpreting zero matches. Missing, changed or invalid files and bounded searches (4096 files, 256 MiB) can leave gaps."),
@@ -1731,7 +1744,7 @@ fn tools() -> Value {
         if name == "terrain_sculpt" {
             properties.insert("expected_asset_revision".into(), decimal.clone());
             properties.insert("asset_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"The mesh asset terrain_create returned."}));
-            properties.insert("mode".into(), json!({"enum":["raise","lower","smooth","flatten","paint"]}));
+            properties.insert("mode".into(), json!({"enum":["raise","lower","smooth","flatten","paint","hole","fill_hole"]}));
             properties.insert("layer".into(), json!({"type":"integer","minimum":0,"maximum":3,"description":"For paint: 0 is the material's Base Color map, 1 to 3 its terrain_layers. Default 0."}));
             let point = json!({"type":"array","items":{"type":"number","minimum":-10000,"maximum":10000},"minItems":2,"maxItems":2});
             let mut center = point.clone();
@@ -1793,7 +1806,8 @@ fn tools() -> Value {
             properties.insert("prefab_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"For apply: the prefab that takes the value, the instance's own or one of the override's apply_to entries in scene_components_inspect. Its copies and the prefabs that hold it follow. Outer prefabs' own values for it are cleared."}));
             properties.insert("field".into(), json!({"type":"string","maxLength":256,"description":"With prefab_id and property field."}));
             properties.insert("script_property".into(), json!({"type":"string","maxLength":128,"description":"With prefab_id and property script."}));
-            properties.insert("property".into(), json!({"enum":["position","rotation","scale","tint","static","material","tags","layer","script","field","added","removed"],"description":"Those after material need apply with prefab_id."}));
+            properties.insert("removed_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"For removed_object: the object's ID in the prefab, from prefab_overrides in scene_components_inspect."}));
+            properties.insert("property".into(), json!({"enum":["position","rotation","scale","tint","static","material","tags","layer","script","field","added","removed","added_object","removed_object"],"description":"Those after material need apply with prefab_id. added_object and removed_object also take revert: a child object that this instance added, by its object_id, or one of the prefab's that it removed, by object_id of the instance root and removed_id."}));
             properties.insert("component_id".into(), id);
             properties.insert("expected_source_hash".into(), json!({"type":"string","pattern":"^[0-9a-f]{64}$","description":"Read prefab_instance for unpack or prefab_material for material Apply/Revert."}));
             hierarchy_tools::creation_properties(&mut properties);
@@ -1918,6 +1932,7 @@ fn tools() -> Value {
     tools.extend(physics_material_tools::list());
     tools.extend(sorting_layer_tools::list());
     tools.extend(game_variable_tools::list());
+    tools.extend(shader_value_tools::list());
     tools.extend(animation_tools::list());
     tools.push(timeline_tools::definition());
     tools.extend(music_tools::list());
@@ -3490,6 +3505,13 @@ mod tests {
             bad[key] = value.clone();
             assert!(!valid_arguments("terrain_sculpt", &bad), "{key}: {value}");
         }
+        for mode in ["hole", "fill_hole"] {
+            let mut hole = good.clone();
+            hole["mode"] = json!(mode);
+            assert!(valid_arguments("terrain_sculpt", &hole), "{mode}");
+            hole["layer"] = json!(1);
+            assert!(!valid_arguments("terrain_sculpt", &hole), "{mode}");
+        }
         paint.as_object_mut().unwrap().remove("layer");
         assert!(
             valid_arguments("terrain_sculpt", &paint),
@@ -4160,6 +4182,10 @@ mod tests {
                 true,
             ),
             ("name", json!({}), false),
+            ("added_object", json!({}), true),
+            ("added_object", json!({"removed_id":"door"}), false),
+            ("removed_object", json!({"removed_id":"door"}), true),
+            ("removed_object", json!({}), false),
         ] {
             let mut apply = json!({"action":"apply","object_id":"flame","prefab_id":"lantern",
                 "property":property});
@@ -4169,7 +4195,13 @@ mod tests {
                 .extend(extra.as_object().unwrap().clone());
             assert_eq!(request(apply.clone()), valid, "{apply}");
             apply.as_object_mut().unwrap().remove("prefab_id");
-            assert!(!request(apply) || matches!(property, "position" | "tint"));
+            assert!(!request(apply.clone()) || matches!(property, "position" | "tint"));
+            apply["action"] = json!("revert");
+            let reverts = matches!(
+                property,
+                "position" | "tint" | "added_object" | "removed_object"
+            );
+            assert_eq!(request(apply.clone()), valid && reverts, "{apply}");
         }
         // The list names the action; describe has its arguments.
         let list = listed(false);
@@ -4327,6 +4359,7 @@ mod tests {
                 "project_physics_material_edit",
                 "project_sorting_layers_set",
                 "project_game_variables_set",
+                "project_shader_values_set",
                 "scene_animation_set",
                 "scene_timeline_shot_inspect",
                 "project_music_list",

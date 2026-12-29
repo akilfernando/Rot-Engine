@@ -2344,6 +2344,17 @@ impl<'a> RuntimeSource<'a> {
     }
 }
 
+/// The Console's line for a localization file Play cannot read.
+fn continues_without(message: &str) -> rot_behavior::ScriptLog {
+    rot_behavior::ScriptLog {
+        binding_id: String::new(),
+        object_id: String::new(),
+        level: rot_behavior::ScriptLogLevel::Warning,
+        message: format!("{message} Play continues without it."),
+        location: None,
+    }
+}
+
 pub(crate) fn prepare_start_target(
     scene: &rot_scene::component_scene::ComponentScene,
     actions: &rot_scene::input::ActionMap,
@@ -3146,13 +3157,14 @@ impl RuntimeUi {
                         let strings = match observation.string_table() {
                             Ok(found) => found.map(|(_, table)| table),
                             Err(message) => {
-                                self.stop_logs.push(rot_behavior::ScriptLog {
-                                    binding_id: String::new(),
-                                    object_id: String::new(),
-                                    level: rot_behavior::ScriptLogLevel::Warning,
-                                    message: format!("{message} Play continues without it."),
-                                    location: None,
-                                });
+                                self.stop_logs.push(continues_without(&message));
+                                None
+                            }
+                        };
+                        let language_assets = match observation.language_assets() {
+                            Ok(found) => found.map(|(_, table)| table),
+                            Err(message) => {
+                                self.stop_logs.push(continues_without(&message));
                                 None
                             }
                         };
@@ -3180,6 +3192,7 @@ impl RuntimeUi {
                                 project: project.clone(),
                                 saves,
                                 strings,
+                                language_assets,
                                 preview_language,
                                 entries,
                                 observation,
@@ -3339,6 +3352,12 @@ impl RuntimeUi {
         let command = request.command();
         let key = command.key();
         if self.reset_key == Some(key) {
+            if worker
+                .set_debug_actions(self.debugger_actions().to_vec())
+                .is_err()
+            {
+                return;
+            }
             match worker.set_breakpoints(key, self.resolved_debugger_points()) {
                 Ok(_) => {}
                 Err(crate::behavior_worker::DebugRequestError::Busy) => return,

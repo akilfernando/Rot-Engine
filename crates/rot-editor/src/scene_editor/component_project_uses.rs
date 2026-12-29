@@ -45,6 +45,7 @@ fn row_label(kind: FileKind, file: &str, count: usize, instances: usize) -> Stri
         FileKind::Prefab => Text::ProjectUsesPrefab,
         FileKind::Material => Text::ProjectUsesMaterial,
         FileKind::ProjectSettings => Text::ProjectUsesSettings,
+        FileKind::LocalizedAssets => Text::LocalizedAssets,
     };
     usage_label(&format!("{} · {file}", kind.plain()), count, instances)
 }
@@ -189,7 +190,11 @@ impl Search {
                 }
                 for row in &result.uses {
                     let label = row_label(row.kind, &row.file, row.count, row.instances.len());
-                    let clicked = if self.navigable() && row.kind != FileKind::ProjectSettings {
+                    let opens = !matches!(
+                        row.kind,
+                        FileKind::ProjectSettings | FileKind::LocalizedAssets
+                    );
+                    let clicked = if self.navigable() && opens {
                         ui.add(egui::Button::selectable(false, label).wrap())
                             .clicked()
                     } else {
@@ -202,7 +207,7 @@ impl Search {
                             FileKind::Prefab | FileKind::Material => {
                                 Some(Pick::Select(row.file.clone()))
                             }
-                            FileKind::ProjectSettings => None,
+                            FileKind::ProjectSettings | FileKind::LocalizedAssets => None,
                         };
                     }
                     let hover = match row.kind {
@@ -650,6 +655,7 @@ fn uses_reply(search: &Search, found: &ProjectUses) -> Value {
         FileKind::Prefab => "prefab",
         FileKind::Material => "material",
         FileKind::ProjectSettings => "project_settings",
+        FileKind::LocalizedAssets => "localized_assets",
     };
     let mut open_scene = json!({"uses": open, "unsaved_changes": search.unsaved()});
     if let Some(instances) = listed(&found.open_instances) {

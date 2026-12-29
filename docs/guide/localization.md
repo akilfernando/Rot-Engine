@@ -17,6 +17,12 @@ between English and French with `host.locale.set` (see
 count is a styled place, so English shows `1,250 coins` and French
 `1 250 pièces`.
 
+Then open `sign.scene.json` in the same folder and press **Play**. Tick
+the French box: the sign's picture changes, and the button below it plays
+another tune. The date and the price below the sign are written the French
+way. [localized-assets.csv](../../examples/content/localization/localized-assets.csv)
+names the French picture and sound; no script does.
+
 ## Give a Text a key
 
 1. Select a **Text** under a Canvas.
@@ -58,6 +64,61 @@ spreadsheet or text editor, or hand it to a translator, then choose
 **Refresh Table** on the page. Play and a built game read the file with no
 script. A malformed file is one Console warning in Play, and Build refuses it
 with the line number.
+
+## Change pictures and sounds with the language
+
+A language can use another picture or sound in place of the one a scene
+names. The scene keeps naming the original; only what is drawn and heard
+changes.
+
+1. Choose **Edit → Project Settings…**, the **Localization** page and
+   **Pictures and Sounds**. Add the languages to the table first.
+2. Under **Add Asset** choose the picture or sound the scenes use.
+3. Beside each language choose the asset to use in it. Only assets of the
+   same kind are listed: a sound for a sound, and a texture with the same
+   **Texture Role** for a texture. **None** uses the Fallback Language's asset,
+   or the original when that has none.
+4. **Remove Asset** makes every language use the original again. It deletes
+   no file.
+
+Each change is one Undo step. **Pictures and Sounds** again shows the string
+table.
+
+What follows the language:
+
+- Pictures: every texture a scene or a script names by its asset, which
+  covers a UI **Image**, a **Sprite Renderer**, a **Tilemap**, a **Decal**, a
+  **Particle System** and every texture of a material, **Base Color** first.
+- Sounds: an **Audio Source** and its variations, `host.play_sound` and
+  a one shot.
+- Not fonts, render textures, baked lighting, meshes, prefabs or scenes. A
+  Reflection Probe or a bake made in the editor holds the originals.
+
+A change of language shows in the same tick. A sound already playing
+finishes; the next one is in the new language. A looping sound keeps its
+language until it is played again.
+
+A replacement may have another size. A Sprite Renderer keeps its **Size** in
+the scene, and its **Columns**, **Rows** and cut frames are shares of the
+sheet, so draw the other language's sheet with the same layout; it can have
+more pixels. A **Sliced** Image reads its borders in pixels of the picture
+shown, so keep those the same. Texture settings such as the filter are each
+file's own.
+
+A replacement is used as it is: an entry of its own is not followed. A
+picture or sound that is missing, or of another kind, is passed over, and the
+**Check** list and the build name it.
+
+Every language's assets are loaded with the scene, so a change reads nothing
+from disk and they count toward the scene's memory. A build packs them for
+the pictures and sounds its scenes use, in the folder `assets/languages`,
+and its result says how many files and bytes they add.
+
+`localized-assets.csv` beside `strings.csv` holds the table: an `asset`
+column and one column per language, with asset IDs in the cells, and at most
+64 languages, 4,096 assets and 4 MiB. IDs stay the same when a file is moved
+or renamed. **Find Uses** and the question before a delete count its entries.
+A project without the file is drawn, heard and built as before.
 
 ## Choose the starting language and a fallback
 
@@ -136,6 +197,9 @@ in place of the table:
 - **Unknown action**: a Text or a string with a [prompt place](ui.md#show-the-button-to-press)
   such as `{action:jump}` that names no Input Action. Choose the row to go to it.
 - **Untranslated**: a key with an empty cell in a language.
+- A picture or sound in **Pictures and Sounds** that is missing or not ready,
+  one that is not the same kind as the original, and a column that is not a
+  language of `strings.csv`. Choose the row to go to it.
 
 The list covers the open scene as it is now, unsaved edits included. **Check
 Scenes in Build** also reads every other scene in **Scenes in Build** from
@@ -203,6 +267,34 @@ same outside a string. The rules, rounding and the table of languages are in
 the [Lua API](../LUA-API.md#numbers). Nothing is asked of the operating
 system, so a number reads the same on every machine.
 
+## Write dates and money
+
+A place can also write a date, a time or an amount of money:
+
+| Place | English | French | Japanese |
+| --- | --- | --- | --- |
+| `{when, date}` | `12/9/2026` | `09/12/2026` | `2026/12/9` |
+| `{when, date, long}` | `December 9, 2026` | `9 décembre 2026` | `2026年12月9日` |
+| `{when, date, time}` | `3:05 PM` | `15:05` | `15:05` |
+| `{when, date, date and time}` | `12/9/2026, 3:05 PM` | `09/12/2026 15:05` | `2026/12/9 15:05` |
+| `{price, currency, EUR}` with 4.5 | `€4.50` | `4,50 €` | `€4.50` |
+
+Give a date as seconds since 1 January 1970, or as a table such as
+`{ year = 2026, month = 12, day = 9, hour = 15 }`. Seconds are written in UTC.
+For the player's own time, turn them into a table first:
+
+```lua
+local text = host.self:component("UiText")
+text:set_values({ when = host.locale.date_parts(seconds, "local") })
+```
+
+Outside a string use `host.locale.date(seconds, "long", "local")` and
+`host.locale.currency(4.5, "EUR")`. Nothing converts between currencies; the
+code only chooses the symbol and the decimals. The rules, rounding and the
+source of the tables are in the [Lua API](../LUA-API.md#dates-and-times).
+Nobody who reads all 22 languages has checked them, so have a reader look at
+the ones you ship.
+
 To put a player's typed text into `set_text` on a Text with **Rich Text** on,
 pass it through `host.locale.escape` first so a `<` in it stays a character.
 
@@ -250,11 +342,19 @@ The default language, fallback language and font list are set through
 - Windows reports no system languages, so a Windows game starts in the
   default language. macOS reads the same variables as Linux and was not run.
 - Right-to-left text and shaping are not supported. Numbers use Western
-  digits and `-` in every language, a duration uses `:`, and there are no
-  dates, times of day, currencies or calendars.
+  digits and `-` in every language, and a duration uses `:`. Dates use the
+  Gregorian calendar.
+- A region has no rules of its own, except Portugal's: `en-GB` writes dates
+  as `en` does, month first.
+- On Windows, `"local"` uses the computer's offset from UTC now for every
+  date, so one on the other side of a clock change is an hour off.
+- The built-in font lacks some signs for money: ₩, ₪, ₫, ₱, ₽, ₺ and ฿.
+  Arabic, Thai, Chinese, Japanese and Korean month and day words need a font
+  under **Game Fonts**, as the rest of their text does.
 - Fonts are one list for the whole game, not one per language. With Game
   Fonts listed, Latin text also draws in the first listed font.
-- Images and sounds cannot be swapped per language.
+- The table of pictures and sounds cannot be edited through MCP; an AI app
+  can read its problems in the Check list.
 - The whole-number plural rules for 22 languages were checked against
   [Unicode CLDR 49](https://www.unicode.org/cldr/charts/49/supplemental/language_plural_rules.html).
   Vietnamese uses `one` for 0 and 1. The Portuguese rule for 0 depends on

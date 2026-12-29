@@ -103,6 +103,9 @@ impl ComponentWorkspace {
                     .replace("{field}", &super::prefab_overrides::field_name(field))
                     .replace("{target}", now.as_deref().unwrap_or_default())
             }
+            PrefabDropChange::MovedChild(to) => {
+                Text::PrefabLostMoved.plain().replace("{target}", to)
+            }
             PrefabDropChange::GameCamera => Text::PrefabLostCamera.plain().to_owned(),
             PrefabDropChange::RenderTexture => Text::PrefabLostPicture.plain().to_owned(),
             PrefabDropChange::Override(_) | PrefabDropChange::BakedLight => {

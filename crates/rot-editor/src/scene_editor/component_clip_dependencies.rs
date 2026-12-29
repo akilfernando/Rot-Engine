@@ -187,6 +187,7 @@ fn unsupported(
         | Component::Breakable(_)
         | Component::AnimationPlayer(_)
         | Component::Path(_)
+        | Component::PathMesh(_)
         | Component::TargetGroup(_)
         | Component::UiCanvas(_)
         | Component::UiRect(_)

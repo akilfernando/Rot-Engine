@@ -47,6 +47,7 @@ mod component_material_graph;
 mod component_menu;
 mod component_multi;
 mod component_path;
+mod component_path_mesh;
 mod component_reflection_probe;
 mod component_root_motion;
 mod component_shadows;
@@ -67,6 +68,7 @@ mod graph_canvas;
 mod hud_commands;
 mod hud_interaction;
 mod lighting_viewport;
+mod localized_assets;
 mod material_commands;
 mod model_placement;
 mod nonvisual;
@@ -194,6 +196,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "project_player_edit",
     "project_sorting_layers_set",
     "project_game_variables_set",
+    "project_shader_values_set",
     "project_lua_completion_write",
     "scene_transform",
     "scene_model_place",

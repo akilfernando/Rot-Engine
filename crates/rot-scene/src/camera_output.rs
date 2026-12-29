@@ -328,6 +328,7 @@ mod tests {
                     geometry: Geometry::Cube,
                     material: Some(id.into()),
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     tint: [1.0; 4],
                     cast_shadows: Default::default(),
                     is_static: false,

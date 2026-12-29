@@ -34,6 +34,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "net_sync",
     "particle_system",
     "path",
+    "path_mesh",
     "post_process_volume",
     "reflection_probe",
     "rigid_body",
@@ -230,6 +231,19 @@ fn path_entry() -> Value {
     json!({
         "smooth": optional("boolean", path.smooth, "true: a curve through every point. false: straight lines between them. The points are not a field: they are the object's enabled direct children in Hierarchy order, at their world positions, at most 1000; move, add, duplicate, delete or reorder them as objects. Fewer than two points draws nothing and a camera on it holds still."),
         "closed": optional("boolean", path.closed, "true: the last point joins the first.")
+    })
+}
+
+/// The Path Mesh. Kept apart so the catalog's other entries stay as they
+/// were.
+fn path_mesh_entry() -> Value {
+    let mesh = crate::path_mesh::PathMesh::default();
+    json!({
+        "width": optional("number", mesh.width, "0.05..100 metres across. The mesh runs along the path on the same object. The object's first mesh_renderer draws it in place of its geometry, with that renderer's material, tint and cast_shadows; lod_levels and is_static do not apply. A collider with shape mesh on the object uses the same mesh."),
+        "thickness": optional("number", mesh.thickness, "0..50 metres down from the top; 0 makes a sheet seen from above only."),
+        "uv_length": optional("number", mesh.uv_length, "0.05..1000 metres of path one copy of the texture covers. A closed path rounds it so whole copies fit."),
+        "follow_ground": optional("boolean", mesh.follow_ground, "true: each point of the mesh takes the height of the terrain under or over it, the highest where terrains overlap. Only terrains count as ground. Over a hole or beside every terrain it keeps the path's shape, joined to the ground either side."),
+        "height_offset": optional("number", mesh.height_offset, "-100..100 metres the top is lifted above the path or the ground.")
     })
 }
 
@@ -502,7 +516,8 @@ pub fn catalog() -> Value {
         },
         "mesh_renderer": {
             "geometry": required("object", "{type:cube}, {type:primitive, shape:sphere|capsule|triangular_prism|cylinder|plane}, or {type:imported, asset:mesh ID}"),
-            "lod_levels": optional("array", json!([]), "Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold."),
+            "lod_levels": optional("array", json!([]), "Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold. While an object stays in view its level changes only a tenth past the threshold."),
+            "cross_fade": optional("boolean", false, "In Play an opaque or cutout object fades between its levels over 0.3 s of game time instead of changing at once. Both levels draw meanwhile. Blend materials change at once. Saved only when true."),
             "tint": required("RGBA", "Four numbers in 0..1"),
             "material": optional("ID or null", Value::Null, "Existing scene material"),
             "cast_shadows": optional("string", json!("on"), "on, off or shadows_only. off draws without a shadow; shadows_only casts a shadow without drawing, and the editor's Scene view draws it while selected."),
@@ -830,6 +845,7 @@ pub fn catalog() -> Value {
     catalog["force_volume"] = force_volume_entry();
     catalog["breakable"] = breakable_entry();
     catalog["path"] = path_entry();
+    catalog["path_mesh"] = path_mesh_entry();
     catalog["target_group"] = target_group_entry();
     catalog["nav_obstacle"] = nav_obstacle_entry();
     catalog["animation_player"] = animation_player_entry();
@@ -946,6 +962,7 @@ mod tests {
             Component::Breakable(_) => "breakable",
             Component::AnimationPlayer(_) => "animation_player",
             Component::Path(_) => "path",
+            Component::PathMesh(_) => "path_mesh",
             Component::TargetGroup(_) => "target_group",
         };
         ComponentInstance {
@@ -1287,6 +1304,13 @@ mod tests {
                 smooth: false,
                 closed: true,
             }),
+            Component::PathMesh(crate::path_mesh::PathMesh {
+                width: 6.0,
+                thickness: 0.5,
+                uv_length: 8.0,
+                follow_ground: true,
+                height_offset: 0.1,
+            }),
             Component::TargetGroup(crate::target_group::TargetGroup {
                 members: vec![crate::target_group::GroupMember {
                     object: "runner".into(),
@@ -1460,6 +1484,7 @@ mod tests {
                     screen_height: 0.5,
                     geometry: Geometry::Cube,
                 }],
+                cross_fade: true,
                 cast_shadows: crate::CastShadows::ShadowsOnly,
                 is_static: true,
             },

@@ -88,7 +88,9 @@ fn sculpt_request(
     let mode = map["mode"]
         .as_str()
         .and_then(rot_assets::TerrainBrushMode::from_name)
-        .ok_or_else(|| invalid("mode must be raise, lower, smooth, flatten or paint"))?;
+        .ok_or_else(|| {
+            invalid("mode must be raise, lower, smooth, flatten, paint, hole or fill_hole")
+        })?;
     let mode = match (mode, map.get("layer")) {
         (rot_assets::TerrainBrushMode::Paint { .. }, layer) => {
             rot_assets::TerrainBrushMode::Paint {

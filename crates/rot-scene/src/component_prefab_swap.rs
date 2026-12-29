@@ -16,7 +16,7 @@ use crate::component_scene::prefab::unused_id;
 use crate::component_scene::references::{Cleared, Gone};
 use crate::component_scene::{
     Component, ComponentInstance, ComponentScene, ObjectNode, PrefabInstance, PrefabPart,
-    ResolvedPrefab,
+    RemovedObject, ResolvedPrefab,
 };
 use crate::timeline_property::component_type;
 use crate::{BehaviorSource, SceneError};
@@ -55,6 +55,9 @@ pub enum PrefabDropChange {
     RenderTexture,
     /// A static renderer draws another mesh, so its baked light is gone.
     BakedLight,
+    /// A child object the instance added is kept, on this object: the new
+    /// prefab has nothing in place of its parent.
+    MovedChild(String),
 }
 
 /// A checked Change Prefab, ready to commit at the revision it was planned.
@@ -304,6 +307,8 @@ impl PrefabPart {
                 self.added_components.insert(id.clone());
             }
             PrefabProperty::Removed(id) => self.removed_components.extend(find(self, id)),
+            // The link holds these, not a part.
+            PrefabProperty::AddedObject(_) | PrefabProperty::RemovedObject(_) => {}
         }
     }
 }
@@ -320,7 +325,9 @@ fn component_of(property: &PrefabProperty) -> Option<&str> {
         PrefabProperty::Transform(_)
         | PrefabProperty::Tags
         | PrefabProperty::Layer
-        | PrefabProperty::Added(_) => None,
+        | PrefabProperty::Added(_)
+        | PrefabProperty::AddedObject(_)
+        | PrefabProperty::RemovedObject(_) => None,
     }
 }
 
@@ -345,6 +352,26 @@ fn holds(part: &PrefabPart, component: &str, cleared: &Cleared) -> bool {
                 below(path, &cleared.path) || below(&cleared.path, path)
             })
         })
+}
+
+impl Swap<'_> {
+    /// The scene IDs a removed object keeps as `object` of the new prefab.
+    fn removed_ids(
+        &self,
+        property: &PrefabProperty,
+        object: &str,
+    ) -> BTreeMap<String, RemovedObject> {
+        let PrefabProperty::RemovedObject(source) = property else {
+            return BTreeMap::new();
+        };
+        self.link
+            .removed_objects
+            .get(source)
+            .and_then(|ids| ids.get(source))
+            .map(|ids| (object.to_owned(), ids.clone()))
+            .into_iter()
+            .collect()
+    }
 }
 
 struct Planner<'a> {
@@ -549,6 +576,82 @@ impl<'a> Planner<'a> {
                 });
             }
         }
+        // Removed objects, known only from the old prefab, pair with what the
+        // new one still has over.
+        let old_objects: HashMap<&str, &ObjectNode> = old_flat
+            .iter()
+            .flat_map(|old| &old.source.scene().objects)
+            .map(|object| (object.id.as_str(), object))
+            .collect();
+        let tops: Vec<&'a String> = link.removed_objects.keys().collect();
+        let free: Vec<&'a ObjectNode> = new
+            .iter()
+            .filter(|object| object.id != flat.root() && !objects.contains_key(object.id.as_str()))
+            .collect();
+        let old_names: Vec<_> = tops
+            .iter()
+            .map(|source| name_paths(&old_objects, &link.source_root, source))
+            .collect();
+        let new_names: Vec<_> = free
+            .iter()
+            .map(|object| name_paths(&new_by_id, flat.root(), &object.id))
+            .collect();
+        let mut removed = BTreeMap::new();
+        pair_unique(
+            &tops
+                .iter()
+                .map(|id| vec![(*id).clone()])
+                .collect::<Vec<_>>(),
+            &free
+                .iter()
+                .map(|object| vec![object.id.clone()])
+                .collect::<Vec<_>>(),
+            &mut removed,
+        );
+        pair_unique(
+            &tops
+                .iter()
+                .map(|id| origin_keys(chains.objects(&link.asset, id)))
+                .collect::<Vec<_>>(),
+            &free
+                .iter()
+                .map(|object| origin_keys(chains.objects(self.asset, &object.id)))
+                .collect::<Vec<_>>(),
+            &mut removed,
+        );
+        pair_unique(&old_names, &new_names, &mut removed);
+        let root_part = &link.parts[&link.source_root];
+        for (at, top) in tops.iter().enumerate() {
+            let target = removed
+                .iter()
+                .find_map(|(new, old)| (*old == at).then_some(free[*new]))
+                // One that would take a part the instance keeps stays.
+                .filter(|object| {
+                    objects.keys().all(|kept| {
+                        let mut id = Some(*kept);
+                        while let Some(at) = id.filter(|at| *at != object.id) {
+                            id = new_by_id
+                                .get(at)
+                                .and_then(|object| object.parent.as_deref());
+                        }
+                        id.is_none()
+                    })
+                });
+            // Nothing is lost when the new prefab has nothing like it.
+            let like = |names: &Vec<String>| {
+                let last = |names: &Vec<String>| {
+                    let path = names.first()?;
+                    path.rsplit('\u{0}').next().map(str::to_owned)
+                };
+                last(names).is_some() && last(names) == last(&old_names[at])
+            };
+            overrides.push(Override {
+                part: root_part,
+                property: PrefabProperty::RemovedObject((*top).clone()),
+                target: target.map(|object| (object.id.as_str(), None)),
+                moot: target.is_none() && !new_names.iter().any(like),
+            });
+        }
         Swap {
             root,
             link,
@@ -627,6 +730,14 @@ impl<'a> Planner<'a> {
                     .target
                     .filter(|_| !leave.contains(&Item::Override(at, index)));
                 match target {
+                    Some((object, _))
+                        if matches!(item.property, PrefabProperty::RemovedObject(_)) =>
+                    {
+                        link.parts.remove(object);
+                        link.removed_objects
+                            .insert(object.to_owned(), swap.removed_ids(&item.property, object));
+                        kept += 1;
+                    }
                     Some((object, _)) => {
                         link.parts
                             .get_mut(object)
@@ -642,6 +753,9 @@ impl<'a> Planner<'a> {
                     }),
                 }
             }
+            // What the instance added is the scene's own, and stays.
+            link.added_objects.clone_from(&swap.link.added_objects);
+            kept += link.added_objects.len();
             links.push(link);
         }
 
@@ -764,20 +878,8 @@ impl<'a> Planner<'a> {
         let mut updates = Vec::new();
         for (swap, mut link) in self.swaps.iter().zip(links) {
             for part in link.parts.values_mut() {
-                let Some(object) = live.get(part.object.as_str()) else {
-                    continue;
-                };
-                for (source, values) in &mut part.script_overrides {
-                    let id = &part.components[source];
-                    let properties = object.components.iter().find_map(|item| match &item.kind {
-                        Component::Script { binding, .. } if &item.id == id => {
-                            Some(&binding.properties)
-                        }
-                        _ => None,
-                    });
-                    for (name, value) in values {
-                        *value = properties.and_then(|all| all.get(name)).cloned();
-                    }
+                if let Some(object) = live.get(part.object.as_str()) {
+                    part.sync_script_overrides(object);
                 }
             }
             let asked: Vec<(String, PrefabProperty)> = link
@@ -812,7 +914,13 @@ impl<'a> Planner<'a> {
             }
             updates.push((swap.root, made));
         }
-        changes.extend(session.prefab_changes(updates, LinkAs::Another)?);
+        let (linked, moved) = session.prefab_changes_of(updates, LinkAs::Another, &live)?;
+        changes.extend(linked);
+        dropped.extend(moved.into_iter().map(|child| PrefabDrop {
+            name: name(&child.object),
+            object: child.object,
+            change: PrefabDropChange::MovedChild(child.to),
+        }));
         let mut after = (**scene).clone();
         apply_changes(changes.iter().cloned(), &mut after);
         let more = self.tidy(&after, &mut dropped);

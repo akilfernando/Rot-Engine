@@ -394,7 +394,13 @@ choose a shared Lua module and step through its code while a caller runs.
 A breakpoint in a function another script runs through `Script:call` stops
 in that script, with the caller below it in **Call Stack**.
 Restart **Play** after adding the first enabled breakpoint to a running
-session. Breakpoints engage after the run finishes initializing.
+session. Breakpoints engage after the run finishes initializing, so
+`on_start` itself never stops; a coroutine it starts does after its first
+`host.wait`. Breakpoints also stop in event listeners, in UI callbacks such as
+`on_click` and after a wait.
+
+A Visual Script has breakpoints on its actions:
+[Stop on an action](visual-scripts.md#stop-on-an-action).
 
 ### Watch values
 

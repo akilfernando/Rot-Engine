@@ -13,6 +13,8 @@ use std::sync::Arc;
 
 #[path = "component_prefab_changes.rs"]
 mod changes;
+#[path = "component_prefab_members.rs"]
+mod members;
 pub use changes::component_field;
 pub use changes::names_scene_ids;
 
@@ -73,9 +75,25 @@ pub enum PrefabProperty {
     Added(String),
     /// A prefab component the instance removed: the stable ID it would have.
     Removed(String),
+    /// A child object the instance added: its scene ID. The object that holds
+    /// the property is its parent.
+    AddedObject(String),
+    /// A prefab object the instance removed: its ID in the prefab. The object
+    /// that holds the property is the instance's root.
+    RemovedObject(String),
 }
 
+/// The scene IDs an object had before the instance removed it, so Revert
+/// can give them back.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemovedObject {
+    pub object: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub components: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PrefabPart {
     pub object: String,
@@ -118,6 +136,15 @@ pub struct PrefabInstance {
     pub materials: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sources: BTreeMap<String, String>,
+    /// Child objects the instance added, by scene ID: each one's parent is a
+    /// part. What is below an added child is not listed.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub added_objects: BTreeSet<String>,
+    /// Prefab objects the instance removed, by source ID, with the IDs that
+    /// they and the prefab objects below them had. What is below a removed
+    /// object is gone too.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub removed_objects: BTreeMap<String, BTreeMap<String, RemovedObject>>,
 }
 
 pub(super) struct Materialization {
@@ -166,6 +193,9 @@ impl PrefabInstance {
             allowed.name.clone_from(&new.name);
             allowed.parent.clone_from(&new.parent);
         } else {
+            if old.parent != new.parent {
+                return Err(members::moved(&old.name));
+            }
             for field in PrefabFields::ALL {
                 if field.value(&old.transform) != field.value(&new.transform) {
                     changed |= part.transform_overrides.insert(field);
@@ -338,6 +368,10 @@ impl PrefabInstance {
                     .filter(|source| part.removed_components.remove(*source))
                     .ok_or_else(|| invalid("This prefab property has no override."))?;
                 PrefabProperty::Removed(source.clone())
+            }
+            PrefabProperty::AddedObject(id) if self.added_objects.remove(id) => property.clone(),
+            PrefabProperty::RemovedObject(id) if self.removed_objects.remove(id).is_some() => {
+                property.clone()
             }
             _ => return Err(invalid("This prefab property has no override.")),
         };
@@ -530,23 +564,7 @@ pub(super) fn validate_instances(
             }
         }
     }
-    for object in &scene.objects {
-        let owner = owners.get(object.id.as_str()).copied();
-        let parent_owner = object
-            .parent
-            .as_deref()
-            .and_then(|id| owners.get(id))
-            .copied();
-        if (owner.is_some() && owner != Some(object.id.as_str()) && owner != parent_owner)
-            || (parent_owner.is_some() && parent_owner != owner)
-        {
-            return Err(invalid(format!(
-                "{} cannot change prefab membership.",
-                object.name
-            )));
-        }
-    }
-    Ok(())
+    members::validate(scene, indices, &owners)
 }
 
 /// Accepted prefab document carried in Play and portable builds.
@@ -717,6 +735,8 @@ impl PrefabSource {
             parts,
             materials: BTreeMap::new(),
             sources: BTreeMap::new(),
+            added_objects: BTreeSet::new(),
+            removed_objects: BTreeMap::new(),
         }
     }
 
@@ -739,8 +759,13 @@ impl PrefabSource {
             .iter()
             .map(|object| object.id.as_str())
             .collect();
-        if instance.parts.iter().any(|(id, part)| {
-            !object_ids.contains(id.as_str())
+        // Objects below one the instance removed are not made.
+        instance
+            .removed_objects
+            .retain(|id, _| object_ids.contains(id.as_str()));
+        let hidden = members::hidden(&self.scene, &self.root, &instance)?;
+        if let Some((id, part)) = instance.parts.iter().find(|(id, part)| {
+            (!object_ids.contains(id.as_str()) || hidden.contains_key(id.as_str()))
                 && (!part.transform_overrides.is_empty()
                     || !part.tint_overrides.is_empty()
                     || !part.static_overrides.is_empty()
@@ -751,10 +776,14 @@ impl PrefabSource {
                     || !part.field_overrides.is_empty()
                     || !part.added_components.is_empty())
         }) {
-            return Err(invalid(
-                "A removed prefab part still has instance overrides.",
-            ));
+            let name = current
+                .get(part.object.as_str())
+                .map_or(id, |object| &object.name);
+            return Err(invalid(format!(
+                "A removed prefab part still has instance overrides: {name}."
+            )));
         }
+        members::settle(&mut instance, &self.scene, &hidden, current);
         instance
             .parts
             .retain(|id, _| object_ids.contains(id.as_str()));
@@ -764,12 +793,20 @@ impl PrefabSource {
             .parts
             .values()
             .flat_map(|part| part.components.values().chain([&part.object]))
+            .chain(
+                instance
+                    .removed_objects
+                    .values()
+                    .flat_map(BTreeMap::values)
+                    .flat_map(|ids| ids.components.values().chain([&ids.object])),
+            )
             .cloned()
             .collect();
         let fresh =
             |kind: &str, source: &str| unused_id(root, kind, source, |id| kept.contains(id));
+        let shown = |object: &&ObjectNode| !hidden.contains_key(object.id.as_str());
         let mut dropped = Vec::new();
-        for object in &self.scene.objects {
+        for object in self.scene.objects.iter().filter(shown) {
             let part = instance
                 .parts
                 .entry(object.id.clone())
@@ -902,9 +939,10 @@ impl PrefabSource {
                 .map(|part| part.object.clone())
                 .ok_or_else(|| invalid(format!("Prefab reference {id} is outside its hierarchy.")))
         };
+        let removed = members::Removed::new(&self.scene, &self.root, &hidden);
         let mut objects = Vec::with_capacity(self.scene.objects.len());
         let mut lost_fields = Vec::new();
-        for source in &self.scene.objects {
+        for source in self.scene.objects.iter().filter(shown) {
             let part = &instance.parts[&source.id];
             let old = current.get(part.object.as_str()).copied();
             let mut object = source.clone();
@@ -937,6 +975,8 @@ impl PrefabSource {
             }
             for component in &mut object.components {
                 let source_id = component.id.clone();
+                // The prefab's own references to what the instance removed.
+                let cleared = removed.clear(component)?;
                 component.id.clone_from(&part.components[&source_id]);
                 match &mut component.kind {
                     Component::MeshRenderer {
@@ -1163,8 +1203,15 @@ impl PrefabSource {
                         for path in &lost {
                             dropped.push(changes::dropped(&source.name, kind, path));
                         }
-                        lost_fields.push((source.id.clone(), source_id, lost));
+                        lost_fields.push((source.id.clone(), source_id.clone(), lost));
                     }
+                }
+                if !cleared.is_empty() {
+                    let live =
+                        old.and_then(|old| old.components.iter().find(|c| c.id == component.id));
+                    dropped.extend(members::check_cleared(
+                        source, component, &source_id, part, live, &cleared,
+                    )?);
                 }
             }
             if !part.added_components.is_empty() {

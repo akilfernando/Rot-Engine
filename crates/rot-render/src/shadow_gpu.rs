@@ -3,7 +3,7 @@ use super::*;
 #[path = "shadow_gpu/frame_debugger.rs"]
 mod capture;
 use crate::frustum::{skinned_world_aabb, world_aabb, Frustum};
-use crate::lighting_gpu::{LocalLightGpu, LocalShadowCaster};
+use crate::lighting_gpu::{LocalLightGpu, LocalShadowCaster, SHARED_BYTES};
 use crate::shadow_math::{
     fit_cascaded_directional_shadows_within, fit_directional_shadow, fit_point_shadow_faces,
     fit_spot_shadow, ShadowFitError, MAX_CSM_CASCADES,
@@ -13,6 +13,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 pub(super) const UNIFORM_BYTES: u64 = 80;
+/// The depth passes' binding for the project's Shader Values.
+pub(super) const SHARED_BINDING: u32 = 1;
 pub(super) const CSM_UNIFORM_BYTES: u64 = size_of::<CsmShadowUniform>() as u64;
 pub(super) const LOCAL_SHADOW_ENTRY_BYTES: u64 = size_of::<LocalShadowEntry>() as u64;
 pub(super) const ATLAS_SIZE: u32 = 2048;
@@ -466,7 +468,13 @@ impl ShadowGpu {
         material_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let shared = Self::shared(device, queue, instance_layout, material_layout);
-        Self::new_view(device, queue, &shared)
+        let shared_values = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Shader Values"),
+            size: SHARED_BYTES,
+            usage: wgpu::BufferUsages::UNIFORM,
+            mapped_at_creation: false,
+        });
+        Self::new_view(device, queue, &shared, &shared_values)
     }
     pub fn shared(
         device: &wgpu::Device,
@@ -590,7 +598,21 @@ impl ShadowGpu {
         };
         let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("shadow depth-only dynamic uniform"),
-            entries: &[depth_entry],
+            entries: &[
+                depth_entry,
+                // Shader Values. Only a material's own shadow shader that
+                // reads one declares it.
+                wgpu::BindGroupLayoutEntry {
+                    binding: SHARED_BINDING,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(SHARED_BYTES),
+                    },
+                    count: None,
+                },
+            ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Sun depth ABI without sampled attachment"),
@@ -662,7 +684,13 @@ impl ShadowGpu {
             mask_layout: mask_pipeline_layout,
         }
     }
-    pub fn new_view(device: &wgpu::Device, queue: &wgpu::Queue, shared: &ShadowGpuShared) -> Self {
+    /// `shared_values` is the view's buffer of Shader Values.
+    pub fn new_view(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        shared: &ShadowGpuShared,
+        shared_values: &wgpu::Buffer,
+    ) -> Self {
         let layout = shared.layout.clone();
         let depth_layout = shared.depth_layout.clone();
         let sampler = shared.sampler.clone();
@@ -723,14 +751,20 @@ impl ShadowGpu {
         let depth_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("dynamic shadow depth projection"),
             layout: &depth_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &dynamic_uniform,
-                    offset: 0,
-                    size: wgpu::BufferSize::new(UNIFORM_BYTES),
-                }),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &dynamic_uniform,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(UNIFORM_BYTES),
+                    }),
+                },
+                wgpu::BindGroupEntry {
+                    binding: SHARED_BINDING,
+                    resource: shared_values.as_entire_binding(),
+                },
+            ],
         });
         Self {
             layout,
@@ -1733,6 +1767,7 @@ mod tests {
                 occluder_hint: Default::default(),
                 instances,
                 casts_shadows: true,
+                fade: Default::default(),
             }
         };
 
@@ -2174,6 +2209,7 @@ mod tests {
                     occluder_hint: Default::default(),
                     instances: vec![make_instance(Mat4::IDENTITY, [1., 1., 1., 0.], pbr_w)],
                     casts_shadows: true,
+                    fade: Default::default(),
                 },
             ]
         };
@@ -2410,6 +2446,7 @@ mod tests {
                 occluder_hint: Default::default(),
                 instances: vec![floor_inst],
                 casts_shadows: true,
+                fade: Default::default(),
             },
             DrawGroup {
                 alpha_mode: AlphaMode::Opaque,
@@ -2432,6 +2469,7 @@ mod tests {
                 occluder_hint: Default::default(),
                 instances: vec![skinned_inst],
                 casts_shadows: true,
+                fade: Default::default(),
             },
         ];
 
@@ -2693,12 +2731,26 @@ impl MaskBanks {
         pending
     }
 
-    /// The pipelines for `source`, once compiled.
+    /// The pipelines for `source`, once compiled. While they compile, those
+    /// of the same shader with the nearest other switches, so a changed
+    /// switch keeps the shadow it had.
     pub fn get(&self, source: &str) -> Option<&[[wgpu::RenderPipeline; 2]; 2]> {
         match self.slots.get(source)? {
             MaskSlot::Ready(pipelines) => pipelines.as_ref(),
-            MaskSlot::Pending(_) => None,
+            MaskSlot::Pending(_) => shader_variant::nearest(
+                source,
+                self.slots.iter().filter_map(|(known, slot)| match slot {
+                    MaskSlot::Ready(Some(pipelines)) => Some((known.as_str(), pipelines)),
+                    _ => None,
+                }),
+            ),
         }
+    }
+
+    /// How many sources the store holds.
+    #[cfg(test)]
+    pub fn sources(&self) -> usize {
+        self.slots.len()
     }
 
     /// Promote all outstanding results. Workers may still be cleaning up.

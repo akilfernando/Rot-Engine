@@ -3,6 +3,7 @@ use rot_scene::audio_mixer::{AudioMixerState, UI_BUS};
 use rot_scene::component_audio::{
     fade_level, AudioCommand, AudioFrame, AudioSource, SourceAction, SourceFade, Variation,
 };
+use rot_scene::localization::assets::AssetChoices;
 use std::{collections::BTreeMap, sync::Arc};
 
 pub type SoundDurations = BTreeMap<String, f64>;
@@ -28,6 +29,10 @@ pub(super) struct SourcePlayback {
     seconds: f64,
     /// The clip and offsets of the current play.
     playing: Variation,
+    /// The sound the shown language plays for it, or none for the original.
+    /// Fixed when the play's first tick is counted: a later change of
+    /// language is heard from the next play.
+    heard: Option<Option<String>>,
     /// This source's own random stream for its variations, seeded from its
     /// ID, so scripts' `math.random` sequence never moves.
     random: u64,
@@ -81,6 +86,7 @@ impl SourcePlayback {
             authored: Arc::clone(authored),
             seconds: 0.0,
             playing: Variation::NONE,
+            heard: None,
             random: variation_seed(id),
             last_clip: None,
             fade: None,
@@ -326,6 +332,7 @@ impl SourcePlayback {
                 }
                 if self.transport != Transport::Paused {
                     self.seconds = 0.0;
+                    self.heard = None;
                     self.playing = match action {
                         SourceAction::PlayVariation(variation) => variation,
                         _ => Variation::NONE,
@@ -381,6 +388,8 @@ impl From<&SourcePlayback> for AudioSourceSnapshot {
 #[derive(Clone, Debug, Default)]
 pub(super) struct SourceRuntime {
     pub(super) states: Arc<SourceStates>,
+    /// What the shown language plays instead of the clips sources name.
+    pub(super) language: Option<Arc<AssetChoices>>,
     /// Where sources and the listener were, for Doppler. Never saved.
     pub(super) motion: crate::audio_motion::MotionState,
 }
@@ -392,6 +401,7 @@ impl SourceRuntime {
     pub(super) fn arriving(arrived: Option<&Arc<SourceStates>>) -> Self {
         Self {
             states: arrived.cloned().unwrap_or_default(),
+            language: None,
             motion: Default::default(),
         }
     }
@@ -475,8 +485,22 @@ impl SourceRuntime {
                 state.advance_fade(id, dt, &mut commands);
             }
             if state.is_playing() {
+                if state.heard.is_none() {
+                    state.heard = Some(state.playing_clip().0.and_then(|clip| {
+                        let heard = self
+                            .language
+                            .as_ref()?
+                            .pick(clip, |id| durations.contains_key(id));
+                        (heard != clip).then(|| heard.to_owned())
+                    }));
+                }
                 let (clip, rate) = state.playing_clip();
-                let duration = clip.and_then(|id| durations.get(id)).copied();
+                let heard = state.heard.as_ref().and_then(Option::as_deref);
+                // A sound kept from the last scene may not be loaded here.
+                let duration = heard
+                    .and_then(|id| durations.get(id))
+                    .or_else(|| clip.and_then(|id| durations.get(id)))
+                    .copied();
                 state.seconds += dt * rate;
                 if let Some(duration) = duration.as_ref() {
                     if state.seconds >= *duration {

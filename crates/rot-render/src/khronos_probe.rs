@@ -93,6 +93,7 @@ fn material_from_model(name: &str, source: &ModelMaterial) -> OpaqueMaterial {
         surface_shader: None,
         material_graph: None,
         shader_parameters: BTreeMap::new(),
+        shader_switches: BTreeMap::new(),
     }
 }
 
@@ -181,6 +182,7 @@ fn build_component_scene(name: &str, model: &rot_assets::ModelInfo, sky: Sky) ->
                     tint: [1.0; 4],
                     material,
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     cast_shadows: Default::default(),
                     is_static: false,
                 },

@@ -490,6 +490,17 @@ impl BuildUi {
         let Some(report) = &self.size_report else {
             return;
         };
+        if let (files @ 1.., bytes) = report.languages {
+            ui.label(
+                egui::RichText::new(
+                    Text::BuildSizeLanguages
+                        .plain()
+                        .replace("{files}", &files.to_string())
+                        .replace("{size}", &size(bytes)),
+                )
+                .size(TEXT_SMALL),
+            );
+        }
         for (path, bytes) in &report.largest {
             ui.horizontal_top(|ui| {
                 ui.allocate_ui_with_layout(

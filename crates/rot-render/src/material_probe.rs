@@ -399,6 +399,7 @@ fn verify_mesh_budget_swap(device: &wgpu::Device, queue: &wgpu::Queue) {
             range: 0..0,
             visible_range: 0..0,
             casts_shadows: true,
+            fade: Default::default(),
         })
         .collect::<Vec<_>>();
     let mut assets = asset_gpu::AssetGpu::default();
@@ -933,6 +934,7 @@ pub(super) fn verify_lighting(device: &wgpu::Device, queue: &wgpu::Queue, mut r:
                 range: 0..1,
                 visible_range: 0..1,
                 casts_shadows: true,
+                fade: Default::default(),
             }],
             camera: Mat4::IDENTITY.to_cols_array(),
             cluster_camera: ClusterCamera::default(),
@@ -1436,6 +1438,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
                             response: [1., roughness, if mapped_case { 1. } else { 0. }, 0.],
                         }],
                         casts_shadows: true,
+                        fade: Default::default(),
                     })
                     .collect(),
                 camera: Mat4::IDENTITY.to_cols_array(),
@@ -1889,6 +1892,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
                 ],
             }],
             casts_shadows: true,
+            fade: Default::default(),
         };
         let callback = SceneCallback {
             motion: None,
@@ -2218,6 +2222,7 @@ fn verify_sky_and_ibl(device: &wgpu::Device, queue: &wgpu::Queue) {
                         ],
                     }],
                     casts_shadows: true,
+                    fade: Default::default(),
                 }]
             });
             let callback = SceneCallback {
@@ -2685,6 +2690,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
                     },
                 }],
                 casts_shadows: true,
+                fade: Default::default(),
             }],
             camera: (projection * view).to_cols_array(),
             cluster_camera: ClusterCamera::from_matrices(view, projection),
@@ -2948,6 +2954,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     range: 0..1,
                     visible_range: 0..1,
                     casts_shadows: true,
+                    fade: Default::default(),
                 },
                 DrawGroup {
                     alpha_mode: AlphaMode::Mask,
@@ -2970,6 +2977,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     range: 1..2,
                     visible_range: 1..2,
                     casts_shadows: true,
+                    fade: Default::default(),
                 },
             ],
             display,
@@ -3009,6 +3017,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     range: 0..1,
                     visible_range: 0..1,
                     casts_shadows: true,
+                    fade: Default::default(),
                 },
                 DrawGroup {
                     alpha_mode: AlphaMode::Blend,
@@ -3031,6 +3040,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     range: 1..2,
                     visible_range: 1..2,
                     casts_shadows: true,
+                    fade: Default::default(),
                 },
             ],
             display,
@@ -3065,6 +3075,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     range: 0..1,
                     visible_range: 0..1,
                     casts_shadows: true,
+                    fade: Default::default(),
                 },
                 DrawGroup {
                     alpha_mode: AlphaMode::Blend,
@@ -3090,6 +3101,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     range: 1..3,
                     visible_range: 1..3,
                     casts_shadows: true,
+                    fade: Default::default(),
                 },
             ],
             display,
@@ -3134,6 +3146,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                         range: 0..1,
                         visible_range: 0..1,
                         casts_shadows: true,
+                        fade: Default::default(),
                     },
                     DrawGroup {
                         alpha_mode: mode,
@@ -3156,6 +3169,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                         range: 1..2,
                         visible_range: 1..2,
                         casts_shadows: true,
+                        fade: Default::default(),
                     },
                 ],
                 display,
@@ -3322,6 +3336,7 @@ fn verify_frustum_and_dirty_instancing(device: &wgpu::Device, queue: &wgpu::Queu
         visible_range: 0..visible_len,
         instances,
         casts_shadows: true,
+        fade: Default::default(),
     };
 
     let stride = size_of::<Instance>() as u64;

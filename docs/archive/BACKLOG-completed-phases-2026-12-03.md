@@ -21,3 +21,8 @@ Snapshot from the December 3 backlog.
 - SDR study. Gallery and Night Market measured on the RTX 4060 Laptop GPU, including [blind creator feedback](../DISPLAY-TRANSFORMS.md#matched-game-frames-on-the-rtx-4060-laptop-gpu).
 - **RENDER-QUALITY, RENDER-DISPLAY-LAB.** Performance AA preserves the authored look. Quantitative SDR reference.
 - **UX-EDITOR-FEEDBACK.** Orthographic orbit, Inspector cards, field alignment and AI activity.
+
+## Moved from the backlog on 2026-12-29
+
+- **Audit repairs.** R-REDO, R-RECORDS, R-LOCALE, R-DOCK, R-EXPORT, R-CAM-TIME, R-JOIN, R-BULK, R-SAMPLES ([inventory](../REFERENCE-PROJECTS.md)), R-RECOVER, R-MEM, R-MESH, R-CLIPS. All thirteen approved repairs are done.
+- **Correctness repairs (2026-12-03).** Terrain picking (`Terrain::ray_hit`), HDR mip downsampling (`downsample_hdr`), MSAA selection (`HdrSampleCounts`), standalone collider offsets (`StaticColliderSlot`).

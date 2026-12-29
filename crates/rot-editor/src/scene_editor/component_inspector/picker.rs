@@ -216,6 +216,7 @@ impl ComponentPicker {
                     AddComponent::LightProbeVolume,
                     AddComponent::KeepAcrossScenes,
                     AddComponent::Path,
+                    AddComponent::PathMesh,
                     AddComponent::TargetGroup,
                 ] {
                     // A Button, a Slider, a Toggle or an Input Field needs a Rect
@@ -249,6 +250,14 @@ impl ComponentPicker {
                             .components
                             .iter()
                             .any(|part| matches!(part.kind, Component::Foliage(_)))
+                    {
+                        continue;
+                    }
+                    if matches!(kind, AddComponent::PathMesh)
+                        && owner
+                            .components
+                            .iter()
+                            .any(|part| matches!(part.kind, Component::PathMesh(_)))
                     {
                         continue;
                     }
@@ -392,8 +401,9 @@ impl ComponentPicker {
                     edit.request_focus();
                     enter_script_picker = true;
                 }
-                // Component > Create Ragdoll, on an Animator's object, and
-                // Create Pieces, on one with a mesh.
+                // Component > Create Ragdoll, on an Animator's object,
+                // Create Pieces, on one with a mesh, and Flatten Along Path,
+                // on one with a Path Mesh.
                 if label == Text::ComponentMenu {
                     let has = |wanted: fn(&Component) -> bool| {
                         owner.components.iter().any(|part| wanted(&part.kind))
@@ -408,7 +418,14 @@ impl ComponentPicker {
                         (
                             Text::LabelCreatePieces,
                             Action::CreatePieces,
-                            has(|part| matches!(part, Component::MeshRenderer { .. })),
+                            has(|part| matches!(part, Component::MeshRenderer { .. }))
+                                && !has(|part| matches!(part, Component::PathMesh(_))),
+                        ),
+                        (
+                            Text::PathMeshFlatten,
+                            Action::FlattenAlongPath,
+                            cfg!(target_os = "linux")
+                                && has(|part| matches!(part, Component::PathMesh(_))),
                         ),
                     ] {
                         if !offered || !name.plain().to_ascii_lowercase().contains(&search) {

@@ -1,6 +1,6 @@
 //! Where an asset is used across the project's saved files: scenes,
-//! prefabs, materials and project settings. Files are read from disk as
-//! JSON text and searched for the asset's ID and path; no scene is loaded
+//! prefabs, materials, project settings and `localized-assets.csv`. Files are
+//! read from disk as text and searched for the asset's ID and path; no scene is loaded
 //! into the editor. Work and memory are bounded and the scan runs off the
 //! UI thread. Files are untrusted: an unreadable or malformed file is
 //! named, never fatal.
@@ -41,6 +41,8 @@ pub(crate) enum FileKind {
     Prefab,
     Material,
     ProjectSettings,
+    /// `localized-assets.csv`, the pictures and sounds by language.
+    LocalizedAssets,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

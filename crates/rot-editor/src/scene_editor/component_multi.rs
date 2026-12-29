@@ -527,6 +527,7 @@ struct MeshFields {
     tint: Field<[f32; 4]>,
     cast_shadows: Field<CastShadows>,
     is_static: Field<bool>,
+    cross_fade: Field<bool>,
 }
 
 struct ColliderFields {
@@ -612,6 +613,7 @@ impl SharedComponent {
                 material,
                 cast_shadows,
                 is_static,
+                cross_fade,
                 ..
             } => Properties::Mesh(Box::new(MeshFields {
                 geometry: Field::new(geometry.clone()),
@@ -619,6 +621,7 @@ impl SharedComponent {
                 material: Field::new(material.clone()),
                 cast_shadows: Field::new(*cast_shadows),
                 is_static: Field::new(*is_static),
+                cross_fade: Field::new(*cross_fade),
             })),
             Component::Collider {
                 role,
@@ -748,6 +751,7 @@ impl SharedComponent {
                     material,
                     cast_shadows,
                     is_static,
+                    cross_fade,
                     ..
                 },
             ) => {
@@ -756,6 +760,7 @@ impl SharedComponent {
                 fields.material.observe(material);
                 fields.cast_shadows.observe(cast_shadows);
                 fields.is_static.observe(is_static);
+                fields.cross_fade.observe(cross_fade);
             }
             (
                 Properties::Collider(fields),
@@ -878,6 +883,7 @@ impl SharedComponent {
                         || fields.material.edit.is_some()
                         || fields.cast_shadows.edit.is_some()
                         || fields.is_static.edit.is_some()
+                        || fields.cross_fade.edit.is_some()
                 }
                 Properties::Collider(fields) => {
                     fields.role.edit.is_some()
@@ -1019,19 +1025,31 @@ impl SharedComponent {
                             },
                             CastShadows::ALL,
                         );
-                        ui_kit::property_row_with_label(ui, Text::MeshStatic.plain(), |ui, label| {
-                            let previous = fields.is_static.current().copied();
-                            let _tick = fields
-                                .is_static
-                                .checkbox(ui, "")
-                                .labelled_by(label)
-                                .on_hover_text(Text::MeshStaticHint.plain());
-                            #[cfg(test)]
-                            component_field::remember_test_field(ui, Text::MeshStatic, _tick.id);
-                            if fields.is_static.current().copied() != previous {
-                                component_field::note(ui, Text::MeshStatic);
-                            }
-                        });
+                        for (tick, text, hint) in [
+                            (
+                                &mut fields.is_static,
+                                Text::MeshStatic,
+                                Text::MeshStaticHint,
+                            ),
+                            (
+                                &mut fields.cross_fade,
+                                Text::MeshCrossFade,
+                                Text::MeshCrossFadeHint,
+                            ),
+                        ] {
+                            ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
+                                let previous = tick.current().copied();
+                                let _tick = tick
+                                    .checkbox(ui, "")
+                                    .labelled_by(label)
+                                    .on_hover_text(hint.plain());
+                                #[cfg(test)]
+                                component_field::remember_test_field(ui, text, _tick.id);
+                                if tick.current().copied() != previous {
+                                    component_field::note(ui, text);
+                                }
+                            });
+                        }
                     }
                     Properties::Collider(fields) => {
                         fields.role.combo(
@@ -1191,6 +1209,7 @@ impl SharedComponent {
                     material,
                     cast_shadows,
                     is_static,
+                    cross_fade,
                     ..
                 },
             ) => {
@@ -1199,6 +1218,7 @@ impl SharedComponent {
                 fields.material.write(material);
                 fields.cast_shadows.write(cast_shadows);
                 fields.is_static.write(is_static);
+                fields.cross_fade.write(cross_fade);
             }
             (
                 Properties::Collider(fields),
@@ -1754,7 +1774,7 @@ mod tests {
     }
 
     #[test]
-    fn cast_shadows_and_static_show_mixed_and_set_every_renderer() {
+    fn cast_shadows_static_and_cross_fade_show_mixed_and_set_every_renderer() {
         let mut source = Scene::demo();
         source.objects.truncate(1);
         let mut scene = ComponentScene::from_legacy(&Session::new(source).unwrap()).unwrap();
@@ -1764,6 +1784,7 @@ mod tests {
         let Component::MeshRenderer {
             cast_shadows,
             is_static,
+            cross_fade,
             tint,
             ..
         } = &mut other.components[0].kind
@@ -1772,6 +1793,7 @@ mod tests {
         };
         *cast_shadows = CastShadows::Off;
         *is_static = true;
+        *cross_fade = true;
         *tint = [0.2, 0.4, 0.6, 1.0];
         scene.objects.push(other);
 
@@ -1781,8 +1803,10 @@ mod tests {
         };
         assert!(fields.cast_shadows.current().is_none(), "mixed");
         assert!(fields.is_static.current().is_none(), "mixed");
+        assert!(fields.cross_fade.current().is_none(), "mixed");
         fields.cast_shadows.set(CastShadows::ShadowsOnly);
         fields.is_static.set(true);
+        fields.cross_fade.set(true);
         let mut session = ComponentSession::new(scene.clone()).unwrap();
         let edited = scene
             .objects
@@ -1795,6 +1819,7 @@ mod tests {
             let Component::MeshRenderer {
                 cast_shadows,
                 is_static,
+                cross_fade,
                 tint,
                 ..
             } = &object.components[0].kind
@@ -1802,8 +1827,8 @@ mod tests {
                 panic!("mesh")
             };
             assert_eq!(
-                (*cast_shadows, *is_static),
-                (CastShadows::ShadowsOnly, true)
+                (*cast_shadows, *is_static, *cross_fade),
+                (CastShadows::ShadowsOnly, true, true)
             );
             let Component::MeshRenderer { tint: kept, .. } =
                 &scene.objects[index].components[0].kind

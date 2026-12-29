@@ -95,6 +95,12 @@ fn write_parts(out: &mut String, parts: &[Part<'_>], in_form: bool) {
             Part::Styled { name, style } => {
                 let _ = write!(out, "{{{name}, {}}}", style.name());
             }
+            Part::Date { name, style } => {
+                let _ = write!(out, "{{{name}, date, {}}}", style.name());
+            }
+            Part::Currency { name, code } => {
+                let _ = write!(out, "{{{name}, currency, {}}}", code.as_str());
+            }
             Part::Plural { name, forms } => {
                 let _ = write!(out, "{{{name}, plural,");
                 for (selector, form) in forms {

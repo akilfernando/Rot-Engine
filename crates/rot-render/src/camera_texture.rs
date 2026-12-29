@@ -1,6 +1,8 @@
 //! Presentation-local camera targets and material bindings.
 use super::*;
+use lod_memory::Place;
 use material_gpu::RenderTargetId;
+use post_velocity::hash_id;
 use rot_scene::camera_output::{CameraOutput, RenderTextureName};
 
 pub(super) struct TexturePackets {
@@ -54,11 +56,13 @@ impl TexturePackets {
                     view_content_epoch: navigation.view_content_epoch,
                     shader_time: navigation.shader_time,
                     quality: navigation.quality,
+                    lod_switching: navigation.lod_switching,
                     ..Default::default()
                 };
                 let scene = camera_presentation::scene_packet(
                     DrawScene {
                         excluded_objects,
+                        lod_place: Place::Texture(hash_id(&output.component_id)),
                         particles: draw.prepared.and(draw.particles),
                         ..draw
                     }
@@ -462,6 +466,7 @@ pub(crate) mod tests {
                 geometry: Geometry::Cube,
                 material: Some(id.into()),
                 lod_levels: Vec::new(),
+                cross_fade: false,
                 tint: [1.; 4],
                 cast_shadows: Default::default(),
                 is_static: false,
@@ -479,6 +484,11 @@ pub(crate) mod tests {
     /// texture camera above the panel sees. Two screen cameras at x 0 split
     /// the Game view and each see both.
     fn timed_scene() -> ComponentScene {
+        shaded_scene(BY_TIME)
+    }
+
+    /// [`timed_scene`] with another surface function on its panel.
+    fn shaded_scene(source: &str) -> ComponentScene {
         let mut scene =
             ComponentScene::from_legacy(&Session::new(Scene::empty("timed")).unwrap()).unwrap();
         let screen = |x, primary| CameraOutput::Viewport {
@@ -499,7 +509,7 @@ pub(crate) mod tests {
             "timed".into(),
             OpaqueMaterial {
                 response: rot_scene::MaterialResponse::Unlit,
-                surface_shader: Some(BY_TIME.into()),
+                surface_shader: Some(source.into()),
                 ..Default::default()
             },
         );
@@ -659,6 +669,80 @@ pub(crate) mod tests {
                     "{label}: red {other}, main viewport {main}"
                 );
             }
+        }
+    }
+
+    /// A Shader Value reaches a single camera, both halves of a split and a
+    /// render texture, in the first frame after it changes.
+    #[test]
+    #[ignore = "requires a Vulkan adapter for camera texture readback"]
+    fn camera_paths_read_shader_values_gpu_probe() {
+        use rot_scene::shader_values::{ShaderValue, ShaderValueKind, ShaderValues};
+        const SOURCE: &str = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return vec3(LEVEL, 0.25, 0.0); }";
+        let harness = crate::particle_probe::Harness::new([193, 97], 1);
+        let (meshes, textures) = (BTreeMap::new(), BTreeMap::new());
+        let draw = |scene: &ComponentScene, level: f32, key: ViewKey| {
+            let mut frame =
+                ComponentDrawPlan::build_initial_frame(scene, 1, &Default::default()).unwrap();
+            frame.set_shader_values(Some(Arc::new(ShaderValues::new(&[ShaderValue {
+                name: "level".into(),
+                kind: ShaderValueKind::Number,
+                default: [level, 0., 0., 0.],
+            }]))));
+            harness.composite(true, |ui| {
+                egui::CentralPanel::no_frame().show(ui, |ui| {
+                    let mut navigation = NavigationOptions {
+                        view_key: key,
+                        player_view: true,
+                        show_controls: false,
+                        ..Default::default()
+                    };
+                    let surface = allocate_viewport(ui, frame.scene(), &[], &mut navigation);
+                    let render = if key == ViewKey::Game {
+                        render_game_draw_frame
+                    } else {
+                        render_viewport_draw_frame
+                    };
+                    render(
+                        ui,
+                        &frame,
+                        &[],
+                        &meshes,
+                        &textures,
+                        &mut navigation,
+                        surface,
+                    );
+                });
+            })
+        };
+        let settle = || {
+            let mut renderer = harness.render.renderer.write();
+            let resources = renderer.callback_resources.get_mut::<Resources>().unwrap();
+            resources.surface_banks.finish_pending();
+        };
+        let shared = shaded_scene(&SOURCE.replace("LEVEL", "shared.level"));
+        let written = shaded_scene(&SOURCE.replace("LEVEL", "0.7"));
+        for (key, samples) in [
+            (ViewKey::CameraPreview, &[48, 144][..]),
+            (ViewKey::Game, &[20, 84, 116, 180][..]),
+        ] {
+            for scene in [&shared, &written] {
+                draw(scene, 0.2, key);
+                settle();
+                draw(scene, 0.2, key);
+            }
+            // The panel's own texture camera is redrawn with its view.
+            let dim = draw(&shared, 0.2, key);
+            let bright = draw(&shared, 0.7, key);
+            let expected = draw(&written, 0.7, key);
+            let red = |pixels: &[u8], x: usize| i32::from(pixels[4 * (48 * 193 + x)]);
+            for &x in samples {
+                let [dim, bright, expected] =
+                    [&dim, &bright, &expected].map(|pixels| red(pixels, x));
+                eprintln!("{key:?} at {x}: {dim} -> {bright}, written in {expected}");
+                assert!(bright > dim + 40, "{key:?} at {x}");
+            }
+            assert!(bright == expected, "{key:?} matches the number written in");
         }
     }
 

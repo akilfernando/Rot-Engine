@@ -299,6 +299,18 @@
               "type": "point",
               "range": 6.0
             }
+          },
+          {
+            "id": "lantern-oil",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "lantern",
+              "source_id": "asset-7b1e4d9c3a5f6e8d0c2b4a69",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
           }
         ]
       },

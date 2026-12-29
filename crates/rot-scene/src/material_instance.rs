@@ -88,6 +88,9 @@ pub struct MaterialOverrides {
     /// Entries replace the parent's value of that parameter.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub shader_parameters: BTreeMap<String, [f32; 4]>,
+    /// Entries replace the parent's setting of that switch.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub shader_switches: BTreeMap<String, bool>,
 }
 
 /// One overridable field other than a shader parameter.
@@ -208,6 +211,9 @@ impl MaterialOverrides {
         for (name, value) in &other.shader_parameters {
             self.shader_parameters.insert(name.clone(), *value);
         }
+        for (name, on) in &other.shader_switches {
+            self.shader_switches.insert(name.clone(), *on);
+        }
     }
 
     pub fn is_set(&self, field: OverrideField) -> bool {
@@ -267,9 +273,15 @@ impl MaterialOverrides {
                 self.shader_parameters.insert(name.clone(), *value);
             }
         }
+        for (name, on) in &after.shader_switches {
+            if before.shader_switches.get(name) != Some(on) {
+                self.shader_switches.insert(name.clone(), *on);
+            }
+        }
     }
 
-    /// The overridden keys; a shader parameter is `shader_parameters.<name>`.
+    /// The overridden keys; a shader parameter is `shader_parameters.<name>`
+    /// and a switch `shader_switches.<name>`.
     pub fn keys(&self) -> Vec<String> {
         OverrideField::ALL
             .into_iter()
@@ -279,6 +291,11 @@ impl MaterialOverrides {
                 self.shader_parameters
                     .keys()
                     .map(|name| format!("shader_parameters.{name}")),
+            )
+            .chain(
+                self.shader_switches
+                    .keys()
+                    .map(|name| format!("shader_switches.{name}")),
             )
             .collect()
     }
@@ -300,6 +317,9 @@ impl MaterialOverrides {
         }
         for (name, value) in &self.shader_parameters {
             material.shader_parameters.insert(name.clone(), *value);
+        }
+        for (name, on) in &self.shader_switches {
+            material.shader_switches.insert(name.clone(), *on);
         }
     }
 

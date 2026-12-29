@@ -10,6 +10,10 @@ mod prefab_apply;
 pub use prefab_apply::PrefabApplyLevel;
 #[path = "component_prefab_chain.rs"]
 mod prefab_chain;
+#[path = "component_prefab_children.rs"]
+mod prefab_children;
+#[path = "component_prefab_children_apply.rs"]
+mod prefab_children_apply;
 #[path = "component_prefab_swap.rs"]
 mod prefab_swap;
 pub use prefab_swap::{PrefabChange, PrefabDrop, PrefabDropChange};
@@ -27,6 +31,7 @@ use crate::{
 };
 use ai_activity::affected_objects;
 pub use ai_activity::CommittedAiEdit;
+use prefab_children::MovedChild;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::File;
@@ -241,7 +246,7 @@ pub struct ProjectMaterialEdit {
     pub after: Arc<[u8]>,
 }
 
-/// Exact bytes (or absence) of the project-root string table.
+/// Exact bytes (or absence) of a project-root table of localization.
 #[derive(Clone, Debug)]
 pub struct ProjectStringsEdit {
     pub before: Option<Arc<[u8]>>,
@@ -253,6 +258,8 @@ pub enum ProjectFileEdit {
     Player(ProjectPlayerEdit),
     Material(ProjectMaterialEdit),
     Strings(ProjectStringsEdit),
+    /// `localized-assets.csv`, the pictures and sounds by language.
+    LanguageAssets(ProjectStringsEdit),
     /// One sculpt or paint stroke: a `.terrain` file's whole bytes before
     /// and after. `path` is relative to the project root.
     Terrain {
@@ -300,7 +307,9 @@ impl ProjectFileEdit {
         match &mut self {
             Self::Player(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
             Self::Material(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
-            Self::Strings(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
+            Self::Strings(edit) | Self::LanguageAssets(edit) => {
+                std::mem::swap(&mut edit.before, &mut edit.after)
+            }
             Self::Terrain { before, after, .. }
             | Self::AnimationClip { before, after, .. }
             | Self::MaterialFunction { before, after, .. }
@@ -1575,27 +1584,18 @@ impl ComponentSession {
                 .expect("missing selection");
             return Err(SceneError::ObjectNotFound((*id).into()));
         }
-        let members: HashSet<_> = self
-            .scene
-            .prefabs
-            .values()
-            .flat_map(|instance| instance.parts.values().map(|part| part.object.as_str()))
-            .collect();
         let mut plan = Vec::new();
         for (index, object) in objects
             .iter()
             .enumerate()
             .filter(|(index, _)| copied[*index])
         {
-            if members.contains(object.id.as_str())
-                || (roots[index]
-                    && object
-                        .parent
-                        .as_deref()
-                        .is_some_and(|id| members.contains(id)))
-            {
+            // A copy of an instance's part, or of a child it added, is an
+            // ordinary object.
+            if self.scene.prefabs.contains_key(&object.id) {
                 return Err(SceneError::Invalid(format!(
-                    "Linked prefab parts cannot be {done}. Place another instance from Assets."
+                    "{} is a prefab instance and cannot be {done}. Place another from Assets.",
+                    object.name
                 )));
             }
             if object.components.iter().any(|component| {
@@ -1963,6 +1963,17 @@ impl ComponentSession {
 
     /// Delete the selected subtrees as one edit, even when they overlap.
     pub fn remove_subtrees(&mut self, expected: u64, ids: &[&str]) -> Result<u64, SceneError> {
+        self.remove_and_release(expected, ids, false)
+    }
+
+    /// [`Self::remove_subtrees`]. With `everywhere`, Scripts on every object
+    /// that stays let go of what is removed, not only on its instance.
+    fn remove_and_release(
+        &mut self,
+        expected: u64,
+        ids: &[&str],
+        everywhere: bool,
+    ) -> Result<u64, SceneError> {
         self.check_revision(expected)?;
         let roots = self.selection_roots(ids)?;
         if roots.is_empty() {
@@ -1982,6 +1993,7 @@ impl ComponentSession {
             .into_iter()
             .map(|(index, object)| SceneChange::Replace { index, object })
             .collect();
+        let held = self.release_removed_parts(&remove, &mut changes, everywhere)?;
         // One ordered batch: each survivor moves once, here and on Undo.
         changes.push(SceneChange::RemoveObjects(
             remove
@@ -1990,7 +2002,10 @@ impl ComponentSession {
                 .filter_map(|(index, remove)| remove.then_some(index))
                 .collect(),
         ));
-        self.commit(changes)
+        self.commit(changes).map_err(|error| match (error, held) {
+            (SceneError::Invalid(_), Some(held)) => SceneError::Invalid(held),
+            (error, _) => error,
+        })
     }
 
     fn check_revision(&self, expected: u64) -> Result<(), SceneError> {
@@ -2002,61 +2017,6 @@ impl ComponentSession {
                 actual: self.revision,
             })
         }
-    }
-
-    fn prefab_object_edits(&self, changes: &[SceneChange]) -> Result<Vec<SceneChange>, SceneError> {
-        let new_objects: HashMap<_, _> = changes
-            .iter()
-            .filter_map(|change| match change {
-                SceneChange::Insert { object, .. } | SceneChange::Replace { object, .. } => {
-                    Some((object.id.as_str(), object))
-                }
-                _ => None,
-            })
-            .collect();
-        let owners: HashMap<_, _> = self
-            .scene
-            .prefabs
-            .iter()
-            .flat_map(|(root, instance)| {
-                instance
-                    .parts
-                    .values()
-                    .map(move |part| (part.object.as_str(), root.as_str()))
-            })
-            .collect();
-        let mut links = BTreeMap::new();
-        for &index in changes.iter().flat_map(|change| match change {
-            SceneChange::Remove { index } | SceneChange::Replace { index, .. } => {
-                std::slice::from_ref(index)
-            }
-            SceneChange::RemoveObjects(indices) => indices.as_slice(),
-            _ => &[],
-        }) {
-            let old = &self.scene.objects[index];
-            let Some(&root) = owners.get(old.id.as_str()) else {
-                continue;
-            };
-            if let Some(new) = new_objects.get(old.id.as_str()) {
-                let link = links
-                    .entry(root)
-                    .or_insert_with(|| Some(self.scene.prefabs[root].clone()));
-                if let Some(instance) = link {
-                    instance.record_object_edit(old, new)?;
-                }
-            } else if old.id == root {
-                links.insert(root, None);
-            }
-        }
-        Ok(links
-            .into_iter()
-            .filter_map(|(root, value)| {
-                (value.as_ref() != self.scene.prefabs.get(root)).then(|| SceneChange::Prefab {
-                    root: root.to_owned(),
-                    value,
-                })
-            })
-            .collect())
     }
 
     /// Save a selection as the first instance without changing its placement.
@@ -2134,9 +2094,6 @@ impl ComponentSession {
         parent: Option<String>,
     ) -> Result<u64, SceneError> {
         self.check_revision(expected)?;
-        if let Some(refusal) = self.variant_refusal() {
-            return Err(refusal);
-        }
         let current = self.prefab_objects();
         if current.contains_key(root) {
             return Err(SceneError::Invalid(format!(
@@ -2145,8 +2102,10 @@ impl ComponentSession {
         }
         let instance = source.new_instance(root, asset, hash, false);
         let materialized =
-            source.materialize(root, instance, &current, Some((transform, parent)))?;
-        let changes = self.prefab_changes(vec![(root, materialized)], LinkAs::Same)?;
+            source.materialize(root, instance, &current, Some((transform, parent.clone())))?;
+        let mut changes = self.prefab_changes(vec![(root, materialized)], LinkAs::Same)?;
+        // Under a part of another instance it is a child that one added.
+        changes.extend(parent.and_then(|parent| self.added_under(&parent, root)));
         self.commit_with_file(changes, None, no_prefab_publisher)
     }
 
@@ -2240,8 +2199,17 @@ impl ComponentSession {
     ) -> Result<u64, SceneError> {
         self.check_revision(expected)?;
         let mut instance = self.prefab_instance(root, hash)?.clone();
-        instance.take_override(object, property)?;
         let current = self.prefab_objects();
+        match property {
+            PrefabProperty::AddedObject(id) => {
+                instance.take_override(object, property)?;
+                return self.remove_subtrees(expected, &[id]);
+            }
+            PrefabProperty::RemovedObject(source) => instance.restore_part(source, &current)?,
+            _ => {
+                instance.take_override(object, property)?;
+            }
+        }
         let materialized = source.materialize(root, instance, &current, None)?;
         let changes = self.prefab_changes(vec![(root, materialized)], LinkAs::Same)?;
         self.commit_with_file(changes, None, no_prefab_publisher)
@@ -2303,6 +2271,17 @@ impl ComponentSession {
             return Err(SceneError::Invalid(format!(
                 "{name} is a Prefab Variant. Open {name} to change its values."
             )));
+        }
+        if let PrefabProperty::AddedObject(_) | PrefabProperty::RemovedObject(_) = property {
+            let library = library.with_file(&asset, &path_hint, source_bytes);
+            let mut publish = Some(publish);
+            return self.apply_prefab_child(
+                expected,
+                (object, property),
+                &asset,
+                &library,
+                |edit| publish.take().map_or(Ok(()), |publish| publish(edit)),
+            );
         }
         let hash = if source.scene().prefabs.is_empty() {
             prefab_hash(&source_bytes)
@@ -2524,11 +2503,13 @@ impl ComponentSession {
                 ))
             })
             .collect::<Result<Vec<_>, SceneError>>()?;
-        let dropped = updates
+        let mut dropped: Vec<String> = updates
             .iter()
             .flat_map(|(_, update)| update.dropped.iter().cloned())
             .collect();
-        Ok((self.prefab_changes(updates, LinkAs::Same)?, dropped))
+        let (changes, moved) = self.prefab_changes_of(updates, LinkAs::Same, &current)?;
+        dropped.extend(moved.iter().map(MovedChild::message));
+        Ok((changes, dropped))
     }
 
     fn prefab_changes(
@@ -2536,9 +2517,21 @@ impl ComponentSession {
         updates: Vec<(&str, Materialization)>,
         link_as: LinkAs,
     ) -> Result<Vec<SceneChange>, SceneError> {
+        self.prefab_changes_of(updates, link_as, &self.prefab_objects())
+            .map(|(changes, _)| changes)
+    }
+
+    /// [`Self::prefab_changes`] with `live` in place of the scene's objects,
+    /// and the added children that had to move to another parent.
+    fn prefab_changes_of(
+        &self,
+        mut updates: Vec<(&str, Materialization)>,
+        link_as: LinkAs,
+        live: &HashMap<&str, &ObjectNode>,
+    ) -> Result<(Vec<SceneChange>, Vec<MovedChild>), SceneError> {
         let link_original = link_as == LinkAs::Original;
         if updates.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Vec::new()));
         }
         let indices: HashMap<_, _> = self
             .scene
@@ -2547,11 +2540,19 @@ impl ComponentSession {
             .enumerate()
             .map(|(i, object)| (object.id.as_str(), i))
             .collect();
-        let mut changes = Vec::new();
+        let (carried, moved) = self.carry_added(&mut updates, live);
+        let mut changes: Vec<_> = carried
+            .into_iter()
+            .map(|object| SceneChange::Replace {
+                index: indices[object.id.as_str()],
+                object,
+            })
+            .collect();
         let mut remove = Vec::new();
         let mut insert = Vec::new();
         for (root, update) in updates {
             let old = self.scene.prefabs.get(root);
+            let adopted = self.adopted(old, &update.instance);
             if link_original && old.is_some() {
                 return Err(SceneError::Invalid(
                     "This object already belongs to a prefab.".into(),
@@ -2572,7 +2573,10 @@ impl ComponentSession {
             }
             for object in update.objects {
                 if let Some(&index) = indices.get(object.id.as_str()) {
-                    if !link_original && !previous_ids.contains(object.id.as_str()) {
+                    if !link_original
+                        && !previous_ids.contains(object.id.as_str())
+                        && !adopted.contains(object.id.as_str())
+                    {
                         return Err(SceneError::Invalid(format!(
                             "Prefab object ID {} already exists.",
                             object.id
@@ -2643,7 +2647,7 @@ impl ComponentSession {
                 object,
             }
         }));
-        Ok(changes)
+        Ok((changes, moved))
     }
 
     fn commit(
@@ -2683,34 +2687,14 @@ impl ComponentSession {
                     .map(|(index, object)| SceneChange::Replace { index, object }),
             );
         }
-        if let Some(refusal) = self.variant_refusal() {
-            if self.changes_variant_structure(&changes) {
-                return Err(refusal);
-            }
+        if !self.scene.prefabs.is_empty() {
+            // A Prefab Variant draft names its base in what it refuses.
             let edits = self
                 .prefab_object_edits(&changes)
-                .map_err(|_| self.variant_value_refusal().unwrap_or(refusal))?;
+                .map_err(|error| self.variant_value_refusal().unwrap_or(error))?;
             changes.extend(edits);
-        } else if !self.scene.prefabs.is_empty() {
-            changes.extend(self.prefab_object_edits(&changes)?);
         }
         self.commit_with_file(changes, file, publish)
-    }
-
-    /// Whether `changes` add or remove objects: what a Prefab Variant draft
-    /// refuses. Its parts record added and removed components.
-    fn changes_variant_structure(&self, changes: &[SceneChange]) -> bool {
-        changes.iter().any(|change| {
-            matches!(
-                change,
-                SceneChange::Insert { .. }
-                    | SceneChange::InsertCopies(_)
-                    | SceneChange::InsertObjects(_)
-                    | SceneChange::Remove { .. }
-                    | SceneChange::RemoveCopies(_)
-                    | SceneChange::RemoveObjects(_)
-            )
-        })
     }
 
     fn commit_with_file(

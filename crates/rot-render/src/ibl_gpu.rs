@@ -1449,6 +1449,7 @@ mod tests {
                 visible_range: 0..count,
                 instances,
                 casts_shadows: true,
+                fade: Default::default(),
             }
         };
         let render = |resources: &mut egui_wgpu::CallbackResources,
@@ -1903,6 +1904,7 @@ mod tests {
                     pbr_maps: [0., 0., 0., -1.0],
                 }],
                 casts_shadows: true,
+                fade: Default::default(),
             }]
         };
         let mut render = |eye: Vec3,

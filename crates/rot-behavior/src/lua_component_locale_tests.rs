@@ -425,9 +425,12 @@ fn host_locale_format_fills_places_and_reports_each_problem_once() {
     // Values a script gives wrongly are the script's error.
     for (values, error) in [
         (r#"{ [1] = "x" }"#, "Value names must be strings"),
-        (r#"{ name = {} }"#, "must be a string or a finite number"),
+        (r#"{ name = {} }"#, "Value name: A date needs"),
         (r#"{ ["a b"] = 1 }"#, "must be 1 to 64 letters"),
-        ("{ name = 0/0 }", "must be a string or a finite number"),
+        (
+            "{ name = 0/0 }",
+            "must be a string, a finite number or date parts",
+        ),
     ] {
         let scene = menu(Some(&format!(
             r#"return {{ on_start = function(_, _, host)

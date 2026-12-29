@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 146 open rows of size `user` in
+This covers all 153 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (128 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (135 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 453 minutes of checks plus
+  grouped so each project is opened once. About 489 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 146 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, H5, I5, K6, O2, O3, O4, P4, T2, U3, W2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -414,6 +414,18 @@ A1 and A2 happen while you create the project, so they come first.
 - Works: In Test: Long Text every line with a key is longer, in square brackets, with accented letters you can still read, and the coin count and the name are still filled in. A line with no key is unchanged, which shows it was missed. The coin count reads 1,250 in English and is grouped the way a French reader expects in French. The Check list names each Text with no key and each empty cell; clicking a row selects the object or shows the key. `strings.csv` is unchanged and has no extra language.
 - Fault: A line cut off or overlapping its neighbours (that is a layout to fix, and the point of the test), boxes in place of letters, a place such as `{name}` shown unfilled, a number grouped wrongly for a language you read, a Check row that leads nowhere, or any change to `strings.csv`.
 
+### G16. Localization — Nobody has changed the language by hand and watched a picture and a sound follow (4 min)
+- Open: copy `examples/content/localization` again from main after P5B-278 to `~/rot-hands-on/localization` and open `sign.scene.json`, with an editor installed from that main. Turn the computer's sound down first.
+- Do: 1. Press **Play** in the **Game** view and turn **Mute Audio** off. Press the greeting button. 2. Tick **French** and press the button again. Untick it. **Stop**. 3. Choose **Edit > Project Settings… > Localization > Pictures and Sounds**. Select **Sign.png**, set `fr` to **None**, then play and tick **French** once more. **Stop** and press Ctrl+Z.
+- Works: Ticking French changes the sign, the date, the price and the button at once, and the button plays another tune. With `fr` at None the sign stays in English while the text is French, and one Ctrl+Z brings the French sign back.
+- Fault: The sign flashes white or changes late, the old tune plays, a sound restarts by itself, or the page does not make clear which picture a language uses.
+
+### G17. Localization — Nobody who reads the 22 languages has checked their dates and money (4 min for each language you read)
+- Open: the same copy, and [the localization guide](guide/localization.md).
+- Do: 1. In `strings.csv` change the date's style in the opened line to `short`, `long`, `time` and `date and time` in turn, as the guide shows. Play in a language you read well and look at each. 2. Do the same for a price of 1,234.50 and one below zero.
+- Works: Each looks as a shop or a newspaper in that language writes it.
+- Fault: A wrong order, month form, sign, side or space. Write down the language, the style, what it shows and what is right.
+
 ## H. Built games (terminal, no editor needed)
 
 Run each folder's `application`. If input is ignored, click the window.
@@ -559,6 +571,12 @@ menu, Space closes it.
 - Works: The crate shows patches of rust and paint, and `wear` moves the edge between them. A loop past 64 turns and a `while` are each refused with a line and column and a message that says what is allowed. Your own helper compiles and changes the crate.
 - Fault: A correct shader shows an error, a refusal gives no place or an unclear reason, the editor stalls while you type, or the crate draws plain. Say also whether the rules (counted `for` loops only, no `const` inside a function, at most 8 helpers) got in your way.
 
+### M3. Shaders — Nobody has set a shared Shader Value or a material's Shader Switches by hand (5 min)
+- Open: the same copy, copied again from main after P5B-272 (it gained **Mossy Rock**, **Clean Rock** and **Rain**), with an editor installed from that main.
+- Do: 1. Choose **Edit > Project Settings…** and open **Shader Values**. Drag the default of `wetness` to 1 and back to 0 while you watch the two rocks. Close the window. 2. Open the **Game** tab and press **Play** for 20 s, then **Stop**. 3. Select **Mossy Rock**, choose **Edit Material** and open **Surface Shader**. Under **Shader Switches** untick `moss`, look at the rock, then press Ctrl+Z. 4. Choose **Edit Graph…** on **Plain Crate**'s material and add a **Shared Value** and a **Switch** from **Add Node…**. Join them to the output so the crate darkens with `wetness`, then **Apply Graph**.
+- Works: Both rocks darken and shine as `wetness` rises, and no other object changes. In Play they get wet and dry about every 8 s, and Stop restores them. Without `moss` only Mossy Rock turns grey, and Clean Rock stays as it was. The graph's crate follows `wetness` too.
+- Fault: Only one rock changes, the rocks stay wet after Stop, the switch changes both rocks, the rock flashes plain while it compiles, or a graph message does not say which node is wrong.
+
 ## N. Belt Crossing copy (`~/rot-hands-on/belt-crossing`, open `loading-bay.scene.json`)
 
 ### N1. Shaders — Material Graph with a real AI client and in a built game (5 min)
@@ -681,6 +699,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/nested-prefabs ~/ro
 - Do: 1. Expand the lone **Lantern**, select its **Flame** and type a new **Scale**. Select that **Lantern** again. 2. On its **Prefab** row open the arrow and pick **Assets/Brazier.prefab**. Read the dialog, then click **Change Prefab**. Press Ctrl+Z once. 3. Under **Blue Stall** expand **Lantern**, select **Flame** and type a new Scale. Click **Apply Scale** and read the menu, then choose **Market Stall**. Look at the other stalls. Press Ctrl+Z once.
 - Works: The dialog says Lantern becomes Brazier and that the Flame's Scale is dropped. The brazier stands where the lantern stood, and one Undo brings the lantern back with your Scale. The menu offers Lantern, Market Stall and Blue Stall with how many prefabs and copies each reaches. Choosing Market Stall changes the flame in every stall but not in the lone Lantern, and one Undo restores them all.
 - Fault: Something lost that the dialog did not name, an instance that moves or turns, a stall that does not follow, or an Undo that takes more than one step or leaves a file changed.
+
+### P5. Prefabs — Nobody has added or removed a child object on a placed prefab by hand (6 min)
+- Open: the copy, copied again, with an editor installed from main after P5B-281.
+- Do: 1. Drag **Lantern.prefab** from Assets onto **Bowl** under **Brazier** in the Hierarchy. Select **Brazier** and read **Overrides**. 2. Delete **Counter** under the first **Market Stall**. Select that stall, press **Revert** beside **Counter · Removed**, then press Ctrl+Z. 3. Select **Brazier** and press **Apply** beside **Lantern · Added**. Look at **Fire Brazier**, then press Ctrl+Z. 4. Delete **Bowl** and read the Console. Press Ctrl+Z. 5. Try to drag **Awning** out of a stall and read the message. 6. Save, close and open the scene again.
+- Works: The new Lantern's row says *Prefab · Added*, and the stall's says *Prefab · Changed*. Each delete, Revert and Apply is one step. After Apply the Fire Brazier has a lantern too, and one Ctrl+Z takes both back. The Console says which added object went with the Bowl. After opening again the changes are still there and still listed.
+- Fault: A lantern you added is gone without a word, you cannot tell an added object from the prefab's own, Apply changes something you did not expect, or the message about moving a part does not say what to do instead.
 
 ## Q. Graphics Settings copy (`~/rot-hands-on/graphics-settings`, open `settings.scene.json`)
 
@@ -819,6 +843,12 @@ In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/visual-script
 - Works: The Component list narrows as you type and closes on a choice. The Property list shows each field with its range (for example *Intensity 0..16*) and a hover tip naming its value kind. Saving `20` is refused with a message that says *Light Intensity takes 0..16; 20 is outside it*. With `2` it saves, and in Play the Lantern's light changes after about 1.5 s while the Level slider fills.
 - Fault: A list stays open or shows fields of the wrong component, the range is missing, `20` saves, the refusal does not name the property, or nothing changes in Play.
 
+### Y2. Visual scripting — Nobody has called a Lua function from a Visual Script or stopped on an action by hand (6 min)
+- Open: the copy, copied again from main after P5B-279 (its Lantern gained **Lantern Oil.lua**), with an editor installed from that main. In Assets, select **Lantern.vscript** and choose **Edit Visual Script…** in the Inspector.
+- Do: 1. Find **Call Script Function** under **On Start**. Read its Target, Function, Argument 1 and Result. Click the circle left of its name, then **Cancel**. 2. Press **Play** and wait 2 s. 3. When it stops, read **Variables** and **Event Values** at the top. Press F11, then Shift+F11, then F10 twice, then F5. **Stop**. 4. Open the dialog again. Move the action up by one from its menu, press **Save** and look where the circle is. Click the circle to clear it. 5. Type a function name that does not exist, **Save**, **Play** for 3 s and read the Console. **Stop**, then put `burn_oil` back and **Save**.
+- Works: Play stops with the action outlined and `oil` at 0. F11 shows the line of the Lua function, Shift+F11 comes back, and F10 goes to the next action with `oil` at 90. The circle moves with its action. A wrong name gives one warning that names the action, and the rest of the event still runs.
+- Fault: The stop is easy to miss, a step lands somewhere you did not expect, the keys act on the scene behind the dialog, or you cannot tell which object the stop is on.
+
 ## Z. Decals copy (`~/rot-hands-on/decals`, open `crack-and-puddle.scene.json`)
 
 In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/decals ~/rot-hands-on/`.
@@ -940,6 +970,26 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/breakables ~/rot-ha
 - Do: 1. Press **Play**, click the **Game** view and press **F**. Watch the ball, the crates and the pieces for 12 seconds. 2. Press **G** and watch the sign. Press **Stop**. 3. Select one crate, set its Breakable **Strength** to 500 and throw the ball again. Undo. 4. Create a cube, choose **Component → Create Pieces**, then **Create**. Look at its **Breakable** and at **Assets**. Undo.
 - Works: The crates that are hit hard burst into pieces that fly on with the blow; the others stay or topple. The ball keeps going. The pieces go after about 10 seconds. The small ball pulls the sign off its beam. The strong crate survives. Create Pieces adds a prefab of pieces and fills in the Breakable. Stop puts the whole scene back.
 - Fault: Crates that break by resting on each other, pieces that jump out or fall through the floor, a ball that stops dead in the air, a hitch you can feel when several break, or a crash.
+
+## AL. Hill Road copy (`~/rot-hands-on/hill-road`, open `hill-road.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/hill-road ~/rot-hands-on/`. Needs an editor installed from main after P5B-277.
+
+### AL1. Terrain, foliage, water — Nobody has cut a hole, made a road, moved its points or flattened ground under it by hand (7 min)
+- Open: the copy above.
+- Do: 1. Press **Play** in the **Game** view and watch for 30 s: the car, the two balls and the walker. **Stop**. 2. In the Scene view, move **Point 3** under **Road** by a few metres and watch the road. Press Ctrl+Z. 3. Choose **Object > 3D Object > Road Along Path**. Move its points over the hill, then choose **Component > Flatten Along Path**, then press Ctrl+Z twice. 4. Select **Ground**, open **Tools > Sculpt Terrain** in the Scene view, change **Raise** to **Hole** and drag across the ground. Hold Shift and drag to fill part of it. Press Ctrl+Z until the ground is whole.
+- Works: The car stays on the road for the whole lap, the red ball falls into the cellar, the blue one stays up, and the walker goes round the hole. The road follows the moved point while you drag, lies on the ground at both edges and does not fold in its bends. Flattening leaves a level bed with soft sides, in one step. The brush cuts whole squares where the circle shows.
+- Fault: The road sinks into the ground or floats, flickers against the grass, or lags far behind the point; the hole opens beside the circle; its square edge looks wrong for a cave; or Flatten changes ground far from the road.
+
+## AM. Automatic LOD copy (`~/rot-hands-on/auto-lod`, open `auto-lod.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/auto-lod ~/rot-hands-on/`. Needs an editor installed from main after P5B-273.
+
+### AM1. Rendering at scale — Nobody has watched a fade between levels of detail while moving a camera (4 min)
+- Open: the copy above.
+- Do: 1. Select **Near Rock**. Under **Mesh Renderer › Level of Detail** set LOD 1's **Geometry** to **Cube**, so the change is easy to see. 2. Press **Play**, select **Camera**, and drag Position **Z** slowly from 6 to 12 and back. 3. Stop the drag where the shape changes and move it a very little each way. **Stop**. 4. Untick **Cross-Fade** and do the same. 5. Set LOD 1's Geometry back to **Rock.glb · Rock · LOD 1**, tick **Cross-Fade** and look once more.
+- Works: With Cross-Fade the rock turns into the cube over about a third of a second, and without it at once. A very small move at the edge does not make it flicker between the two. With the real levels you hardly notice the change.
+- Fault: You see a dotted pattern that bothers you, a hole or the background through the object, a coloured line left round its outline, or its shadow jumping while the object fades.
 
 ## Decisions and things only you can supply
 

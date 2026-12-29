@@ -117,6 +117,8 @@ mod component_physics_settings;
 mod component_player;
 #[path = "component_quality_levels.rs"]
 mod component_quality_levels;
+#[path = "component_shader_values.rs"]
+mod component_shader_values;
 #[path = "component_sorting_layers.rs"]
 pub(super) mod component_sorting_layers;
 #[path = "component_spot.rs"]
@@ -169,12 +171,16 @@ use component_project_switch::ProjectSwitch;
 mod component_commands;
 #[path = "component_hud.rs"]
 mod component_hud;
+#[path = "component_path_ground.rs"]
+mod component_path_ground;
 #[path = "component_pieces.rs"]
 mod component_pieces;
 #[path = "component_placement.rs"]
 mod component_placement;
 #[path = "component_ragdoll.rs"]
 mod component_ragdoll;
+#[path = "component_road.rs"]
+mod component_road;
 #[path = "component_two_d.rs"]
 mod component_two_d;
 #[path = "component_version_control.rs"]
@@ -806,6 +812,7 @@ pub(super) struct ComponentWorkspace {
     behavior_tree_graph: behavior_tree_graph::BehaviorTreeGraph,
     /// Project Settings → Game Variables, and the Visual Script menus.
     game_variables: component_game_variables::GameVariablesPage,
+    shader_values: component_shader_values::ShaderValuesPage,
     localization_settings: Option<component_localization::LocalizationSettings>,
     localization_check: component_localization::LocalizationCheck,
     physics_settings: rot_scene::physics_settings::PhysicsSettings,
@@ -830,6 +837,8 @@ pub(super) struct ComponentWorkspace {
     pub(super) input_action_map: rot_scene::input::ActionMap,
     meshes: rot_app::MeshMap,
     textures: rot_app::TextureMap,
+    /// `textures` as the last frame's language draws them.
+    shown_textures: rot_app::language_textures::ShownTextures,
     navigation: rot_render::NavigationOptions,
     viewport_aspect: Option<f32>,
     preview: Result<rot_render::component_preview::ComponentPreview, rot_scene::SceneError>,
@@ -1134,6 +1143,12 @@ impl ComponentWorkspace {
                 .and_then(|observed| observed.game_variables().ok())
                 .unwrap_or_default(),
         );
+        let shader_values = component_shader_values::ShaderValuesPage::new(
+            observed_settings
+                .as_ref()
+                .and_then(|observed| observed.shader_values().ok())
+                .unwrap_or_default(),
+        );
         let input_action_map = observed_settings
             .as_ref()
             .and_then(|observed| observed.input_actions().ok())
@@ -1221,6 +1236,11 @@ impl ComponentWorkspace {
             .map(|prior| std::mem::take(&mut prior.material_functions))
             .unwrap_or_default();
         asset_browser.selected = None;
+        let mut preview = preview;
+        if let Ok(preview) = &mut preview {
+            // Only a missing parent fails here, and that refused above.
+            let _ = preview.set_ground(session.scene(), &meshes);
+        }
         let fit = !session.scene().objects.is_empty();
         let (rows, parents) = hierarchy_rows(&session.scene().objects);
         let component_markers = component_markers::guides(session.scene(), &rows, &parents);
@@ -1281,8 +1301,10 @@ impl ComponentWorkspace {
             build_configuration_rename: None,
             audio_settings,
             game_variables,
+            shader_values,
             localization_settings: None,
             localization_check: Default::default(),
+            shown_textures: Default::default(),
             physics_settings,
             physics_debug: Default::default(),
             physics_removal: None,
@@ -1404,6 +1426,7 @@ impl ComponentWorkspace {
                 wording: &crate::strings::VIEWPORT,
                 show_editor_grid: true,
                 lens_effects: false,
+                lod_switching: rot_render::LodSwitching::Steady,
                 reset: fit,
                 selection_feedback: true,
                 ..Default::default()
@@ -2068,7 +2091,9 @@ impl ComponentWorkspace {
                     );
                     self.version_control.request();
                     self.meshes = snapshot.store.mesh_snapshots();
+                    self.ground_preview();
                     self.textures = snapshot.store.texture_snapshots();
+                    self.shown_textures = Default::default();
                     if self.runtime_asset_revision.is_none()
                         || self.assets.as_ref().is_none_or(|previous| {
                             previous.revision() != snapshot.store.revision()
@@ -2805,7 +2830,10 @@ impl ComponentWorkspace {
         revision: u64,
         ids: &[&str],
     ) -> Result<u64, SceneError> {
-        self.session.remove_subtrees(revision, ids)
+        let along = self.session.added_children_deleted_with(ids);
+        let next = self.session.remove_subtrees(revision, ids)?;
+        self.warn_deleted_children(&along);
+        Ok(next)
     }
 
     pub(super) fn history_step(
@@ -3019,7 +3047,9 @@ impl ComponentWorkspace {
             locked,
             layers,
         ) {
-            Ok((preview, world)) => {
+            Ok((mut preview, world)) => {
+                // Only a missing parent fails here, and that refused above.
+                let _ = preview.set_ground(scene, &self.meshes);
                 self.preview = Ok(preview.with_object_layers(scene, &self.physics_settings));
                 self.preview_world = world;
             }
@@ -3467,6 +3497,13 @@ impl ComponentWorkspace {
             self.error = result.err().map(|error| error.to_string());
             return;
         }
+        if action == Action::CreateRoad {
+            self.error = self
+                .create_road(parent)
+                .err()
+                .map(|error| error.to_string());
+            return;
+        }
         if let Some(result) = self.create_two_d(action, parent.clone()) {
             self.error = result.err().map(|error| error.to_string());
             return;
@@ -3520,6 +3557,7 @@ impl ComponentWorkspace {
                     tint: [1.0; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -4115,6 +4153,7 @@ impl ComponentWorkspace {
                 Action::CreateWater,
                 Action::CreateTerrain,
                 Action::CreateDecal,
+                Action::CreateRoad,
             ] {
                 self.menu_action(ui, action);
             }
@@ -4629,6 +4668,13 @@ impl ComponentWorkspace {
                 self.open_create_pieces();
                 return Handled::Done;
             }
+            #[cfg(target_os = "linux")]
+            Action::FlattenAlongPath => {
+                self.flatten_along_path();
+                return Handled::Done;
+            }
+            #[cfg(not(target_os = "linux"))]
+            Action::FlattenAlongPath => return Handled::Package("not available on this platform"),
             Action::GroupSelection => {
                 self.group_selection_from_ui(None);
                 return Handled::Done;
@@ -4759,6 +4805,7 @@ impl ComponentWorkspace {
             | Action::CreateSprite
             | Action::CreateWater
             | Action::CreateDecal
+            | Action::CreateRoad
             | Action::CreatePhysicsSprite
             | Action::Create2dCamera
             | Action::CreateTilemap
@@ -5418,6 +5465,7 @@ impl ComponentWorkspace {
         } else {
             None
         };
+        surface.set_preview_shader_values(self.shader_values.shown());
         surface.set_preview_particles(component_ribbons::with_lines(particles, lines));
         let preview = if frame.is_some() {
             None
@@ -5495,7 +5543,7 @@ impl ComponentWorkspace {
                 &draw,
                 selection.as_slice(),
                 &self.meshes,
-                &self.textures,
+                self.shown_textures.for_frame(&self.textures, &draw),
                 &mut self.navigation,
                 surface,
             )
@@ -6109,6 +6157,7 @@ impl ComponentWorkspace {
                 | ProjectPage::Player
                 | ProjectPage::Audio
                 | ProjectPage::GameVariables
+                | ProjectPage::ShaderValues
                 | ProjectPage::Physics
                 | ProjectPage::Localization
         ) && !pending
@@ -6131,6 +6180,7 @@ impl ComponentWorkspace {
                 | ProjectPage::Player
                 | ProjectPage::Audio
                 | ProjectPage::GameVariables
+                | ProjectPage::ShaderValues
                 | ProjectPage::Localization
         ) && editable)
             || (page == ProjectPage::Physics && physics_editable && self.physics_removal.is_none())
@@ -6188,6 +6238,12 @@ impl ComponentWorkspace {
                         self.refresh_game_variables();
                     }
                     self.show_game_variables(ui, editable);
+                }
+                ProjectPage::ShaderValues => {
+                    if self.project_settings != Some(ProjectPage::ShaderValues) {
+                        self.refresh_shader_values();
+                    }
+                    self.show_shader_values(ui, editable);
                 }
                 ProjectPage::Localization => self.show_localization_settings(ui, editable),
                 ProjectPage::Physics => {
@@ -6614,6 +6670,7 @@ impl ComponentWorkspace {
                             | Action::CreateSprite
                             | Action::CreateWater
                             | Action::CreateDecal
+                            | Action::CreateRoad
                             | Action::CreatePhysicsSprite
                             | Action::Create2dCamera
                             | Action::CreateTilemap
@@ -6708,6 +6765,7 @@ impl ComponentWorkspace {
                                 Action::ExportPackage
                                     | Action::ImportPackage
                                     | Action::CreateTerrain
+                                    | Action::FlattenAlongPath
                             )
                         || cfg!(any(target_os = "linux", windows))
                             && matches!(
@@ -6768,6 +6826,7 @@ impl ComponentWorkspace {
                             || self.play_from_view_refusal().is_none())
                         && (action != Action::CreateRagdoll || self.ragdoll_root().is_some())
                         && (action != Action::CreatePieces || self.pieces_target().is_some())
+                        && (action != Action::FlattenAlongPath || self.flatten_target().is_some())
                         && (action != Action::SaveAsPrefab
                             || self.can_save_as_prefab(false) && self.selected_index.is_some())
                         && (action != Action::ClearPlaySaveData || self.can_clear_play_save_data())
@@ -7972,6 +8031,7 @@ mod tests {
                         tint: [1.; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -10085,6 +10145,7 @@ mod tests {
                         tint: [1.0; 4],
                         material: Some("m1".into()),
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },

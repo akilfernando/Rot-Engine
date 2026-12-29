@@ -1,6 +1,7 @@
 //! `host.locale` functions added after `add`, `set`, `language` and `text`:
 //! the system's languages, strings with values, numbers for the language and
-//! text made safe for a Rich Text.
+//! text made safe for a Rich Text. Dates and money are in
+//! [`crate::lua_locale_dates`].
 use mlua::{Lua, LuaString, Table, Value};
 use rot_scene::localization::format::{self, FormatValue, FormatValues};
 use rot_scene::localization::number;
@@ -52,7 +53,7 @@ pub(super) fn register(lua: &Lua, locale: &Table) -> mlua::Result<()> {
             Ok(rot_scene::game_ui::rich::escape(text.as_ref()).into_owned())
         })?,
     )?;
-    Ok(())
+    crate::lua_locale_dates::register(lua, locale)
 }
 
 /// `host.locale.number`'s options: `style` and `decimals`.
@@ -104,7 +105,7 @@ fn number_options(options: Option<Table>) -> mlua::Result<(number::Style, Option
     Ok((style, decimals))
 }
 
-/// Values given from a script: names to strings or numbers.
+/// Values given from a script: names to strings, numbers or date parts.
 pub(crate) fn format_values(table: Option<Table>) -> mlua::Result<FormatValues> {
     let mut values = FormatValues::new();
     let Some(table) = table else {
@@ -127,6 +128,11 @@ pub(crate) fn format_values(table: Option<Table>) -> mlua::Result<FormatValues> 
         let value = match value {
             Value::Integer(number) => FormatValue::Integer(number),
             Value::Number(number) if number.is_finite() => FormatValue::Number(number),
+            Value::Table(parts) => {
+                let moment = crate::lua_locale_dates::moment_from_parts(&parts)
+                    .map_err(|error| mlua::Error::runtime(format!("Value {name}: {error}")))?;
+                FormatValue::Moment(moment)
+            }
             Value::String(text) => {
                 let text = text.to_str()?;
                 if text.len() > format::MAX_OUTPUT_BYTES {
@@ -138,7 +144,7 @@ pub(crate) fn format_values(table: Option<Table>) -> mlua::Result<FormatValues> 
             }
             _ => {
                 return Err(mlua::Error::runtime(format!(
-                    "Value {name} must be a string or a finite number"
+                    "Value {name} must be a string, a finite number or date parts"
                 )))
             }
         };

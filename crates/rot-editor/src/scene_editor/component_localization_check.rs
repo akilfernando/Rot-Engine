@@ -1,15 +1,20 @@
 //! Project Settings → Localization → Check: every Text or Dropdown option
 //! with words and no key, every key a Text uses that the table lacks, every
-//! `{action:jump}` place that names no Input Action, and every key with no
-//! string in a language. The open scene is read from the
+//! `{action:jump}` place that names no Input Action, every key with no
+//! string in a language, and every entry of `localized-assets.csv` whose
+//! asset is missing or of another kind. The open scene is read from the
 //! editor as it is now; **Check Scenes in Build** reads the other saved
 //! scenes from disk on a worker thread, one file at a time, and changes
 //! nothing. `project_localization_inspect` returns the same rows.
-use super::super::super::project_startup::{ProjectDirectory, SceneStamp};
+use super::super::super::{
+    localized_assets::{self, Problem},
+    project_startup::{ProjectDirectory, SceneStamp},
+};
 use super::{ComponentWorkspace, LocalizationSettings as Page};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::localization::{
+    assets::LanguageAssets,
     check::{self, Finding, TextUse},
     StringTable,
 };
@@ -66,8 +71,25 @@ enum Place {
 
 struct Row {
     place: Place,
-    /// `Err` is a scene that could not be read.
-    finding: Result<Finding, String>,
+    finding: Found,
+}
+
+enum Found {
+    Text(Finding),
+    /// An entry of `localized-assets.csv` the game passes over.
+    Asset(Problem),
+    /// A scene that could not be read.
+    Unreadable(String),
+}
+
+impl Found {
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Text(finding) => finding.kind(),
+            Self::Asset(problem) => problem.reason.name(),
+            Self::Unreadable(_) => "unreadable_scene",
+        }
+    }
 }
 
 /// The check's state, kept for the session.
@@ -76,6 +98,15 @@ pub(in crate::scene_editor) struct LocalizationCheck {
     /// The open scene's Texts, by document and revision.
     open: Option<((u64, u64), Vec<TextUse>)>,
     build: Option<BuildScan>,
+    /// `localized-assets.csv` as last read; read when first needed.
+    assets: Option<Option<Arc<LanguageAssets>>>,
+}
+
+impl LocalizationCheck {
+    /// Read `localized-assets.csv` again before the next use.
+    pub(super) fn forget_assets(&mut self) {
+        self.assets = None;
+    }
 }
 
 /// What choosing a row asks for.
@@ -84,6 +115,8 @@ enum Pick {
     #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
     Open(usize, String),
     Key(String, Option<String>),
+    /// Show an original in Pictures and Sounds.
+    Asset(String),
 }
 
 impl ComponentWorkspace {
@@ -160,7 +193,7 @@ impl ComponentWorkspace {
         let mut rows: Vec<Row> = check::use_findings(self.open_scene_uses(), table, &actions)
             .map(|finding| Row {
                 place: Place::Open,
-                finding: Ok(finding),
+                finding: Found::Text(finding),
             })
             .collect();
         if let Some(build) = &mut self.localization_check.build {
@@ -171,12 +204,12 @@ impl ComponentWorkspace {
                     Ok(uses) => rows.extend(check::use_findings(uses, table, &actions).map(
                         |finding| Row {
                             place: place.clone(),
-                            finding: Ok(finding),
+                            finding: Found::Text(finding),
                         },
                     )),
                     Err(error) => rows.push(Row {
                         place,
-                        finding: Err(error.clone()),
+                        finding: Found::Unreadable(error.clone()),
                     }),
                 }
             }
@@ -184,8 +217,25 @@ impl ComponentWorkspace {
         let strings = check::action_findings(table, &actions).chain(check::table_findings(table));
         rows.extend(strings.map(|finding| Row {
             place: Place::Table,
-            finding: Ok(finding),
+            finding: Found::Text(finding),
         }));
+        // An unreadable file is named on the Pictures and Sounds page.
+        if self.localization_check.assets.is_none() {
+            let read = self
+                .localization_project()
+                .and_then(|project| project.read_language_assets());
+            let assets = read.ok().flatten().map(|(_, assets)| assets);
+            self.localization_check.assets = Some(assets);
+        }
+        let assets = self.localization_check.assets.clone().flatten();
+        if let (Some(assets), Some(_)) = (assets, &self.assets) {
+            let problems =
+                localized_assets::problems(&assets, &table.languages, self.assets.as_ref());
+            rows.extend(problems.into_iter().map(|problem| Row {
+                place: Place::Table,
+                finding: Found::Asset(problem),
+            }));
+        }
         rows
     }
 
@@ -212,6 +262,7 @@ impl ComponentWorkspace {
         limit: usize,
     ) -> Value {
         if offset == 0 {
+            self.localization_check.forget_assets();
             let current = self
                 .startup_project
                 .as_ref()
@@ -239,28 +290,29 @@ impl ComponentWorkspace {
                     Place::Table => None,
                 };
                 let mut value = match &row.finding {
-                    Ok(Finding::NoKey(text) | Finding::MissingKey(text)) => json!({
+                    Found::Text(Finding::NoKey(text) | Finding::MissingKey(text)) => json!({
                         "object_id": text.object, "name": text.name, "key": text.key,
                         "text": text.text, "option": text.option,
                     }),
-                    Ok(Finding::UnknownAction { text, action }) => json!({
+                    Found::Text(Finding::UnknownAction { text, action }) => json!({
                         "object_id": text.object, "name": text.name, "key": text.key,
                         "text": text.text, "action": action,
                     }),
-                    Ok(Finding::UnknownActionInString {
+                    Found::Text(Finding::UnknownActionInString {
                         key,
                         language,
                         action,
                     }) => json!({"key": key, "language": language, "action": action}),
-                    Ok(Finding::Untranslated { key, language }) => {
+                    Found::Text(Finding::Untranslated { key, language }) => {
                         json!({"key": key, "language": language})
                     }
-                    Err(problem) => json!({"problem": problem}),
+                    Found::Asset(problem) => json!({
+                        "asset": problem.asset, "language": problem.language,
+                        "replacement": problem.id,
+                    }),
+                    Found::Unreadable(problem) => json!({"problem": problem}),
                 };
-                value["kind"] = json!(row
-                    .finding
-                    .as_ref()
-                    .map_or("unreadable_scene", Finding::kind));
+                value["kind"] = json!(row.finding.kind());
                 if let Some(scene) = scene {
                     value["scene"] = json!(scene);
                     value["open"] = json!(row.place == Place::Open);
@@ -402,23 +454,25 @@ impl ComponentWorkspace {
             #[cfg(not(any(target_os = "linux", windows)))]
             Some(Pick::Open(..)) => {}
             Some(Pick::Key(key, language)) => page.show_key(key, language),
+            Some(Pick::Asset(asset)) => page.show_asset(asset),
             None => {}
         }
     }
 
     fn row_pick(&self, row: &Row) -> Option<Pick> {
         match (&row.place, &row.finding) {
-            (_, Err(_)) => None,
+            (_, Found::Unreadable(_)) => None,
+            (_, Found::Asset(problem)) => Some(Pick::Asset(problem.asset.clone())),
             (
                 _,
-                Ok(
+                Found::Text(
                     Finding::Untranslated { key, language }
                     | Finding::UnknownActionInString { key, language, .. },
                 ),
             ) => Some(Pick::Key(key.clone(), Some(language.clone()))),
             (
                 place,
-                Ok(
+                Found::Text(
                     Finding::NoKey(text)
                     | Finding::MissingKey(text)
                     | Finding::UnknownAction { text, .. },
@@ -448,7 +502,7 @@ impl ComponentWorkspace {
             Place::Table => Text::LocalizationCheckShowKey,
         };
         match &row.finding {
-            Ok(Finding::NoKey(text)) => (
+            Found::Text(Finding::NoKey(text)) => (
                 format!(
                     "{place}{} · {} · “{}”",
                     Text::LocalizationCheckNoKey.plain(),
@@ -458,7 +512,7 @@ impl ComponentWorkspace {
                 action.plain().into(),
                 Some(action),
             ),
-            Ok(Finding::MissingKey(text)) => (
+            Found::Text(Finding::MissingKey(text)) => (
                 format!(
                     "{place}{} · {} · {}",
                     Text::LocalizationCheckMissingKey.plain(),
@@ -468,7 +522,7 @@ impl ComponentWorkspace {
                 action.plain().into(),
                 Some(action),
             ),
-            Ok(Finding::UnknownAction { text, action: id }) => (
+            Found::Text(Finding::UnknownAction { text, action: id }) => (
                 format!(
                     "{place}{} · {} · {id}",
                     Text::LocalizationCheckUnknownAction.plain(),
@@ -477,7 +531,7 @@ impl ComponentWorkspace {
                 action.plain().into(),
                 Some(action),
             ),
-            Ok(Finding::UnknownActionInString {
+            Found::Text(Finding::UnknownActionInString {
                 key,
                 language,
                 action: id,
@@ -489,7 +543,7 @@ impl ComponentWorkspace {
                 action.plain().into(),
                 Some(action),
             ),
-            Ok(Finding::Untranslated { key, language }) => (
+            Found::Text(Finding::Untranslated { key, language }) => (
                 format!(
                     "{} · {key} · {language}",
                     Text::LocalizationCheckUntranslated.plain()
@@ -497,7 +551,22 @@ impl ComponentWorkspace {
                 action.plain().into(),
                 Some(action),
             ),
-            Err(problem) => (
+            Found::Asset(problem) => {
+                let store = self.assets.as_ref();
+                let names = [
+                    localized_assets::asset_name(store, &problem.asset),
+                    problem.language.as_deref().unwrap_or(""),
+                    localized_assets::asset_name(store, &problem.id),
+                ];
+                let mut names: Vec<_> = names.into_iter().filter(|name| !name.is_empty()).collect();
+                names.dedup();
+                (
+                    format!("{} · {}", names.join(" · "), problem.reason.text()),
+                    Text::LocalizedAssetShow.plain().into(),
+                    Some(Text::LocalizedAssetShow),
+                )
+            }
+            Found::Unreadable(problem) => (
                 format!("{place}{}", Text::LocalizationCheckUnreadable.plain()),
                 problem.clone(),
                 None,

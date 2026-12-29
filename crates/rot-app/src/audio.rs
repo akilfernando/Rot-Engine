@@ -5,6 +5,7 @@ use rot_scene::{
     component_audio::{
         AudioCommand, AudioFrame, AudioMotion, AudioPose, SourceAction, SourceFade, Variation,
     },
+    localization::assets::AssetChoices,
     SceneDrawFrame,
 };
 use std::{
@@ -129,6 +130,8 @@ pub struct Output {
     listener: Option<AudioPose>,
     /// The frame's shifts from motion, for a device opened later.
     motion: Option<Arc<AudioMotion>>,
+    /// What the shown language plays instead of the sounds the game names.
+    language: Option<Arc<AssetChoices>>,
     values: BTreeMap<String, Values>,
     /// Plays held while their bus is paused, with what each picked and the
     /// fade in each starts with.
@@ -330,6 +333,7 @@ impl Output {
             self.frame = next.cloned();
         }
         self.motion = frame.audio_motion().cloned();
+        self.language = frame.language_assets().cloned();
         if let Some(device) = &mut self.device {
             device.frame(next, self.listener);
             device.set_motion(self.motion.as_ref());
@@ -543,7 +547,16 @@ impl Output {
         if self.status() == OutputStatus::Unavailable {
             return;
         }
-        let Some(clip) = self.sounds.get(id) else {
+        // The one place a sound the game names becomes the one the shown
+        // language plays. A voice already playing keeps its clip.
+        let heard = self
+            .language
+            .as_ref()
+            .map_or(id, |choices| {
+                choices.pick(id, |id| self.sounds.contains_key(id))
+            })
+            .to_owned();
+        let Some(clip) = self.sounds.get(&heard) else {
             self.status = Some(OutputStatus::MissingAsset);
             return;
         };
@@ -568,7 +581,7 @@ impl Output {
         self.status = self
             .device
             .as_mut()
-            .map(|device| device.play(id, clip, request));
+            .map(|device| device.play(&heard, clip, request));
     }
 
     pub fn status(&mut self) -> OutputStatus {

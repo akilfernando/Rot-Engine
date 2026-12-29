@@ -633,7 +633,7 @@ fn stamp(
                 let (x, z) = (x + cos * distance, z + sin * distance);
                 let yaw = std::f32::consts::TAU * random();
                 let scale = 0.8 + 0.4 * random();
-                if let Some(y) = terrain.mesh_height_at_point(x, z) {
+                if let Some(y) = terrain.ground_at_point(x, z) {
                     let position =
                         terrain_to_group.transform_point3(DVec3::new(x.into(), y.into(), z.into()));
                     next.push(Placement::new(position.as_vec3().to_array(), yaw, scale)?);
@@ -715,6 +715,43 @@ mod tests {
             panic!()
         };
         foliage.placements.clone()
+    }
+
+    #[test]
+    fn foliage_is_not_planted_over_a_hole() {
+        let mut terrain = Terrain::flat([32.0, 32.0], 8.0, 33, 33).unwrap();
+        let brush = Brush {
+            mode: BrushMode::Paint,
+            center: [0.0, 0.0],
+            radius: 6.0,
+            count: 200,
+            seed: 7,
+        };
+        let plant = |terrain: &Terrain, brush| {
+            stamp(terrain, &Placements::default(), DMat4::IDENTITY, brush).unwrap()
+        };
+        let all = plant(&terrain, brush).unwrap();
+        terrain
+            .sculpt(&rot_assets::TerrainBrush {
+                mode: rot_assets::TerrainBrushMode::Hole { fill: false },
+                center: [0.0, 0.0],
+                radius: 4.0,
+                strength: 1.0,
+                height: 0.0,
+            })
+            .unwrap();
+        let beside = plant(&terrain, brush).unwrap();
+        assert!(beside.len() > 20 && beside.len() < all.len());
+        for placement in beside.as_slice() {
+            let [x, _, z] = placement.position();
+            assert!(terrain.ground_at_point(x, z).is_some(), "{x}, {z}");
+            assert!(all.as_slice().contains(placement), "the rest stay put");
+        }
+        let inside = Brush {
+            radius: 2.0,
+            ..brush
+        };
+        assert!(plant(&terrain, inside).is_none(), "nothing to plant on");
     }
 
     #[test]

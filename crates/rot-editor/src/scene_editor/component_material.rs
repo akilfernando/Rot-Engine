@@ -27,6 +27,8 @@ mod material_preview;
 pub(super) use material_preview::Preview;
 #[path = "material_shader_textures.rs"]
 mod material_shader_textures;
+#[path = "material_switches.rs"]
+mod material_switches;
 #[path = "material_terrain_layers.rs"]
 mod material_terrain_layers;
 
@@ -114,6 +116,8 @@ pub(super) struct Draft {
     /// The source file of each Base Color and Linear Data texture.
     texture_sources: BTreeMap<String, String>,
     opened_frame: Option<u64>,
+    /// The project's Shader Values, which its shader may read.
+    shared: Option<std::sync::Arc<rot_scene::shader_values::ShaderValues>>,
     error: Option<String>,
     graph: Option<graph_editor::Draft>,
     replace_graph_with_wgsl: bool,
@@ -629,6 +633,7 @@ impl ComponentWorkspace {
             occlusion_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Occlusion),
             data_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Data),
             texture_sources: material_shader_textures::sources(self.assets.as_ref()),
+            shared: self.shader_values.shown(),
             opened_frame: None,
             error: None,
             graph: None,
@@ -919,6 +924,7 @@ impl ComponentWorkspace {
             data_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Data),
             texture_sources: material_shader_textures::sources(self.assets.as_ref()),
             opened_frame: None,
+            shared: self.shader_values.shown(),
             error: None,
             graph: None,
             replace_graph_with_wgsl: false,
@@ -1396,7 +1402,12 @@ impl ComponentWorkspace {
                 let time = self
                     .animate_materials
                     .map(|since| since.elapsed().as_secs_f32());
-                let inputs = graph_editor::PreviewInputs::new(&draft.value, &self.textures, time);
+                let inputs = graph_editor::PreviewInputs::new(
+                    &draft.value,
+                    &self.textures,
+                    time,
+                    draft.shared.clone(),
+                );
                 graph.show(
                     ui,
                     draft.value.alpha_mode != rot_scene::AlphaMode::Opaque,
@@ -1460,7 +1471,10 @@ impl ComponentWorkspace {
             }
             Some(graph_editor::Action::Apply) => {
                 let mut candidate = draft.value.clone();
-                match candidate.set_material_graph(graph.graph.clone()) {
+                let applied = candidate
+                    .set_material_graph(graph.graph.clone())
+                    .and_then(|()| graph_editor::check_shared(&candidate, draft.shared.as_deref()));
+                match applied {
                     Ok(()) => {
                         let prior = std::mem::replace(&mut draft.value, candidate);
                         let creating =
@@ -1512,6 +1526,7 @@ struct SurfaceDraft {
     loaded: bool,
     /// The parameters the stored function declares.
     declared: Vec<rot_render::ShaderParameter>,
+    switches: Vec<rot_render::ShaderSwitch>,
     /// Which of its own textures it reads.
     textures: [bool; rot_scene::MAX_SHADER_TEXTURES],
 }
@@ -1552,8 +1567,10 @@ fn surface_shader_editor(ui: &mut egui::Ui, draft: &mut Draft) -> bool {
                 return true;
             }
             if !draft.replace_graph_with_wgsl {
-                let (id, state) = surface_draft(ui, &effective.surface_shader);
+                let (id, state) =
+                    surface_draft(ui, &effective.surface_shader, draft.shared.as_deref());
                 material_parameters::rows(ui, &state.declared, &mut effective.shader_parameters);
+                material_switches::rows(ui, &state.switches, &mut effective.shader_switches);
                 // The slots the graph samples; each row labels its own Undo step.
                 let choices = material_shader_textures::Choices {
                     colour: &draft.base_colors,
@@ -1582,7 +1599,9 @@ fn surface_shader_editor(ui: &mut egui::Ui, draft: &mut Draft) -> bool {
             ui,
             &mut raw_source,
             &mut effective.shader_parameters,
+            &mut effective.shader_switches,
             (&mut effective.shader_textures, &textures),
+            draft.shared.as_deref(),
         );
         if changed && (graph.is_none() || raw_source.is_some()) {
             if let Err(error) = effective.set_surface_shader(raw_source) {
@@ -1597,22 +1616,33 @@ fn surface_shader_editor(ui: &mut egui::Ui, draft: &mut Draft) -> bool {
     .unwrap_or(false)
 }
 
-fn surface_draft(ui: &egui::Ui, source: &Option<std::sync::Arc<str>>) -> (egui::Id, SurfaceDraft) {
+fn surface_draft(
+    ui: &egui::Ui,
+    source: &Option<std::sync::Arc<str>>,
+    shared: Option<&rot_scene::shader_values::ShaderValues>,
+) -> (egui::Id, SurfaceDraft) {
     let id = ui.make_persistent_id("material_surface_shader_source");
     let mut state = ui
         .data(|data| data.get_temp::<SurfaceDraft>(id.with("draft")))
         .unwrap_or_default();
     if !state.loaded || state.origin != *source {
+        let resolved = source
+            .as_ref()
+            .map(|source| rot_render::resolve_surface_shader(source, &BTreeMap::new(), shared));
         state = SurfaceDraft {
             origin: source.clone(),
             text: source.as_deref().unwrap_or(SURFACE_IDENTITY).to_owned(),
             error: None,
             loaded: true,
-            declared: source
+            declared: resolved
                 .as_deref()
                 .and_then(|source| rot_render::surface_shader_parameters(source).ok())
                 .unwrap_or_default(),
-            textures: rot_render::surface_shader_texture_uses(source.as_deref()),
+            switches: resolved
+                .as_deref()
+                .and_then(|source| rot_render::surface_shader_switches(source).ok())
+                .unwrap_or_default(),
+            textures: rot_render::surface_shader_texture_uses(resolved.as_deref()),
         };
     }
     (id, state)
@@ -1623,14 +1653,16 @@ fn surface_wgsl_fields(
     ui: &mut egui::Ui,
     value: &mut Option<std::sync::Arc<str>>,
     parameters: &mut BTreeMap<String, [f32; 4]>,
+    switches: &mut BTreeMap<String, bool>,
     (textures, choices): (
         &mut Vec<rot_scene::ShaderTexture>,
         &material_shader_textures::Choices,
     ),
+    shared: Option<&rot_scene::shader_values::ShaderValues>,
 ) -> bool {
     let mut changed = false;
     {
-        let (id, mut state) = surface_draft(ui, value);
+        let (id, mut state) = surface_draft(ui, value, shared);
         let state_id = id.with("draft");
         ui.label(Text::MaterialSurfaceHelp.plain())
             .on_hover_text(Text::MaterialSurfaceViewHelp.plain());
@@ -1659,10 +1691,17 @@ fn surface_wgsl_fields(
                 .on_hover_text(Text::ScreenColorApplyShortcut.plain())
                 .clicked();
             if apply || enter {
-                match rot_render::surface_shader_parameters(&state.text) {
+                let source = rot_render::resolve_surface_shader(
+                    &state.text.as_str().into(),
+                    switches,
+                    shared,
+                );
+                match rot_render::surface_shader_parameters(&source) {
                     Ok(declared) => {
                         state.declared = declared;
-                        state.textures = rot_render::surface_shader_texture_uses(Some(&state.text));
+                        state.switches =
+                            rot_render::surface_shader_switches(&source).unwrap_or_default();
+                        state.textures = rot_render::surface_shader_texture_uses(Some(&source));
                         if value.as_deref() != Some(state.text.as_str()) {
                             *value = Some(state.text.as_str().into());
                             changed = true;
@@ -1691,6 +1730,7 @@ fn surface_wgsl_fields(
         if value.is_some() {
             // Rows label their own Undo step.
             material_parameters::rows(ui, &state.declared, parameters);
+            material_switches::rows(ui, &state.switches, switches);
             material_shader_textures::show(ui, state.textures, textures, choices);
         }
         ui.weak(Text::MaterialSurfaceHdrOnly.plain());
@@ -2067,6 +2107,7 @@ impl ComponentWorkspace {
                             index,
                             &material,
                             &self.textures,
+                            self.shader_values.shown(),
                         ))
                     })
                     .transpose()?;
@@ -2206,7 +2247,12 @@ impl ComponentWorkspace {
             self.commit_material(
                 revision,
                 id,
-                material(&args["material"], prior.as_ref(), &self.material_functions)?,
+                material(
+                    &args["material"],
+                    prior.as_ref(),
+                    &self.material_functions,
+                    self.shader_values.shown().as_deref(),
+                )?,
                 assignment.zip(exact.as_deref()),
                 None,
             )
@@ -2368,8 +2414,11 @@ impl ComponentWorkspace {
                     row["graph_paged"] = json!(true);
                 }
             }
-            material_parameters::inspect(value, &mut row);
-            material_shader_textures::inspect(value, &mut row);
+            let shared = self.shader_values.shown();
+            let source = rot_render::resolve_material_shader(value, shared.as_deref());
+            material_parameters::inspect(value, source.as_deref(), &mut row);
+            material_switches::inspect(value, source.as_deref(), &mut row);
+            material_shader_textures::inspect(value, source.as_deref(), &mut row);
             row
         }).scan(0, |bytes, row| {
             // Keep the complete response within one native transport frame.
@@ -3027,6 +3076,7 @@ mod tests {
                 tint: [0.2, 0.4, 0.6, 1.],
                 material: Some("varnish".into()),
                 lod_levels: Vec::new(),
+                cross_fade: false,
                 cast_shadows: Default::default(),
                 is_static: false,
             },
@@ -3139,6 +3189,7 @@ mod tests {
                 tint: [0.1, 0.2, 0.3, 1.0],
                 material: None,
                 lod_levels: Vec::new(),
+                cross_fade: false,
                 cast_shadows: Default::default(),
                 is_static: false,
             },

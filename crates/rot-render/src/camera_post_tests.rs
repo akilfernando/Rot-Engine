@@ -71,6 +71,7 @@ fn panel(id: &str, x: f32, material: &str) -> ObjectNode {
             geometry: Geometry::Cube,
             material: Some(material.into()),
             lod_levels: Vec::new(),
+            cross_fade: false,
             tint: [1.; 4],
             cast_shadows: Default::default(),
             is_static: false,

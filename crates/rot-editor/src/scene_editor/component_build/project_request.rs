@@ -71,7 +71,15 @@ impl BuildStartup {
                 let audio = observation.observed.audio_settings()?;
                 let physics = observation.observed.physics_settings()?;
                 let game_variables = observation.observed.game_variables()?;
-                let request = BuildRequest::capture(source, assets).and_then(|mut request| {
+                let shader_values = observation.observed.shader_values()?;
+                let languages = observation.observed.language_assets();
+                let capture = |scene: &ComponentSession| {
+                    let languages = languages
+                        .as_ref()
+                        .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
+                    BuildRequest::capture_with(scene, assets, languages.as_ref())
+                };
+                let request = capture(source).and_then(|mut request| {
                     request.project_root = observation.observed.project_root().to_owned();
                     request.game_name = observation
                         .observed
@@ -83,20 +91,21 @@ impl BuildStartup {
                     request.audio = audio.clone();
                     request.physics = physics.clone();
                     request.game_variables.clone_from(&game_variables);
+                    request.shader_values.clone_from(&shader_values);
                     request.strings = observation
                         .observed
                         .string_table()
                         .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
                     if let Some(transition) = &observation.transition {
-                        let mut target = BuildRequest::capture(&transition.session, assets)
-                            .map_err(|failure| {
-                                failure.at_transition_target(&transition.session.scene().id)
-                            })?;
+                        let mut target = capture(&transition.session).map_err(|failure| {
+                            failure.at_transition_target(&transition.session.scene().id)
+                        })?;
                         target.project_root = request.project_root.clone();
                         target.input = input;
                         target.audio = audio.clone();
                         target.physics = physics.clone();
                         target.game_variables.clone_from(&game_variables);
+                        target.shader_values.clone_from(&shader_values);
                         target.strings.clone_from(&request.strings);
                         let route = StartupTransition::new(
                             source.scene().id.clone(),
@@ -130,12 +139,13 @@ impl BuildStartup {
                                 manifest,
                             });
                             if index > 0 && !reused_transition {
-                                let mut extra = BuildRequest::capture(scene, assets)?;
+                                let mut extra = capture(scene)?;
                                 extra.project_root = request.project_root.clone();
                                 extra.input = input;
                                 extra.audio = audio.clone();
                                 extra.physics = physics.clone();
                                 extra.game_variables.clone_from(&game_variables);
+                                extra.shader_values.clone_from(&shader_values);
                                 extra.run_lifecycle = false;
                                 requests.push((format!("scenes/{index}"), extra));
                             }
@@ -240,7 +250,8 @@ impl BuildRequest {
         }
     }
 
-    /// One line per missing inner prefab, naming the scene that holds it.
+    /// One line per missing inner prefab, and per picture or sound a
+    /// language cannot use, naming the scene that holds it.
     pub(super) fn prefab_warnings(&self) -> Vec<String> {
         let mut lines = Vec::new();
         self.collect_prefab_warnings(&mut lines);
@@ -256,7 +267,8 @@ impl BuildRequest {
             .placed_prefabs
             .warnings()
             .iter()
-            .chain(self.script_prefabs.warnings());
+            .chain(self.script_prefabs.warnings())
+            .chain(&self.language_assets.warnings);
         for warning in warnings {
             let line = Text::BuildSceneWarning
                 .plain()

@@ -8,7 +8,10 @@ use wgpu::naga::{
     TypeInner, UnaryOperator, VectorSize,
 };
 
-use crate::{camera_presentation::composite_pipeline, shader_check, Resources, ShadingMode, COLOR};
+use crate::{
+    camera_presentation::composite_pipeline, shader_check, shader_variant, Resources, ShadingMode,
+    COLOR,
+};
 
 use rot_scene::validate_screen_color_size;
 
@@ -363,7 +366,7 @@ pub(super) fn same(a: Option<&PreparedScreenColor>, b: Option<&PreparedScreenCol
     }
 }
 
-fn located(label: &str, source: &str, span: Span, error: &str) -> String {
+pub(super) fn located(label: &str, source: &str, span: Span, error: &str) -> String {
     let location = span.location(source);
     format!(
         "{label} at {}:{}: {error}",
@@ -569,6 +572,7 @@ fn checked_function(source: &str) -> Result<Validated, String> {
         builtins: &builtins,
         max_parameters: 0,
         structured: false,
+        variant: None,
     };
     let checked = validated_set_with(
         source,
@@ -632,6 +636,9 @@ pub(super) struct Extras<'a> {
     /// ([`crate::shader_check`]); otherwise only straight-line lets and one
     /// return.
     pub(super) structured: bool,
+    /// The Shader Values and switches a source names; its text is the one
+    /// to check in place of the source.
+    pub(super) variant: Option<&'a shader_variant::Variant>,
 }
 
 /// A checked source.
@@ -656,6 +663,9 @@ pub(super) struct Checked {
     /// [`crate::shader_check`] counts them; 0 otherwise.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) cost: u64,
+    /// The engine functions the source calls with every switch either way;
+    /// `called` holds only what is left with this material's switches.
+    pub(super) named: Vec<&'static str>,
 }
 
 /// The name a contract's optional seconds-of-Play argument must have when
@@ -673,15 +683,17 @@ pub(super) fn validated_set_with(
     let diagnostic = |source: &str, span: Span, error: &str| located(label, source, span, error);
     // The stubs follow the authored text, so authored positions are unchanged.
     let with_stubs;
+    let authored = extras.variant.map_or(source, |variant| &variant.text);
     let source = if extras.builtins.is_empty() {
-        source
+        authored
     } else {
         with_stubs = extras
             .builtins
             .iter()
-            .fold(source.to_owned(), |text, builtin| {
+            .fold(authored.to_owned(), |text, builtin| {
                 format!("{text}\n{}", builtin.stub)
-            });
+            })
+            + extras.variant.map_or("", |variant| &variant.stand_ins);
         with_stubs.as_str()
     };
     let mut module = naga::front::wgsl::parse_str(source).map_err(|error| {
@@ -714,14 +726,17 @@ pub(super) fn validated_set_with(
             .any(|&(supplied, builtin)| supplied == handle && builtin.pure)
     };
     let supplied = builtin_handles.len();
+    let (switches, shared) = extras.variant.map_or((0, 0), |variant| {
+        (variant.switches.len(), variant.shared.len())
+    });
     // With helpers, each extra function is counted where it is declared.
     if module.functions.len() <= supplied
         || (!extras.structured && module.functions.len() > contracts.len() + supplied)
         || !module.entry_points.is_empty()
         || !module.constants.is_empty()
-        || !module.overrides.is_empty()
-        || !module.global_variables.is_empty()
-        || !module.global_expressions.is_empty()
+        || module.overrides.len() != switches
+        || module.global_variables.len() != shared
+        || module.global_expressions.len() != switches
         || !module.diagnostic_filters.is_empty()
     {
         let names: Vec<_> = contracts.iter().map(|contract| contract.name).collect();
@@ -738,10 +753,14 @@ pub(super) fn validated_set_with(
         .map(|(handle, _)| module.functions.get_span(handle))
         .collect();
     spans.sort_by_key(|span| span.to_range().map_or(0, |range| range.start));
+    let without_declarations = extras
+        .variant
+        .map(|variant| variant.without_declarations(source));
+    let between = without_declarations.as_deref().unwrap_or(source);
     let mut cursor = 0;
     for span in &spans {
         let range = span.to_range().expect("WGSL function has a source span");
-        if !skip_trivia(&source[cursor..range.start]).is_empty()
+        if !skip_trivia(&between[cursor..range.start]).is_empty()
             || !skip_trivia(&source[range.clone()]).starts_with("fn")
         {
             return Err(diagnostic(
@@ -752,7 +771,7 @@ pub(super) fn validated_set_with(
         }
         cursor = range.end;
     }
-    if !skip_trivia(&source[cursor..]).is_empty() {
+    if !skip_trivia(&between[cursor..]).is_empty() {
         return Err(diagnostic(
             source,
             *spans.last().expect("at least one function"),
@@ -902,6 +921,18 @@ pub(super) fn validated_set_with(
         let own = form.map_or(0, |form| contract.arguments[form].len());
         for argument in &function.arguments[own..] {
             let name = argument.name.as_deref().unwrap_or_default();
+            if extras.variant.is_some_and(|variant| {
+                variant
+                    .switches
+                    .iter()
+                    .any(|(switch, _)| switch.name == name)
+            }) {
+                return Err(diagnostic(
+                    source,
+                    span,
+                    &format!("{name} is both a parameter and a switch; rename one"),
+                ));
+            }
             if name == TIME
                 || extras
                     .builtins
@@ -1105,12 +1136,15 @@ pub(super) fn validated_set_with(
             call_spans.push(call.span);
         }
     }
-    let info = naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::empty(),
-    )
-    .validate(&module)
-    .map_err(|error| error.emit_to_string(source))?;
+    let validate = |module: &naga::Module| {
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(module)
+        .map_err(|error| error.emit_to_string(source))
+    };
+    let mut info = validate(&module)?;
     for (ty, value) in module.types.iter() {
         // Integers count loops; `shader_check` holds them to that.
         let counter = extras.structured
@@ -1169,6 +1203,64 @@ pub(super) fn validated_set_with(
         }
     }
 
+    let names = |called: &[naga::Handle<naga::Function>]| -> Vec<&'static str> {
+        extras
+            .builtins
+            .iter()
+            .filter(|builtin| {
+                builtin_handles.iter().any(|&(handle, supplied)| {
+                    std::ptr::eq(supplied, *builtin) && called.contains(&handle)
+                })
+            })
+            .map(|builtin| builtin.name)
+            .collect()
+    };
+    let named = names(&called);
+    let mut dropped = Vec::new();
+    if let Some(variant) = extras.variant {
+        for (_, global) in module.global_variables.iter_mut() {
+            let shared = variant
+                .shared
+                .iter()
+                .find(|shared| global.name.as_deref() == Some(&shared.stand_in));
+            global.name = shared.map(|shared| shared.emitted.clone());
+        }
+        if !variant.switches.is_empty() {
+            let values = module
+                .overrides
+                .iter()
+                .map(|(handle, switch)| {
+                    let set = variant
+                        .switches
+                        .iter()
+                        .find(|(known, _)| switch.name.as_deref() == Some(&known.name));
+                    (handle, set.is_some_and(|(_, value)| *value))
+                })
+                .collect();
+            shader_variant::fold(&mut module, &values);
+            info = validate(&module)?;
+            // What a hook still reaches: the rest is not emitted.
+            let mut reached: Vec<_> = matched.iter().map(|&(handle, _)| handle).collect();
+            let mut next = 0;
+            while let Some(&handle) = reached.get(next) {
+                shader_variant::each_call(&module.functions[handle], &mut |callee| {
+                    if !reached.contains(&callee) {
+                        reached.push(callee);
+                    }
+                });
+                next += 1;
+            }
+            called.retain(|handle| reached.contains(handle));
+            helpers.retain(|&handle| {
+                let kept = reached.contains(&handle);
+                if !kept {
+                    dropped.push(handle);
+                }
+                kept
+            });
+        }
+    }
+
     // Re-emit the checked IR so authored text never enters the engine module.
     for (handle, index) in matched {
         let contract = &contracts[index];
@@ -1180,7 +1272,7 @@ pub(super) fn validated_set_with(
         module.functions[handle].name = Some(builtin.emitted.into());
     }
     // Helpers take a prefix no engine function uses.
-    for &handle in &helpers {
+    for &handle in helpers.iter().chain(&dropped) {
         let function = &mut module.functions[handle];
         function.name = Some(format!(
             "rot_helper_{}",
@@ -1195,18 +1287,17 @@ pub(super) fn validated_set_with(
         .fold(functions, |text, (_, builtin)| {
             without_definition(text, builtin.emitted)
         });
+    let functions = dropped.iter().fold(functions, |text, &handle| {
+        let name = module.functions[handle].name.as_deref();
+        without_definition(text, name.expect("a helper is named above"))
+    });
+    let functions = match extras.variant {
+        Some(variant) => variant.reading_the_uniform(functions),
+        None => functions,
+    };
     let calls = called.len();
     call_spans.sort_by_key(|span| span.to_range().map_or(0, |range| range.start));
-    let called = extras
-        .builtins
-        .iter()
-        .filter(|builtin| {
-            builtin_handles.iter().any(|&(handle, supplied)| {
-                std::ptr::eq(supplied, *builtin) && called.contains(&handle)
-            })
-        })
-        .map(|builtin| builtin.name)
-        .collect();
+    let called = names(&called);
     Ok(Checked {
         functions,
         forms,
@@ -1216,6 +1307,7 @@ pub(super) fn validated_set_with(
         calls,
         call_spans,
         cost,
+        named,
     })
 }
 

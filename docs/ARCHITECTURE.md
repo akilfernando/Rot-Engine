@@ -46,6 +46,10 @@ The editor's Play and the shipped player run the same runtime.
   pins current assets and resolves them in transient copies of saved scenes.
 - **Changing and applying prefabs:** `component_prefab_swap.rs` plans Change
   Prefab and `component_prefab_apply.rs` applies a value to a chosen prefab.
+  Children an instance added or removed are listed on its link
+  (`component_prefab_members.rs`), recorded by scene edits and carried
+  through a refresh (`component_prefab_children.rs`), and applied to a
+  prefab (`component_prefab_children_apply.rs`).
   `component_references.rs` is the one walk over the IDs a component names.
 - **Script prefab references:** `script_prefab_assets.rs` resolves stable
   prefab IDs and their dependencies for Play, Play Checks and Build.

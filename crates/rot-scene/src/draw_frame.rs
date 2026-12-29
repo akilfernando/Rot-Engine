@@ -257,6 +257,11 @@ pub struct SceneDrawFrame {
     /// A Timeline's fade over the game picture: colour and alpha. Picture
     /// only; never saved and never read by scripts.
     screen_fade: Option<[f32; 4]>,
+    /// The project's Shader Values and what each holds this frame.
+    shader_values: Option<Arc<crate::shader_values::ShaderValues>>,
+    /// The pictures and sounds the shown language uses instead of the ones
+    /// named here; none in a project without the table.
+    language_assets: Option<Arc<crate::localization::assets::AssetChoices>>,
 }
 
 impl SceneDrawFrame {
@@ -291,6 +296,8 @@ impl SceneDrawFrame {
             debug_shapes: None,
             object_layers: None,
             screen_fade: None,
+            shader_values: None,
+            language_assets: None,
         }
     }
 
@@ -326,6 +333,8 @@ impl SceneDrawFrame {
             debug_shapes: None,
             object_layers: None,
             screen_fade: None,
+            shader_values: None,
+            language_assets: None,
         }
     }
 
@@ -337,6 +346,30 @@ impl SceneDrawFrame {
 
     pub fn set_screen_fade(&mut self, fade: Option<[f32; 4]>) {
         self.screen_fade = fade;
+    }
+
+    /// The project's Shader Values and what each holds this frame; none in
+    /// a project without any.
+    pub fn shader_values(&self) -> Option<&Arc<crate::shader_values::ShaderValues>> {
+        self.shader_values.as_ref()
+    }
+
+    pub fn set_shader_values(&mut self, values: Option<Arc<crate::shader_values::ShaderValues>>) {
+        self.shader_values = values;
+    }
+
+    /// What the shown language uses instead of the pictures and sounds this
+    /// frame names. Hosts pick with it once, where textures are drawn and
+    /// where a sound starts; everything else names the original.
+    pub fn language_assets(&self) -> Option<&Arc<crate::localization::assets::AssetChoices>> {
+        self.language_assets.as_ref()
+    }
+
+    pub fn set_language_assets(
+        &mut self,
+        choices: Option<&Arc<crate::localization::assets::AssetChoices>>,
+    ) {
+        self.language_assets = choices.cloned();
     }
 
     /// Every object's layer for cameras' Culling Layers; none while no
@@ -941,21 +974,36 @@ pub struct HierarchyDraw {
 /// Immutable LODs aligned with projected renderer rows. No vector is allocated
 /// for a projection without LOD data.
 #[derive(Clone, Debug, Default)]
-pub struct MeshLodRows(Option<Arc<Vec<Option<MeshLodRow>>>>);
+pub struct MeshLodRows(Option<Arc<Vec<Option<MeshLods>>>>);
 
-type MeshLodRow = Arc<[MeshLodLevel]>;
+/// One renderer's levels of detail, and whether it fades between them.
+#[derive(Clone, Debug)]
+pub struct MeshLods {
+    pub levels: Arc<[MeshLodLevel]>,
+    pub cross_fade: bool,
+}
+
+impl MeshLods {
+    /// Levels that change at once.
+    pub fn new(levels: &[MeshLodLevel]) -> Self {
+        Self {
+            levels: Arc::from(levels),
+            cross_fade: false,
+        }
+    }
+}
 
 impl MeshLodRows {
-    pub fn set_row(rows: &mut Vec<Option<MeshLodRow>>, index: usize, levels: MeshLodRow) {
+    pub fn set_row(rows: &mut Vec<Option<MeshLods>>, index: usize, lods: MeshLods) {
         rows.resize(index, None);
-        rows.push(Some(levels));
+        rows.push(Some(lods));
     }
 
-    pub fn new(rows: Vec<Option<MeshLodRow>>) -> Self {
+    pub fn new(rows: Vec<Option<MeshLods>>) -> Self {
         Self((!rows.is_empty()).then(|| Arc::new(rows)))
     }
 
-    pub fn row(&self, index: usize) -> Option<&MeshLodRow> {
+    pub fn row(&self, index: usize) -> Option<&MeshLods> {
         self.0.as_deref()?.get(index).and_then(Option::as_ref)
     }
 
@@ -1374,6 +1422,8 @@ pub struct ComponentDrawPlan {
     sprites: Option<Arc<crate::sprite::SpriteFrame>>,
     /// Tilemap and moving water meshes; none in a scene without one.
     meshes: crate::tilemap::GeneratedMeshes,
+    /// Meshes made along paths, which follow the poses of a frame.
+    path_meshes: Option<crate::path_mesh::PathMeshRows>,
 }
 
 impl ComponentScene {
@@ -1491,6 +1541,42 @@ impl ComponentDrawPlan {
         }
         draw
     }
+
+    /// Give Path Meshes with Follow Ground the project's meshes to find
+    /// terrains in. Without them such a mesh keeps to its path.
+    pub fn with_ground(
+        mut self,
+        scene: &ComponentScene,
+        hierarchy: &ObjectHierarchy,
+        meshes: &crate::path_mesh::MeshMap,
+    ) -> Self {
+        if self.follows_ground() {
+            self.path_meshes = crate::path_mesh::PathMeshRows::plan(
+                scene,
+                &hierarchy.parents,
+                &hierarchy.effectively_enabled,
+                meshes,
+            );
+        }
+        self
+    }
+
+    /// Whether a Path Mesh of this scene has Follow Ground on.
+    pub fn follows_ground(&self) -> bool {
+        self.path_meshes
+            .as_ref()
+            .is_some_and(crate::path_mesh::PathMeshRows::follow_ground)
+    }
+
+    /// The frame's generated meshes: the fixed ones, and those made along
+    /// paths from these poses.
+    fn generated(&self, world: &[DMat4]) -> crate::tilemap::GeneratedMeshes {
+        match &self.path_meshes {
+            Some(rows) => rows.with(&self.meshes, world),
+            None => self.meshes.clone(),
+        }
+    }
+
     pub fn new(
         scene: &ComponentScene,
         hierarchy: &ObjectHierarchy,
@@ -1684,6 +1770,7 @@ impl ComponentDrawPlan {
             } else {
                 None
             };
+            let path_mesh = crate::path_mesh::drawn_by(&object.components);
             for component in object.components.iter().filter(|item| item.enabled) {
                 match &component.kind {
                     Component::MeshRenderer {
@@ -1691,11 +1778,16 @@ impl ComponentDrawPlan {
                         tint,
                         material,
                         lod_levels,
+                        cross_fade,
                         cast_shadows,
                         is_static,
                     } => {
+                        let made = path_mesh
+                            .as_ref()
+                            .filter(|(renderer, _)| *renderer == component.id)
+                            .map(|(_, mesh)| mesh);
                         // A static renderer draws with the scene's baked light.
-                        if *is_static {
+                        if *is_static && made.is_none() {
                             static_rows.set(base.objects.len(), &component.id);
                         }
                         let mut draw = Object::cube(object.id.clone(), Some(object.name.clone()));
@@ -1712,11 +1804,19 @@ impl ComponentDrawPlan {
                             Geometry::Primitive { shape } => draw.primitive = Some(*shape),
                             Geometry::Imported { asset } => draw.mesh = Some(asset.clone()),
                         }
-                        if !lod_levels.is_empty() {
+                        // A Path Mesh is drawn in place of the Geometry.
+                        if let Some(made) = made {
+                            draw.primitive = None;
+                            draw.mesh = Some(made.clone());
+                        }
+                        if !lod_levels.is_empty() && made.is_none() {
                             MeshLodRows::set_row(
                                 &mut lod_rows,
                                 base.objects.len(),
-                                Arc::from(lod_levels.as_slice()),
+                                MeshLods {
+                                    cross_fade: *cross_fade,
+                                    ..MeshLods::new(lod_levels)
+                                },
                             );
                         }
                         base.objects.push(draw);
@@ -1891,6 +1991,7 @@ impl ComponentDrawPlan {
                     | Component::ForceVolume(_)
                     | Component::Breakable(_)
                     | Component::Path(_)
+                    | Component::PathMesh(_)
                     | Component::TargetGroup(_)
                     | Component::Script { .. } => {}
                 }
@@ -2005,6 +2106,12 @@ impl ComponentDrawPlan {
                 material_orders,
             ),
             meshes: crate::tilemap::GeneratedMeshes::new(generated),
+            path_meshes: crate::path_mesh::PathMeshRows::plan(
+                scene,
+                &hierarchy.parents,
+                &hierarchy.effectively_enabled,
+                &BTreeMap::new(),
+            ),
         })
     }
 
@@ -2436,8 +2543,8 @@ impl ComponentDrawPlan {
                             obj.material = Some(id);
                         }
                     }
-                    if let Some(levels) = self.lod_rows.row(slot) {
-                        MeshLodRows::set_row(&mut lod_rows, kept_objects.len(), Arc::clone(levels));
+                    if let Some(lods) = self.lod_rows.row(slot) {
+                        MeshLodRows::set_row(&mut lod_rows, kept_objects.len(), lods.clone());
                     }
                     crate::ShadowCastRows::set_row(
                         &mut shadow_rows,
@@ -2586,7 +2693,7 @@ impl ComponentDrawPlan {
                     .and_then(|plan| plan.frame(world, Some(effective), &overrides.ui)),
             )
             .with_sprites(self.sprites.clone())
-            .with_meshes(&self.meshes),
+            .with_meshes(&self.generated(world)),
             world,
             rotations,
             Some(effective),
@@ -2686,7 +2793,7 @@ impl ComponentDrawPlan {
                     .and_then(|plan| plan.frame(world, None, &BTreeMap::new())),
             )
             .with_sprites(self.sprites.clone())
-            .with_meshes(&self.meshes),
+            .with_meshes(&self.generated(world)),
             world,
             rotations,
             None,
@@ -2798,12 +2905,17 @@ mod tests {
                 tint: [1.; 4],
                 material: None,
                 lod_levels: vec![lod.clone()],
+                cross_fade: true,
                 cast_shadows: Default::default(),
                 is_static: false,
             },
         });
         let old_profile = serde_json::to_value(&scene.objects[0].components[0]).unwrap();
         assert!(old_profile.get("lod_levels").is_none());
+        assert!(
+            old_profile.get("cross_fade").is_none(),
+            "off is not written"
+        );
         assert_eq!(
             serde_json::from_value::<ComponentInstance>(old_profile).unwrap(),
             scene.objects[0].components[0],
@@ -2812,7 +2924,11 @@ mod tests {
         let frame = ComponentDrawPlan::build_initial_frame(&scene, 0, &Default::default()).unwrap();
         let levels = frame.hierarchy().unwrap().lod_rows();
         assert!(levels.row(0).is_none());
-        assert_eq!(levels.row(1).unwrap().as_ref(), std::slice::from_ref(&lod));
+        assert_eq!(
+            levels.row(1).unwrap().levels.as_ref(),
+            std::slice::from_ref(&lod)
+        );
+        assert!(levels.row(1).unwrap().cross_fade);
         let plan = ComponentDrawPlan::new(
             &scene,
             &hierarchy,
@@ -2839,16 +2955,9 @@ mod tests {
             )
             .unwrap();
         assert_eq!(frame.scene().objects.len(), 1);
-        assert_eq!(
-            frame
-                .hierarchy()
-                .unwrap()
-                .lod_rows()
-                .row(0)
-                .unwrap()
-                .as_ref(),
-            std::slice::from_ref(&lod)
-        );
+        let shown = frame.hierarchy().unwrap().lod_rows().row(0).unwrap();
+        assert_eq!(shown.levels[..], [lod]);
+        assert!(shown.cross_fade);
         assert!(frame.hierarchy().unwrap().lod_rows().row(1).is_none());
         assert!(matches!(
             scene.objects[0].collider_geometry(),
@@ -2908,6 +3017,7 @@ mod tests {
                         tint: [1.0; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -3234,6 +3344,7 @@ mod tests {
                             tint: [1.0; 4],
                             material: None,
                             lod_levels: Vec::new(),
+                            cross_fade: false,
                             cast_shadows: Default::default(),
                             is_static: false,
                         },

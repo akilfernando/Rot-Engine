@@ -614,6 +614,7 @@ fresh session.
 | `host.post` | Read-only namespace for the scene's post-processing while the game runs. See [Post-processing](#post-processing). |
 | `host.ai` | Read-only namespace for making noises Behavior Trees hear. See [Noises for Behavior Trees](#noises-for-behavior-trees). |
 | `host.wind` | Read-only namespace for the scene's Wind while the game runs. See [Wind](#wind). |
+| `host.shader` | Read-only namespace for the project's Shader Values, which every material shader can read. See [Shader Values](#shader-values). |
 | `host.debug` | Read-only namespace for drawing lines, shapes and labels to see what a script is doing. See [Debug drawing](#debug-drawing). |
 | `host.profile` | Read-only namespace for naming a stretch of script time in the Profiler. See [Profile markers](#profile-markers). |
 | `host.commands` | Read-only namespace for commands typed into the running game. See [Typed commands](#typed-commands). |
@@ -1226,6 +1227,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:add_component(kind [, fields])` | Adds a component to a live object, or to one spawned this tick, and returns its handle. See [Add and remove components](#add-and-remove-components). |
 | `Object:remove_component(kind [, which])` | Removes the first component of the kind, the one numbered `which` from 1, or the one with that component ID. Raises an error when there is none. |
 | `Object:script(name [, id])` | Returns a [Script](#script) handle for the first Script on this object whose file is `name`, exact and case-sensitive: `"Door"` for `Assets/Door.lua`. With `id`, only the Script with that component ID matches. Returns `nil` when missing. A disabled Script still has a handle; see `Script.enabled`. |
+| `Object:script_with_function(name)` | Returns the first enabled, started Script on this object that offers the function `name`, in component order, as a Script Task picks one. When the only one has not started yet, returns that one, and calling it says so. When there is none, returns `nil` and the reason as text. |
 
 ### Add and remove components
 
@@ -1403,8 +1405,12 @@ function that nothing catches fails the tick like any other script error.
 The world rolls back and the called script counts as having run, so Play
 does not continue until it, the caller and any other script that ran are
 replaced or Play restarts. Calls stay inside one game and never
-go over the network. A breakpoint in the called script does not stop during
-a call.
+go over the network. A breakpoint in the called function stops there, as
+the called script.
+
+A called function cannot wait: `host.wait` or `coroutine.yield` in it raises
+an error in the call, which `pcall` can catch. Start a coroutine in the
+function to wait there; the call returns at once and the coroutine goes on.
 
 ### Light
 
@@ -1440,7 +1446,7 @@ and erase stored placements in the [terrain guide](guide/physics.md#paint-foliag
 | `MeshRenderer:set_cast_shadows(mode)` | Stages `"on"`, `"off"` or `"shadows_only"`; any other value raises `set_cast_shadows expects "on", "off" or "shadows_only"`. Applies when the tick commits; the end of Play returns the saved value. |
 | `MeshRenderer.material` | The asset ID of the material the renderer draws after the last tick, or `nil` without one. |
 | `MeshRenderer:set_material(material [, slot])` | Stages a swap to the material with that asset ID, usually an `"asset"` script property. The scene keeps a copy of every material a script property names, so Play and a built game have it; an ID it does not have raises an error naming it. `slot` may only be 1: a Mesh Renderer draws one material, and a model's other materials are on its child objects. Applies when the tick commits. |
-| `MeshRenderer:set_material_value(name, value)` | Stages a value for this renderer alone: other renderers using the material and the material file are unchanged. Names: `tint` and `emission_color` (`{r, g, b}` in `[0, 1]`), `opacity` (`[0, 1]`, Blend or Mask materials only), `emission_intensity` (`[0, 1000]`), `metallic` and `occlusion_strength` (`[0, 1]`), `roughness` (`[0, 1]`, Nonmetallic surfaces only), `normal_scale` (`[0, 2]`), `uv_tiling` and `uv_offset` (`{x, y}`), and the material's shader or graph parameters by name (a number, or a table of the parameter's 2 to 4 numbers). Other names and wrong types raise an error naming the value and what it accepts. Values stay across a swap and apply to the new material. Maps, the shader and the alpha mode cannot be changed. |
+| `MeshRenderer:set_material_value(name, value)` | Stages a value for this renderer alone: other renderers using the material and the material file are unchanged. Names: `tint` and `emission_color` (`{r, g, b}` in `[0, 1]`), `opacity` (`[0, 1]`, Blend or Mask materials only), `emission_intensity` (`[0, 1000]`), `metallic` and `occlusion_strength` (`[0, 1]`), `roughness` (`[0, 1]`, Nonmetallic surfaces only), `normal_scale` (`[0, 2]`), `uv_tiling` and `uv_offset` (`{x, y}`), and the material's shader or graph parameters by name (a number, or a table of the parameter's 2 to 4 numbers). Other names and wrong types raise an error naming the value and what it accepts. Values stay across a swap and apply to the new material. Maps, the shader, its switches and the alpha mode cannot be changed. |
 | `MeshRenderer:material_value(name)` | The value after the last tick: this renderer's own when set, else its material's. |
 | `MeshRenderer:reset_material_values()` | Stages a return to the material's own values. |
 | `MeshRenderer:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
@@ -1580,6 +1586,9 @@ save store keeps the choice across Reset only.
 | `host.locale.system()` | A list of the system's languages as it reported them, most preferred first, such as `{"pt_BR", "en"}`. Empty when the system reports none and in runs that do not read it. |
 | `host.locale.format(key, values)` | The current language's string for a key with its places filled from `values`, or `nil` when no language has the key. `values` maps names to strings or finite numbers; it may be left out. |
 | `host.locale.number(value, options)` | `value` written for the current language, such as `1,234.5` in English and `1 234,5` in French. `options` may be left out or set `style` to `"number"` (the default), `"percent"` or `"duration"`, and `decimals` to a fixed count of fraction digits from 0 to 9. See [Numbers](#numbers). |
+| `host.locale.date(value, style, zone)` | A date or time written for the current language. `value` is a number of seconds since 1970 in UTC, or a table of parts. `style` is `"short"` (the default), `"long"`, `"time"` or `"date and time"`. `zone` is `"utc"` (the default), `"local"` or whole minutes from UTC, -1440 to 1440. See [Dates and times](#dates-and-times). |
+| `host.locale.date_parts(seconds, zone)` | A table with the `year`, `month`, `day`, `hour`, `minute` and `second` of a number of seconds since 1970, in a zone as for `date`. |
+| `host.locale.currency(amount, code)` | An amount of money in the currency's main unit, such as `12.5` for $12.50, written for the current language. `code` is an ISO 4217 code such as `"EUR"`. See [Money](#money). |
 | `host.locale.escape(text)` | `text` with `<` and `&` written as `&lt;` and `&amp;`, so a Rich Text draws it as typed. |
 
 Changes commit only when the callback pass succeeds, and the Canvas shows
@@ -1687,12 +1696,71 @@ host.log(host.locale.number(65, { style = "duration" }))  -- 1:05
     (`%45`), and follows the number directly elsewhere.
   - Any other language, and a column name that is not a tag, uses English.
 - A value that is not a number, such as `"many"`, is written as given and
-  reported once. A style that is not one of the three, such as
+  reported once. A style that is not one of these, such as
   `{score, numbr}`, makes the string malformed: it shows as written and is
   reported.
 
 Nothing asks the operating system, so a number reads the same on every
-machine. Dates and times of day are not supported.
+machine.
+
+#### Dates and times
+
+A place can write a date: `{when, date}`, or with a style after another
+comma, such as `{when, date, long}` or `{when, date, date and time}`:
+
+```lua
+local at = 1796828759                                     -- in UTC
+host.log(host.locale.date(at))                            -- 12/9/2026 in English
+host.log(host.locale.date(at, "long"))                    -- 9 décembre 2026 in French
+host.log(host.locale.date(at, "date and time", "local"))  -- the player's clock
+host.log(host.locale.date({ year = 2024, month = 2, day = 29 }, "long"))
+```
+
+- **short** is in numbers with the whole year, **long** has the month's name,
+  **time** has hours and minutes, and **date and time** is short with time.
+- A table of parts needs `year`, `month` and `day`; `hour`, `minute` and
+  `second` are 0 when left out. It is written as it is and takes no zone.
+- Years are 1 to 9999 in the Gregorian calendar, also before 1582. Seconds
+  before 1970 are negative, and a fraction counts down to the whole second.
+- In a string a value is seconds in UTC or a table of parts. For the player's
+  time give the parts: `{ when = host.locale.date_parts(at, "local") }`.
+- `"local"` is the player's time zone, read once when the game starts. On
+  Linux and macOS it is `TZ`, else `/etc/localtime`, with the summer time of
+  the date written. On Windows it is the computer's offset now, for every
+  date. A zone that cannot be read is UTC.
+- A headless player run, a Play Check and the Build's check run have no local
+  zone: `"local"` is UTC there, so what they record never depends on the
+  machine. A game that puts local time into its own state still differs from
+  one player to the next.
+- Scripts have no clock to ask for today's date.
+
+#### Money
+
+`{price, currency, EUR}` writes an amount in a string. The language chooses
+the symbol, its side, a space and the marks; the currency chooses the
+decimals, such as none for `JPY` and three for `KWD`:
+
+```lua
+host.log(host.locale.currency(1234.5, "EUR")) -- €1,234.50 in English
+host.log(host.locale.currency(1234.5, "EUR")) -- 1.234,50 € in German
+host.log(host.locale.currency(-500, "JPY"))   -- -¥500 in English
+```
+
+- Rounding is half away from zero on the amount's shortest decimal form, as
+  for numbers: `1.005` is `1.01` and `-0.125` is `-0.13`.
+- Keep prices in whole cents in a script and divide only to show them; sums
+  of fractions such as `0.1 + 0.2` drift.
+- A code is three letters. One the tables do not list is written as itself
+  with 2 decimals. Nothing converts one currency to another.
+- The decimals are those in use, from CLDR, not ISO 4217's: Colombian pesos,
+  Hungarian forints and Indonesian rupiah are written with none.
+
+Dates and money are written for the languages that have plural rules, from
+tables copied from [Unicode CLDR 49](https://cldr.unicode.org/); nobody who
+reads these languages has reviewed them. Portuguese has one row for Brazil and
+one for Portugal; every other region uses its language's row, so `en-GB` is
+written as `en`. Any other language uses English. Digits are Western in every
+language, and a narrow no-break space is written as a no-break space.
 
 ### Graphics quality
 
@@ -1795,6 +1863,30 @@ A change commits when the callback pass succeeds and is drawn from the next
 frame. It lasts until the scene is left, Reset, or Play stops, and is never
 written to the scene file. The sway follows game time, so it pauses with
 the game and repeats exactly in a replay.
+
+### Shader Values
+
+Shader Values are the project's named values that any material shader reads
+as `shared.name`, such as one `wetness` that darkens every ground material
+at once. **Edit › Project Settings… › Shader Values** lists up to eight, each
+with a name, a type and a default; see [Values every material can
+read](guide/look.md#values-every-material-can-read).
+
+| Signature | Behavior |
+| --- | --- |
+| `host.shader.get(name)` | The value now: a number, or a table of 2 to 4 numbers for a Vector or a Color (`{red, green, blue}`, linear). It counts a value set earlier in the same callback. |
+| `host.shader.set(name, value)` | Stage a new value: a number, or a table with as many numbers as the value's type has. The last set in a tick wins. |
+
+A change commits when the callback pass succeeds, and every material that
+reads the value shows it in the next frame. It holds until it is set again,
+through scene loads too, and returns to its default when Play starts or
+stops. Saves do not store it: a game that wants it back sets it after
+loading. A Timeline cannot key one. In a network session each game has its
+own; to change one for all, send a message and set it in each game.
+
+An unknown name, a number that is not finite or the wrong count of numbers
+raises an error naming the value, such as `host.shader.set: "wetnes" is not
+a Shader Value; use wetness, sun_tint`.
 
 ### Audio Source
 

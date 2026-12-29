@@ -115,7 +115,10 @@ impl ComponentWorkspace {
                 let Component::MeshRenderer { geometry, .. } = &component.kind else {
                     continue;
                 };
+                // A Path Mesh is drawn in place of the Geometry.
+                let made = self.drawn_path_mesh(index, &component.id);
                 let mesh = match geometry {
+                    _ if made.is_some() => made.as_deref().expect("checked above"),
                     Geometry::Cube => rot_render::builtin_cube(),
                     Geometry::Primitive { shape } => rot_render::builtin_mesh(*shape).as_ref(),
                     Geometry::Imported { asset } => {

@@ -135,6 +135,7 @@ fn initial_navigation(
         show_stats: development_build,
         // The window's Game view keeps a TAA history when a scene chooses it.
         temporal_aa: true,
+        lod_switching: rot_render::LodSwitching::Play,
         ..Default::default()
     }
 }

@@ -104,6 +104,21 @@ mod tests {
             assert_eq!(created.parent, None, "{action:?}");
             assert_eq!(created.transform.translation, FOCUS, "{action:?}");
         }
+        // A road comes with its points, which stand around it.
+        let revision = editor.session.revision();
+        editor.command(Action::CreateRoad);
+        assert_eq!(editor.session.revision(), revision + 1);
+        let objects = &editor.session.scene().objects;
+        let [road, points @ ..] = &objects[objects.len() - 4..] else {
+            unreachable!("a road and three points");
+        };
+        assert_eq!(
+            (road.parent.as_ref(), road.transform.translation),
+            (None, FOCUS)
+        );
+        assert!(points
+            .iter()
+            .all(|point| point.parent.as_ref() == Some(&road.id)));
         // The 2D Camera looks at the focus from its usual distance.
         editor.command(Action::Create2dCamera);
         let camera = editor.session.scene().objects.last().unwrap();

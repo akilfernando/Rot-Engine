@@ -39,6 +39,8 @@ mod debug_draw_sample_tests;
 mod decal_sample_tests;
 #[cfg(test)]
 mod force_volume_sample_tests;
+#[cfg(test)]
+mod hill_road_sample_tests;
 mod hud_controls;
 #[cfg(test)]
 mod input_device_tests;
@@ -49,6 +51,8 @@ mod joint_break_tests;
 mod kept;
 #[cfg(test)]
 mod kept_music_sample_tests;
+#[cfg(test)]
+mod language_assets_tests;
 #[cfg(test)]
 mod lens_sample_tests;
 #[cfg(test)]
@@ -73,6 +77,8 @@ mod ribbon_sample_tests;
 mod save_objects_sample_tests;
 mod scene_load;
 mod server_log;
+#[cfg(test)]
+mod shader_value_tests;
 #[cfg(test)]
 mod sprite_sample_tests;
 #[cfg(test)]
@@ -191,9 +197,13 @@ pub struct PlayerApp {
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     physics_settings: rot_scene::physics_settings::PhysicsSettings,
     game_variables: Vec<rot_scene::game_variables::GameVariable>,
+    shader_values: Vec<rot_scene::shader_values::ShaderValue>,
     string_table: Option<Arc<rot_scene::localization::StringTable>>,
+    language_assets: Option<Arc<rot_scene::localization::assets::LanguageAssets>>,
     localization: rot_scene::localization::LocalizationSettings,
     system_languages: Arc<[String]>,
+    /// What `"local"` means in a script's dates; UTC when not given.
+    time_zone: Arc<rot_support::platform::time_zone::TimeZone>,
     quality_settings: rot_scene::quality::QualitySettings,
     /// The window the host last reported, for `host.window.get()`.
     window_state: Option<rot_scene::window_settings::WindowState>,
@@ -306,9 +316,12 @@ impl PlayerApp {
             audio_settings: Default::default(),
             physics_settings: Default::default(),
             game_variables: Vec::new(),
+            shader_values: Vec::new(),
             string_table: None,
+            language_assets: None,
             localization: Default::default(),
             system_languages: Arc::default(),
+            time_zone: Arc::default(),
             quality_settings: Default::default(),
             window_state: None,
             gamepad_connected: false,
@@ -629,6 +642,10 @@ impl PlayerApp {
         // A later Reset rebuilds the session from this table and the saved
         // language; without it every localized key would resolve to nothing.
         candidate.string_table = self.string_table.clone();
+        candidate.language_assets = self.language_assets.clone();
+        candidate.localization = self.localization.clone();
+        candidate.system_languages = self.system_languages.clone();
+        candidate.time_zone = self.time_zone.clone();
         candidate.quality_settings = self.quality_settings;
         candidate.window_state = self.window_state;
         candidate.asynchronous_start = self.asynchronous_start;
@@ -660,6 +677,7 @@ impl PlayerApp {
         candidate.set_audio_settings(self.audio_settings.clone());
         candidate.set_physics_settings(self.physics_settings.clone());
         candidate.set_game_variables(self.game_variables.clone());
+        candidate.set_shader_values(self.shader_values.clone());
         candidate.gamepad_connected = self.gamepad_connected;
         candidate.gamepad_slots = self.gamepad_slots;
         let started = candidate
@@ -815,10 +833,27 @@ impl PlayerApp {
         self.game_variables = variables;
     }
 
+    /// The project's Shader Values; a new Play session starts at their
+    /// defaults.
+    pub fn set_shader_values(&mut self, values: Vec<rot_scene::shader_values::ShaderValue>) {
+        self.shader_values = values;
+    }
+
     /// The game's `strings.csv`, shown in its first language until the
     /// player's saved choice or a script says otherwise.
     pub fn set_string_table(&mut self, table: Arc<rot_scene::localization::StringTable>) {
         self.string_table = Some(table);
+        self.needs_reset = true;
+    }
+
+    /// The game's `localized-assets.csv`: the pictures and sounds each
+    /// language uses instead of the ones the game names. Their textures and
+    /// sounds are loaded with the scene's own.
+    pub fn set_language_assets(
+        &mut self,
+        assets: Arc<rot_scene::localization::assets::LanguageAssets>,
+    ) {
+        self.language_assets = Some(assets);
         self.needs_reset = true;
     }
 
@@ -832,6 +867,13 @@ impl PlayerApp {
     ) {
         self.localization = settings;
         self.system_languages = system_languages;
+        self.needs_reset = true;
+    }
+
+    /// The player's time zone, for scripts that write local dates. Pass none
+    /// for a run that must not depend on the machine: it stays in UTC.
+    pub fn set_time_zone(&mut self, zone: Arc<rot_support::platform::time_zone::TimeZone>) {
+        self.time_zone = zone;
         self.needs_reset = true;
     }
 
@@ -1481,7 +1523,12 @@ impl Application for PlayerApp {
                 .with_audio_settings(self.audio_settings.clone())
                 .with_physics_settings(self.physics_settings.clone())
                 .with_game_variables(&self.game_variables)
+                .with_shader_values(&self.shader_values)
+                .with_time_zone(self.time_zone.clone())
                 .with_gamepad_labels(self.input_settings.gamepad_labels);
+            if let Some(assets) = &self.language_assets {
+                session = session.with_language_assets(assets.clone());
+            }
             if let Some(table) = &self.string_table {
                 session = session.with_string_table(table.clone()).with_localization(
                     &self.localization,
@@ -4638,6 +4685,7 @@ mod tests {
                         tint: [1.0; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -4951,6 +4999,7 @@ mod tests {
                         tint: [1.0; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },

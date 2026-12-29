@@ -60,6 +60,7 @@ impl GameView {
         &mut self,
         session: &ComponentSession,
         settings: &rot_scene::physics_settings::PhysicsSettings,
+        shader_values: Option<std::sync::Arc<rot_scene::shader_values::ShaderValues>>,
         needed: bool,
     ) {
         let layers = settings.sorting_layers();
@@ -87,6 +88,9 @@ impl GameView {
                 ));
             }
             self.preview = Some((revision, frame));
+        }
+        if let Some((_, Ok(frame))) = &mut self.preview {
+            frame.set_shader_values(shader_values);
         }
     }
 
@@ -589,10 +593,12 @@ impl ComponentWorkspace {
         if in_play && frame.is_none() {
             return Err("game_frame_unavailable");
         }
+        self.sequencer.show_shader_values(&self.shader_values);
         let timeline = self.sequencer.frame().filter(|_| !in_play);
         self.game_view.prepare_preview(
             &self.session,
             &self.physics_settings,
+            self.shader_values.shown(),
             frame.is_none() && timeline.is_none(),
         );
         let (draw, source) = game_draw_frame(frame, timeline, self.game_view.preview.as_ref())
@@ -674,6 +680,11 @@ impl ComponentWorkspace {
         // Game view is sharp, as the Scene view always is.
         self.game_view.navigation.motion_blur =
             game_motion_blur(playing, frame.as_ref().map(|frame| &frame.ui_session));
+        self.game_view.navigation.lod_switching = if self.runtime.in_play_mode() {
+            rot_render::LodSwitching::Play
+        } else {
+            rot_render::LodSwitching::Steady
+        };
         // Play draws at the player's choice; otherwise the project's level.
         self.game_view.navigation.quality = match frame.as_ref().and_then(|frame| frame.quality) {
             Some(quality) => quality,
@@ -709,6 +720,7 @@ impl ComponentWorkspace {
         self.game_view.prepare_preview(
             &self.session,
             &self.physics_settings,
+            self.shader_values.shown(),
             frame.is_none() && !directing,
         );
         // A stopped Canvas shows the Language menu's choice.
@@ -717,9 +729,17 @@ impl ComponentWorkspace {
         } else {
             None
         };
+        let language_assets = match frame.as_ref().and_then(|frame| frame.draw_frame.as_ref()) {
+            Some(draw) => draw.language_assets().cloned(),
+            None if frame.is_none() => self.preview_assets(),
+            None => None,
+        };
+        self.shown_textures
+            .follow(&self.textures, language_assets.as_ref());
         // Fitting below measures with the game's fonts, loaded once here
         // while the view is not yet borrowed.
         self.game_project_fonts();
+        self.sequencer.show_shader_values(&self.shader_values);
         let timeline = if directing {
             self.sequencer.frame()
         } else {
@@ -963,7 +983,8 @@ impl ComponentWorkspace {
                 draw,
                 &[],
                 &self.meshes,
-                &self.textures,
+                self.shown_textures
+                    .textures(&self.textures, language_assets.as_ref()),
                 &mut self.game_view.navigation,
                 surface,
             )
@@ -1027,7 +1048,8 @@ impl ComponentWorkspace {
                 viewport_ui.painter(),
                 content,
                 canvas,
-                &self.textures,
+                self.shown_textures
+                    .textures(&self.textures, language_assets.as_ref()),
                 frame.as_ref().map(|_| &self.game_view.ui_navigation),
             );
         }

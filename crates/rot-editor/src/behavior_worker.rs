@@ -23,7 +23,8 @@ use std::time::{Duration, Instant};
 use rot_app::audio::{BusMonitor, MixSnapshot, Output as AudioOutput, OutputStatus, Sounds};
 use rot_app::creation::RuntimeScene;
 use rot_behavior::debug::{
-    Breakpoint, DebugError, DebugHandle, DebugRunId, DebugSession, Resume, StopId, StopSnapshot,
+    ActionSource, Breakpoint, DebugError, DebugHandle, DebugRunId, DebugSession, Resume, StopId,
+    StopSnapshot,
 };
 use rot_behavior::{Diagnostic, Engine, Limits, Runtime};
 use rot_render::profiler::memory::MemoryRow;
@@ -656,6 +657,8 @@ struct Shared {
     // A generation mismatch logically clears points on New/Open. Epoch/revision
     // changes in the same document preserve the exact hash-bound configuration.
     breakpoints: Mutex<(u64, Vec<Breakpoint>)>,
+    /// Where the project's Visual Script actions start, by their Lua's hash.
+    debug_actions: Mutex<Vec<ActionSource>>,
     #[cfg(test)]
     activation_gate: Mutex<Option<TestGate>>,
     #[cfg(test)]
@@ -849,6 +852,7 @@ impl Worker {
             audio_presentation: Mutex::new(None),
             debugger: Mutex::new(None),
             breakpoints: Mutex::new((0, Vec::new())),
+            debug_actions: Mutex::default(),
             #[cfg(test)]
             activation_gate: Mutex::new(None),
             #[cfg(test)]
@@ -1293,6 +1297,25 @@ impl Worker {
         };
         *configured = (key.generation, points);
         Ok(state)
+    }
+    /// Where Visual Script actions start, for this run's debugger and the
+    /// ones after it. Only a run with breakpoints has a debugger.
+    pub fn set_debug_actions(&self, actions: Vec<ActionSource>) -> Result<(), DebugRequestError> {
+        let mut configured = self
+            .shared
+            .debug_actions
+            .try_lock()
+            .map_err(|_| DebugRequestError::Busy)?;
+        let slot = self
+            .shared
+            .debugger
+            .try_lock()
+            .map_err(|_| DebugRequestError::Busy)?;
+        if let Some((_, handle)) = slot.as_ref() {
+            handle.set_actions(actions.clone());
+        }
+        *configured = actions;
+        Ok(())
     }
     #[cfg(test)]
     pub fn configured_breakpoints(
@@ -2267,7 +2290,16 @@ fn prepare_reset_engine(
             points,
             Some(stopped),
         ) {
-            Ok((session, handle)) => (Some(session), Some(handle)),
+            Ok((session, handle)) => {
+                handle.set_actions(
+                    shared
+                        .debug_actions
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .clone(),
+                );
+                (Some(session), Some(handle))
+            }
             Err(_) => {
                 return Break(Some(reject(
                     execution,
@@ -2539,9 +2571,11 @@ fn process(
                             scenes.initial_file.clone(),
                         )
                         .with_save_store(scenes.saves.clone())
+                        .with_time_zone(rot_support::platform::time_zone::local_time_zone())
                         .with_game_variables(
                             &scenes.observation.game_variables().unwrap_or_default(),
                         )
+                        .with_shader_values(&scenes.observation.shader_values().unwrap_or_default())
                         .with_quality(
                             scenes
                                 .observation
@@ -2549,6 +2583,10 @@ fn process(
                                 .map(|player| player.quality_settings())
                                 .unwrap_or_default(),
                         );
+                        let session = match &scenes.language_assets {
+                            Some(assets) => session.with_language_assets(assets.clone()),
+                            None => session,
+                        };
                         match &scenes.strings {
                             Some(table) => {
                                 let session =
@@ -6290,6 +6328,7 @@ mod tests {
                         tint: [1.0; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },

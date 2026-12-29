@@ -533,6 +533,11 @@ Ask for another prefab in place of one you placed: "turn these three
 crates into barrels". The app can list what would be lost before it
 changes them.
 
+Ask for a change to one placed copy: "hang a lantern on the red house
+only" or "take the door off this house". The house stays linked, and
+"apply the lantern to the House prefab" gives it to every house. See
+[Add and remove objects on one instance](scene.md#add-and-remove-objects-on-one-instance).
+
 ## Put a prefab inside a prefab
 
 Ask an approved external app to open a prefab and place another one inside it, for example
@@ -790,6 +795,10 @@ The app can discover `script_debugger_inspect`,
 `rot_tools`. Setting a breakpoint uses the asset ID and accepted hash
 from `asset_inspect`. Inspecting a stopped stack and resuming both use
 the run and stop IDs from `script_debugger_inspect`.
+
+In a Visual Script the breakpoint names an `action` by its place in the file,
+such as `events[0].actions[2]`, in place of the `line`. The tools report the
+same place for breakpoints and stops, and a step goes to the next action.
 
 ## Run every Play Check
 

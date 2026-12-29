@@ -224,6 +224,7 @@ pub(super) enum Action {
     CreateWater,
     CreateTerrain,
     CreateDecal,
+    CreateRoad,
     CreatePhysicsSprite,
     Create2dCamera,
     CreateTilemap,
@@ -259,6 +260,7 @@ pub(super) enum Action {
     SaveAsPrefab,
     CreateRagdoll,
     CreatePieces,
+    FlattenAlongPath,
     SnapSelectionToSurface,
     SnapVertexToVertex,
     SculptTerrain,
@@ -355,7 +357,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 155 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 157 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -401,6 +403,7 @@ impl Action {
         Self::CreateWater,
         Self::CreateTerrain,
         Self::CreateDecal,
+        Self::CreateRoad,
         Self::CreatePhysicsSprite,
         Self::Create2dCamera,
         Self::CreateTilemap,
@@ -436,6 +439,7 @@ impl Action {
         Self::SaveAsPrefab,
         Self::CreateRagdoll,
         Self::CreatePieces,
+        Self::FlattenAlongPath,
         Self::SnapSelectionToSurface,
         Self::SnapVertexToVertex,
         Self::SculptTerrain,
@@ -566,6 +570,7 @@ impl Action {
             Self::CreateWater => Text::Water.plain(),
             Self::CreateTerrain => Text::Terrain.plain(),
             Self::CreateDecal => Text::Decal.plain(),
+            Self::CreateRoad => Text::RoadAlongPath.plain(),
             Self::CreatePhysicsSprite => Text::LabelCreatePhysicsSprite.plain(),
             Self::Create2dCamera => Text::LabelCreate2dCamera.plain(),
             Self::CreateTilemap => Text::Tilemap.plain(),
@@ -601,6 +606,7 @@ impl Action {
             Self::SaveAsPrefab => Text::SaveAsPrefab.plain(),
             Self::CreateRagdoll => Text::LabelCreateRagdoll.plain(),
             Self::CreatePieces => Text::LabelCreatePieces.plain(),
+            Self::FlattenAlongPath => Text::PathMeshFlatten.plain(),
             Self::SnapSelectionToSurface => Text::SnapSelectionToSurface.plain(),
             Self::SnapVertexToVertex => Text::SnapVertexToVertex.plain(),
             Self::SculptTerrain => Text::TerrainSculpt.plain(),
@@ -731,6 +737,7 @@ impl Action {
             Self::CreateWater => "Create water",
             Self::CreateTerrain => "Create terrain",
             Self::CreateDecal => "Create decal",
+            Self::CreateRoad => "Create road along path",
             Self::CreatePhysicsSprite => "Create physics sprite",
             Self::Create2dCamera => "Create 2D camera",
             Self::CreateTilemap => "Create tilemap",
@@ -766,6 +773,7 @@ impl Action {
             Self::SaveAsPrefab => "Save as prefab",
             Self::CreateRagdoll => "Create ragdoll",
             Self::CreatePieces => "Create pieces",
+            Self::FlattenAlongPath => "Flatten along path",
             Self::SnapSelectionToSurface => "Snap selection to surface",
             Self::SnapVertexToVertex => "Snap vertex to vertex",
             Self::SculptTerrain => "Sculpt the selected terrain with a brush",
@@ -862,6 +870,12 @@ pub(super) struct Binding {
     pub ctrl: bool,
     pub shift: bool,
     pub alt: bool,
+}
+/// F1 to F35, which no text field takes.
+fn is_function_key(key: egui::Key) -> bool {
+    key.name()
+        .strip_prefix('F')
+        .is_some_and(|number| number.parse::<u8>().is_ok())
 }
 impl Binding {
     fn consume_press(&self, ctx: &egui::Context) -> bool {
@@ -1226,6 +1240,7 @@ impl Default for Preferences {
                         Action::SaveAsPrefab,
                         Action::CreateRagdoll,
                         Action::CreatePieces,
+                        Action::FlattenAlongPath,
                         Action::SculptTerrain,
                         Action::CreateFoliage,
                         Action::PaintFoliage,
@@ -1242,6 +1257,7 @@ impl Default for Preferences {
                         Action::CreateWater,
                         Action::CreateTerrain,
                         Action::CreateDecal,
+                        Action::CreateRoad,
                         Action::CreateLight,
                         Action::NewProject,
                         Action::OpenProject,
@@ -2302,10 +2318,37 @@ impl Workspace {
 
     /// The history bindings can run on a focused editor surface that owns its other keys.
     pub fn history_shortcut(&self, ctx: &egui::Context) -> Option<Action> {
+        if ctx.text_edit_focused() {
+            return None;
+        }
+        self.dialog_shortcut(ctx, |binding| {
+            matches!(binding.action, Action::Undo | Action::Redo)
+        })
+    }
+
+    /// The step bindings also run in a dialog that shows a stopped script. A
+    /// function key steps from a text field too, as it types nothing.
+    pub fn debug_shortcut(&self, ctx: &egui::Context) -> Option<Action> {
+        let typing = ctx.text_edit_focused();
+        self.dialog_shortcut(ctx, |binding| {
+            matches!(
+                binding.action,
+                Action::DebugContinue
+                    | Action::DebugStep
+                    | Action::DebugStepInto
+                    | Action::DebugStepOut
+            ) && (!typing || binding.key.is_some_and(is_function_key))
+        })
+    }
+
+    fn dialog_shortcut(
+        &self,
+        ctx: &egui::Context,
+        wanted: impl Fn(&Binding) -> bool,
+    ) -> Option<Action> {
         if self.capture.is_some()
             || self.settings_open
             || !ctx.input(|input| input.focused)
-            || ctx.text_edit_focused()
             || egui::Popup::is_any_open(ctx)
         {
             return None;
@@ -2313,7 +2356,7 @@ impl Workspace {
         self.prefs
             .bindings
             .iter()
-            .filter(|binding| matches!(binding.action, Action::Undo | Action::Redo))
+            .filter(|binding| wanted(binding))
             .find_map(|binding| binding.consume_press(ctx).then_some(binding.action))
     }
 

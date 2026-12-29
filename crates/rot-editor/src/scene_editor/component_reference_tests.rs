@@ -380,6 +380,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("material", &[T::ComponentMaterial]),
             f("tint", &[T::ComponentTint]),
             f("lod_levels", &[T::MeshLods]),
+            w("cross_fade", &[T::MeshCrossFade], "Level of Detail has a level"),
             f("cast_shadows", &[T::CastShadows]),
             f("static", &[T::MeshStatic]),
         ],
@@ -486,6 +487,18 @@ pub(crate) const ENTRIES: &[Entry] = &[
         fields: &[
             f("smooth", &[T::PathSmooth]),
             f("closed", &[T::PathClosed]),
+        ],
+    },
+    Entry {
+        key: "path_mesh",
+        headers: &[],
+        purpose: "Makes a road, track or wall along the Path on its object, drawn by the Mesh Renderer.",
+        fields: &[
+            f("width", &[T::PathMeshWidth]),
+            f("thickness", &[T::PathMeshThickness]),
+            f("uv_length", &[T::PathMeshUvLength]),
+            f("follow_ground", &[T::PathMeshFollowGround]),
+            f("height_offset", &[T::PathMeshHeightOffset]),
         ],
     },
     Entry {
@@ -895,6 +908,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::CameraArea,
         A::AnimationPlayer,
         A::Path,
+        A::PathMesh,
         A::TargetGroup,
     ]
     .into_iter()

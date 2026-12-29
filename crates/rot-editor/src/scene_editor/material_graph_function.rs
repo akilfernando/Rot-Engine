@@ -228,6 +228,11 @@ impl Draft {
             MaterialNodeKind::FunctionInput { name, .. } => {
                 format!("{} · {name}", Text::MaterialGraphFunctionInput.plain())
             }
+            MaterialNodeKind::SharedValue { name, .. } | MaterialNodeKind::Switch { name, .. }
+                if !name.is_empty() =>
+            {
+                format!("{} · {name}", kind_name(kind))
+            }
             _ => kind_name(kind).to_owned(),
         }
     }

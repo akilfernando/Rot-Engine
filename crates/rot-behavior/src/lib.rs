@@ -121,6 +121,7 @@ mod lua_debug_draw;
 mod lua_gamepad;
 mod lua_json;
 mod lua_locale;
+mod lua_locale_dates;
 mod lua_modules;
 mod lua_pcall;
 mod lua_source;
@@ -132,6 +133,7 @@ mod lua_net;
 mod lua_post;
 mod lua_quality;
 mod lua_save;
+mod lua_shader;
 pub mod lua_vector;
 mod lua_wind;
 mod sandbox_names;
@@ -2771,6 +2773,8 @@ mod component_command_tests;
 #[cfg(test)]
 mod component_edits_tests;
 #[cfg(test)]
+mod debug_action_tests;
+#[cfg(test)]
 mod debug_step_tests;
 #[cfg(test)]
 mod force_volume_script_tests;
@@ -2865,6 +2869,8 @@ mod timeline_cue_tests;
 mod two_bone_ik_tests;
 #[cfg(test)]
 mod vehicle_tests;
+#[cfg(test)]
+mod visual_script_call_tests;
 #[cfg(test)]
 mod visual_script_flow_tests;
 #[cfg(test)]

@@ -355,6 +355,7 @@ pub fn component_type(component: &Component) -> &'static str {
         Component::Breakable(_) => "breakable",
         Component::AnimationPlayer(_) => "animation_player",
         Component::Path(_) => "path",
+        Component::PathMesh(_) => "path_mesh",
         Component::TargetGroup(_) => "target_group",
         Component::Camera { .. } => "camera",
         Component::Animator { .. } => "animator",

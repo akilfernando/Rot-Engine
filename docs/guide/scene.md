@@ -431,6 +431,66 @@ objects. It puts a camera on it by replacing the Camera with its
 complete `view`, adding `path: {object, position, target, offset,
 damping}`.
 
+## Make a road along a path
+
+A **Path Mesh** makes a road, a track, a kerb or a wall along the
+[Path](#move-a-camera-along-a-path) on the same object. The object's first
+**Mesh Renderer** draws it in place of its own **Geometry**, so **Material**,
+**Tint** and **Cast Shadows** work as usual. **Static** and the levels of
+detail do nothing on it.
+
+**Object → 3D Object → Road Along Path** makes all of it in one Undo step: a
+smooth Path with three points, a Path Mesh that follows the ground, a dark
+grey Mesh Renderer and a Mesh Collider. Move the points with the Move tool,
+duplicate one to add another, and reorder them in the Hierarchy. On a path
+you already have, add **Path Mesh** and **Mesh Renderer** from **Component**,
+and a **Collider** with the **Mesh** shape to stand on it.
+
+| Setting | What it does |
+| --- | --- |
+| **Width** | Metres from edge to edge, 0.05 to 100. |
+| **Thickness** | Metres from the top down to the underside, up to 50. 0 makes a sheet with a top only, which is not seen or stood on from below. |
+| **Texture Length** | Metres of path one copy of the material's texture covers. The texture goes once across the width. |
+| **Follow Ground** | Lies on the terrain under the path, at the middle and at both edges. |
+| **Height Offset** | Metres above the ground, or above the path without Follow Ground. A little keeps the ground from showing through. |
+
+Corners keep the road's width without folding. The outer edge of a sharp
+corner is cut short at twice the half width, and a turn of 150 degrees or
+more starts a new piece. A closed path has no seam: its texture is
+stretched a little so that a whole number of copies fits. A road
+never banks in a bend: across, it is level, or as the ground is with Follow
+Ground. Very long paths get fewer points; the Inspector says so.
+
+**What counts as ground.** Only terrains do: the enabled Mesh Renderers of
+enabled objects that show a `.terrain`, wherever they stand and however they
+are turned or scaled. Boxes, models, water and other roads do not. Where
+two terrains overlap the road takes the higher. Over a [hole](terrain.md#cut-holes)
+or past the edge of a terrain it runs straight from the ground on one side
+to the ground on the other, so it bridges the gap; with no terrain at all it
+keeps the path's own height. A coarse terrain can still show through a road
+between its samples: raise **Height Offset**.
+
+A **Mesh Collider** on the object uses the road as it is drawn, so cars and
+characters drive and walk on it, and [navigation](physics.md) treats it as
+ground. The road is made again when a point, the path or a terrain changes,
+at most once a frame, and is the same in the editor, Play and a built game.
+In Play a script can move the points: the road and its collider follow in
+the same tick, at a cost that grows with its length. Navigation keeps the
+ground it was built from, as with any other moved scenery.
+
+A connected AI app adds one with `scene_components_edit`, `type:
+"path_mesh"`, beside a `path` and a `mesh_renderer`.
+
+**Component → Flatten Along Path** (Linux) levels the terrain under the
+selected road and blends it back over half the road's width, in one Undo
+step. A road that follows the ground gets its own height, evened out; one
+that does not brings the ground up or down to the path. It changes the one
+terrain under most of the road, which may be moved, turned about Y or scaled
+but not tilted. Paint and holes stay.
+
+The [Hill Road sample](../../examples/content/hill-road/README.md) has a car
+driving round a closed road over hills, beside a hole into a cellar.
+
 ## Frame several objects with one camera
 
 A **Target Group** stands for several objects, like Unity's Cinemachine
@@ -632,6 +692,43 @@ fixed camera in its back room.
 4. Use **File → Save** to keep your scene changes. Keep the prefab's
    `.prefab` file and its `.rotmeta` file together.
 
+### Add and remove objects on one instance
+
+Hang a lantern on one house and take the door off another. Both houses stay
+linked to their prefab.
+
+- **Add.** Create, drag in, paste, duplicate or move an object under any
+  object of the instance, as anywhere in the Hierarchy. A prefab you drop
+  there stays an instance of its own. The row shows **Added** and its name
+  is not in italics.
+- **Remove.** Delete one of the prefab's objects. Everything under it goes
+  too, and the Console names each child you had added there. Undo brings
+  it all back.
+
+The **Overrides** list has a row for each: `Lantern · Added` and
+`Door · Removed`. **Revert** deletes the lantern, or puts the door back with
+the objects under it, at the end of its parent's list. They keep the IDs
+they had. **Apply** puts the lantern in the prefab, or takes the door out of
+it, for every instance.
+
+When the prefab changes, an added object stays on its parent. If the prefab
+no longer has that parent, the object moves to the nearest one above that
+is still there and keeps its place in the scene; the Console says so. A
+removed object the prefab no longer has is forgotten.
+
+- A prefab's own object cannot move to another parent on an instance. Move
+  it in the prefab, or unpack the instance.
+- A Timeline loses its tracks for a deleted object, and Scripts on the
+  instance lose their references to it. If another component needs it, such
+  as a Joint or a model's Skin, the deletion is refused and the message
+  names the component. Revert restores the tracks and references.
+- An added object cannot be applied while it points at an object outside
+  the prefab, has a camera that draws to a texture, or has a script without
+  a file. Hover **Apply** for the reason.
+
+A scene or prefab with such changes does not open in a version of Rot from
+before they existed. Without them the file is the same as before.
+
 ### Change an instance's prefab
 
 Select an instance's root. The **Prefab** row in the Inspector names its
@@ -648,10 +745,13 @@ the row changes them all in one Undo step.
 - A matched object keeps your changes, the components you added, and
   everything that points at it: Joints, Script properties, Timelines,
   cameras and the rest.
+- Objects you added stay. An object you removed stays removed when the new
+  prefab has a match for it.
 
 If something cannot carry over, **Change Prefab** lists it and asks first:
 changes to objects or components the new prefab does not have, and fields
-elsewhere in the scene that point at an object that goes. Those fields
+elsewhere in the scene that point at an object that goes. It also names an
+added object that moves because its parent goes. Those fields
 become empty. A field that must point at something, such as a follow
 camera's target, points at the instance's root instead. The Console shows
 the same list afterwards. A renderer that gets another mesh loses its
@@ -723,8 +823,8 @@ keeps only the values you change: a red lantern made from Lantern.
    a tint or a Script value. Add components with **Add Component** and
    remove the base's own with the component's menu. Each change shows in
    the **Overrides** list, where **Revert** sets it back to the base.
-   Adding or removing child objects is refused, naming the base: open the
-   base for those.
+   [Add and remove objects](#add-and-remove-objects-on-one-instance) as on
+   a placed prefab. The base's own objects cannot move to another parent.
 4. Choose **Save Prefab**. Place the variant like any prefab.
 
 When you save the base, the variant and every placed copy of it take the
@@ -762,7 +862,9 @@ In the **Hierarchy**, an instance's name is in italics and its root shows
 inside the prefab open in Prefab Mode. Its other objects are in italics
 too. A row whose values differ from the prefab adds **Changed**. If the
 prefab file is missing from Assets the root shows **Missing Prefab** and
-the objects stay as they are. Hover a row for the prefab's name and how
+the objects stay as they are. An object added to an instance shows
+**Added**, and a root whose prefab objects were removed adds **Changed**.
+Hover a row for the prefab's name and how
 many values differ. The marks also appear in Hierarchy search results.
 
 Select any object of an instance. Under its **Prefab** section, the
@@ -771,8 +873,8 @@ prefab, by object and field, such as `Flame · Scale` or `Post · Tint`. A
 changed component field shows the prefab's value and the instance's, as
 `Fire · Point Light Range 3 → 8`. A component you add reads
 `Fire · Particle System · Added`, one you take away
-`Fire · Mesh Renderer · Removed`. An instance refuses added or removed
-children until you unpack it, so nothing else can differ.
+`Fire · Mesh Renderer · Removed`. A child object reads
+`Lantern · Added` or `Door · Removed`.
 
 - **Revert** sets one value back to the prefab's. **Apply** writes it to
   the prefab file, so every instance of the prefab, in every scene, takes
@@ -799,6 +901,9 @@ the innermost one when none does. Applying to a prefab clears the same
 value in the ones around it, because theirs would hide it; the menu says
 when it does. Your instance looks the same afterwards and no longer has
 the override.
+
+An added or removed object works the same way: the menu names each prefab
+its parent comes through.
 
 A prefab that cannot hold the value is not in the menu. A Lantern has no
 say over where a stall puts it, or over a component the stall added.
@@ -829,7 +934,12 @@ new prefab's `asset_id`. Its reply lists what was `dropped`; with
 `preview: true` it changes nothing. An override in `prefab_overrides` with
 a choice of prefabs lists them under `apply_to`: pass one's `prefab_id`
 with `apply`, which then takes every kind. The instance's own prefab ID
-works there too.
+works there too. Creating, pasting, moving and deleting objects under an
+instance records them as added and removed. `scene_inspect` gives an added
+object's `prefab_added_to`. In `prefab_overrides` it is an `added_object`
+with its own `object_id`; a `removed_object` has the root's `object_id` and
+a `removed_id`. `scene_prefab` takes both with `revert`, and with `apply`
+and a `prefab_id`.
 
 ## Load another scene beside this one
 

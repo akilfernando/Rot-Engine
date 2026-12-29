@@ -2649,6 +2649,11 @@ impl ComponentWorkspace {
                                 self.session.revision(),
                                 self.material_asset_revision(),
                             );
+                            let path_mesh_made = self
+                                .preview
+                                .as_ref()
+                                .ok()
+                                .and_then(|preview| preview.path_mesh(self.selected_index?));
                             let edits = component_inspector::components(
                                 ui,
                                 self.draft.as_mut().expect("selected draft"),
@@ -2693,6 +2698,7 @@ impl ComponentWorkspace {
                                     timeline_files: &self.timeline_files,
                                     timeline_sequences: &self.timeline_sequences,
                                     physics_material_files: &self.physics_material_files,
+                                    path_mesh_made: path_mesh_made.as_deref(),
 
                                     reveal: self
                                         .asset_use_reveal
@@ -4066,6 +4072,7 @@ mod tests {
                     tint: [1.0; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     cast_shadows: Default::default(),
                     is_static: false,
                 },

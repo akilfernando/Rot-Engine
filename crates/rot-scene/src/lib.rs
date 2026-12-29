@@ -51,9 +51,10 @@ mod draw_frame;
 pub use draw_frame::{
     chase_sample, draw_matrix, raise_camera_priorities, ActiveCamera, CameraBlend,
     CameraLensOverride, ChaseCameraSample, ComponentDrawPlan, ConfineAim, HierarchyDraw,
-    LightRuntimeOverride, MeshLodRows, MeshRuntimeOverride, PlannedChaseCamera, PlannedConfine,
-    PlannedFollow2d, PlannedLookAt, RuntimeVisualOverrides, SceneDrawFrame, DEFAULT_CLIP, FAR_CLIP,
-    LIGHT_RANGE, MAX_SCRIPT_MATERIAL_COPIES, NEAR_CLIP, ORTHOGRAPHIC_SIZE, SPOT_ANGLE,
+    LightRuntimeOverride, MeshLodRows, MeshLods, MeshRuntimeOverride, PlannedChaseCamera,
+    PlannedConfine, PlannedFollow2d, PlannedLookAt, RuntimeVisualOverrides, SceneDrawFrame,
+    DEFAULT_CLIP, FAR_CLIP, LIGHT_RANGE, MAX_SCRIPT_MATERIAL_COPIES, NEAR_CLIP, ORTHOGRAPHIC_SIZE,
+    SPOT_ANGLE,
 };
 mod hierarchy;
 pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformRequest};
@@ -89,6 +90,7 @@ pub mod game_variables;
 pub mod look_at;
 pub mod physics_material;
 pub mod physics_settings;
+pub mod shader_values;
 pub mod sorting_layers;
 pub use component_scene::{JointKind, RigidBodyType, MAX_SKIN_JOINTS};
 pub mod ai_controller;
@@ -109,6 +111,9 @@ pub mod navigation;
 pub mod net_sync;
 pub mod particles;
 pub mod path;
+mod path_ground;
+pub mod path_mesh;
+mod path_mesh_build;
 pub mod post_effects;
 pub mod post_volume;
 pub mod quality;
@@ -358,6 +363,11 @@ pub struct OpaqueMaterial {
     /// A value the shader does not declare is kept and ignored.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub shader_parameters: BTreeMap<String, [f32; 4]>,
+    /// The surface shader's switches this material sets away from the
+    /// shader's own defaults. One the shader does not declare is kept and
+    /// ignored.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub shader_switches: BTreeMap<String, bool>,
 }
 /// Safety limit, far above what a display or Bloom can use.
 pub const MAX_EMISSION_INTENSITY: f32 = 1000.0;
@@ -369,6 +379,8 @@ pub const TERRAIN_LAYER_TILING_RANGE: std::ops::RangeInclusive<f32> = 0.05..=64.
 pub const TERRAIN_LAYER_NORMAL_STRENGTH_RANGE: std::ops::RangeInclusive<f32> = 0.0..=2.0;
 /// Textures a surface shader reads by its own names.
 pub const MAX_SHADER_TEXTURES: usize = 2;
+/// Switches one material shader may declare.
+pub const MAX_SHADER_SWITCHES: usize = 4;
 /// The functions a surface shader calls to read them, in slot order.
 pub const SHADER_TEXTURE_NAMES: [&str; MAX_SHADER_TEXTURES] = ["texture_a", "texture_b"];
 
@@ -418,6 +430,7 @@ impl Default for OpaqueMaterial {
             surface_shader: None,
             material_graph: None,
             shader_parameters: BTreeMap::new(),
+            shader_switches: BTreeMap::new(),
         }
     }
 }
@@ -479,6 +492,7 @@ impl OpaqueMaterial {
             validate_surface_shader_size(source)?;
         }
         material_asset::validate_shader_parameters(&self.shader_parameters)?;
+        material_asset::validate_shader_switches(&self.shader_switches)?;
         self.validate_graph_cache()?;
         if !(0.0..=MAX_EMISSION_INTENSITY).contains(&self.emission_intensity) {
             return Err(SceneError::Invalid(

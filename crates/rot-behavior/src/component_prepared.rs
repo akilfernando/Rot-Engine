@@ -88,6 +88,21 @@ pub(super) fn component_draw_plan(
         .map_err(invalid_authoring)
 }
 
+/// The plan with the ground its Path Meshes follow, from the project's
+/// meshes, which a scene prepared ahead of time does not know.
+pub(super) fn grounded_plan(
+    plan: Arc<ComponentDrawPlan>,
+    scene: &ComponentScene,
+    hierarchy: &ObjectHierarchy,
+    meshes: &crate::CollisionMeshes,
+) -> Arc<ComponentDrawPlan> {
+    if plan.follows_ground() {
+        Arc::new(ComponentDrawPlan::clone(&plan).with_ground(scene, hierarchy, meshes))
+    } else {
+        plan
+    }
+}
+
 type WorldTransforms = (Arc<Vec<DMat4>>, Arc<Vec<DQuat>>);
 
 pub(super) fn world_transforms(

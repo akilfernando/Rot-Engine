@@ -27,15 +27,21 @@ impl PlayerApp {
                 meshes.insert(id.clone(), mesh.clone());
             }
         }
-        let mut textures = target.content.textures().clone();
-        for id in needs.texture_roles.keys() {
-            if let (false, Some(texture)) =
-                (textures.contains_key(id), self.content.textures().get(id))
-            {
+        let mut textures = target.content.loaded_textures().clone();
+        let mut wanted: Vec<_> = needs.texture_roles.into_keys().collect();
+        self.with_language_assets(&mut wanted);
+        for id in &wanted {
+            if let (false, Some(texture)) = (
+                textures.contains_key(id),
+                self.content.loaded_textures().get(id),
+            ) {
                 textures.insert(id.clone(), texture.clone());
             }
         }
-        for id in &prepared.scene().sound_asset_references().assets {
+        let sounds = prepared.scene().sound_asset_references().assets;
+        let mut wanted: Vec<_> = sounds.into_iter().collect();
+        self.with_language_assets(&mut wanted);
+        for id in &wanted {
             if let (false, Some(sound)) = (target.sounds.contains_key(id), self.sounds.get(id)) {
                 target.sounds.insert(id.clone(), sound.clone());
             }
@@ -47,6 +53,18 @@ impl PlayerApp {
             Content::from_component_frame(prepared.initial_frame().clone(), meshes, textures)?;
         target.prepared = prepared;
         Ok(arrival)
+    }
+
+    /// Add what each language uses instead of the assets in `ids`.
+    fn with_language_assets(&self, ids: &mut Vec<String>) {
+        if let Some(assets) = &self.language_assets {
+            let others: Vec<_> = ids
+                .iter()
+                .flat_map(|id| assets.replacements(id))
+                .map(str::to_owned)
+                .collect();
+            ids.extend(others);
+        }
     }
 
     /// After this destination started: when Audio Sources arrived kept and

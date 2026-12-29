@@ -38,6 +38,7 @@ fn history_edit_label(op: &str) -> Text {
         "project_physics_material_edit" => Text::PhysicsMaterialEdit,
         "project_sorting_layers_set" => Text::SortingLayers,
         "project_game_variables_set" => Text::GameVariablesPage,
+        "project_shader_values_set" => Text::ShaderValuesPage,
         "scene_material_set" | "scene_material_assign" | "scene_material_copy" => {
             Text::ComponentMaterial
         }
@@ -117,6 +118,7 @@ impl ComponentWorkspace {
                     | "project_localization_edit"
                     | "project_sorting_layers_set"
                     | "project_game_variables_set"
+                    | "project_shader_values_set"
                     | "project_material_function_create"
                     | "project_material_function_edit"
                     | "project_physics_material_create"
@@ -434,10 +436,19 @@ impl ComponentWorkspace {
                 .iter()
                 .flat_map(|(root, instance)| {
                     instance.parts.values().map(move |part| {
-                        let changed = super::prefab_marks::override_count(part);
+                        let mut changed = super::prefab_marks::override_count(part);
+                        if &part.object == root {
+                            changed +=
+                                instance.added_objects.len() + instance.removed_objects.len();
+                        }
                         (part.object.as_str(), (root, changed))
                     })
                 })
+                .collect();
+            let added: HashMap<&str, &String> = scene
+                .prefabs
+                .iter()
+                .flat_map(|(root, link)| link.added_objects.iter().map(move |id| (&**id, root)))
                 .collect();
             let objects = scene.objects.get(offset..).ok_or_else(invalid)?;
             let page: Vec<_> = objects
@@ -452,6 +463,9 @@ impl ComponentWorkspace {
                     });
                     if !object.tags.is_empty() {
                         result["tags"] = json!(object.tags);
+                    }
+                    if let Some(root) = added.get(object.id.as_str()) {
+                        result["prefab_added_to"] = json!(root);
                     }
                     if let Some((root, changed)) = linked.get(object.id.as_str()) {
                         result["prefab_root_id"] = json!(root);
@@ -481,6 +495,7 @@ impl ComponentWorkspace {
                 result["project_audio"] = self.inspect_project_audio();
                 result["project_player"] = self.inspect_project_player();
                 result["project_game_variables"] = self.inspect_game_variables();
+                result["project_shader_values"] = self.inspect_shader_values();
                 result["project_physics"] = match physics {
                     Ok(settings) => {
                         let layer_names: [_; LAYER_COUNT] =
@@ -598,8 +613,12 @@ impl ComponentWorkspace {
                 "component_id",
                 "field",
                 "script_property",
+                "removed_id",
                 "prefab_id",
             ],
+            Some("revert") if args["property"] == "removed_object" => {
+                &["object_id", "property", "removed_id"]
+            }
             Some("apply" | "revert") if args["property"] == "material" => &[
                 "object_id",
                 "property",
@@ -655,7 +674,9 @@ impl ComponentWorkspace {
             }
             "scene_undo" | "scene_redo" => 2,
             "project_audio_edit" | "project_player_edit" | "project_localization_edit" => 4,
-            "project_sorting_layers_set" | "project_game_variables_set" => 3,
+            "project_sorting_layers_set"
+            | "project_game_variables_set"
+            | "project_shader_values_set" => 3,
             "project_lua_completion_write" => 2,
             "behavior_action" | "behavior_action_remove" => 3,
             "behavior_action_set" => 4,
@@ -718,6 +739,9 @@ impl ComponentWorkspace {
         }
         if op == "project_game_variables_set" {
             return self.edit_game_variables(&args["variables"]);
+        }
+        if op == "project_shader_values_set" {
+            return self.edit_shader_values(&args["values"]);
         }
         if op == super::lua_completion::OPERATION {
             return self.ai_lua_completion();
@@ -1078,6 +1102,33 @@ impl ComponentWorkspace {
                         self.commit_prefab_change(planned).map_err(stage_error)?;
                     }
                     reply["dirty"] = json!(self.session.is_dirty());
+                    return Ok(reply);
+                }
+                // An added or removed child, as scene_components_inspect
+                // lists it.
+                "apply" | "revert"
+                    if matches!(string("property")?, "added_object" | "removed_object")
+                        && (action == "revert" || map.contains_key("prefab_id")) =>
+                {
+                    let object = string("object_id")?;
+                    let removed = args.get("removed_id").map(|_| string("removed_id"));
+                    let removed = removed.transpose()?;
+                    if removed.is_some() != (args["property"] == "removed_object") {
+                        return Err(invalid());
+                    }
+                    let (part, property) =
+                        self.child_override(object, removed).ok_or_else(invalid)?;
+                    if action == "revert" {
+                        self.change_prefab_override(&part, &property, false, None)
+                    } else {
+                        self.apply_override_to(&part, &property, string("prefab_id")?)
+                    }
+                    .map_err(stage_error)?;
+                    let mut reply = json!({"object_id":object,"property":args["property"],
+                        "dirty":self.session.is_dirty()});
+                    if let Some(level) = args.get("prefab_id") {
+                        reply["prefab_id"] = level.clone();
+                    }
                     return Ok(reply);
                 }
                 "apply" if map.contains_key("prefab_id") => {
@@ -3274,6 +3325,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::Breakable(_) => "breakable",
         Component::AnimationPlayer(_) => "animation_player",
         Component::Path(_) => "path",
+        Component::PathMesh(_) => "path_mesh",
         Component::TargetGroup(_) => "target_group",
         Component::ParticleSystem(_) => "particle_system",
         Component::SpriteRenderer(_) => "sprite_renderer",
@@ -7685,6 +7737,7 @@ mod tests {
                     tint: [1.0; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -7838,6 +7891,7 @@ mod tests {
                     tint: [1.0; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     cast_shadows: Default::default(),
                     is_static: false,
                 },

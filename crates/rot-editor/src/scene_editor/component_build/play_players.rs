@@ -153,7 +153,11 @@ fn stamp(
         let infos: Vec<_> = store.infos().collect();
         hash.update(serde_json::to_vec(&infos).map_err(|error| error.to_string())?);
     }
-    for file in [".rot-project.json", rot_scene::localization::STRINGS_FILE] {
+    for file in [
+        ".rot-project.json",
+        rot_scene::localization::STRINGS_FILE,
+        rot_scene::localization::assets::ASSETS_FILE,
+    ] {
         match std::fs::read(root.join(file)) {
             Ok(bytes) => hash.update(&bytes),
             Err(error) if error.kind() == io::ErrorKind::NotFound => hash.update(b"none"),

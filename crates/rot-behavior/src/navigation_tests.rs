@@ -464,6 +464,7 @@ fn terrain_level() -> (ComponentScene, crate::CollisionMeshes) {
             })
             .collect(),
         weights: None,
+        holes: None,
     };
     // Through the file, as a project would have it.
     let mesh = rot_assets::Terrain::parse(&terrain.to_bytes().unwrap())
@@ -601,6 +602,7 @@ fn bench_largest_terrain_collider() {
             })
             .collect(),
         weights: None,
+        holes: None,
     }
     .to_mesh()
     .unwrap();
@@ -844,3 +846,6 @@ mod obstacle_tests;
 
 #[path = "navigation_layer_tests.rs"]
 mod layer_tests;
+
+#[path = "terrain_hole_tests.rs"]
+mod terrain_hole_tests;

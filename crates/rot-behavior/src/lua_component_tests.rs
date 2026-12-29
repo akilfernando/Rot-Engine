@@ -1907,6 +1907,7 @@ fn declared_defaults_references_tags_and_prefab_lifecycle_follow_committed_world
             tint: [1.0; 4],
             material: None,
             lod_levels: Vec::new(),
+            cross_fade: false,
             cast_shadows: Default::default(),
             is_static: false,
         },
@@ -2298,6 +2299,7 @@ fn component_handles_and_logs_mutate_runtime_components_and_reflect_in_draw_fram
             tint: [1.0, 1.0, 1.0, 1.0],
             material: None,
             lod_levels: Vec::new(),
+            cross_fade: false,
             cast_shadows: Default::default(),
             is_static: false,
         },
@@ -2342,6 +2344,7 @@ fn component_handles_and_logs_mutate_runtime_components_and_reflect_in_draw_fram
             tint: [0.5, 0.5, 0.5, 1.0],
             material: None,
             lod_levels: Vec::new(),
+            cross_fade: false,
             cast_shadows: Default::default(),
             is_static: false,
         },
@@ -2821,6 +2824,7 @@ fn live_component_patch_updates_transforms_props_visuals_and_keeps_state() {
             tint: [1.0, 1.0, 1.0, 1.0],
             material: None,
             lod_levels: Vec::new(),
+            cross_fade: false,
             cast_shadows: Default::default(),
             is_static: false,
         },
@@ -4535,6 +4539,12 @@ fn lua_camera_switch_uses_destination_viewport_and_ignores_auxiliary_priority() 
 #[path = "lua_component_locale_tests.rs"]
 mod locale_table_tests;
 
+#[path = "lua_locale_dates_tests.rs"]
+mod locale_dates_tests;
+
+#[path = "lua_language_assets_tests.rs"]
+mod language_assets_tests;
+
 #[path = "lua_component_quality_tests.rs"]
 mod quality_tests;
 
@@ -4542,6 +4552,8 @@ mod quality_tests;
 mod camera_view_tests;
 #[path = "lua_component_post_tests.rs"]
 mod post_tests;
+#[path = "lua_component_shader_tests.rs"]
+mod shader_tests;
 #[path = "lua_component_wind_tests.rs"]
 mod wind_tests;
 

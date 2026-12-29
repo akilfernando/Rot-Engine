@@ -788,7 +788,8 @@ impl ComponentWorld {
                 revision,
                 &Default::default(),
             )
-            .map_err(invalid)?,
+            .map_err(invalid)?
+            .with_ground(&scene, &hierarchy, &engine.collision_meshes),
         );
         let draw = draw_plan
             .build_frame_with_overrides(&scene, &hierarchy, &world, &rotations, &visual_overrides)
@@ -1863,6 +1864,11 @@ impl Engine {
             let mut next_overrides = (*world.visual_overrides).clone();
             let mut overrides_changed = false;
             let mut colliders_dirty = false;
+            let path_meshes = world
+                .scene
+                .objects
+                .iter()
+                .any(|object| rot_scene::path_mesh::of(&object.components).is_some());
 
             for (object_id, &enabled) in &patch.object_enabled {
                 let Some(&index) = world.object_indices.get(object_id) else {
@@ -2227,8 +2233,11 @@ impl Engine {
                     | Component::LightProbeVolume(_)
                     | Component::Water(_)
                     | Component::ForceVolume(_)
-                    | Component::Path(_)
                     | Component::Decal(_) => {}
+                    // A Mesh collider beside a Path Mesh has its shape.
+                    Component::Path(_) | Component::PathMesh(_) => {
+                        physics_dirty |= path_meshes;
+                    }
                     Component::TargetGroup(group) => {
                         group_edits.push((updated.id.clone(), group.members.clone()));
                     }
@@ -2289,7 +2298,8 @@ impl Engine {
                     // Sorting Layers join in the sprite table (`SpriteRuntime`).
                     &Default::default(),
                 )
-                .map_err(invalid_commit)?,
+                .map_err(invalid_commit)?
+                .with_ground(&next_scene, &next_hierarchy, &world.collision_meshes),
             );
             staged_scene = Some(next_scene);
             staged_hierarchy = Some(next_hierarchy);
@@ -3446,8 +3456,8 @@ impl Engine {
         prepared: Option<&PreparedComponentScene>,
     ) -> Result<Runtime, Diagnostic> {
         use component_prepared::{
-            component_draw_plan, initial_draw_frame, object_indices, validated_hierarchy,
-            world_transforms,
+            component_draw_plan, grounded_plan, initial_draw_frame, object_indices,
+            validated_hierarchy, world_transforms,
         };
 
         if !session.is_scene_change() {
@@ -3493,6 +3503,7 @@ impl Engine {
             Some(prepared) => Arc::clone(&prepared.draw_plan),
             None => component_draw_plan(scene, &hierarchy, &object_indices, revision)?,
         };
+        let draw_plan = grounded_plan(draw_plan, scene, &hierarchy, &self.collision_meshes);
         for camera in draw_plan.chase_cameras() {
             camera
                 .view
@@ -3619,8 +3630,9 @@ impl Engine {
             Phase::Setup,
         )?;
         let draw_frame = match prepared_pose {
-            Some(prepared) => prepared.draw_frame.clone(),
-            None => initial_draw_frame(scene, &draw_plan, &world_matrices, &world_rotations)?,
+            // One prepared ahead does not know the ground a road lies on.
+            Some(prepared) if !draw_plan.follows_ground() => prepared.draw_frame.clone(),
+            _ => initial_draw_frame(scene, &draw_plan, &world_matrices, &world_rotations)?,
         };
         let colliders = Arc::new(colliders);
 
@@ -4596,9 +4608,11 @@ impl Engine {
                 .draw_frame
                 .set_shader_time(runtime.scene_flow.time() as f32);
             world_mut.publish_fade(&mut runtime.draw_frame);
-            runtime
-                .draw_frame
-                .set_ui_strings(runtime.scene_flow.ui_strings());
+            component_input_device::publish_language(
+                &runtime.scene_flow,
+                &mut runtime.draw_frame,
+                &mut runtime.source_audio,
+            );
             runtime.scene_flow.publish_post(&mut runtime.draw_frame);
             let physics = world_mut.physics.as_ref().map(|physics| physics.borrow());
             runtime.source_audio.publish_motion(
@@ -4755,9 +4769,11 @@ impl Engine {
                 .draw_frame
                 .set_shader_time(runtime.scene_flow.time() as f32);
             world_mut.publish_fade(&mut runtime.draw_frame);
-            runtime
-                .draw_frame
-                .set_ui_strings(runtime.scene_flow.ui_strings());
+            component_input_device::publish_language(
+                &runtime.scene_flow,
+                &mut runtime.draw_frame,
+                &mut runtime.source_audio,
+            );
             runtime.scene_flow.publish_post(&mut runtime.draw_frame);
             let physics = world_mut.physics.as_ref().map(|physics| physics.borrow());
             runtime.source_audio.publish_motion(
@@ -6709,9 +6725,11 @@ impl Engine {
             .draw_frame
             .set_shader_time(runtime.scene_flow.time() as f32);
         world_mut.publish_fade(&mut runtime.draw_frame);
-        runtime
-            .draw_frame
-            .set_ui_strings(runtime.scene_flow.ui_strings());
+        component_input_device::publish_language(
+            &runtime.scene_flow,
+            &mut runtime.draw_frame,
+            &mut runtime.source_audio,
+        );
         runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         let span = self.system_span(System::Audio);
         let audio_paused = runtime.scene_flow.mixer().paused
@@ -8057,6 +8075,7 @@ mod tests {
                 tint: [1.0; 4],
                 material: None,
                 lod_levels: Vec::new(),
+                cross_fade: false,
                 cast_shadows: Default::default(),
                 is_static: false,
             },
@@ -8282,6 +8301,7 @@ mod tests {
                         tint: [1.0; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -8520,6 +8540,7 @@ mod tests {
                     tint: [1.0; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -8885,6 +8906,7 @@ mod tests {
                         tint: [1.; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -8928,6 +8950,7 @@ mod tests {
                         tint: [0.5, 0.5, 1., 1.],
                         material: None,
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -9011,6 +9034,7 @@ mod tests {
                         tint: [1.; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -9087,6 +9111,7 @@ mod tests {
                     tint: [1.; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -9129,6 +9154,7 @@ mod tests {
                         tint: [1.; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -9141,6 +9167,7 @@ mod tests {
                         tint: [0.5, 0.5, 0.5, 1.],
                         material: None,
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -9307,6 +9334,7 @@ mod tests {
                     tint: [1.; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -9330,6 +9358,7 @@ mod tests {
                         tint: [1.; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -9370,6 +9399,7 @@ mod tests {
                         tint: [1.; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -9441,6 +9471,7 @@ mod tests {
                         tint: [1.; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },

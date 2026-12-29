@@ -61,7 +61,7 @@ Editor shell,not verified,"A rollback whose own Undo fails, and rollback in Pref
 2D,not verified,Tilemap strokes were exercised by tests only,,user,open
 2D,flaw,"Play Values shows the authored sprite Frame, not the live one",,small,done
 2D,not verified,Constrain to 2D and the Create items were not clicked natively,P5B-71,user,open
-Localization,left out,Right-to-left text and shaping; number and date formats,,package,open
+Localization,left out,Right-to-left text and shaping,,package,open
 Localization,flaw,"With no save store, Reset returns to the first language",R-LOCALE,small,done
 Localization,not verified,The asynchronous scene load path keeps the string table,R-LOCALE,small,done
 Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,done
@@ -96,7 +96,7 @@ Navigation and AI,left out,MCP path queries,,small,done
 Navigation and AI,left out,Behavior trees,,package,done
 Lighting and shadows,not verified,First-frame time of a new shadowed Basic 3D project in a focused window,P5B-11,user,open
 Scene view,not verified,Open time and idle frames of the new-scene look in a focused window,P5B-08,user,open
-Visual scripting,left out,"A node canvas (planned as P5B-245), drag to reorder, breakpoints on actions",,package,open
+Visual scripting,left out,"A node canvas (planned as P5B-245), drag to reorder",,package,open
 Visual scripting,not verified,Typing in the editor and the Create menu item were tested in-process only,,user,open
 Visual scripting,flaw,A combo opened by an injected click swallowed the first Escape,,small,open
 Networking,left out,"UDP gameplay traffic, encryption, client prediction",,package,open
@@ -875,13 +875,13 @@ Visual scripting,not verified,"Nobody has picked the new Set Component Property 
 Visual scripting,not verified,"The property hover tips and keyboard use of the Component search box were not checked; the sample ran from project files, not a packaged build",P5B-232,small,open
 Visual scripting,left out,"Setters that take a vector, an asset, a list or several arguments are not runtime fields; the table lists each with its reason",P5B-232,package,open
 Prefabs,not verified,"Nobody has changed a field or added or removed a component by hand in a variant or on a placed prefab, or used the new Overrides rows; checks were tests and injected events",P5B-231,user,open
-Prefabs,left out,"A variant or instance cannot add or remove child objects, reorder base components, rename a part or change a child part's active state",P5B-231,package,open
+Prefabs,left out,"A variant or instance cannot reorder base components, rename a part, move a part to another parent or change a child part's active state (P5B-281 brought added and removed child objects)",P5B-231,package,open
 Prefabs,left out,"scene_prefab revert does not take changed fields or added or removed components (apply does, with a prefab_id); the Overrides list and the Inspector do",P5B-231,small,open
 Prefabs,flaw,"Apply refuses a changed field or added component whose value contains a scene object, component or material ID; a plain text equal to an ID is refused too",P5B-231,small,open
 Prefabs,flaw,A changed field the base no longer has is dropped with a Console warning only; the Overrides list shows nothing for it,P5B-231,small,open
 Prefabs,left out,The Canvas view still refuses moving a rect transform on a prefab part,P5B-231,small,open
 Prefabs,not verified,"The Console warning for a changed field the base no longer has was not seen after a real Save Prefab or an editor refresh; rot-scene tests only",P5B-231,small,open
-Prefabs,not verified,"The built nested-prefabs sample was checked by its cooked scene, not by running the game and looking at the Fire Brazier",P5B-231,small,open
+Prefabs,not verified,"The built nested-prefabs sample was checked by its cooked scene, not by running the game and looking at the Fire Brazier",P5B-231,small,done
 Materials,not verified,Nobody has judged the dented crack and wet patch decals in the decals sample by eye; only probes and screenshots were read,P5B-227,user,open
 Materials,not verified,"Decal cost under load 14-18 (Intel Iris Xe, 1080p Scene pass): 10 plain 2.52 ms, 10 dented 2.60; 50 plain 2.81, 50 dented 2.91; none 1.10. Rerun decal_cost_timing quiet",P5B-227,small,open
 Materials,not verified,The decal normal-map shader and texture_b_grad were not compiled through naga's HLSL output for DX12; only Vulkan and Naga WGSL validation ran,P5B-227,small,open
@@ -1103,7 +1103,7 @@ Scene view,flaw,"Measure places no point on the back of a one-sided surface, so 
 Localization,not verified,"Nobody looked at a menu in Test: Long Text, read the formatted numbers as a native reader or used the Check list by hand; the number marks are a helper's table needing a native check",P5B-261,user,open
 Localization,flaw,"French, Swedish and others group with a no-break space where custom uses a narrow one (U+202F), which the built-in font lacks",P5B-261,small,open
 Localization,left out,"Numbers use Western digits and an ASCII minus in every language (Arabic included); a duration uses : everywhere, though Finnish writes a period",P5B-261,small,open
-Localization,left out,"A template place cannot fix decimals ({x, number} shows up to 3); dates, times of day, currencies and calendars are not written",P5B-261,package,open
+Localization,left out,"A template place cannot fix decimals ({x, number} shows up to 3); calendars other than the Gregorian are not written",P5B-261,package,open
 Localization,left out,The Check list does not read prefab files or strings typed in Lua; Test: Long Text lengthens only table strings,P5B-261,small,open
 Localization,flaw,"The Check list reads the open scene on the frame when it changes, unlike the build scan; a scene of thousands of Texts may hitch once per edit",P5B-261,small,open
 Localization,left out,"Test: Long Text uses only accents the built-in font draws, but does not fall back to plain letters for a Game Font that lacks them; those show boxes",P5B-261,small,open
@@ -1206,3 +1206,46 @@ Physics,not verified,"The cost of 1, 10 and 50 crates breaking at once was measu
 Physics,left out,"Create Pieces drops vertex colours, takes only the first Mesh Renderer, refuses concave meshes and leaves its mesh file in Assets after Undo",P5B-275,package,open
 Physics,left out,"There is no MCP command for Create Pieces, as there is none for Create Ragdoll",P5B-275,small,open
 Physics,flaw,"The mesh file Create Pieces saves has every piece at its own centre, so its Assets thumbnail shows a heap; the prefab lays them out",P5B-275,small,open
+Shaders,not verified,Nobody has set a shared Shader Value or a material's Shader Switches by hand; only injected ui_drive input and in-process tests,P5B-272,user,open
+Shaders,left out,"A Timeline cannot key a Shader Value; a script sets it with host.shader.set",P5B-272,package,open
+Shaders,left out,"A Material Graph reads Number, Vector 3 and Color Shader Values; Vector 2 and Vector 4 need WGSL",P5B-272,small,open
+Shaders,not verified,"Shader Values and switches were drawn on Intel Iris Xe only, not on NVIDIA, AMD or a Windows build",P5B-272,small,open
+Build and platforms,flaw,"The build's startup check gets no Game Variables (component_build/publish.rs), so a script reading one at start may fail it; read in code, not run",P5B-272,small,open
+Localization,not verified,"Nobody has changed the language by hand and watched a picture and a sound follow; only tests and injected events have",P5B-278,user,open
+Localization,not verified,"The date and money tables for 22 languages are copied from Unicode CLDR 49; nobody who reads those languages has reviewed what they write",P5B-278,user,open
+Localization,not verified,"Local time on Windows was type-checked but never run; it uses the computer's offset now for every date, so a date across a clock change is an hour off",P5B-278,small,open
+Localization,left out,"MCP cannot edit localized-assets.csv; an AI app only reads its problems in the Check list",P5B-278,small,open
+Localization,left out,"Scripts have no clock, so a game cannot show today's date or when a save was made; dates come from the game's own numbers",P5B-278,small,open
+Localization,left out,"Only Portugal has rules of its own beside its language: en-GB writes dates month first and es-MX writes money as Spain does",P5B-278,small,open
+Localization,flaw,"Italian numbers and money write 1.234 where CLDR 49 writes four digits whole, 1234",P5B-278,small,open
+Localization,left out,"Fonts, render textures, baked lighting, prefabs and scenes do not change with the language",P5B-278,package,open
+Localization,left out,"Every language's pictures and sounds are in memory from scene load; none is loaded only when its language is chosen",P5B-278,package,open
+Localization,flaw,"The built-in font lacks the signs of the won, shekel, dong, peso, rouble, lira and baht, so those prices show a box without a Game Font",P5B-278,small,open
+Visual scripting,not verified,"Nobody has called a Lua function from a Visual Script or stopped on an action by hand; tests and ui_drive sent injected events",P5B-279,user,open
+Visual scripting,left out,"Breakpoints never stop in On Start or on_start before its first wait, as Play starts with stops off (decision 0024); the mark's tip says so",P5B-279,package,open
+Visual scripting,not verified,"The Visual Script Save that carries breakpoints to moved actions has a second path off Linux; the hosted Windows job now runs its test",P5B-279,hardware,done
+Visual scripting,left out,"The dialog cannot switch a breakpoint off without removing it, or name the object a stop is on; the Script Debugger does the first",P5B-279,small,open
+"Terrain, foliage, water",not verified,"Nobody has cut a hole with the brush, made a road, moved its points or flattened ground under it by hand; tests and driven screenshots only",P5B-277,user,open
+"Terrain, foliage, water",left out,"Plants already painted stay where they are when a hole is cut under them, so they float over it",P5B-277,small,open
+"Terrain, foliage, water",left out,"A Path Mesh is not baked: lightmaps leave it out both as a surface that takes light and as one that casts shadow",P5B-277,package,open
+"Terrain, foliage, water",left out,"Navigation keeps the road it was built from when a script moves path points in Play; the drawing and the collider follow",P5B-277,small,open
+"Terrain, foliage, water",left out,"Lua and Visual Script cannot read or change a Path Mesh's settings in Play; only its path points can move",P5B-277,small,open
+"Terrain, foliage, water",left out,"Follow Ground lies on terrains only, not on models or boxes, and a road cannot bank in its bends",P5B-277,small,open
+"Terrain, foliage, water",left out,"Flatten Along Path has no MCP operation; a connected app can level with terrain_sculpt strokes",P5B-277,small,open
+"Terrain, foliage, water",not verified,"Moving a point of a 588 metre road every tick in Play cost 158 ms a tick in a debug build under load; no release timing was taken",P5B-277,small,open
+"Terrain, foliage, water",left out,"Path Mesh has no junctions between roads, and Flatten Along Path levels only the one terrain under most of the road",P5B-277,package,open
+"Terrain, foliage, water",flaw,"Beside a Path Mesh the Mesh Renderer still shows its unused Geometry, such as Cube, and lets it be changed; nothing says the road replaces it",P5B-277,small,open
+"Terrain, foliage, water",flaw,"While a terrain is selected its Collider wireframe covers the ground, so it is hard to see what a sculpt or Hole stroke does",P5B-277,small,open
+Prefabs,not verified,"Nobody has added or removed a child object on a placed prefab or variant by hand, or used the Added and Removed rows; checks were tests and injected events",P5B-281,user,open
+Prefabs,left out,"An added child cannot be applied while it points outside the prefab, has a camera that draws to a texture or has a script without a file",P5B-281,small,open
+Prefabs,flaw,"An object put back with Revert goes last under its parent, not where the prefab has it",P5B-281,small,open
+Prefabs,flaw,"Deleting an object in Prefab Mode that a Script in the prefab names is refused only at Save Prefab, with a component ID in the message",P5B-281,small,open
+Rendering at scale,not verified,"Nobody has watched a cross-fade between levels of detail while moving a camera by hand",P5B-273,user,open
+Rendering at scale,left out,"Cross-fade shadows switch at once to the arriving level; a level with a very different outline can still show a jump in its shadow",P5B-273,small,open
+Rendering at scale,left out,"Skinned renderers draw their base geometry at every distance, so levels and Cross-Fade do nothing for characters",P5B-273,package,open
+Rendering at scale,left out,"Foliage has no levels of detail, so its grass and trees cannot cross-fade",P5B-273,package,open
+Rendering at scale,flaw,"Scene view picking chooses the level for the height alone, so inside the tenth margin it can test another mesh than the one drawn",P5B-273,small,open
+Rendering at scale,left out,"Lua and Visual Script cannot read or set Cross-Fade, as with the levels themselves and Static",P5B-273,small,open
+Rendering at scale,not verified,"Cross-fade cost was measured in a debug build on a busy machine on Intel; not in release, on NVIDIA or on Windows",P5B-273,hardware,open
+Rendering at scale,flaw,"With TAA the outline of a faded object keeps a trace of the old level's colour: 62 of 255 at the end of a fade, 9 after 40 frames, 0 after 120",P5B-273,small,open
+Rendering at scale,not verified,"Cross-fade was seen slowed down in the editor's Game view only; not in a built player, split screen or a render texture",P5B-273,small,open

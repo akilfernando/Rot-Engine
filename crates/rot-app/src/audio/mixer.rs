@@ -2337,6 +2337,8 @@ mod tests {
 
     mod carry;
 
+    mod language;
+
     mod motion;
     mod occlusion;
 }
