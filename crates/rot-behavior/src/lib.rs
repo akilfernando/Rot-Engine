@@ -2771,6 +2771,8 @@ mod component_command_tests;
 #[cfg(test)]
 mod component_edits_tests;
 #[cfg(test)]
+mod debug_action_tests;
+#[cfg(test)]
 mod debug_step_tests;
 #[cfg(test)]
 mod force_volume_script_tests;

@@ -859,6 +859,12 @@ pub(super) struct Binding {
     pub shift: bool,
     pub alt: bool,
 }
+/// F1 to F35, which no text field takes.
+fn is_function_key(key: egui::Key) -> bool {
+    key.name()
+        .strip_prefix('F')
+        .is_some_and(|number| number.parse::<u8>().is_ok())
+}
 impl Binding {
     fn consume_press(&self, ctx: &egui::Context) -> bool {
         let Some(key) = self.key else {
@@ -2297,10 +2303,37 @@ impl Workspace {
 
     /// The history bindings can run on a focused editor surface that owns its other keys.
     pub fn history_shortcut(&self, ctx: &egui::Context) -> Option<Action> {
+        if ctx.text_edit_focused() {
+            return None;
+        }
+        self.dialog_shortcut(ctx, |binding| {
+            matches!(binding.action, Action::Undo | Action::Redo)
+        })
+    }
+
+    /// The step bindings also run in a dialog that shows a stopped script. A
+    /// function key steps from a text field too, as it types nothing.
+    pub fn debug_shortcut(&self, ctx: &egui::Context) -> Option<Action> {
+        let typing = ctx.text_edit_focused();
+        self.dialog_shortcut(ctx, |binding| {
+            matches!(
+                binding.action,
+                Action::DebugContinue
+                    | Action::DebugStep
+                    | Action::DebugStepInto
+                    | Action::DebugStepOut
+            ) && (!typing || binding.key.is_some_and(is_function_key))
+        })
+    }
+
+    fn dialog_shortcut(
+        &self,
+        ctx: &egui::Context,
+        wanted: impl Fn(&Binding) -> bool,
+    ) -> Option<Action> {
         if self.capture.is_some()
             || self.settings_open
             || !ctx.input(|input| input.focused)
-            || ctx.text_edit_focused()
             || egui::Popup::is_any_open(ctx)
         {
             return None;
@@ -2308,7 +2341,7 @@ impl Workspace {
         self.prefs
             .bindings
             .iter()
-            .filter(|binding| matches!(binding.action, Action::Undo | Action::Redo))
+            .filter(|binding| wanted(binding))
             .find_map(|binding| binding.consume_press(ctx).then_some(binding.action))
     }
 

@@ -96,6 +96,7 @@ fn invoke(
     let binding = &authoring.bindings[&slot.component_id];
     let snapshot = callback.snapshot();
     let _slot_guard = lua_component::push_slot_override(&snapshot, index);
+    let _debug = lua_component::debug_script(&engine.lua, &snapshot, index);
     engine.binding_count.set(0);
     module.last_attempt = tick;
     let original = &transforms.as_deref().unwrap_or(committed)[slot.owner_index];

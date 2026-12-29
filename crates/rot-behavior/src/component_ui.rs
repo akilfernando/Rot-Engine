@@ -153,6 +153,8 @@ pub(super) fn invoke(
                 let before = transforms.as_deref().unwrap_or(&world.local_transforms)
                     [slot.owner_index]
                     .clone();
+                let snapshot = callback.snapshot();
+                let _debug = lua_component::debug_script(&engine.lua, &snapshot, index);
                 let output = if changed {
                     module.invoke_value_changed(engine, &before, attempt)
                 } else if submitted {

@@ -3,7 +3,7 @@ use super::*;
 use crate::behavior_worker::{
     DebugRequestError, InputError, InputMapIdentity, InputOrigin, InputReceipt,
 };
-use rot_behavior::debug::{Breakpoint, Resume, StopSnapshot, ValueNode};
+use rot_behavior::debug::{ActionSource, Breakpoint, Resume, StopSnapshot, ValueNode};
 use rot_scene::input::ActionFrame;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -17,6 +17,7 @@ pub(super) struct DebugUi {
     recent: VecDeque<Receipt>,
     last_stop: Option<rot_behavior::debug::StopId>,
     editor_points: Vec<Breakpoint>,
+    editor_actions: Vec<ActionSource>,
     settings_pending: bool,
     resume_pending: Option<(RunKey, rot_behavior::debug::StopId, Resume)>,
 }
@@ -198,14 +199,23 @@ impl RuntimeUi {
         std::mem::take(&mut self.debug.open)
     }
 
-    pub(crate) fn replace_debugger_points(&mut self, points: Vec<Breakpoint>) {
-        if points != self.debug.editor_points {
+    pub(crate) fn replace_debugger_points(
+        &mut self,
+        points: Vec<Breakpoint>,
+        actions: Vec<ActionSource>,
+    ) {
+        if points != self.debug.editor_points || actions != self.debug.editor_actions {
             self.debug.editor_points = points;
+            self.debug.editor_actions = actions;
             self.debug.settings_pending = true;
             if let Some(ctx) = &self.context {
                 ctx.request_repaint();
             }
         }
+    }
+
+    pub(super) fn debugger_actions(&self) -> &[ActionSource] {
+        &self.debug.editor_actions
     }
 
     /// Project asset IDs survive scene edits. The worker matches the baked
@@ -251,6 +261,14 @@ impl RuntimeUi {
             return;
         };
         if self.debug.settings_pending {
+            // The actions first, so no stop at a new breakpoint misses them.
+            if worker
+                .set_debug_actions(self.debug.editor_actions.clone())
+                .is_err()
+            {
+                ctx.request_repaint();
+                return;
+            }
             match worker.set_breakpoints(worker.current_key(), self.resolved_debugger_points()) {
                 Err(DebugRequestError::Busy) => ctx.request_repaint(),
                 Ok(state) => {

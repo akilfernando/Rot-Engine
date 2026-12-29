@@ -15,6 +15,8 @@ mod calc;
 pub use calc::{sentence, Calc, CalcOp, Shape, MAX_CALC_DEPTH};
 #[path = "visual_script_call.rs"]
 mod call;
+#[path = "visual_script_lines.rs"]
+mod lines;
 #[path = "visual_script_property.rs"]
 mod property;
 pub use crate::runtime_fields::{
@@ -22,6 +24,8 @@ pub use crate::runtime_fields::{
     RUNTIME_FIELDS,
 };
 pub use call::{CALL_RESULTS, MAX_CALL_ARGS};
+pub use lines::{ActionLine, ActionLines};
+use lines::{Marks, Part};
 
 pub const EXTENSION: &str = ".vscript";
 /// A Target spelling that cannot be a declared variable name.
@@ -951,6 +955,30 @@ pub struct Node {
     pub spec: &'static Spec,
     /// One entry per `spec.fields`; `None` when the key is absent.
     pub args: Vec<Option<Arg>>,
+    /// Which node this is while it is edited: kept by a clone and a move,
+    /// never written to the file and never part of a comparison.
+    pub id: NodeId,
+}
+
+/// See [`Node::id`]. Every parsed or added node has its own.
+#[derive(Clone, Copy, Debug)]
+pub struct NodeId(u64);
+
+impl NodeId {
+    fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        Self(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
+impl PartialEq for NodeId {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 /// The value of one key.
@@ -1092,6 +1120,7 @@ impl Node {
                 .iter()
                 .map(|field| field.required.then(|| field.kind.default_arg()))
                 .collect(),
+            id: NodeId::new(),
         }
     }
 
@@ -1362,7 +1391,11 @@ fn parse_node(path: &str, value: &Value, head: &str, depth: usize) -> Result<Nod
                 .transpose()?,
         );
     }
-    Ok(Node { spec, args })
+    Ok(Node {
+        spec,
+        args,
+        id: NodeId::new(),
+    })
 }
 
 fn parse_arg(
@@ -2055,6 +2088,8 @@ struct Compiler {
     functions: Vec<FunctionInfo>,
     /// The inputs of the function being compiled; `None` in an event.
     inputs: Option<Vec<(String, Ty)>>,
+    /// Where each action's Lua is.
+    marks: Marks,
 }
 
 /// What a `run_function` action needs to know about a function.
@@ -2182,6 +2217,11 @@ impl VisualScript {
     /// The Lua for this script, or the first name or type mistake with the
     /// path to it.
     pub fn compile(&self) -> Result<String> {
+        self.compile_with_lines().map(|(text, _)| text)
+    }
+
+    /// The Lua, and which of its lines each action became.
+    pub fn compile_with_lines(&self) -> Result<(String, ActionLines)> {
         let mut compiler = Compiler {
             vars: Vec::new(),
             repeats: std::cell::Cell::new(0),
@@ -2199,6 +2239,7 @@ impl VisualScript {
             results: std::cell::Cell::new(false),
             functions: Vec::new(),
             inputs: None,
+            marks: Marks::default(),
         };
         let mut properties = String::new();
         let mut state = String::new();
@@ -2270,7 +2311,7 @@ impl VisualScript {
             let waits = waits(actions, &compiler.functions);
             let mut body = String::new();
             let _ = writeln!(body, "        -- {path}: on {on}");
-            let (target, indent, scope) = match on {
+            let (part, indent, scope) = match on {
                 "event" => {
                     let event = name(&format!("{path}.name"), event.name("name"))?;
                     let _ = writeln!(
@@ -2278,7 +2319,7 @@ impl VisualScript {
                         "        host.on({}, function(payload, host)",
                         lua_string(event)
                     );
-                    (&mut listeners, 3, Scope::new(false, 3))
+                    (Part::Listeners, 3, Scope::new(false, 3))
                 }
                 "button_pressed" | "button_released" | "button_triggered" => {
                     // Read from the tick's input in on_update, the same
@@ -2294,7 +2335,7 @@ impl VisualScript {
                         .iter()
                         .position(|(event, _, _)| *event == "update")
                         .expect("update callback");
-                    (&mut bodies[slot], 3, Scope::new(false, 3))
+                    (Part::Callback(slot), 3, Scope::new(false, 3))
                 }
                 "game_variable_changed" => {
                     // Polled in on_update like the button events; the game
@@ -2309,7 +2350,7 @@ impl VisualScript {
                         .iter()
                         .position(|(event, _, _)| *event == "update")
                         .expect("update callback");
-                    (&mut bodies[slot], 3, Scope::new(false, 3))
+                    (Part::Callback(slot), 3, Scope::new(false, 3))
                 }
                 _ => {
                     let slot = CALLBACKS
@@ -2321,9 +2362,9 @@ impl VisualScript {
                         let marker = name(&format!("{path}.name"), event.name("name"))?;
                         let _ =
                             writeln!(body, "        if event_name == {} then", lua_string(marker));
-                        (&mut bodies[slot], 3, Scope::new(other, 3))
+                        (Part::Callback(slot), 3, Scope::new(other, 3))
                     } else {
-                        (&mut bodies[slot], 2, Scope::new(other, 2))
+                        (Part::Callback(slot), 2, Scope::new(other, 2))
                     }
                 }
             };
@@ -2348,6 +2389,11 @@ impl VisualScript {
             if indent == 3 {
                 let _ = writeln!(body, "        end{}", if on == "event" { ")" } else { "" });
             }
+            let target = match part {
+                Part::Callback(slot) => &mut bodies[slot],
+                _ => &mut listeners,
+            };
+            compiler.marks.moved(Part::Event, part, target.len());
             target.push_str(&body);
         }
         let mut out = String::from(HEADER);
@@ -2394,6 +2440,9 @@ impl VisualScript {
         if compiler.results.get() {
             out.push_str(call::RESULT_HELPER);
         }
+        compiler
+            .marks
+            .moved(Part::Functions, Part::Whole, out.len());
         out.push_str(&functions);
         out.push_str(
             "local function state(properties)\n    if vars == nil then\n        vars = {}\n",
@@ -2407,15 +2456,21 @@ impl VisualScript {
             .position(|(event, _, _)| *event == "start")
             .expect("start callback");
         if !listeners.is_empty() || bodies.iter().all(String::is_empty) {
+            let callback = Part::Callback(start);
+            compiler.marks.moved(callback, callback, listeners.len());
+            compiler.marks.moved(Part::Listeners, callback, 0);
             bodies[start] = listeners + &bodies[start];
         }
-        for ((_, callback, parameters), body) in CALLBACKS.iter().zip(&bodies) {
+        for (slot, ((_, callback, parameters), body)) in CALLBACKS.iter().zip(&bodies).enumerate() {
             if body.is_empty() && !(*callback == "on_start" && bodies.iter().all(String::is_empty))
             {
                 continue;
             }
             let _ = writeln!(out, "    {callback} = function({parameters})");
             out.push_str("        local v = state(properties)\n");
+            compiler
+                .marks
+                .moved(Part::Callback(slot), Part::Whole, out.len());
             out.push_str(body);
             out.push_str("    end,\n");
         }
@@ -2425,7 +2480,8 @@ impl VisualScript {
                 "the generated Lua is over {MAX_LUA_SOURCE_BYTES} bytes (MAX_LUA_SOURCE_BYTES)"
             )));
         }
-        Ok(out)
+        let lines = compiler.marks.lines(&out);
+        Ok((out, lines))
     }
 }
 
@@ -2730,6 +2786,7 @@ impl Compiler {
             out.push_str("    return steps\nend\n");
         }
         self.inputs = None;
+        self.marks.moved(Part::Event, Part::Functions, 0);
         Ok(out)
     }
 
@@ -3132,7 +3189,9 @@ impl Compiler {
         depth: usize,
     ) -> Result<()> {
         let outer = self.scope.replace((scope.other, scope.current));
+        let mark = self.marks.open(path, out.len());
         let result = self.action_body(out, path, node, scope, depth);
+        self.marks.close(mark, out.len());
         self.scope.set(outer);
         result
     }
@@ -3526,6 +3585,10 @@ impl Compiler {
 #[cfg(test)]
 #[path = "visual_script_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "visual_script_lines_tests.rs"]
+mod lines_tests;
 
 #[cfg(test)]
 #[path = "visual_script_call_tests.rs"]

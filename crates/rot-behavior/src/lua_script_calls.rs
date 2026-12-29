@@ -45,6 +45,10 @@ impl CallTarget {
         hash.clone_into(&mut self.source_hash.borrow_mut());
     }
 
+    pub(super) fn source_hash(&self) -> String {
+        self.source_hash.borrow().clone()
+    }
+
     /// `on_save` once this script has started, for `host.save.objects`.
     pub(super) fn save_callback(&self) -> Option<&Function> {
         self.on_save.as_ref().filter(|_| self.started.get())
@@ -471,7 +475,7 @@ fn call(
             .locate(&snapshot)
             .map(|(_, _, binding)| binding.source_id.clone())
             .unwrap_or_default(),
-        source_hash: target.source_hash.borrow().clone(),
+        source_hash: target.source_hash(),
         binding_id: handle.id.clone(),
         object_id: Some(handle.owner.clone()),
         phase,
@@ -585,7 +589,7 @@ pub(super) fn call_tree_function(
     let _slot = push_slot_override(snapshot, found.index);
     let _debug = crate::debug::CalledScript::enter(lua, |phase| crate::debug::Context {
         source_id: found.source_id.clone(),
-        source_hash: found.target.source_hash.borrow().clone(),
+        source_hash: found.target.source_hash(),
         binding_id: found.binding_id.clone(),
         object_id: Some(found.owner_id.clone()),
         phase,

@@ -10,6 +10,10 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::Path;
 
+#[path = "component_debugger_actions.rs"]
+mod actions;
+use actions::{ActionScript, Resaved, SavedAction};
+
 const STATE_FILE: &str = ".rot-editor-debugger.json";
 const MAX_BREAKPOINTS: usize = 256;
 
@@ -29,6 +33,9 @@ struct Saved {
     breakpoints: Vec<SavedPoint>,
     #[serde(default)]
     watches: Vec<String>,
+    /// Breakpoints on Visual Script actions; absent without any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    actions: Vec<SavedAction>,
 }
 
 #[derive(Deserialize)]
@@ -43,6 +50,11 @@ pub(super) struct Debugger {
     loaded: bool,
     points: Vec<SavedPoint>,
     watches: Vec<String>,
+    actions: Vec<SavedAction>,
+    /// The project's Visual Scripts by asset ID, while a breakpoint or the
+    /// dialog needs them.
+    scripts: BTreeMap<String, std::sync::Arc<ActionScript>>,
+    resaved: Resaved,
     /// The Add Watch field, and the row being edited with its draft.
     watch_draft: String,
     watch_edit: Option<(usize, String)>,
@@ -70,11 +82,11 @@ impl Debugger {
         let saved = match serde_json::from_slice(&bytes).map_err(|error| error.to_string())? {
             SavedFile::Points(breakpoints) => Saved {
                 breakpoints,
-                watches: Vec::new(),
+                ..Default::default()
             },
             SavedFile::Saved(saved) => saved,
         };
-        if saved.breakpoints.len() > MAX_BREAKPOINTS
+        if saved.breakpoints.len() + saved.actions.len() > MAX_BREAKPOINTS
             || saved
                 .breakpoints
                 .iter()
@@ -105,6 +117,7 @@ impl ComponentWorkspace {
                 Ok(saved) => {
                     self.debugger.points = saved.breakpoints;
                     self.debugger.watches = saved.watches;
+                    self.debugger.actions = saved.actions;
                 }
                 Err(error) => self.console.push(
                     crate::console::Level::Warning,
@@ -116,6 +129,7 @@ impl ComponentWorkspace {
         self.sync_debugger_points();
         if self.runtime.take_debugger_open() {
             self.show_pane(Pane::ScriptDebugger, false);
+            self.show_stopped_visual_script();
         }
     }
 
@@ -134,7 +148,7 @@ impl ComponentWorkspace {
                 points[index].enabled = enabled;
             }
             (None, Some(enabled)) => {
-                if points.len() >= MAX_BREAKPOINTS {
+                if points.len() + self.debugger.actions.len() >= MAX_BREAKPOINTS {
                     return Err(Text::DebuggerPointLimit.plain().into());
                 }
                 points.push(SavedPoint {
@@ -152,7 +166,7 @@ impl ComponentWorkspace {
             project_directory(&self.path),
             &Saved {
                 breakpoints: points.clone(),
-                watches: self.debugger.watches.clone(),
+                ..self.saved_debugger()
             },
         )?;
         self.debugger.points = points;
@@ -182,8 +196,8 @@ impl ComponentWorkspace {
         Debugger::save(
             project_directory(&self.path),
             &Saved {
-                breakpoints: self.debugger.points.clone(),
                 watches: watches.clone(),
+                ..self.saved_debugger()
             },
         )?;
         self.debugger.watches = watches;
@@ -353,6 +367,7 @@ impl ComponentWorkspace {
             return;
         }
         self.debugger.compiled_for = Some(version);
+        let (action_points, actions) = self.action_points();
         let scene = self.session.scene();
         let points = self
             .debugger
@@ -388,8 +403,9 @@ impl ComponentWorkspace {
                 rot_behavior::debug::validate_breakpoints(std::slice::from_ref(&point)).ok()?;
                 Some(point)
             })
+            .chain(action_points)
             .collect();
-        self.runtime.replace_debugger_points(points);
+        self.runtime.replace_debugger_points(points, actions);
     }
 
     pub(super) fn debugger_command(&mut self, action: Action) {
@@ -408,6 +424,13 @@ impl ComponentWorkspace {
 
     pub(super) fn debugger_location(&self, stop: &StopSnapshot) -> String {
         let source = self.debugger_script_label(&stop.source_id);
+        if let Some((script, action)) =
+            self.action_at(&stop.source_id, Some(&stop.source_hash), stop.line)
+        {
+            return Text::DebuggerStoppedAtAction
+                .plain()
+                .replace("{action}", &script.title(&action.path));
+        }
         match stop.line {
             Some(line) => Text::DebuggerStoppedAt
                 .plain()
@@ -620,7 +643,16 @@ impl ComponentWorkspace {
                 )
             });
             let name = frame.name.as_deref().unwrap_or(Text::DebuggerChunk.plain());
+            let action = frame
+                .source
+                .as_deref()
+                .and_then(|source| source.strip_prefix("@rot/"))
+                .and_then(|source| self.action_at(source, None, frame.line))
+                .map(|(script, action)| script.title(&action.path));
             let label = match (source, frame.line) {
+                (Some(source), Some(_)) if action.is_some() => {
+                    format!("{}   {source}", action.unwrap_or_default())
+                }
                 (Some(source), Some(line)) => format!("{name}   {source}:{line}"),
                 _ => name.to_owned(),
             };
@@ -758,6 +790,7 @@ impl ComponentWorkspace {
     fn breakpoint_list(&mut self, ui: &mut egui::Ui, blocked: bool) {
         ui.strong(Text::DebuggerBreakpoints.plain());
         let mut edit_point = None;
+        let mut edit_action = None;
         let mut add = false;
         ui.add_enabled_ui(!blocked, |ui| {
             let label = if self.debugger.script.is_empty() {
@@ -849,7 +882,14 @@ impl ComponentWorkspace {
                     });
                 });
             }
+            edit_action = self.action_breakpoint_rows(ui);
         });
+        if let Some((mark, enabled)) = edit_action {
+            self.debugger.error = self
+                .edit_action_breakpoint(&mark.source, None, &mark.action, enabled)
+                .err();
+            self.runtime.flush_editor_debugger(ui.ctx());
+        }
         if add {
             self.debugger.error = None;
             match self.debugger.line.trim().parse::<u32>() {
@@ -887,6 +927,7 @@ fn value_text(node: Option<&ValueNode>) -> String {
         Some(ValueNode::Integer(value)) => value.to_string(),
         Some(ValueNode::Number(value)) => value.to_string(),
         Some(ValueNode::Text(value)) => format!("{value:?}"),
+        Some(ValueNode::Object(name)) => format!("<{name}>"),
         Some(ValueNode::Table(entries)) => Text::DebuggerTableEntries
             .plain()
             .replace("{count}", &entries.len().to_string()),
