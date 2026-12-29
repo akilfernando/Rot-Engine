@@ -228,6 +228,62 @@ fn a_slider_drags_at_a_slant_under_a_stretched_parent() {
 }
 
 #[test]
+fn the_wheel_scrolls_a_list_on_a_canvas_and_only_there() {
+    let mut objects = vec![
+        object(
+            "board",
+            None,
+            turned(at(0.0, 0.0, 0.0), [0.0, 40.0, 0.0]),
+            vec![canvas(Default::default())],
+        ),
+        object(
+            "list",
+            Some("board"),
+            Default::default(),
+            vec![
+                area([-100.0, -80.0], [100.0, 80.0]),
+                Component::UiLayout(rot_scene::game_ui::UiLayout {
+                    scroll: true,
+                    ..Default::default()
+                }),
+            ],
+        ),
+    ];
+    let row = |index| {
+        button(
+            &format!("row-{index}"),
+            "list",
+            [-90.0, -30.0],
+            [90.0, 30.0],
+        )
+    };
+    objects.extend((0..6).map(row));
+    let frame = with_camera(objects);
+    let wheel = |lines| Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: vec2(0.0, lines),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: Default::default(),
+    };
+    let mut window = Window::default();
+    let top = seen(&frame, 0, [0.0, 50.0]);
+    assert_eq!(window.click(&frame, top), clicked("row-0"));
+    // Three lines are 120 units, two rows of 60.
+    let sent = window.frame(&frame, vec![wheel(-3.0)]);
+    assert!(
+        matches!(&sent[..], [UiInput::Scrolled(id, at)] if id == "list" && *at > 0.0),
+        "{sent:?}"
+    );
+    assert!(window.left.is_empty(), "{:?}", window.left);
+    assert_eq!(window.click(&frame, top), clicked("row-2"));
+    let beside = seen(&frame, 0, [150.0, 50.0]);
+    window.frame(&frame, vec![Event::PointerMoved(beside)]);
+    assert_eq!(window.frame(&frame, vec![wheel(-3.0)]), []);
+    assert_eq!(window.left.len(), 1, "the wheel is the game's");
+}
+
+#[test]
 fn hover_paints_a_canvas_again_and_leaving_it_puts_it_back() {
     let frame = with_camera(panel("door", at(0.0, 0.0, 0.0), Default::default()));
     let world = frame.ui_world().unwrap();

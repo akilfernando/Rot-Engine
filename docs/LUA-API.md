@@ -2319,6 +2319,10 @@ destroyed. Following moves only what is drawn: `position` still reads and
 sets the offset from the followed point. To place an element with your
 own rules, use `Camera:world_to_screen`.
 
+On a World Canvas, `set_screen_position` counts pixels of the canvas's own
+picture, from its top left, and a followed element stays where its Rect
+Transform puts it.
+
 `set_position` and `set_size` also stop a running change of that value.
 A timed change takes 0 to 3600 seconds; 0 sets the value at once. The
 ease is `"linear"` (the default), `"smooth"` or `"step"`, as on Timeline

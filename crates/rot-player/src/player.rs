@@ -93,6 +93,8 @@ mod ui_input_sample_tests;
 mod visual_script_test;
 #[cfg(test)]
 mod water_sample_tests;
+#[cfg(test)]
+mod world_canvas_sample_tests;
 use commands::CommandUi;
 pub use commands::{dispatch_command, CommandRequest};
 use hud_controls::HudControls;
