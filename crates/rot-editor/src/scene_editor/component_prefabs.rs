@@ -365,7 +365,7 @@ impl ComponentWorkspace {
         let mut physics_material_published = None;
         let physics_material_files = &self.physics_material_files;
         #[cfg(target_os = "linux")]
-        let terrain_busy = self.asset_import.is_some();
+        let terrain_busy = self.asset_worker_busy();
         #[cfg(not(target_os = "linux"))]
         let terrain_busy = false;
         use super::component_player::HistoryChange;
@@ -374,6 +374,10 @@ impl ComponentWorkspace {
         let files = &self.prefab_files;
         let project = self.startup_project.as_ref();
         let assets = self.assets.as_ref();
+        #[cfg(any(target_os = "linux", windows))]
+        let browser = &self.asset_browser;
+        #[cfg(any(target_os = "linux", windows))]
+        let batch_busy = self.asset_batch.is_some();
         let revision = self.session.move_history_with_project(
             revision,
             undo,
@@ -391,6 +395,23 @@ impl ComponentWorkspace {
                 use rot_scene::component_scene::ProjectFileEdit;
                 match edit {
                     ProjectFileEdit::Player(edit) => {
+                        // Edit > Undo sends a batch to the project worker. An
+                        // AI request waits here: it needs the next revision.
+                        #[cfg(any(target_os = "linux", windows))]
+                        if let Some(edits) =
+                            super::component_asset_batch::ImportEditsHistory::edits(edit, |id| {
+                                browser.row_source_for(id)
+                            })
+                        {
+                            if batch_busy {
+                                return Err(invalid(Text::AssetOperationBusy.plain()));
+                            }
+                            return assets
+                                .ok_or_else(|| invalid("Wait for project assets to load."))?
+                                .publish_import_edits(&edits, &|| true)
+                                .map(|_| ())
+                                .map_err(|error| invalid(error.to_string()));
+                        }
                         if let Ok(before) = serde_json::from_slice::<
                             super::component_sound_audition::SoundSettingsHistory,
                         >(&edit.before)

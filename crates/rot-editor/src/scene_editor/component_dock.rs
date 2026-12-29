@@ -1008,10 +1008,11 @@ impl ComponentWorkspace {
             self.transform_tool.cancel_surface();
             ui.ctx().request_repaint();
         }
-        if self.asset_browser.has_thumbnail_demand()
-            && (maximized && !self.popped.contains(Pane::Assets) || !self.pane_active(Pane::Assets))
-        {
-            self.asset_browser.hide_thumbnails();
+        if maximized && !self.popped.contains(Pane::Assets) || !self.pane_active(Pane::Assets) {
+            self.asset_browser.hide();
+            if self.asset_browser.has_thumbnail_demand() {
+                self.asset_browser.hide_thumbnails();
+            }
         }
         if !maximized && !self.pane_active(Pane::Game) {
             self.game_view.clear_ui_textures();
@@ -1594,7 +1595,7 @@ impl ComponentWorkspace {
             actions,
         );
         if let Some(id) = selected.filter(|_| !blocked && self.apply()) {
-            self.asset_browser.selected = Some(id);
+            self.asset_browser.accept_click(id);
         }
         if let Some(place) = place {
             self.place_asset(&place, None);
@@ -2282,6 +2283,10 @@ impl ComponentWorkspace {
                 .id_salt("asset_inspector")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    if self.asset_browser.has_several() {
+                        self.several_assets_inspector(ui, blocked);
+                        return;
+                    }
                     let actions = self.asset_browser_actions(blocked);
                     if let Some((id, kind)) = self.asset_browser.selected_usage_asset() {
                         if ui
@@ -2304,6 +2309,8 @@ impl ComponentWorkspace {
                     ) {
                         self.place_asset(&asset, None);
                     }
+                    #[cfg(any(target_os = "linux", windows))]
+                    self.asset_label_controls(ui, blocked);
                     self.sound_audition_controls(ui, blocked);
                     self.physics_material_inspector(ui, blocked);
                     self.texture_import_controls(ui, blocked);
@@ -2863,7 +2870,7 @@ impl ComponentWorkspace {
 }
 
 /// The modifiers held when the primary button was released this frame.
-fn release_modifiers(input: &egui::InputState) -> Option<egui::Modifiers> {
+pub(super) fn release_modifiers(input: &egui::InputState) -> Option<egui::Modifiers> {
     input.events.iter().rev().find_map(|event| match event {
         egui::Event::PointerButton {
             button: egui::PointerButton::Primary,
@@ -3056,6 +3063,12 @@ mod tests {
             rig.frame(&mut editor, chord(key, egui::Modifiers::NONE));
             assert_eq!(tool(&editor), expected, "{key:?} from a focused row");
         }
+        // Ctrl+A from a focused row selects every listed object.
+        rig.frame(&mut editor, chord(egui::Key::A, ctrl));
+        assert_eq!(editor.selection.len(), scene.objects.len());
+        editor.select(Some(first.clone()));
+        editor.hierarchy_focus = Some((0, false));
+        rig.frame(&mut editor, vec![]);
         // Frame from a focused row runs and reports nothing wrong.
         editor.error = None;
         rig.frame(&mut editor, chord(egui::Key::F, egui::Modifiers::NONE));

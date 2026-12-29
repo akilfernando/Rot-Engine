@@ -1183,3 +1183,10 @@ Lighting and shadows,flaw,"Block sides nearly edge-on to the sun show dark strip
 Prefabs,not verified,"Nobody has changed an instance's prefab, or applied a value to a chosen prefab, by hand; checks were tests and injected events",P5B-270,user,open
 Prefabs,left out,"Apply All still writes only the instance's own prefab and leaves rows of inner prefabs and variants; it has no choice of prefab",P5B-270,small,open
 Prefabs,left out,"Change Prefab keeps an instance's own name, so a Lantern made a Brazier is still called Lantern until renamed",P5B-270,small,open
+Assets and import,not verified,Nobody has labelled assets or changed the settings of several at once by hand; the tests and screenshots use injected events,P5B-271,user,open
+Assets and import,left out,"With several assets selected, Delete, Move, Duplicate, drag and place act on none and say to select one; each needs its own all-or-none form",P5B-271,package,open
+Assets and import,flaw,"A bulk change imports one file at a time: 200 textures of 512 pixels took 34 s in a debug build, and 48 to 59 s among 5,000 assets, as each import writes the whole catalog; release was not timed",P5B-271,small,open
+Assets and import,left out,"An editor or computer that stops during a bulk change leaves some files new and some old with no Undo step; nothing at the next start says so",P5B-271,small,open
+Assets and import,left out,"Labels are compared after lower-casing only: two spellings of one accented letter in different Unicode forms count as two labels",P5B-271,small,open
+Assets and import,not verified,Labels and bulk changes were never run on Windows: hosted CI builds the editor code there but its new tests are for Linux only,P5B-271,hardware,open
+Assets and import,flaw,"With one asset selected, Delete and Ctrl+D act on the objects still selected in the Hierarchy, not on the asset, as they did before P5B-271",P5B-271,small,open

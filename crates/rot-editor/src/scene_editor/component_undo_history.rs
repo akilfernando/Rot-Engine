@@ -141,7 +141,7 @@ impl UndoHistory {
 impl ComponentWorkspace {
     pub(super) fn navigate_history(&mut self, target: usize) {
         #[cfg(any(target_os = "linux", windows))]
-        if self.asset_publish_pending() {
+        if self.asset_publish_pending() || self.asset_batch.is_some() {
             return;
         }
         if self.authored_edit_pending() {
@@ -155,6 +155,10 @@ impl ComponentWorkspace {
         self.error = None;
         let revision = self.session.revision();
         for _ in 0..cursor.abs_diff(target) {
+            #[cfg(any(target_os = "linux", windows))]
+            if self.start_import_history(undo, target) {
+                break;
+            }
             if let Err(error) = self.history_step(self.session.revision(), undo) {
                 self.error = Some(match error {
                     HistoryStepError::PlayActive => Text::InputActionsStopPlay.plain().into(),

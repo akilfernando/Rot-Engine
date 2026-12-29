@@ -206,7 +206,7 @@ impl ComponentWorkspace {
             ));
         }
         #[cfg(target_os = "linux")]
-        if self.asset_import.is_some() {
+        if self.asset_worker_busy() {
             return Err(failure("asset_busy", "An asset operation is running."));
         }
         if self.ai_asset_write.is_some() || self.ai_visual_script_write.is_some() {
