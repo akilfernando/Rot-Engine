@@ -2060,8 +2060,17 @@ def show_asset_browser(editor):
         else:
             x0, y0, x1, y1 = tab
             center = f"{(x0 + x1) / 2},{(y0 + y1) / 2}"
-            editor.pointer("down", center)
-            editor.pointer("up", center)
+            # egui counts a press and its release as a click only within 0.8 s,
+            # and a hosted machine that draws in software can take longer.
+            for attempt in range(1, 4):
+                editor.pointer("down", center)
+                editor.pointer("up", center)
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline and "Thumbnail Size" not in editor.labels():
+                    time.sleep(.1)
+                if "Thumbnail Size" in editor.labels():
+                    break
+                print(f"The Assets tab did not open on click {attempt}.", flush=True)
     editor.wait_for("Thumbnail Size")
 
 

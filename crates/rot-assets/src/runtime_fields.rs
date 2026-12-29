@@ -587,6 +587,7 @@ pub const NOT_FIELDS: &[(&str, &str, &str)] = &[
     ),
     ("MeshRenderer", "set_material", "a material asset"),
     ("MeshRenderer", "set_material_value", "material values"),
+    ("MeshRenderer", "set_shape", "a weight for each named shape"),
     (
         "Camera",
         "look_yaw",

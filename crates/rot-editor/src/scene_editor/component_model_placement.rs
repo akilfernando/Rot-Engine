@@ -4,7 +4,7 @@ use crate::scene_editor::model_placement::imported_material;
 use rot_assets::ModelLight;
 use rot_scene::{
     component_scene::{Component, ComponentInstance, ObjectNode},
-    AnimationBinding, LightKind, SceneError, SunShadow, Transform,
+    AnimationBinding, LightKind, OpaqueMaterial, SceneError, SunShadow, Transform,
 };
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -21,13 +21,6 @@ impl ComponentWorkspace {
             return Err(invalid("Stop Play before placing a model."));
         }
         let parent = parent.or_else(|| self.session.prefab_root().map(str::to_owned));
-        let store = self
-            .assets
-            .as_ref()
-            .ok_or_else(|| invalid("Project assets are unavailable."))?;
-        let model = store
-            .model(asset)
-            .ok_or_else(|| invalid("Import the model before placing it."))?;
         let scene = self.session.scene();
         let revision = self.session.revision();
 
@@ -50,6 +43,31 @@ impl ComponentWorkspace {
                     })
             })
             .expect("finite scene IDs");
+        let (objects, materials) = self.model_objects(asset, &root, name, parent)?;
+        self.session
+            .put_objects_with_materials(revision, objects, materials)?;
+        self.select(Some(root.clone()));
+        self.refresh();
+        Ok(root)
+    }
+
+    /// A model's objects and materials as a placement adds them, with IDs
+    /// that start with `root`.
+    pub(super) fn model_objects(
+        &self,
+        asset: &str,
+        root: &str,
+        name: Option<&str>,
+        parent: Option<String>,
+    ) -> Result<(Vec<ObjectNode>, BTreeMap<String, OpaqueMaterial>), SceneError> {
+        let invalid = |message: &str| SceneError::Invalid(message.to_owned());
+        let store = self
+            .assets
+            .as_ref()
+            .ok_or_else(|| invalid("Project assets are unavailable."))?;
+        let model = store
+            .model(asset)
+            .ok_or_else(|| invalid("Import the model before placing it."))?;
         let node_ids: BTreeMap<_, _> = model
             .nodes
             .keys()
@@ -129,7 +147,7 @@ impl ComponentWorkspace {
             tags: Vec::new(),
             layer: 0,
             layer_generation: 0,
-            id: root.clone(),
+            id: root.to_owned(),
             name: name.to_owned(),
             enabled: true,
             parent,
@@ -147,7 +165,7 @@ impl ComponentWorkspace {
                         .ok_or_else(|| invalid("A model node's parent is missing."))
                 })
                 .transpose()?
-                .unwrap_or(&root);
+                .map_or(root, String::as_str);
             let mut components = Vec::new();
             if let Some(mesh) = &node.mesh_id {
                 if !self.meshes.contains_key(mesh) {
@@ -176,6 +194,11 @@ impl ComponentWorkspace {
                             &node.lod_mesh_ids,
                         ),
                         cross_fade: false,
+                        shapes: node
+                            .shape_weights
+                            .iter()
+                            .map(|(name, weight)| (name.as_str(), *weight))
+                            .collect(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -306,7 +329,7 @@ impl ComponentWorkspace {
                 id: id.clone(),
                 name: node.name.clone(),
                 enabled: true,
-                parent: Some(parent.clone()),
+                parent: Some(parent.to_owned()),
                 transform: Transform {
                     translation: node.translation,
                     rotation: node.rotation,
@@ -315,12 +338,7 @@ impl ComponentWorkspace {
                 components,
             });
         }
-
-        self.session
-            .put_objects_with_materials(revision, objects, materials)?;
-        self.select(Some(root.clone()));
-        self.refresh();
-        Ok(root)
+        Ok((objects, materials))
     }
 }
 

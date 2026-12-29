@@ -99,6 +99,7 @@ fn every_property_reads_the_saved_value_and_a_set_shows_on_the_next_tick_held_to
             material: None,
             lod_levels: Vec::new(),
             cross_fade: false,
+            shapes: Default::default(),
             cast_shadows: Default::default(),
             is_static: false,
         },

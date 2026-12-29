@@ -26,21 +26,27 @@ pub(super) fn pick<'a>(
     y: f32,
 ) -> Option<String> {
     let draw = draw.into();
+    let ray = Ray::from_view(view_projection, [x, y])?;
     let is_decal = |row: usize| {
         draw.scene.objects[row]
             .material
             .as_deref()
             .is_some_and(rot_scene::decal::Decal::is_material_id)
     };
-    if !(0..draw.scene.objects.len()).any(is_decal) {
-        return query::<false, false>(draw, meshes, view_projection, [x, y], |_| false)
-            .map(|(object, _)| object);
+    let decals = (0..draw.scene.objects.len()).any(is_decal);
+    let surface = nearest::<false, false>(draw, meshes, view_projection, ray, |row| {
+        decals && is_decal(row)
+    });
+    let canvas = super::world_ui::picked(&draw, view_projection, ray.origin, ray.direction)
+        .filter(|(_, distance)| *distance <= surface.map_or(ray.length, |(_, hit)| hit.distance));
+    if let Some((object, _)) = canvas {
+        return Some(object.to_owned());
     }
     // A decal's box is not what it draws: it shows only where the surface
     // behind the pointer lies inside the box. Find that surface first.
-    let ray = Ray::from_view(view_projection, [x, y])?;
-    let surface = nearest::<false, false>(draw, meshes, view_projection, ray, is_decal);
-    let point = surface.map(|(_, hit)| ray.origin + hit.distance * ray.direction);
+    let point = surface
+        .filter(|_| decals)
+        .map(|(_, hit)| ray.origin + hit.distance * ray.direction);
     if let Some(point) = point {
         let decal = draw
             .instanced_objects_where(|row, object| {
@@ -209,8 +215,10 @@ fn nearest<'a, const DETAIL: bool, const STRICT: bool>(
         };
         let hit = if let Some(mesh) = geometry.mesh {
             if let Some(skin) = skin_palette(draw, row, mesh) {
+                let posed = draw.posed(row, mesh);
+                let vertices = posed.as_ref().unwrap_or(&mesh.vertices);
                 triangles::<DETAIL>(mesh, limited, double_sided, |index| {
-                    posed_vertex(mesh, skin, index)
+                    posed_vertex(mesh, vertices, skin, index)
                 })
             } else {
                 inverse(matrix.as_dmat4()).and_then(|inverse| {
@@ -220,11 +228,15 @@ fn nearest<'a, const DETAIL: bool, const STRICT: bool>(
                             .entry(std::ptr::from_ref(mesh.as_ref()))
                             .or_insert_with(|| local_bounds(mesh));
                         if let Some([lo, hi]) = *mesh_bounds {
-                            local.slab(lo, hi)?;
+                            let pad =
+                                crate::shape_gpu::pad(mesh, draw.shape_weights(row)).as_dvec3();
+                            local.slab(lo - pad, hi + pad)?;
                         }
                     }
+                    let posed = draw.posed(row, mesh);
+                    let vertices = posed.as_ref().unwrap_or(&mesh.vertices);
                     let mut hit = triangles::<DETAIL>(mesh, local, double_sided, |index| {
-                        vertex(mesh, index)
+                        vertex(vertices, index)
                     })?;
                     hit.normal = hit
                         .normal
@@ -278,8 +290,8 @@ fn local_bounds(mesh: &Mesh) -> Option<[DVec3; 2]> {
     (lo.is_finite() && hi.is_finite()).then_some([lo - pad, hi + pad])
 }
 
-fn vertex(mesh: &Mesh, index: usize) -> Option<DVec3> {
-    Some(Vec3::from(mesh.vertices.get(index)?.position).as_dvec3())
+fn vertex(vertices: &[rot_assets::Vertex], index: usize) -> Option<DVec3> {
+    Some(Vec3::from(vertices.get(index)?.position).as_dvec3())
 }
 
 fn skin_palette<'a>(draw: DrawScene<'a>, row: usize, mesh: &Mesh) -> Option<&'a [Mat4]> {
@@ -292,8 +304,13 @@ fn skin_palette<'a>(draw: DrawScene<'a>, row: usize, mesh: &Mesh) -> Option<&'a 
         .get(start..start.checked_add(count as usize)?)
 }
 
-fn posed_vertex(mesh: &Mesh, skin: &[Mat4], index: usize) -> Option<DVec3> {
-    let p = Vec3::from(mesh.vertices.get(index)?.position);
+fn posed_vertex(
+    mesh: &Mesh,
+    vertices: &[rot_assets::Vertex],
+    skin: &[Mat4],
+    index: usize,
+) -> Option<DVec3> {
+    let p = Vec3::from(vertices.get(index)?.position);
     let j = mesh.skin_joints.as_ref()?.get(index)?;
     let w = mesh.skin_weights.as_ref()?.get(index)?;
     let last = skin.len() - 1;
@@ -348,12 +365,14 @@ pub(super) fn support(
         let world = matrix.as_dmat4();
         if let Some(mesh) = geometry.mesh {
             let skin = skin_palette(draw, row, mesh);
+            let posed = draw.posed(row, mesh);
+            let vertices = posed.as_ref().unwrap_or(&mesh.vertices);
             for &index in mesh.indices.as_chunks::<3>().0.iter().flatten() {
                 let index = index as usize;
                 let point = if let Some(skin) = skin {
-                    posed_vertex(mesh, skin, index)
+                    posed_vertex(mesh, vertices, skin, index)
                 } else {
-                    vertex(mesh, index).map(|point| world.transform_point3(point))
+                    vertex(vertices, index).map(|point| world.transform_point3(point))
                 };
                 if let Some(point) = point {
                     support = support.min(normal.dot(point - pivot));
@@ -441,6 +460,7 @@ mod tests {
             skin_joints: None,
             skin_weights: None,
             colors: None,
+            shapes: Vec::new(),
         }
     }
 

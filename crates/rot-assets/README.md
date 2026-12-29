@@ -217,15 +217,28 @@ The importer also accepts `.gltf` JSON assets (resolving relative external
 `.bin` buffers, relative PNG/JPEG textures, and base64 `data:` URIs into an
 accepted GLB generation). It checks the whole hierarchy at every key time and
 warns instead of failing when importing real-world exports with multiple scenes,
-optional extensions, skinning, morph targets, vertex colors, non-triangle helper
+optional extensions, non-triangle helper
 primitives, non-unit normals, missing `TEXCOORD_0` on textured meshes, duplicate
 material names, approximated sampler wrapping, unsupported image formats (such as
-WebP), `CUBICSPLINE` key conversion, or omitted morph-weight/matrix/missing-node
+WebP), `CUBICSPLINE` key conversion, or omitted matrix/missing-node
 animation channels. Refresh accepts changed key times and values. A changed
 clip set or animated node property set is structural and needs a fresh import.
 Blender's default exports and common CC0 packs import with warnings; full PBR
 maps, skeletal skinning, animated lenses, and animated lights belong to
 Phases 3–4.
+
+Morph targets become blend shapes (`Mesh::shapes`): position and normal
+changes for only the vertices each one moves, up to 64 a mesh, dense or
+sparse. Names come from `extras.targetNames`, else `Shape 1`. Tangent, UV and
+colour targets are not read. A target that is damaged or moves nothing is left
+out with a warning. Generated levels of detail carry the shapes of the
+vertices they keep. In a cooked mesh the shapes follow the indices and bit 27
+of the vertex count marks them, under the same version, so meshes without
+shapes keep their bytes. A `weights` channel becomes an entry of the clip
+payload's optional `shapes` list. Shapes a clip holds at their starting weight
+are left out of it. A catalog accepted before this keeps its warnings and
+opens as it was; Refresh reads the shapes. Refresh may add, remove and reorder
+shapes, and add clips that move only shapes.
 
 The importer accepts triangle meshes with base color (PNG or JPEG) and
 metallic-roughness textures, positive bounded TRS or TRS-decomposable matrices,

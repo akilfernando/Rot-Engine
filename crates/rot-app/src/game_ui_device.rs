@@ -72,6 +72,19 @@ impl Before {
     }
 }
 
+/// Note a click or wheel turn a Canvas in the world took.
+pub(crate) fn note_keyboard(ctx: &egui::Context) {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|data| {
+        let (at, menu) = data.get_temp_mut_or_default::<(u64, MenuInput)>(note_id());
+        if *at != frame {
+            *menu = MenuInput::default();
+        }
+        *at = frame;
+        menu.keyboard = true;
+    });
+}
+
 /// What Canvas controls took this frame. It is given out once.
 pub(crate) fn take(ctx: &egui::Context) -> MenuInput {
     ctx.data_mut(|data| data.remove_temp::<(u64, MenuInput)>(note_id()))

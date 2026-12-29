@@ -283,6 +283,10 @@ pub(crate) struct PoseTick<'a> {
     pub(crate) physics: Option<&'a PhysicsState>,
     /// Seconds the tick advances; 0 when it does not.
     pub(crate) dt: f64,
+    /// How much of its weight a chain starting at, or a Look At on, this
+    /// object has: less than 1 while its Animator blends from a captured
+    /// pose, which already holds the last solve.
+    pub(crate) ease: &'a dyn Fn(usize) -> f64,
 }
 
 /// Where a chain on the ground puts its end bone this tick.
@@ -548,6 +552,7 @@ impl TwoBoneIkRuntime {
             };
             let offset = ground.reach_up - distance;
             let weight = weights.get(&chain.id).copied().unwrap_or(chain.weight);
+            let weight = f64::from(weight) * (tick.ease)(chain.bones[0]);
             let rotation = chain.match_rotation.then(|| {
                 let normal = normal.try_normalize().unwrap_or(DVec3::Y);
                 (DQuat::from_rotation_arc(DVec3::Y, normal) * foot_rotation).normalize()
@@ -555,7 +560,7 @@ impl TwoBoneIkRuntime {
             *goal = Some(Goal {
                 position: foot + DVec3::Y * offset,
                 rotation,
-                drop: (-offset).max(0.0) * f64::from(weight).clamp(0.0, 1.0),
+                drop: (-offset).max(0.0) * weight.clamp(0.0, 1.0),
             });
         }
         // Each hips bone goes down by the larger drop of its feet.
@@ -619,6 +624,7 @@ impl TwoBoneIkRuntime {
                 tick.looks,
                 tick.dt,
                 &enabled,
+                tick.ease,
                 staged,
             )
         });
@@ -682,7 +688,8 @@ impl TwoBoneIkRuntime {
                 .get(&chain.id)
                 .copied()
                 .unwrap_or(chain.weight);
-            solve_locals(&mut pose, parent, goal.0, goal.1, pole, f64::from(weight));
+            let weight = f64::from(weight) * (tick.ease)(chain.bones[0]);
+            solve_locals(&mut pose, parent, goal.0, goal.1, pole, weight);
             for (bone, solved) in chain.bones.iter().zip(&pose) {
                 let current = &staged.as_deref().unwrap_or(committed)[*bone];
                 if !same_transform(current, solved) {

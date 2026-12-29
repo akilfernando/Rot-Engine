@@ -74,6 +74,19 @@ fn parent_content(rect: egui::Rect, dpi: f32, camera: Option<TransformCameraPose
         .map_or(rect, |(content, _)| content)
 }
 
+/// Where a viewport camera's picture is drawn inside the Game image.
+pub(super) fn viewport_rect(
+    rect: egui::Rect,
+    dpi: f32,
+    gameplay: Option<TransformCameraPose>,
+    viewport: [f32; 4],
+    aspect: Option<f32>,
+) -> Option<egui::Rect> {
+    let (origin, size) = snap_rect(parent_content(rect, dpi, gameplay), dpi);
+    let pixels = viewport_pixels(size, viewport)?.letterbox(aspect);
+    Some(pixels.points(origin, dpi))
+}
+
 /// Resolve the same primary region used by the Game image. An auxiliary-only
 /// frame has no gameplay pointer region, but still has a presentation surface.
 pub fn game_camera_content(
@@ -362,6 +375,7 @@ pub(super) fn scene_packet(
     let draw = DrawScene {
         motion_vectors: crate::post_velocity::wanted(post, navigation),
         lod_bias: navigation.quality.lod_bias.get(),
+        world_ui: navigation.world_ui.as_ref(),
         ..draw
     };
     let lod_memory = crate::lod_memory::begin(context, navigation, &draw, camera, camera_eye_mode);
@@ -371,6 +385,7 @@ pub(super) fn scene_packet(
         culled_objects,
         baked_starts,
         velocity,
+        shapes,
         ..
     } = build_draw_groups::<false>(
         &DrawScene {
@@ -403,7 +418,7 @@ pub(super) fn scene_packet(
         })),
         groups,
         particles,
-        skin_matrices: draw.skin_matrices.to_vec(),
+        skin_matrices: crate::shape_gpu::matrices(draw.skin_matrices, &shapes),
         camera: camera.to_cols_array(),
         inv_camera: camera.inverse().to_cols_array(),
         cluster_camera: ClusterCamera::from_matrices(view, projection),
@@ -936,6 +951,7 @@ mod tests {
                 material: None,
                 lod_levels: Vec::new(),
                 cross_fade: false,
+                shapes: Default::default(),
                 tint: [1.; 4],
                 cast_shadows: Default::default(),
                 is_static: false,
@@ -1039,6 +1055,7 @@ mod tests {
                     material: Some(id.into()),
                     lod_levels: Vec::new(),
                     cross_fade: false,
+                    shapes: Default::default(),
                     tint: [1.; 4],
                     cast_shadows: Default::default(),
                     is_static: false,

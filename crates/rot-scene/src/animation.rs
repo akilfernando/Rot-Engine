@@ -1,6 +1,8 @@
 //! Authored binding of one imported transform clip to a placed hierarchy, and
 //! deterministic sampling of the delivered `rot-clip` payload.
+use crate::animator_groups::AnimatorGroup;
 use crate::blend_space::{BlendSpace, BlendSpaceError};
+use crate::shapes::ClipShapes;
 use crate::{validate_id, Scene, SceneDelta, SceneError, Session};
 use glam::{DQuat, EulerRot};
 use serde::{Deserialize, Serialize};
@@ -66,6 +68,9 @@ struct ClipFile {
     version: u32,
     duration: f32,
     tracks: Vec<ClipTrack>,
+    /// Blend shape weights by node. A clip without any does not write them.
+    #[serde(default)]
+    shapes: Vec<ClipShapes>,
 }
 
 /// A validated, immutable clip payload.
@@ -73,6 +78,7 @@ struct ClipFile {
 pub struct Clip {
     duration: f32,
     tracks: Vec<ClipTrack>,
+    shapes: Vec<ClipShapes>,
 }
 
 fn invalid(message: impl Into<String>) -> SceneError {
@@ -208,9 +214,11 @@ impl Clip {
         if file.format != "rot-clip" || file.version != 1 {
             return Err(invalid("expected rot-clip version 1"));
         }
-        if file.tracks.is_empty()
-            || file.tracks.len() > MAX_CLIP_TRACKS
-            || file.tracks.iter().map(|t| t.times.len()).sum::<usize>() > MAX_CLIP_KEYS
+        let keys = file.tracks.iter().map(|track| track.times.len());
+        let keys = keys.chain(file.shapes.iter().map(|shapes| shapes.times.len()));
+        if file.tracks.is_empty() && file.shapes.is_empty()
+            || file.tracks.len() + file.shapes.len() > MAX_CLIP_TRACKS
+            || keys.sum::<usize>() > MAX_CLIP_KEYS
             || !(file.duration > 0. && file.duration <= MAX_CLIP_SECONDS)
         {
             return Err(invalid(format!(
@@ -229,9 +237,17 @@ impl Clip {
                 ));
             }
         }
+        let mut nodes = BTreeSet::new();
+        for shapes in &file.shapes {
+            shapes.validate(file.duration)?;
+            if !nodes.insert(shapes.node.as_str()) {
+                return Err(invalid("animation clip shape weights repeat a node"));
+            }
+        }
         Ok(Self {
             duration: file.duration,
             tracks: file.tracks,
+            shapes: file.shapes,
         })
     }
 
@@ -258,6 +274,17 @@ impl Clip {
                             .sum::<usize>()
                 })
                 .sum::<usize>()
+            + self.shapes.capacity() * size_of::<ClipShapes>()
+            + self
+                .shapes
+                .iter()
+                .map(ClipShapes::heap_bytes)
+                .sum::<usize>()
+    }
+
+    /// The blend shape weights it moves, by node.
+    pub fn shapes(&self) -> &[ClipShapes] {
+        &self.shapes
     }
 
     pub fn tracks(&self) -> &[ClipTrack] {
@@ -900,9 +927,11 @@ pub struct AnimatorEvent {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AnimatorTransition {
-    /// Source state name, or `None` for Any State.
+    /// Source state or group name, or `None` for Any State. A group stands
+    /// for any state inside it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
+    /// Destination state, or a group to enter at its entry.
     pub to: String,
     /// Cross-fade duration in seconds (`0.0` for immediate switch).
     #[serde(default)]
@@ -973,6 +1002,9 @@ pub struct AnimatorStateMachine {
     pub transitions: Vec<AnimatorTransition>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<AnimatorLayer>,
+    /// Named groups over `states`; see [`crate::animator_groups`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<AnimatorGroup>,
 }
 
 fn validate_blend_space(
@@ -1012,7 +1044,11 @@ fn validate_blend_space(
     })
 }
 
-fn validate_animator_name(name: &str, kind: &str, owner: &str) -> Result<(), SceneError> {
+pub(crate) fn validate_animator_name(
+    name: &str,
+    kind: &str,
+    owner: &str,
+) -> Result<(), SceneError> {
     let trimmed = name.trim();
     if trimmed.is_empty()
         || trimmed != name
@@ -1203,15 +1239,16 @@ impl AnimatorStateMachine {
                 "Animator state machine on {owner} exceeds {MAX_ANIMATOR_TRANSITIONS} transitions (MAX_ANIMATOR_TRANSITIONS)"
             )));
         }
+        let names = crate::animator_groups::validate(self, owner, &state_names)?;
         for (index, transition) in self.transitions.iter().enumerate() {
-            if !state_names.contains(transition.to.as_str()) {
+            if !names.contains(transition.to.as_str()) {
                 return Err(invalid(format!(
                     "Animator transition #{index} destination {:?} on {owner} does not exist",
                     transition.to
                 )));
             }
             if let Some(from) = &transition.from {
-                if !state_names.contains(from.as_str()) {
+                if !names.contains(from.as_str()) {
                     return Err(invalid(format!(
                         "Animator transition #{index} source {from:?} on {owner} does not exist"
                     )));
@@ -1620,7 +1657,13 @@ mod tests {
                 // second save is identical to the first.
                 let text = String::from_utf8_lossy(&saved);
                 let source = String::from_utf8_lossy(&bytes);
-                for key in ["parameter_y", "threshold_y", "blending", "reference_time"] {
+                for key in [
+                    "parameter_y",
+                    "threshold_y",
+                    "blending",
+                    "reference_time",
+                    "\"groups\"",
+                ] {
                     assert_eq!(
                         text.contains(key),
                         source.contains(key),
@@ -1797,6 +1840,7 @@ mod tests {
     #[test]
     fn state_machine_limits_accept_the_new_maximum_and_refuse_above_it() {
         let machine = |states: usize, parameters: usize, transitions: usize| AnimatorStateMachine {
+            groups: Vec::new(),
             layers: Vec::new(),
             entry_state: "s0".into(),
             parameters: (0..parameters)
@@ -1887,6 +1931,7 @@ mod tests {
     #[test]
     fn state_machine_validation_and_blended_pose_sampling() {
         let sm = AnimatorStateMachine {
+            groups: Vec::new(),
             layers: Vec::new(),
             entry_state: "Idle".into(),
             parameters: BTreeMap::from([

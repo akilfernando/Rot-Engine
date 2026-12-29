@@ -650,3 +650,39 @@ fn a_variant_still_refuses_to_move_its_bases_part_and_names_the_base() {
     assert!(error.contains("Stall"), "{error}");
     assert_eq!(draft.revision(), 0);
 }
+
+/// Each blend shape is a field of its own: an instance keeps the ones it set,
+/// also at 0, and takes the base's others.
+#[test]
+fn an_instance_keeps_the_blend_shapes_it_set_and_takes_the_bases_others() {
+    fn shapes(object: &mut ObjectNode) -> &mut crate::ShapeWeights {
+        match &mut of_kind_mut(object, "mesh_renderer").kind {
+            Component::MeshRenderer { shapes, .. } => shapes,
+            other => panic!("{other:?}"),
+        }
+    }
+    let mut library = project();
+    let mut host = placed(&library, "stall");
+    let bases = |library: &PrefabLibrary, host: &mut ComponentSession, weights: &[(&str, f32)]| {
+        save_base(library, host, |scene| {
+            *shapes(base_object(scene, "lamp")) = weights.iter().copied().collect();
+        })
+        .unwrap()
+    };
+    let seen = |host: &ComponentSession| {
+        let mut lamp = named(host.scene(), "Lamp").clone();
+        shapes(&mut lamp).clone()
+    };
+    library = bases(&library, &mut host, &[("Smile", 0.5), ("Eye. Left", 0.25)]);
+    assert_eq!(seen(&host).get("Smile"), 0.5);
+    library = bases(&library, &mut host, &[("Smile", 0.5), ("Blink", 0.5)]);
+    edit(&mut host, "Lamp", |lamp| {
+        shapes(lamp).set("Smile", 0.75);
+        shapes(lamp).set("Blink", 0.0);
+    });
+    library = bases(&library, &mut host, &[("Blink", 1.0), ("Frown", 0.125)]);
+    let expected = [("Smile", 0.75), ("Frown", 0.125)].into_iter().collect();
+    assert_eq!(seen(&host), expected);
+    bases(&library, &mut host, &[]);
+    assert_eq!(seen(&host), [("Smile", 0.75)].into_iter().collect());
+}

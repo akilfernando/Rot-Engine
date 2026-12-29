@@ -55,6 +55,7 @@ fn animator_state_machine_schema() -> Value {
                     "default":{"type":["boolean","number"]}}),vec!["type"])},
             "transitions":{"type":"array","maxItems":MAX_ANIMATOR_TRANSITIONS,"items":{"type":"object"}},
             "layers":rot_scene::component_catalog::animator_layers_schema(),
+            "groups":rot_scene::component_catalog::animator_groups_schema(),
         }),
         vec!["entry_state", "states"],
     );
@@ -158,6 +159,11 @@ pub(super) fn list() -> [Value; 2] {
     component["properties"]["cross_fade"] = json!({
         "type":"boolean",
         "description":"Mesh Renderer. Fades between lod_levels in Play over 0.3 s. Omit when replacing to keep the current value."
+    });
+    component["properties"]["shapes"] = json!({
+        "type":"object","maxProperties":rot_scene::shapes::MAX_SHAPES,
+        "additionalProperties":{"type":"number","minimum":0,"maximum":1},
+        "description":"Mesh Renderer. Blend shape weights by name. Omit when replacing to keep the current ones."
     });
     component["properties"]["cast_shadows"] = json!({
         "enum":["on","off","shadows_only"],

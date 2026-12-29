@@ -16,7 +16,11 @@ use super::post_motion::{continues, shot_key, Frame, ShotKey};
 use bytemuck::{Pod, Zeroable};
 use glam::Mat4;
 use rot_scene::post_effects::MOTION_BLUR_TICK_SECONDS;
-use std::{collections::HashMap, ops::Range, sync::Arc, sync::OnceLock};
+use std::{
+    collections::{BTreeMap, HashMap},
+    ops::Range,
+    sync::{Arc, OnceLock},
+};
 
 pub(super) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 
@@ -80,8 +84,12 @@ pub(crate) struct Rows {
     models: Vec<Mat4>,
     /// A skinned row's first bone and bone count; (0, 0) when rigid.
     skins: Vec<(u32, u32)>,
-    /// The frame's bones, kept only when a row is skinned.
+    /// The frame's bones and then its blend shape rows, kept only when a
+    /// row is skinned or plays a shape.
     bones: Vec<Mat4>,
+    /// Rows that play a blend shape: where in `bones` it says which, and the
+    /// mesh drawn. No entry while every shape of a row rests.
+    shapes: BTreeMap<u32, (usize, Arc<rot_assets::Mesh>)>,
     /// For each instance, its row or [`NONE`].
     instances: Vec<u32>,
 }
@@ -147,14 +155,22 @@ impl<'a> RowsBuilder<'a> {
         self.rows.skins.push(skin);
     }
 
+    /// The row just recorded plays the shapes in row `at` of the matrices
+    /// `finish` takes, on `mesh`.
+    pub fn record_shapes(&mut self, at: usize, mesh: &Arc<rot_assets::Mesh>) {
+        if let Some(slot) = self.rows.keys.len().checked_sub(1) {
+            self.rows.shapes.insert(slot as u32, (at, Arc::clone(mesh)));
+        }
+    }
+
     /// `order` names each instance's plan row in instance-buffer order.
-    pub fn finish(mut self, order: &[usize], bones: &[Mat4]) -> Rows {
+    pub fn finish(mut self, order: &[usize], bones: &[Mat4], shapes: &[Mat4]) -> Rows {
         self.rows.instances = order
             .iter()
             .map(|&row| self.slots.get(row).copied().unwrap_or(NONE))
             .collect();
-        if self.rows.skins.iter().any(|skin| skin.1 > 0) {
-            self.rows.bones = bones.to_vec();
+        if !self.rows.shapes.is_empty() || self.rows.skins.iter().any(|skin| skin.1 > 0) {
+            self.rows.bones = crate::shape_gpu::matrices(bones, shapes);
         }
         self.rows
     }
@@ -261,9 +277,13 @@ impl History {
 pub(super) struct Previous {
     model: [[f32; 4]; 4],
     /// x, y: the previous bones; z: 0 rigid, 1 previous bones, 2 a matrix
-    /// from this step's world space to the previous one's.
+    /// from this step's world space to the previous one's. w: one more than
+    /// the previous row of blend shapes, 0 at rest or [`SAME_SHAPES`].
     skin: [u32; 4],
 }
+
+/// Draw the previous position with this step's blend shapes.
+const SAME_SHAPES: u32 = u32::MAX;
 
 impl Previous {
     fn rigid(model: Mat4) -> Self {
@@ -286,6 +306,16 @@ impl Previous {
             skin: [0, 0, 2, 0],
         }
     }
+
+    fn with_shapes(mut self, shapes: u32) -> Self {
+        self.skin[3] = shapes;
+        self
+    }
+
+    /// The shader reads the previous frame's matrices for it.
+    fn reads_matrices(&self) -> bool {
+        self.skin[2] == 1 || !matches!(self.skin[3], 0 | SAME_SHAPES)
+    }
 }
 
 /// Whether a matrix's origin moved no further than `reach`; false for a
@@ -294,10 +324,43 @@ fn within(a: Mat4, b: Mat4, reach: f32) -> bool {
     a.w_axis.truncate().distance(b.w_axis.truncate()) <= reach
 }
 
+/// The blend shapes a row played at the previous step, as [`Previous`] holds
+/// them, and whether they changed. `drawn` is the instance's mesh: a row that
+/// drew another one then counts as unchanged.
+fn previous_shapes(
+    rows: &Rows,
+    slot: u32,
+    before: &Rows,
+    then: usize,
+    drawn: Option<&Arc<rot_assets::Mesh>>,
+) -> (u32, bool) {
+    let was = before.shapes.get(&(then as u32));
+    let now = rows.shapes.get(&slot);
+    let foreign = |row: Option<&(usize, Arc<rot_assets::Mesh>)>| {
+        row.is_some_and(|(_, mesh)| !drawn.is_some_and(|drawn| Arc::ptr_eq(drawn, mesh)))
+    };
+    if foreign(was) || foreign(now) {
+        return (SAME_SHAPES, false);
+    }
+    let value = |rows: &Rows, row: Option<&(usize, Arc<rot_assets::Mesh>)>| {
+        row.and_then(|(at, _)| rows.bones.get(*at)).copied()
+    };
+    (
+        was.map_or(0, |(at, _)| *at as u32 + 1),
+        value(rows, now) != value(before, was),
+    )
+}
+
 /// Where the instance of row `slot` was at the previous step, or None when
 /// it draws no vector: it did not move, it is new or enabled again, or it
 /// jumped.
-fn previous_of(rows: &Rows, slot: u32, before: &Snapshot, ticks: u32) -> Option<Previous> {
+fn previous_of(
+    rows: &Rows,
+    slot: u32,
+    before: &Snapshot,
+    ticks: u32,
+    drawn: Option<&Arc<rot_assets::Mesh>>,
+) -> Option<Previous> {
     let at = slot as usize;
     let (key, model, skin) = (rows.keys[at], rows.models[at], rows.skins[at]);
     let then = before.find(key, slot)?;
@@ -306,8 +369,9 @@ fn previous_of(rows: &Rows, slot: u32, before: &Snapshot, ticks: u32) -> Option<
     if !within(model, was, reach) {
         return None;
     }
+    let (shapes, played) = previous_shapes(rows, slot, &before.rows, then, drawn);
     if skin.1 == 0 {
-        return (model != was).then(|| Previous::rigid(was));
+        return (played || model != was).then(|| Previous::rigid(was).with_shapes(shapes));
     }
     let bones = |rows: &Rows, (first, count): (u32, u32)| {
         rows.bones
@@ -317,13 +381,13 @@ fn previous_of(rows: &Rows, slot: u32, before: &Snapshot, ticks: u32) -> Option<
     let now = bones(rows, skin)?;
     match bones(&before.rows, was_skin).filter(|then| then.len() == now.len()) {
         Some(then) => {
-            if then == now && model == was {
+            if !played && then == now && model == was {
                 return None;
             }
             if !now.iter().zip(&then).all(|(a, b)| within(*a, *b, reach)) {
                 return None;
             }
-            Some(Previous::bones(was_skin))
+            Some(Previous::bones(was_skin).with_shapes(shapes))
         }
         // Another joint count: the object's own motion.
         None => (model != was).then(|| Previous::object(was * model.inverse())),
@@ -353,16 +417,17 @@ impl Plan {
 }
 
 /// A group's alpha mode and the instances the colour pass draws of it.
-pub(super) struct DrawnGroup {
+pub(super) struct DrawnGroup<'a> {
     pub blended: bool,
+    pub mesh: Option<&'a Arc<rot_assets::Mesh>>,
     pub range: Range<u32>,
 }
 
 /// The instances of `groups` that moved, with where they were.
-fn plan_draws(
+fn plan_draws<'a>(
     rows: &Rows,
     step: &Step<'_>,
-    groups: impl Iterator<Item = DrawnGroup>,
+    groups: impl Iterator<Item = DrawnGroup<'a>>,
     instance_count: usize,
     appended_sources: &[u32],
 ) -> (Draws, Vec<Previous>, bool) {
@@ -384,11 +449,11 @@ fn plan_draws(
             let Some(previous) = source
                 .and_then(|source| rows.instances.get(source as usize).copied())
                 .filter(|&slot| slot != NONE)
-                .and_then(|slot| previous_of(rows, slot, step.previous, step.ticks))
+                .and_then(|slot| previous_of(rows, slot, step.previous, step.ticks, drawn.mesh))
             else {
                 continue;
             };
-            uses_bones |= previous.skin[2] == 1;
+            uses_bones |= previous.reads_matrices();
             records.push(previous);
             match draws.last_mut() {
                 Some((last, range)) if *last == group && range.end == index => range.end += 1,
@@ -454,6 +519,7 @@ impl Shared {
                     storage(2),
                     storage(3),
                     storage(4),
+                    storage(6),
                     wgpu::BindGroupLayoutEntry {
                         binding: 5,
                         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -528,7 +594,7 @@ impl Shared {
 }
 
 /// The buffers a bind group was made for, by identity.
-type BindKey = [wgpu::Buffer; 4];
+type BindKey = [wgpu::Buffer; 5];
 
 struct Targets {
     size: [u32; 2],
@@ -537,8 +603,9 @@ struct Targets {
     /// One [`Previous`] per instance of the instance buffer.
     previous: wgpu::Buffer,
     previous_bones: wgpu::Buffer,
-    /// The rows whose bones `previous_bones` holds.
-    uploaded_bones: Option<Arc<Rows>>,
+    /// The rows whose bones `previous_bones` holds, and the generation of
+    /// the blend shape buffer they point into.
+    uploaded_bones: Option<(Arc<Rows>, u64)>,
     bind: Option<(BindKey, wgpu::TextureView, bool, wgpu::BindGroup)>,
 }
 
@@ -637,11 +704,11 @@ impl View {
 
     /// Record this frame in the history and choose what moved. Makes the
     /// target while motion blur or TAA runs.
-    pub fn plan(
+    pub fn plan<'a>(
         &mut self,
         device: &wgpu::Device,
         input: Input<'_>,
-        groups: impl Iterator<Item = DrawnGroup>,
+        groups: impl Iterator<Item = DrawnGroup<'a>>,
     ) -> Plan {
         if self.targets.as_ref().is_none_or(|t| t.size != input.size) {
             let output = device
@@ -778,7 +845,9 @@ impl View {
             if !targets
                 .uploaded_bones
                 .as_ref()
-                .is_some_and(|uploaded| Arc::ptr_eq(uploaded, rows))
+                .is_some_and(|(uploaded, generation)| {
+                    Arc::ptr_eq(uploaded, rows) && *generation == scene.shapes.generation()
+                })
             {
                 let bytes = (rows.bones.len() * size_of::<Mat4>()) as u64;
                 if targets.previous_bones.size() < bytes {
@@ -789,9 +858,12 @@ impl View {
                         wgpu::BufferUsages::STORAGE,
                     );
                 }
-                let raw: Vec<[f32; 16]> = rows.bones.iter().map(Mat4::to_cols_array).collect();
+                let mut raw: Vec<[f32; 16]> = rows.bones.iter().map(Mat4::to_cols_array).collect();
+                for (row, mesh) in rows.shapes.values() {
+                    scene.shapes.place(&mut raw[*row], mesh);
+                }
                 queue.write_buffer(&targets.previous_bones, 0, bytemuck::cast_slice(&raw));
-                targets.uploaded_bones = Some(Arc::clone(rows));
+                targets.uploaded_bones = Some((Arc::clone(rows), scene.shapes.generation()));
             }
         }
         queue.write_buffer(&targets.uniform, 0, bytemuck::bytes_of(&plan.uniform));
@@ -802,6 +874,7 @@ impl View {
             scene.skin_matrices.clone(),
             targets.previous.clone(),
             targets.previous_bones.clone(),
+            scene.shapes.buffer().clone(),
         ];
         if targets.bind.as_ref().is_none_or(|(k, depth, samples, _)| {
             *k != key || depth != scene.depth || *samples != multisampled
@@ -833,6 +906,10 @@ impl View {
                     wgpu::BindGroupEntry {
                         binding: 5,
                         resource: wgpu::BindingResource::TextureView(scene.depth),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 6,
+                        resource: scene.shapes.buffer().as_entire_binding(),
                     },
                 ],
             });
@@ -900,6 +977,7 @@ pub(super) struct Scene<'a> {
     pub instances: &'a wgpu::Buffer,
     pub instance_capacity: usize,
     pub skin_matrices: &'a wgpu::Buffer,
+    pub shapes: &'a super::shape_gpu::Buffer,
     pub depth: &'a wgpu::TextureView,
     pub samples: u32,
 }
@@ -932,11 +1010,12 @@ mod tests {
             builder.record(row, id, occurrence, at(*x), (0, 0));
         }
         let order: Vec<usize> = (0..objects.len()).collect();
-        Arc::new(builder.finish(&order, &[]))
+        Arc::new(builder.finish(&order, &[], &[]))
     }
 
-    fn groups(count: usize) -> impl Iterator<Item = DrawnGroup> {
+    fn groups(count: usize) -> impl Iterator<Item = DrawnGroup<'static>> {
         std::iter::once(DrawnGroup {
+            mesh: None,
             blended: false,
             range: 0..count as u32,
         })
@@ -1076,7 +1155,7 @@ mod tests {
             let mut builder = RowsBuilder::new(1);
             builder.occurrence("hero");
             builder.record(0, "hero", 0, Mat4::IDENTITY, (0, 2));
-            Arc::new(builder.finish(&[0], &[Mat4::IDENTITY, at(bone)]))
+            Arc::new(builder.finish(&[0], &[Mat4::IDENTITY, at(bone)], &[]))
         };
         let mut history = History::default();
         moved(&mut history, 1.0, skinned(0.0));
@@ -1133,7 +1212,7 @@ mod tests {
             let mut builder = RowsBuilder::new(1);
             builder.occurrence("hero");
             builder.record(0, "hero", 0, model, (0, bones.len() as u32));
-            Arc::new(builder.finish(&[0], bones))
+            Arc::new(builder.finish(&[0], bones, &[]))
         };
         let pose = |angle: f32| {
             [
@@ -1153,7 +1232,7 @@ mod tests {
                     Arc::clone(&after),
                 )
                 .unwrap();
-            previous_of(&after, 0, step.previous, step.ticks)
+            previous_of(&after, 0, step.previous, step.ticks, None)
         };
         // An arm turns under a still object: previous bones.
         assert_eq!(
@@ -1199,6 +1278,7 @@ mod tests {
             .unwrap();
         // Occlusion drew instance 1 from a copy at 2.
         let drawn = [DrawnGroup {
+            mesh: None,
             blended: false,
             range: 2..3,
         }];
@@ -1207,6 +1287,7 @@ mod tests {
         assert_eq!(records, [Previous::rigid(at(0.0))]);
         // Blended groups draw no vectors.
         let blended = [DrawnGroup {
+            mesh: None,
             blended: true,
             range: 0..2,
         }];

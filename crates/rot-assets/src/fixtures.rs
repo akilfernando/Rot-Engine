@@ -294,3 +294,168 @@ pub(crate) fn pack_glb(document: &serde_json::Value, bin: &[u8]) -> Vec<u8> {
     bytes.extend_from_slice(bin);
     bytes
 }
+
+/// Appends accessors to a glTF document and the bytes they read.
+#[derive(Debug, Default)]
+pub struct GlbParts {
+    pub bin: Vec<u8>,
+    pub views: Vec<serde_json::Value>,
+    pub accessors: Vec<serde_json::Value>,
+}
+
+impl GlbParts {
+    /// A buffer view of its own over `bytes`.
+    pub fn view(&mut self, bytes: &[u8]) -> usize {
+        self.bin.resize(self.bin.len().next_multiple_of(4), 0);
+        self.views
+            .push(json!({"buffer":0,"byteOffset":self.bin.len(),"byteLength":bytes.len()}));
+        self.bin.extend_from_slice(bytes);
+        self.views.len() - 1
+    }
+
+    /// 32-bit numbers, `width` of them to an element.
+    pub fn floats(&mut self, shape: &str, width: usize, values: &[f32]) -> usize {
+        let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let view = self.view(&bytes);
+        self.accessors.push(json!({
+            "bufferView":view,"componentType":5126,"count":values.len()/width,"type":shape
+        }));
+        self.accessors.len() - 1
+    }
+
+    pub fn vectors(&mut self, values: &[[f32; 3]]) -> usize {
+        self.floats("VEC3", 3, values.as_flattened())
+    }
+
+    /// Fill in the document's buffers and pack it.
+    pub fn pack(mut self, mut document: serde_json::Value) -> Vec<u8> {
+        self.bin.resize(self.bin.len().next_multiple_of(4), 0);
+        document["buffers"] = json!([{"byteLength":self.bin.len()}]);
+        document["bufferViews"] = json!(self.views);
+        document["accessors"] = json!(self.accessors);
+        pack_glb(&document, &self.bin)
+    }
+}
+
+/// How far `Smile` moves the corners of [`face_glb`]'s mouth along +Z, and
+/// `Blink` its lids along -Z.
+pub const FACE_MOVE: f32 = 0.25;
+
+/// A flat 5 by 5 grid of vertices, one unit wide, that faces +Z on the node
+/// `Face`. `Smile` moves the lowest row and `Blink` the highest. The clips
+/// `Smile` and `Blink` play their shape from 0 to 1 in one second and hold
+/// it for another; `Nod` turns the node and holds both shapes at 0. With
+/// `rig`, a Group `Rig` holds the face and a joint `Head` that skins it.
+pub fn face_glb(rig: bool, edit: impl FnOnce(&mut serde_json::Value, &mut GlbParts)) -> Vec<u8> {
+    let mut parts = GlbParts::default();
+    let positions: Vec<[f32; 3]> = (0..25)
+        .map(|at| {
+            [
+                (at % 5) as f32 / 4.0 - 0.5,
+                (at / 5) as f32 / 4.0 - 0.5,
+                0.0,
+            ]
+        })
+        .collect();
+    let indices: Vec<u8> = (0..16)
+        .flat_map(|cell| {
+            let corner = (cell / 4 * 5 + cell % 4) as u16;
+            [0, 1, 6, 0, 6, 5].map(|step| corner + step)
+        })
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let position = parts.vectors(&positions);
+    let normal = parts.vectors(&[[0.0, 0.0, 1.0]; 25]);
+    let view = parts.view(&indices);
+    parts
+        .accessors
+        .push(json!({"bufferView":view,"componentType":5123,"count":96,"type":"SCALAR"}));
+    let index = parts.accessors.len() - 1;
+    let moved = |row: usize, z: f32| -> Vec<[f32; 3]> {
+        (0..25)
+            .map(|at| [0.0, 0.0, if at / 5 == row { z } else { 0.0 }])
+            .collect()
+    };
+    let smile = parts.vectors(&moved(0, FACE_MOVE));
+    let blink = parts.vectors(&moved(4, -FACE_MOVE));
+    let turned = |row: usize| -> Vec<[f32; 3]> {
+        (0..25)
+            .map(|at| {
+                if at / 5 == row {
+                    [0.0, 0.5, -0.5]
+                } else {
+                    [0.0; 3]
+                }
+            })
+            .collect()
+    };
+    let smile_turn = parts.vectors(&turned(0));
+    let blink_turn = parts.vectors(&turned(4));
+    let times = parts.floats("SCALAR", 1, &[0.0, 1.0, 2.0]);
+    let smiling = parts.floats("SCALAR", 1, &[0.0, 0.0, 1.0, 0.0, 1.0, 0.0]);
+    let blinking = parts.floats("SCALAR", 1, &[0.0, 0.0, 0.0, 1.0, 0.0, 1.0]);
+    let still = parts.floats("SCALAR", 1, &[0.0; 6]);
+    let half = 0.25_f32;
+    let turn = [
+        [0.0, 0.0, 0.0, 1.0],
+        [half.sin(), 0.0, 0.0, half.cos()],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    let turning = parts.floats("VEC4", 4, turn.as_flattened());
+    let face = usize::from(rig);
+    let weights = |name: &str, output: usize| {
+        json!({
+            "name":name,
+            "channels":[{"sampler":0,"target":{"node":face,"path":"weights"}}],
+            "samplers":[{"input":times,"output":output}]
+        })
+    };
+    let mut nod = weights("Nod", still);
+    nod["channels"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"sampler":1,"target":{"node":if rig { 2 } else { 0 },"path":"rotation"}}));
+    nod["samplers"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"input":times,"output":turning}));
+    let mut document = json!({
+        "asset":{"version":"2.0"},
+        "scenes":[{"nodes":[0]}],
+        "nodes":[{"name":"Face","mesh":0}],
+        "meshes":[{
+            "name":"Face",
+            "extras":{"targetNames":["Smile","Blink"]},
+            "primitives":[{
+                "attributes":{"POSITION":position,"NORMAL":normal},
+                "indices":index,
+                "material":0,
+                "targets":[
+                    {"POSITION":smile,"NORMAL":smile_turn},
+                    {"POSITION":blink,"NORMAL":blink_turn}
+                ]
+            }]
+        }],
+        "materials":[{"name":"Skin","pbrMetallicRoughness":{"metallicFactor":0}}],
+        "animations":[weights("Blink", blinking), nod, weights("Smile", smiling)]
+    });
+    if rig {
+        let view = parts.view(&[0; 100]);
+        parts
+            .accessors
+            .push(json!({"bufferView":view,"componentType":5121,"count":25,"type":"VEC4"}));
+        document["meshes"][0]["primitives"][0]["attributes"]["JOINTS_0"] =
+            json!(parts.accessors.len() - 1);
+        let full: Vec<f32> = (0..25).flat_map(|_| [1.0, 0.0, 0.0, 0.0]).collect();
+        document["meshes"][0]["primitives"][0]["attributes"]["WEIGHTS_0"] =
+            json!(parts.floats("VEC4", 4, &full));
+        document["nodes"] = json!([
+            {"name":"Rig","children":[1,2]},
+            {"name":"Face","mesh":0,"skin":0},
+            {"name":"Head"}
+        ]);
+        document["skins"] = json!([{"joints":[2]}]);
+    }
+    edit(&mut document, &mut parts);
+    parts.pack(document)
+}

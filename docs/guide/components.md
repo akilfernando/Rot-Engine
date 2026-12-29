@@ -35,7 +35,7 @@ Plays the clips of a placed model, with an optional state machine, layers and ro
 | Clip, Loop (when the clip is in Assets; the bone targets are not shown) | `binding` | object | {clip:clip asset ID, looping:boolean, targets:{source node path:descendant object ID}}; 1..1024 targets, driven by one animator | Required |
 | Start Playback, Button | `start_playback` | object | {type:on_play} or {type:on_button_press, action_id:button action ID} | `{"type":"on_play"}` |
 | Playback Speed | `playback_speed` | number | Positive and finite | `1` |
-| State Machine, Entry State, Parameters, Layers, States, Transitions (when a state machine is added with Add State Machine) | `state_machine` | object or null | {entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?,position?}], parameters?:{name:{type:bool\|float\|int\|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}], layers?:[{name,clip,mask_root,weight,weight_parameter?,blending?,reference_time?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order; with parameter_y (a second Float) each child also has threshold_y and positions need only differ. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Position is [x,y], where the editor graph draws the state. Up to 256 states, 256 parameters and 2048 transitions. Layers apply in list order | None |
+| State Machine, Entry State, Parameters, Layers, States, Transitions (when a state machine is added with Add State Machine) | `state_machine` | object or null | {entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?,position?}], parameters?:{name:{type:bool\|float\|int\|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}], layers?:[{name,clip,mask_root,weight,weight_parameter?,blending?,reference_time?}], groups?:[{name,entry,members:[name],position?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order; with parameter_y (a second Float) each child also has threshold_y and positions need only differ. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Position is [x,y], where the editor graph draws the state. Up to 256 states, 256 parameters and 2048 transitions. Layers apply in list order | None |
 | Apply Root Motion, Root Bone, Moves, Include Height | `root_motion` | object or null | {node:binding node key of the root bone, target?:object ID, include_height?:boolean default false}. The root bone's ground travel (X, Z and turn about Y) moves target instead of the bone: the Animator's object by default, or one of its parents. Through its Character Controller when target has one, so walls stop it. include_height moves target up and down too; otherwise height stays on the bone. Base clips and layers whose mask holds the root bone count, weighted as the pose. Lua animator.root_motion switches it in Play | None |
 
 ## Audio Listener
@@ -141,12 +141,13 @@ Shows its camera in Play while a target object, or any object with a tag, is ins
 
 ## Canvas
 
-Is the root of a Game UI drawn over the game view, scaled from a reference height. Inspector header: **Canvas**. Catalog type: `ui_canvas`.
+Is the root of a Game UI drawn over the game view or on a flat surface in the world, scaled from a reference height. Inspector header: **Canvas**. Catalog type: `ui_canvas`.
 
 | Inspector | Field | Type | Range | Default |
 | --- | --- | --- | --- | --- |
 | Sort Order | `sort_order` | integer | Root Canvas order, low to high. Ties use Hierarchy order. | `0` |
 | Reference Height | `reference_height` | number | 1..16384 reference pixels. Viewport height divided by reference height scales descendant offsets and fonts. | `1080` |
+| Space, Width, Height, Pixels per Metre, Face Camera, Double Sided, Reach, Blocked By | `world` | object or null | Space World: {size, pixels_per_metre, face_camera, double_sided, reach, blocked_by}. The Canvas is a surface at its object instead of the screen. size [width, height] in metres, 0.01..100 each; reference_height units span its height. pixels_per_metre 1..8192 sets sharpness only. face_camera: off, upright or full. reach 0..1000 metres from the camera for the pointer. blocked_by: a bit per collision layer whose solid colliders keep the pointer off, all by default. Null: Space Screen. | None |
 
 ## Character Controller
 
@@ -381,6 +382,7 @@ Draws a mesh with a material. Inspector header: **Mesh Renderer**. Catalog type:
 | Tint | `tint` | RGBA | Four numbers in 0..1 | Required |
 | Level of Detail | `lod_levels` | array | Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold. While an object stays in view its level changes only a tenth past the threshold. | `[]` |
 | Cross-Fade (when Level of Detail has a level) | `cross_fade` | boolean | In Play an opaque or cutout object fades between its levels over 0.3 s of game time instead of changing at once. Both levels draw meanwhile. Blend materials change at once. Saved only when true. | `false` |
+| Blend Shapes (when the mesh has blend shapes) | `shapes` | object | Blend shape weights by shape name, each 0..1, for example {"Smile": 0.5}. The names are the ones the mesh's model gives its morph targets. A weight of 0 is not saved. The 8 largest draw at once. | `{}` |
 | Cast Shadows | `cast_shadows` | string | on, off or shadows_only. off draws without a shadow; shadows_only casts a shadow without drawing, and the editor's Scene view draws it while selected. | `"on"` |
 | Static | `static` | boolean | Marks scenery that does not move. Saved only when true. Bake Lighting bakes sky and bounce light into its lightmap or vertices. | `false` |
 

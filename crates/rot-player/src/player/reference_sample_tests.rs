@@ -3,6 +3,9 @@
 //! files and asserts what its README promises at a known fixed tick. The
 //! inventory of every example and the route that checks it is in
 //! `docs/REFERENCE-PROJECTS.md`.
+#[path = "blend_shapes_sample_tests.rs"]
+mod blend_shapes;
+
 use super::{step_with_input, PlayerApp};
 use rot_scene::component_scene::{ComponentScene, ScriptFile};
 use rot_scene::game_ui::UiInput;
@@ -467,7 +470,7 @@ fn guard_senses_sample_sees_by_a_cone_investigates_a_noise_and_hides() {
         };
         let mut run = play_edited("guard-senses", "guard-senses.scene.json", narrow, |_| {});
         let mut path = Vec::new();
-        for _ in 0..ticks(30.0) {
+        for _ in 0..ticks(90.0) {
             run.step().unwrap();
             let logs = game(&run).script_logs();
             assert!(logs.is_empty(), "{logs:?}");
@@ -1532,6 +1535,78 @@ fn ragdoll_sample_runner_goes_limp_and_comes_to_rest_on_the_track() {
         .find(|c| c.id == "runner-rig-animator")
         .unwrap();
     assert!(!animator.enabled, "the Animator is off");
+}
+
+#[test]
+fn ragdoll_get_up_sample_runner_falls_gets_up_and_runs_on() {
+    use rot_scene::component_scene::Component;
+    let bones = |run: &Run| {
+        let scene = game(run).component_scene().unwrap();
+        let world = game(run).world_matrices().unwrap();
+        let bodies = scene.objects.iter().zip(world).filter(|(object, _)| {
+            object.id.starts_with("runner-rig-node-")
+                && object
+                    .components
+                    .iter()
+                    .any(|part| matches!(part.kind, Component::RigidBody { .. }))
+        });
+        bodies
+            .map(|(_, world)| world.w_axis.truncate())
+            .collect::<Vec<_>>()
+    };
+    let animating = |run: &Run| {
+        let scene = game(run).component_scene().unwrap();
+        let rig = scene.objects.iter().find(|o| o.id == "runner-rig").unwrap();
+        rig.components
+            .iter()
+            .any(|part| part.enabled && matches!(part.kind, Component::Animator { .. }))
+    };
+    let mut run = play("ragdoll", "get-up.scene.json");
+    let mut falls = 0;
+    let mut rises = 0;
+    let mut on = true;
+    let mut before = bones(&run);
+    assert_eq!(before.len(), 11);
+    let mut seen = Vec::new();
+    while run.tick() < ticks(30.0) {
+        run.step().unwrap();
+        let now = bones(&run);
+        // The hips come first of the bones.
+        let hips = now[0];
+        let far = now
+            .iter()
+            .zip(&before)
+            .map(|(a, b)| a.distance(*b))
+            .fold(0.0, f64::max);
+        assert!(far < 0.35, "a bone jumped {far} at {}", run.tick());
+        let next = animating(&run);
+        if on && !next {
+            falls += 1;
+        }
+        if !on && next {
+            rises += 1;
+            assert!(far < 1e-3, "rises from the fallen pose: {far}");
+            assert!(hips.y < 0.35, "the hips lie low: {hips:?}");
+            seen.push(run.tick());
+        }
+        // Two and a half seconds later it stands or runs.
+        if seen
+            .last()
+            .is_some_and(|tick| run.tick() == tick + ticks(2.4))
+        {
+            assert!(hips.y > 0.45, "up again: {hips:?}");
+        }
+        // The hips, spine and head stay on the track; nothing holds them
+        // exactly at its surface. An arm or a leg turns the short way into
+        // the clip and may pass through it.
+        for bone in [now[0], now[5], now[8]] {
+            assert!(bone.y > -0.1, "sinks into the track: {bone}");
+            assert!(bone.x.abs() < 1.5, "off the track: {bone}");
+        }
+        on = next;
+        before = now;
+    }
+    assert!(falls >= 2 && rises >= 2, "{falls} falls, {rises} rises");
 }
 
 #[test]

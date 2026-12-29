@@ -3196,6 +3196,8 @@ pub(super) struct CallbackWrites {
     pub(super) object_layers: BTreeMap<usize, rot_scene::physics_settings::LayerAssignment>,
     pub(super) lights: BTreeMap<String, LightRuntimeOverride>,
     pub(super) meshes: BTreeMap<String, MeshRuntimeOverride>,
+    /// Blend shape weights scripts set.
+    pub(super) shapes: crate::animator::shapes::ShapeSet,
     pub(super) ui: BTreeMap<String, rot_scene::game_ui::UiOverride>,
     pub(super) ui_controls: menu::UiWrites,
     pub(super) cameras: CameraWrites,
@@ -3232,6 +3234,9 @@ pub(super) struct CallbackWrites {
     pub(super) body_types: BTreeMap<String, RigidBodyType>,
     /// Animators scripts switched on or off, by component ID.
     pub(super) animators_enabled: BTreeMap<String, bool>,
+    /// Animators `play_from_pose` starts from the pose last drawn, by
+    /// component ID.
+    pub(super) animators_from_pose: BTreeMap<String, crate::animator_from_pose::Request>,
     /// Rigid Bodies and Character Controllers scripts dropped through
     /// one-way platforms, by component ID, with the seconds.
     pub(super) drops: BTreeMap<String, f64>,
@@ -3862,6 +3867,7 @@ impl CurrentCallback {
             || !writes.object_layers.is_empty()
             || !writes.lights.is_empty()
             || !writes.meshes.is_empty()
+            || !writes.shapes.is_empty()
             || !writes.ui.is_empty()
             || !writes.ui_controls.is_empty()
             || !writes.cameras.is_empty()
@@ -3887,6 +3893,7 @@ impl CurrentCallback {
             || !writes.body_types.is_empty()
             || !writes.vehicle_inputs.is_empty()
             || !writes.animators_enabled.is_empty()
+            || !writes.animators_from_pose.is_empty()
             || !writes.drops.is_empty()
             || !writes.tiles.is_empty()
             || !writes.target_groups.is_empty();
@@ -4571,11 +4578,17 @@ mod overlap;
 #[path = "lua_material.rs"]
 mod material;
 
+#[path = "lua_shapes.rs"]
+mod shapes;
+
 #[path = "lua_nav_area.rs"]
 pub(super) mod nav_area;
 
 #[path = "lua_two_bone_ik.rs"]
 mod two_bone_ik;
+
+#[path = "lua_animator_pose.rs"]
+mod animator_pose;
 
 #[path = "lua_look_at.rs"]
 mod look_at;
@@ -4920,6 +4933,7 @@ impl UserData for MeshRendererHandle {
             Ok(())
         });
         material::add_methods(methods);
+        shapes::add_methods(methods);
     }
 }
 
@@ -6224,6 +6238,9 @@ impl UserData for AnimatorHandle {
             })?;
             snapshot.writes_dirty.set(true);
             let mut writes = snapshot.writes.borrow_mut();
+            if !enabled {
+                writes.animators_from_pose.remove(&handle.id);
+            }
             if enabled == snapshot.lookup.animators[idx].authored_enabled {
                 writes.animators_enabled.remove(&handle.id);
             } else {
@@ -6483,6 +6500,7 @@ impl UserData for AnimatorHandle {
                 Ok(())
             },
         );
+        animator_pose::add_methods(methods);
     }
 }
 

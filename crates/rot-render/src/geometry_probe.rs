@@ -190,6 +190,7 @@ fn mesh(uv: bool, vertices: usize, indices: usize) -> rot_assets::Mesh {
         skin_joints: None,
         skin_weights: None,
         colors: None,
+        shapes: Vec::new(),
     };
     for (vertex, position) in
         mesh.vertices

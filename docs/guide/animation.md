@@ -66,6 +66,48 @@ the parameters beside the graph show their live values.
 For a character controlled by a Lua script, [the Animator API](../LUA-API.md#animator)
 covers setting parameters, firing triggers and choosing states from code.
 
+### Put states in a group
+
+A group shows many states as one box, as a sub-state machine does in Unity.
+
+1. In the graph, drag over the states that belong together, or Shift-click
+   each one.
+2. Right-click one of them and choose **Group Selected**. They become one
+   box with the number of states inside, and it is selected: rename it and
+   choose its **Group Entry** beside the graph. A transition into the group
+   goes to the entry.
+3. Double-click the box, or press **Enter**, to open it. The path above the
+   graph, such as **Base Layer / Combat**, and the **Up to…** box lead back.
+
+Inside a group:
+
+- Drag from the edge of **Any in Combat** to add a transition that can leave
+  any state of the group, to a state inside or, dropped on **Up to…**,
+  outside. Choose the exact state it goes to beside the graph.
+- A state you add joins the group. **Set as Group Entry** in a state's menu
+  changes the entry.
+- Select states and choose **Group Selected** again to nest groups, up to 8
+  deep.
+
+Transitions are tried in this order: the state's own, those of its group,
+those of the groups around that one, then **Any State**. Within each, the
+first in the list wins. A transition from a group, like one from Any State,
+does not restart the state that is already playing.
+
+**Ungroup** in the box's menu takes a group apart. Transitions keep working
+as they did: one into the group goes to its entry, and one from the group
+becomes one from each state. **Delete** removes a group with its states. A
+group goes when its last state is deleted. Each command is one Undo step.
+
+During Play the box of a group is outlined while one of its states runs, and
+the state itself inside it.
+
+Groups arrange the graph and the transitions. A state keeps its own name, so
+scripts still call `animator:play("Slash")`, and a Timeline or a networked
+Animator uses the same names. A state and a group cannot share a name. A
+scene that uses groups does not open in an older editor, which reports the
+unknown field; ungroup them all to open it there.
+
 ## Blend idle, walk and run
 
 1. Add a **Float** parameter named `speed` and a state named `Locomotion`.
@@ -286,6 +328,55 @@ Play; a stopped scene shows the clip's pose. Scripts read and set `weight`
 and `target` (see [the Look At API](../LUA-API.md#look-at)); they cannot
 move the head or the shared parent themselves. A save keeps the weight, the
 target and the turn reached.
+
+## Move a face with blend shapes
+
+A blend shape is a change to a mesh that you mix in by weight, from 0 (at
+rest) to 1: a smile, a blink or a raised brow. Unreal calls it a morph
+target and Blender a shape key. To follow along, open the
+[Blend Shapes sample](../../examples/content/blend-shapes/README.md).
+
+1. [Import a GLB or glTF model](assets.md#check-a-models-blend-shapes)
+   whose mesh has morph targets, and place it.
+2. Select the object that holds the **Mesh Renderer** and open **Blend
+   Shapes** there. Each shape has a slider, named as in the model.
+3. Drag a slider. The Scene view follows while you drag, and letting go is
+   one Undo step. Type a number for an exact weight.
+
+A clip from the model that has weight keys plays them with its poses. The
+Animator blends them the same way: a cross-fade goes from the old state's
+weight to the new one's, and a layer moves the shapes of the objects
+inside its **Mask Root** by its weight. When a clip has no keys for a
+shape another clip moves, the weight you set in the Inspector is used, so
+that is the face's rest for the whole Animator. A clip a Timeline plays
+shows its weights over the Animator's.
+
+From a script, use `set_shape` on the
+[MeshRenderer](../LUA-API.md#meshrenderer):
+
+```lua
+local face = host.self:component("MeshRenderer")
+face:set_shape("Smile", 0.8)
+```
+
+The script's weight wins for that tick. Where a clip moves the same shape,
+set it on every tick that should hold it. With **Sync Animator** on a
+[Net Sync](networking.md#replicate-movement-with-net-sync), other games
+show the weights of the synced states; weights a script sets are not sent.
+
+Good to know:
+
+- Up to 8 shapes with a weight above 0 are drawn on a mesh at once, the
+  largest first.
+- Objects that share a mesh still draw together when their weights differ.
+- A model with several materials has a Mesh Renderer for each one. A clip
+  moves the shapes of all of them; the Inspector and a script set one at a
+  time.
+- Colliders keep the shape of the mesh at rest.
+- A shader written for the whole scene must add the shapes itself, as the
+  engine's own scene shader does, or the face stays at rest.
+- [Clips shared from another character](#share-clips-between-characters)
+  move its bones only, not its shapes.
 
 ## Share clips between characters
 

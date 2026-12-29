@@ -596,7 +596,7 @@ pub(super) fn show(
                             Component::Breakable(breakable) => {
                                 super::component_breakable::numbers(ui, breakable);
                             }
-                            Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
+                            Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value, None),
                             Component::UiRect(value) => component_game_ui::rect_fields(
                                 ui,
                                 value,

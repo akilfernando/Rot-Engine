@@ -165,6 +165,7 @@ impl MadeMesh {
                 skin_joints: None,
                 skin_weights: None,
                 colors: None,
+                shapes: Vec::new(),
             }),
             length: 0.0,
             coarse: false,

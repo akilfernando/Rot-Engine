@@ -49,6 +49,7 @@ fn build(folder: &Path, name: &str, sidecar: &str) -> PathBuf {
             material: Some("tiles".into()),
             lod_levels: Vec::new(),
             cross_fade: false,
+            shapes: Default::default(),
             cast_shadows: Default::default(),
             is_static: false,
         },

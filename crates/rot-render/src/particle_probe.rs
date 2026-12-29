@@ -20,6 +20,16 @@ pub(super) struct Harness {
 
 impl Harness {
     pub fn new(size: [u32; 2], requested_samples: u32) -> Self {
+        Self::with_format(size, requested_samples, COLOR)
+    }
+
+    /// [`Self::new`] with the window's format: a real one blends Game UI in
+    /// gamma space, in `Rgba8Unorm` or `Bgra8Unorm`.
+    pub fn with_format(
+        size: [u32; 2],
+        requested_samples: u32,
+        output: wgpu::TextureFormat,
+    ) -> Self {
         let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
         setup.instance_descriptor.backends = wgpu::Backends::VULKAN;
         configure_setup(&mut setup);
@@ -32,9 +42,9 @@ impl Harness {
         let (device, queue) =
             pollster::block_on(adapter.request_device(&(setup.device_descriptor)(&adapter)))
                 .unwrap();
-        let mut renderer = egui_wgpu::Renderer::new(&device, COLOR, Default::default());
+        let mut renderer = egui_wgpu::Renderer::new(&device, output, Default::default());
         let samples = supported_samples(&adapter, &device, requested_samples);
-        let mut resources = Resources::new(&device, &queue, COLOR, samples);
+        let mut resources = Resources::new(&device, &queue, output, samples);
         if let Some(samples) = supported_hdr_sample_counts(&adapter, &device, requested_samples) {
             resources.enable_hdr_counts(&device, samples);
         }
@@ -46,7 +56,7 @@ impl Harness {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: COLOR,
+            format: output,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
@@ -58,7 +68,7 @@ impl Harness {
                 instance,
                 device,
                 queue,
-                target_format: COLOR,
+                target_format: output,
                 renderer: Arc::new(egui::mutex::RwLock::new(renderer)),
             },
             metrics,

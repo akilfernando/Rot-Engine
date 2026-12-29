@@ -48,6 +48,7 @@ fn grid(width: u32, depth: u32) -> Arc<Mesh> {
         skin_joints: None,
         skin_weights: None,
         colors: None,
+        shapes: Vec::new(),
     })
 }
 
@@ -79,6 +80,7 @@ fn mesh_floor() -> ObjectNode {
         material: None,
         lod_levels: Vec::new(),
         cross_fade: false,
+        shapes: Default::default(),
         cast_shadows: Default::default(),
         is_static: false,
     };

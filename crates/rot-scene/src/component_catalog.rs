@@ -99,6 +99,30 @@ pub fn animator_layers_schema() -> Value {
     })
 }
 
+/// Shared schema for the groups over an Animator's states.
+pub fn animator_groups_schema() -> Value {
+    let name = json!({"type":"string","minLength":1,"maxLength":crate::MAX_ANIMATOR_NAME_LEN});
+    json!({
+        "type":"array",
+        "maxItems":crate::MAX_ANIMATOR_GROUPS,
+        "description":format!("Named folders over states, shown as one box each in the editor. States and groups share one set of names. A transition to a group enters its entry; one from a group leaves any state inside, tried after the state's own transitions and before Any State. Up to {} deep. Omit for no groups.", crate::MAX_ANIMATOR_GROUP_DEPTH),
+        "items":{
+            "type":"object",
+            "additionalProperties":false,
+            "required":["name","entry","members"],
+            "properties":{
+                "name":name,
+                "entry":{"type":"string","minLength":1,"maxLength":crate::MAX_ANIMATOR_NAME_LEN,
+                    "description":"One of members."},
+                "members":{"type":"array","minItems":1,"items":name,
+                    "description":"States and groups directly inside. Each is in one group at most."},
+                "position":{"anyOf":[{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}},{"type":"null"}],
+                    "description":"[x,y] of the group's box in the editor graph."}
+            }
+        }
+    })
+}
+
 /// JSON shape of the authored chase rig. The target is a scene Object ID.
 pub fn chase_camera_view_schema() -> Value {
     let numeric = |minimum: f64, maximum: f64, description: &str| json!({"type":"number","minimum":minimum,"maximum":maximum,"description":description});
@@ -470,7 +494,8 @@ pub fn catalog() -> Value {
         },
         "ui_canvas": {
             "sort_order": optional("integer", 0, "Root Canvas order, low to high. Ties use Hierarchy order."),
-            "reference_height": optional("number", 1080, "1..16384 reference pixels. Viewport height divided by reference height scales descendant offsets and fonts.")
+            "reference_height": optional("number", 1080, "1..16384 reference pixels. Viewport height divided by reference height scales descendant offsets and fonts."),
+            "world": optional("object or null", Value::Null, "Space World: {size, pixels_per_metre, face_camera, double_sided, reach, blocked_by}. The Canvas is a surface at its object instead of the screen. size [width, height] in metres, 0.01..100 each; reference_height units span its height. pixels_per_metre 1..8192 sets sharpness only. face_camera: off, upright or full. reach 0..1000 metres from the camera for the pointer. blocked_by: a bit per collision layer whose solid colliders keep the pointer off, all by default. Null: Space Screen.")
         },
         "ui_rect": {
             "anchor_min": optional("vec2", [0.5; 2], "Lower-left corner normalized to the parent rectangle. X goes right, Y goes up."),
@@ -518,6 +543,7 @@ pub fn catalog() -> Value {
             "geometry": required("object", "{type:cube}, {type:primitive, shape:sphere|capsule|triangular_prism|cylinder|plane}, or {type:imported, asset:mesh ID}"),
             "lod_levels": optional("array", json!([]), "Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold. While an object stays in view its level changes only a tenth past the threshold."),
             "cross_fade": optional("boolean", false, "In Play an opaque or cutout object fades between its levels over 0.3 s of game time instead of changing at once. Both levels draw meanwhile. Blend materials change at once. Saved only when true."),
+            "shapes": optional("object", json!({}), "Blend shape weights by shape name, each 0..1, for example {\"Smile\": 0.5}. The names are the ones the mesh's model gives its morph targets. A weight of 0 is not saved. The 8 largest draw at once."),
             "tint": required("RGBA", "Four numbers in 0..1"),
             "material": optional("ID or null", Value::Null, "Existing scene material"),
             "cast_shadows": optional("string", json!("on"), "on, off or shadows_only. off draws without a shadow; shadows_only casts a shadow without drawing, and the editor's Scene view draws it while selected."),
@@ -546,7 +572,7 @@ pub fn catalog() -> Value {
             "binding": required("object", "{clip:clip asset ID, looping:boolean, targets:{source node path:descendant object ID}}; 1..1024 targets, driven by one animator"),
             "start_playback": optional("object", json!({"type":"on_play"}), "{type:on_play} or {type:on_button_press, action_id:button action ID}"),
             "playback_speed": optional("number", 1, "Positive and finite"),
-            "state_machine": optional("object or null", Value::Null, "{entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?,position?}], parameters?:{name:{type:bool|float|int|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}], layers?:[{name,clip,mask_root,weight,weight_parameter?,blending?,reference_time?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order; with parameter_y (a second Float) each child also has threshold_y and positions need only differ. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Position is [x,y], where the editor graph draws the state. Up to 256 states, 256 parameters and 2048 transitions. Layers apply in list order"),
+            "state_machine": optional("object or null", Value::Null, "{entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?,position?}], parameters?:{name:{type:bool|float|int|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}], layers?:[{name,clip,mask_root,weight,weight_parameter?,blending?,reference_time?}], groups?:[{name,entry,members:[name],position?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order; with parameter_y (a second Float) each child also has threshold_y and positions need only differ. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Position is [x,y], where the editor graph draws the state. Up to 256 states, 256 parameters and 2048 transitions. Layers apply in list order"),
             "root_motion": optional("object or null", Value::Null, "{node:binding node key of the root bone, target?:object ID, include_height?:boolean default false}. The root bone's ground travel (X, Z and turn about Y) moves target instead of the bone: the Animator's object by default, or one of its parents. Through its Character Controller when target has one, so walls stop it. include_height moves target up and down too; otherwise height stays on the bone. Base clips and layers whose mask holds the root bone count, weighted as the pose. Lua animator.root_motion switches it in Play")
         },
         "light": {
@@ -598,6 +624,7 @@ pub fn catalog() -> Value {
         "0.001..1000000000 newton metres: the same for the twist about the anchor",
     );
     catalog["animator"]["state_machine"]["layers"] = animator_layers_schema();
+    catalog["animator"]["state_machine"]["groups"] = animator_groups_schema();
     catalog["light_probe_volume"] = json!({
         "size": optional("number[3]", [8.0, 3.0, 8.0], "Full width, height and depth of the box, each positive. The object's transform places, turns and scales it."),
         "probes": optional("integer[3]", [4, 2, 4], "Probes along X, Y and Z, corners included: 2..8 each, at most 256 in all."),
@@ -1332,7 +1359,15 @@ mod tests {
                 looping: false,
                 speed: 2.0,
             }),
-            Component::UiCanvas(Default::default()),
+            Component::UiCanvas(crate::game_ui::UiCanvas {
+                world: Some(crate::game_ui::world::UiWorldCanvas {
+                    face_camera: crate::game_ui::world::UiFaceCamera::Upright,
+                    double_sided: true,
+                    blocked_by: 1,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
             Component::UiRect(crate::game_ui::UiRect {
                 opacity: 0.5,
                 clip_children: true,
@@ -1368,6 +1403,7 @@ mod tests {
                 },
                 playback_speed: 2.,
                 state_machine: Some(AnimatorStateMachine {
+                    groups: Vec::new(),
                     entry_state: "Idle".into(),
                     parameters: [("speed".into(), AnimatorParam::Float { default: 0.0 })].into(),
                     states: vec![AnimatorState {
@@ -1485,6 +1521,7 @@ mod tests {
                     geometry: Geometry::Cube,
                 }],
                 cross_fade: true,
+                shapes: [("Smile", 0.5)].into_iter().collect(),
                 cast_shadows: crate::CastShadows::ShadowsOnly,
                 is_static: true,
             },

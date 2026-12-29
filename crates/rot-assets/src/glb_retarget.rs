@@ -75,7 +75,8 @@ pub(crate) fn bake_copies(
         if source.own_clips().next().is_none() {
             problems.push(format!("{source_name} has no clips of its own for {name}."));
         }
-        for (clip_name, clip) in source.own_clips() {
+        // A clip that moves only blend shapes has no bones to copy.
+        for (clip_name, clip) in source.own_clips().filter(|(_, c)| !c.targets.is_empty()) {
             if names.len() >= MAX_MODEL_CLIPS {
                 problems.push(format!(
                     "{name} has {MAX_MODEL_CLIPS} clips; the rest of {source_name}'s are left out."
@@ -115,6 +116,7 @@ pub(crate) fn bake_copies(
                             id,
                             duration: copy.duration,
                             targets: copy.targets,
+                            shapes: Vec::new(),
                             from: Some(source_id.clone()),
                         },
                     ));
@@ -468,6 +470,7 @@ pub fn retarget_clip(
         version: 1,
         duration: file.duration,
         tracks: &out,
+        shapes: &[],
     })?;
     if bytes.len() > MAX_CLIP_BYTES {
         return Err(fail("the copy exceeds the 4 MiB clip payload limit".into()));

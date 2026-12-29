@@ -329,6 +329,7 @@ mod tests {
                     material: Some(id.into()),
                     lod_levels: Vec::new(),
                     cross_fade: false,
+                    shapes: Default::default(),
                     tint: [1.0; 4],
                     cast_shadows: Default::default(),
                     is_static: false,

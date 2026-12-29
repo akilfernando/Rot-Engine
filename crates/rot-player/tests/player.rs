@@ -851,6 +851,7 @@ fn measure_scripted_load_of_5000_renderers() {
                     material: None,
                     lod_levels: Vec::new(),
                     cross_fade: false,
+                    shapes: Default::default(),
                     cast_shadows: Default::default(),
                     is_static: false,
                 },

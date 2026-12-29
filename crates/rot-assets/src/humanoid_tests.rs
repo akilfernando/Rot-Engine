@@ -29,6 +29,7 @@ pub(crate) fn rig(bones: &[(&str, Option<&str>)]) -> ModelInfo {
                 camera: None,
                 skin: None,
                 lod_mesh_ids: Vec::new(),
+                shape_weights: Default::default(),
             },
         );
     }

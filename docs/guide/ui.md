@@ -251,7 +251,8 @@ children do not change, so a bar keeps its size at any distance, and
 **Pos X** and **Pos Y** still nudge it on screen. **Hide If Behind**
 hides it, and its clicks, while the point is behind the camera; turned off,
 the element waits at the place you gave it. It also hides while the
-character is disabled and after it is destroyed. Walls do not hide it.
+character is disabled and after it is destroyed. Walls do not hide it;
+for that, put a canvas in the world (below).
 
 **Follow** works only directly under a Canvas; children move with the
 element. In **Edit Canvas** the element shows where you placed it, with a
@@ -284,6 +285,65 @@ end
 
 The `examples/content/camera-tools` sample keeps a label over a moving cart
 with **Follow**.
+
+## Put a canvas in the world
+
+Select a door, a sign or a character and choose **Object → UI → World
+Canvas**. It makes a Canvas on that object whose **Space** is **World**: a
+flat surface in the scene that moves and turns with the object, that walls
+hide, and whose buttons the player can press. Add controls to it as to any
+Canvas. While it or something on it is selected, **Edit Canvas** in the
+**Game** view shows it flat and by itself.
+
+| Property | What it does |
+| --- | --- |
+| **Width**, **Height** | Its size in metres, before the object's scale |
+| **Reference Height** | How many units its height counts as, for the sizes of what is on it |
+| **Pixels per Metre** | How sharp it is close up; the layout stays the same |
+| **Face Camera** | **Upright** turns it to the camera around the up axis, **Full** in every direction |
+| **Double Sided** | Shows the back too, mirrored; off, the back shows nothing |
+| **Reach** | How far from the camera the pointer works on it; 0 turns the pointer off |
+| **Blocked By** | Layers whose solid colliders in front keep the pointer off |
+
+Open the [World Canvas sample](../../examples/content/world-canvas/) for a
+health bar that a wall hides and a door panel with a button.
+
+Choose **Follow** on a screen Canvas for a name or a bar
+that must stay the same size and readable at any distance, or must show
+through walls. Choose a World Canvas when it should get smaller with
+distance, be hidden by walls, or belong to a surface, such as a door panel.
+
+### How it looks
+
+- It is drawn after solid objects, in order from far to near with glass,
+  particles and sprites. **Sort Order** puts it before or after them first,
+  as a sprite's Sorting Order does. Lights and shadows do not change it.
+- Fog covers it with distance. Exposure, tone mapping, bloom and colour
+  grading change it as they change an Unlit material, so white on it can
+  look darker than white on a screen Canvas. See-through edges over the
+  world blend a little differently from the screen's.
+- It draws no depth, so screen space effects such as ambient occlusion and
+  depth of field see what is behind it.
+- Every camera that sees it draws it: each view of a split screen, a render
+  texture camera, and the **Scene** view. A camera whose **Culling Layers**
+  leave out the object's layer does not. Reflection probe bakes leave it out.
+- **Face Camera** turns it to each of those cameras separately.
+
+### Pointing at it
+
+- The pointer works on the nearest World Canvas that draws something under
+  it. A control of the screen's Canvas wins over it, and it wins over the
+  game's own mouse actions.
+- With the mouse locked, the middle of the player's view is the pointer, so
+  a first-person game presses what it looks at.
+- **Reach** is measured from the camera, also in third person.
+- A press that begins on a canvas ends there. A slider keeps following the
+  pointer past the canvas's edge.
+- A gamepad and the keyboard do not move focus on a World Canvas, and an
+  Input Field on one cannot be typed into. Bind an Input Action for them.
+- Scripts use the same functions as on the screen's Canvas.
+  `set_screen_position` counts pixels of the canvas's own picture, and
+  **Follow** does nothing on it.
 
 ## Offer a list of choices
 
@@ -395,6 +455,14 @@ view's language to German to see its button grow with its longer label.
 - A Sliced Image does not tile its edges or middle, and has no pixels-per-
   unit setting: borders are always texture pixels times the Canvas scale.
 - **Clip Children** cuts to a rectangle only. **Follow** does not scale with
-  distance, hide behind walls, or draw the Canvas as a surface in the world.
+  distance or hide behind walls; use a World Canvas for that.
+- A World Canvas's picture has at most 2048 pixels on a side; a larger one is
+  less sharp, and the Inspector shows the size. A view draws at most 512, the
+  nearest ones, and all of them share 256 MB of graphics memory; past that,
+  the farthest are not drawn. One nobody has seen for about two seconds gives
+  its memory back. A canvas whose content changes is painted again on that
+  frame; one that only moves is not.
+- An older editor or player refuses a scene that has a World Canvas. Scenes
+  with only screen Canvases are saved as before.
 - Timed changes have three eases and no delay or sequence; at most 1024
   run at once.

@@ -12,6 +12,8 @@ use std::{
 pub(super) enum TransparentDraw {
     Mesh(usize),
     Particles(usize),
+    /// A Canvas in the world.
+    WorldUi(usize),
 }
 
 pub(super) struct Draw {

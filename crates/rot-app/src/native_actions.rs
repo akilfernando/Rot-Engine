@@ -234,6 +234,30 @@ impl NativeActionInput {
         });
     }
 
+    /// The locked mouse's events, for a Canvas in the world: this window's
+    /// private ones, or the input's when another window holds the grab.
+    pub(crate) fn locked_pointer_events(&self, ctx: &egui::Context) -> Vec<(usize, egui::Event)> {
+        if self.grabbed_events.is_empty() {
+            return crate::game_ui_world::input::pointer_events(ctx);
+        }
+        let events = self.grabbed_events.iter().enumerate();
+        events
+            .map(|(index, (_, event))| (index, event.clone()))
+            .collect()
+    }
+
+    /// Take some of [`Self::locked_pointer_events`] from the game.
+    pub(crate) fn remove_locked_events(&mut self, ctx: &egui::Context, taken: &[usize]) {
+        if self.grabbed_events.is_empty() {
+            return crate::game_ui_world::input::remove_events(ctx, taken);
+        }
+        let mut index = 0;
+        self.grabbed_events.retain(|_| {
+            index += 1;
+            !taken.contains(&(index - 1))
+        });
+    }
+
     /// Report the pointer and its motion in a fixed resolution's pixels:
     /// `scale` is that resolution's pixels per point on each axis. `None`
     /// reports the window's physical pixels.

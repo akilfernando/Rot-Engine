@@ -722,6 +722,7 @@ mod tests {
             skin_joints: None,
             skin_weights: None,
             colors: None,
+            shapes: Vec::new(),
         };
         assert_eq!(
             indexed_bounds(&mesh).unwrap(),
@@ -757,6 +758,7 @@ mod tests {
             skin_joints: None,
             skin_weights: None,
             colors: None,
+            shapes: Vec::new(),
         };
         let (center, radius, minimum) = indexed_sphere(&mesh).unwrap();
         assert_eq!(center, [3.0, -0.5, 4.0]);
@@ -802,6 +804,7 @@ mod tests {
                 tint: [1.0; 4],
                 lod_levels: Vec::new(),
                 cross_fade: false,
+                shapes: Default::default(),
                 cast_shadows: Default::default(),
                 is_static: false,
             },

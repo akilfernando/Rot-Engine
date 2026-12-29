@@ -299,6 +299,29 @@ meshes, and a renderer that still lists them uses the nearest level it
 has. `examples/content/auto-lod` places one rock near the camera and one
 far away.
 
+## Check a model's blend shapes
+
+A GLB or glTF model keeps its morph targets as blend shapes, up to 64 on a
+mesh. The names come from the file; a target without one is called
+**Shape 1**, **Shape 2** and so on. Each is stored for only the vertices it
+moves, and generated LODs carry them too.
+
+Select the model in **Assets** and open **Blend Shapes** in the Inspector.
+The model is shown from the front, with a slider for each shape. This only
+tries them out: nothing is saved. **Reset Preview** goes back to the
+weights the model starts with. To set a face in the scene, see
+[Move a face with blend shapes](animation.md#move-a-face-with-blend-shapes).
+
+A target that is damaged, or that moves nothing, is left out and named in
+the model's import warnings. Changes to tangents, UVs and vertex colours
+are not read. FBX blend shapes do not import yet: export the model as GLB.
+
+After a reimport, weights follow the shapes by name, whatever their order.
+A weight whose shape is gone stays in the scene, moves nothing and is
+listed in the Mesh Renderer as **Not on this mesh**, with **Remove
+Weight**. A model imported before Rot read blend shapes gains them when it
+is reimported.
+
 ## Move an asset to another folder
 
 On Linux or Windows, right-click the file in **Assets** or open **Asset Actions**

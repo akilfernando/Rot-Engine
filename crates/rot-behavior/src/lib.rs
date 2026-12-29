@@ -69,6 +69,8 @@ use spatial_host::{
 };
 pub use spatial_host::{validate_kinematic_component_scene, QueryObservation, QueryResult};
 mod animator;
+mod animator_body;
+mod animator_from_pose;
 pub use animator::{AnimatorRuntimeSnapshot, LiveAnimatorParamPatch, RuntimeParamValue};
 mod component_runtime;
 mod debug_draw;
@@ -2761,6 +2763,8 @@ mod additive_scene_tests;
 #[cfg(test)]
 mod animation_player_tests;
 #[cfg(test)]
+mod animator_shapes_tests;
+#[cfg(test)]
 mod audio_filter_tests;
 #[cfg(test)]
 mod audio_snapshot_tests;
@@ -3449,6 +3453,9 @@ mod input_tests {
     }
 }
 
+#[cfg(test)]
+#[path = "game_ui_world_script_tests.rs"]
+mod game_ui_world_script_tests;
 #[cfg(test)]
 mod lifecycle_tests;
 #[cfg(test)]

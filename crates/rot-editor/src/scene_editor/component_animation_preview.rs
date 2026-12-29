@@ -2,7 +2,7 @@
 //! of a Timeline's tracks.
 use super::super::component_animator_motion::{option, picker};
 use super::ComponentWorkspace;
-use crate::{strings::Text, ui_kit};
+use crate::{scene_editor::component_shapes, strings::Text, ui_kit};
 use eframe::egui;
 use glam::{DMat4, DQuat, EulerRot};
 use rot_render::component_preview::ComponentPreview;
@@ -223,6 +223,8 @@ enum Poses {
         clip: Clip,
         channels: Vec<(usize, usize)>,
         root: Option<(rot_scene::RootClip, usize)>,
+        /// The blend shapes its weight tracks move.
+        shapes: Vec<component_shapes::ClipShape>,
     },
     /// A Timeline; each track drives a node with the pose Play will use,
     /// and each clip shown poses its Animator's bones as Play does.
@@ -251,10 +253,11 @@ impl Poses {
             Self::Blend(blend) => {
                 AdjacentKeys::around(blend.key_times().iter().map(Vec::as_slice), seconds)
             }
-            Self::Clip { clip, .. } => AdjacentKeys::around(
-                clip.tracks().iter().map(|track| track.times.as_slice()),
-                seconds,
-            ),
+            Self::Clip { clip, .. } => {
+                let poses = clip.tracks().iter().map(|track| track.times.as_slice());
+                let shapes = clip.shapes().iter().map(|track| track.times.as_slice());
+                AdjacentKeys::around(poses.chain(shapes), seconds)
+            }
             Self::Timeline { key_times, .. } => {
                 AdjacentKeys::around(key_times.iter().map(Vec::as_slice), seconds)
             }
@@ -268,6 +271,7 @@ impl Poses {
                 clip,
                 channels,
                 root,
+                ..
             } => {
                 for &(channel, node) in channels {
                     clip.sample_channel(channel, seconds, &mut nodes[node].local)
@@ -695,6 +699,13 @@ impl AnimationPreview {
                 });
                 (
                     Poses::Clip {
+                        shapes: component_shapes::clip_shapes(
+                            &clip,
+                            targets,
+                            scene,
+                            &editor.parents,
+                            &editor.meshes,
+                        ),
                         clip,
                         channels,
                         root,
@@ -913,6 +924,13 @@ impl AnimationPreview {
         self.projection
             .set_sampled_rows(draws, lights)
             .map_err(|error| ("preview_unavailable", error.to_string()))?;
+        if let Poses::Clip { clip, shapes, .. } = &self.poses {
+            for shape in shapes {
+                let weight = shape.sample(clip, seconds);
+                self.projection
+                    .set_shape(&shape.component, shape.name(clip), weight);
+            }
+        }
         if self.projection.tracks_world_transforms() {
             self.projection
                 .update_object_worlds(

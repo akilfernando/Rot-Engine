@@ -221,7 +221,7 @@ fn non_refusal_animation_variants_import_with_warnings_while_out_of_range_keys_r
                 ..Default::default()
             },
             "Swing",
-            "morph target weights omitted",
+            "skipped weights of a node without blend shapes",
         ),
         (
             AnimatedFixture {

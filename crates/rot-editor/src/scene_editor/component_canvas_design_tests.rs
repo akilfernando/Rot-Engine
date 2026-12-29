@@ -435,6 +435,66 @@ fn a_canvas_under_a_plain_parent_is_edited_and_takes_new_controls() {
         .is_none());
 }
 
+/// A canvas in the world is made on the selected object, takes new controls,
+/// and is shown and arranged by itself, at its own shape, while it or what is
+/// on it is selected.
+#[test]
+fn a_canvas_in_the_world_is_made_on_an_object_and_edited_flat() {
+    let mut game = Game::with_scene(|scene| {
+        let mut door = scene.objects[0].clone();
+        door.id = "door".into();
+        door.name = "Door".into();
+        door.parent = None;
+        door.components.clear();
+        scene.objects.push(door);
+        scene.validate().unwrap();
+    });
+    game.editor.select(Some("door".into()));
+    game.editor.command(Action::CreateWorldCanvas);
+    let made = |game: &Game| game.editor.session.scene().objects.last().unwrap().clone();
+    let panel = made(&game);
+    assert_eq!(panel.parent.as_deref(), Some("door"));
+    let Component::UiCanvas(canvas) = &panel.components[0].kind else {
+        panic!("{panel:?}")
+    };
+    assert!(canvas.world.is_some());
+    game.editor.command(Action::CreateUiImage);
+    let image = made(&game);
+    assert_eq!(image.parent.as_deref(), Some(panel.id.as_str()));
+    game.frame(vec![]);
+    game.frame(vec![]);
+
+    let shown = game.editor.game_view.picture.unwrap();
+    let row = game.row(&image.id);
+    // 1.6 by 0.9 metres in a 4 by 3 picture: its width is the limit.
+    let height = shown.width() * 0.9 / 1.6;
+    assert!(
+        (row.scale - height / 360.0).abs() < 0.01,
+        "{} {height}",
+        row.scale
+    );
+    close(row.rect.center().x, shown.center().x);
+    let hud = game.object("status-card");
+    let geometry = &game.editor.game_view.canvas_design.geometry;
+    assert!(geometry.row(hud).is_none(), "the screen's canvas is away");
+
+    let (start, scale) = (row.rect.center(), row.scale);
+    let original = game.rect(&image.id);
+    game.button(start, true);
+    let there = start + egui::vec2(30.0, 0.0) * scale;
+    game.frame(vec![egui::Event::PointerMoved(there)]);
+    game.button(there, false);
+    close(
+        game.rect(&image.id).offset_min[0],
+        original.offset_min[0] + 30.0,
+    );
+
+    game.editor.select(Some("status-card".into()));
+    game.frame(vec![]);
+    game.frame(vec![]);
+    assert!(game.row("status-card").rect.is_positive());
+}
+
 /// Edit Canvas shows a followed element where it is authored and says what
 /// it follows; out of Edit Canvas the Game view has it over the object.
 #[test]
