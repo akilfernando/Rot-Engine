@@ -1,7 +1,6 @@
 //! Whole games in a session on one thread: each has an engine, the scene
 //! below and a driver, joined over loopback. Hosts listen on 127.0.0.1
 //! port 0; nothing announces or searches.
-use super::tests::host;
 use super::*;
 use rot_behavior::{Engine, Limits, Runtime};
 use rot_scene::component_scene::{
@@ -248,14 +247,64 @@ fn settle<const N: usize>(mut games: [&mut Game; N]) {
     }
 }
 
-/// A host, and games 2 and 3 with heroes a and b.
-fn session(near: bool) -> (Game, Game, Game, u16) {
-    let scene = scene(near);
-    let (mut driver, port) = host();
+/// `count` crates 20 apart, all moving every tick, around a hero to hand
+/// out; with `near`, each goes to games within 50.
+pub(super) fn crowd_scene(count: usize, near: bool) -> ComponentScene {
+    let to = if near {
+        json!({"send_to": "near", "near_distance": 50.0})
+    } else {
+        json!({})
+    };
+    let mut objects = vec![json!({
+        "id": "game", "name": "game", "enabled": true, "parent": null,
+        "transform": {"translation": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "components": [],
+    })];
+    objects.push(object("hero", 250.0, json!({})));
+    objects[1]["transform"]["translation"][2] = json!(200.0);
+    for n in 0..count {
+        let mut crate_ = object(&format!("crate-{n}"), (n % 25) as f32 * 20.0, to.clone());
+        crate_["transform"]["translation"][2] = json!((n / 25) as f32 * 20.0);
+        objects.push(crate_);
+    }
+    let mut scene = read("crowd", objects);
+    let code = format!(
+        r#"local crates, time = {{}}, 0
+return {{
+  on_start = function(_, _, h)
+    for n = 0, {count} - 1 do
+      local object = h.find("crate-" .. n)
+      crates[n + 1] = {{object = object, x = object.transform.translation[1]}}
+    end
+    h.on("net:do", function(e, h) h.net.set_owner(h.find(e.data.id), e.data.peer) end)
+  end,
+  on_update = function(_, _, dt, h)
+    if h.net.status() ~= "hosting" then return end
+    time = time + dt
+    for _, crate in ipairs(crates) do
+      local pose = crate.object.transform
+      pose.translation[1] = crate.x + math.sin(time)
+      crate.object:set_transform(pose)
+    end
+  end,
+}}"#
+    );
+    script(&mut scene, "game", "crowd", &code);
+    scene
+}
+
+/// A game that hosts `scene` with `driver`.
+pub(super) fn hosting(scene: &ComponentScene, mut driver: NetDriver) -> (Game, u16) {
+    driver.apply(vec![NetCommand::Host {
+        address: "127.0.0.1".into(),
+        port: 0,
+    }]);
+    assert_eq!(driver.poll().len(), 1);
+    let port = driver.local_port().unwrap();
     // The engine sends these along when a script hosts.
     let prefabs = scene.runtime_prefabs.keys().cloned().collect();
     driver.apply(vec![NetCommand::Prefabs(Arc::new(prefabs))]);
-    let mut h = Game::new(&scene, driver);
+    let mut h = Game::new(scene, driver);
     // The driver's first status went to the helper above.
     h.orders.push(NetEvent::Status {
         status: NetStatus::Hosting,
@@ -263,6 +312,13 @@ fn session(near: bool) -> (Game, Game, Game, u16) {
         error: None,
     });
     h.step();
+    (h, port)
+}
+
+/// A host, and games 2 and 3 with heroes a and b.
+fn session(near: bool) -> (Game, Game, Game, u16) {
+    let scene = scene(near);
+    let (mut h, port) = hosting(&scene, NetDriver::default());
     let mut a = Game::new(&scene, super::message_tests::join(port));
     until("a joins", [&mut h, &mut a], |[_, a]| {
         a.runtime.net_stats().peers == 1

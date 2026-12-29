@@ -90,6 +90,14 @@ pub(super) fn command(launch: &Launch, descriptor: &Path, number: u8) -> Command
             .arg(conditions.jitter_ms.to_string())
             .arg("--net-stall")
             .arg(conditions.stall_percent.to_string());
+        for (flag, percent) in [
+            ("--net-loss", conditions.loss_percent),
+            ("--net-reorder", conditions.reorder_percent),
+        ] {
+            if percent > 0.0 {
+                command.arg(flag).arg(percent.to_string());
+            }
+        }
     }
     match window {
         Window::Native => {

@@ -1007,4 +1007,4 @@ impl NetDriver {
 
 #[cfg(test)]
 #[path = "net_fast_tests.rs"]
-mod tests;
+pub(super) mod tests;

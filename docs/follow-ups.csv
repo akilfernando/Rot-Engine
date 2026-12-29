@@ -99,11 +99,11 @@ Scene view,not verified,Open time and idle frames of the new-scene look in a foc
 Visual scripting,left out,"A node canvas (planned as P5B-245), drag to reorder",,package,open
 Visual scripting,not verified,Typing in the editor and the Create menu item were tested in-process only,,user,open
 Visual scripting,flaw,A combo opened by an injected click swallowed the first Escape,,small,open
-Networking,left out,"UDP gameplay traffic, encryption, client prediction",,package,open
+Networking,left out,"Encryption, client prediction and correction, and joining through a home router",,package,open
 Networking,not verified,A session between two machines; discovery beyond loopback,"P5B-63, 90",hardware,open
 Networking,not verified,Editor Play with a live peer; Controlled By seen on screen,"P5B-63, 72, 82",user,open
 Networking,flaw,Hosting still binds synchronously; accept has no per-poll limit,R-JOIN,small,open
-Networking,flaw,A pose arriving in its Spawn's tick is dropped,,small,open
+Networking,flaw,A pose arriving in its Spawn's tick is dropped,,small,done
 Networking,flaw,A large join greeting can pass the 1 MiB peer queue,,small,open
 Networking,flaw,Only one announcing game per computer,P5B-90,small,open
 Networking,not verified,The Dynamic sync sample was not run by hand; the 1k rigid body benchmark hit a slow band more often in noisy runs,P5B-91,small,open
@@ -1254,3 +1254,9 @@ Animation,left out,"play_from_pose blends only in the game that calls it: Net Sy
 Animation,not verified,Nobody has grouped Animator states or judged a get-up by eye; tests and screenshots used injected input,P5B-282,user,open
 Physics,left out,"A partly loose ragdoll: a Dynamic arm under a running Animator is put back on the clip each tick; sampling must skip loose bones and moving parents must not carry their bodies",P5B-282,package,open
 Animation,flaw,"play_from_pose has no floor contact: a limb passed 4 to 28 cm under the track in 3 of 25 rises of a draft of the Get Up sample, and in none of 33 as shipped",P5B-282,small,open
+Networking,not verified,"Nobody has played with Send To Near or over UDP between two machines; tests ran whole games on 127.0.0.1 with loss and reordering added",P5B-289,user,open
+Networking,not verified,"UDP was never run on Windows here: the closed-port error is covered by a test of the error alone, and net::fast::tests is listed in the Windows CI job",P5B-289,small,open
+Networking,left out,"Poses and Animators travel as JSON, about 60 bytes a pose; a packed form would cut the traffic to under half",P5B-289,package,open
+Networking,left out,"Near has two answers, sent or not: no lower send rate far away, and no per-prefab limit on how many objects one game gets",P5B-289,package,open
+Networking,left out,"The net-session sample has no Send To object, because tests pin its scenes; the guide says how to add one",P5B-289,small,open
+Networking,flaw,"UDP needs the same local address as the TCP connection: a phone that changes networks loses both and must join again",P5B-289,small,open

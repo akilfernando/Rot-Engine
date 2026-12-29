@@ -96,7 +96,9 @@ mod discovery;
 pub use discovery::{game_key, Discovery, DISCOVERY_PORT};
 #[path = "net_conditions.rs"]
 mod conditions;
-pub use conditions::{NetConditions, MAX_DELAY_MS, MAX_JITTER_MS, MAX_STALL_PERCENT, STALL_TIME};
+pub use conditions::{
+    NetConditions, MAX_DELAY_MS, MAX_JITTER_MS, MAX_LOSS_PERCENT, MAX_STALL_PERCENT, STALL_TIME,
+};
 
 #[path = "net_fast.rs"]
 mod fast;
@@ -2568,6 +2570,9 @@ mod anim_tests;
 #[path = "net_conditions_tests.rs"]
 mod conditions_tests;
 
+#[cfg(test)]
+#[path = "net_measure_tests.rs"]
+mod measure_tests;
 #[cfg(test)]
 #[path = "net_session_tests.rs"]
 mod session_tests;

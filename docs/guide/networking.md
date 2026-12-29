@@ -518,25 +518,30 @@ would see before any player does. It applies to the editor's game and to
 every extra player, and is kept for each project in the editor's own
 settings, not in the scene.
 
-| Connection | Delay | Jitter | Stalls |
-| --- | --- | --- | --- |
-| **Good** | none | none | none |
-| **Fair** | 40 ms | up to 10 ms | none |
-| **Slow** | 120 ms | up to 40 ms | 0.5% |
-| **Poor** | 250 ms | up to 150 ms | 3% |
+| Connection | Delay | Jitter | Stalls | Loss | Reordering |
+| --- | --- | --- | --- | --- | --- |
+| **Good** | none | none | none | none | none |
+| **Fair** | 40 ms | up to 10 ms | none | none | none |
+| **Slow** | 120 ms | up to 40 ms | 0.5% | 0.5% | 0.5% |
+| **Poor** | 250 ms | up to 150 ms | 3% | 3% | 3% |
 
-**Custom** sets the three numbers yourself: a **Delay** of 0 to 500 ms
-added to everything each game sends, a **Jitter** of 0 to 500 ms added at
-random on top, and **Stalls**, the chance from 0 to 10% that a send waits
-300 ms more, as a lost packet does before TCP sends it again. A stall
-holds everything sent after it too, and then it all arrives at once.
-Nothing arrives out of order and nothing is lost. Each game delays what
-it sends, so a ping between two games reads about twice the delay. The
-limits keep every wait under 1.3 seconds, so no setting makes a game look
-gone.
+**Custom** sets the numbers yourself: a **Delay** of 0 to 500 ms added to
+everything each game sends, a **Jitter** of 0 to 500 ms added at random on
+top, and three chances:
 
-A built game takes the same three numbers on its command line, as
-`--net-delay`, `--net-jitter` and `--net-stall`, and writes
+- **Stalls**, 0 to 10%, is for what goes by TCP: a send waits 300 ms more,
+  as a lost packet does before TCP sends it again. A stall holds everything
+  sent after it too, and then it all arrives at once. By TCP nothing arrives
+  out of order and nothing is lost.
+- **Loss** and **Reordering**, 0 to 50%, are for what goes by UDP: a
+  datagram never arrives, or waits 50 ms more while later ones pass it.
+
+Each game delays what it sends, so a ping between two games reads about
+twice the delay. The limits keep every wait under 1.3 seconds, so no
+setting makes a game look gone.
+
+A built game takes the same numbers on its command line, as `--net-delay`,
+`--net-jitter`, `--net-stall`, `--net-loss` and `--net-reorder`, and writes
 `[Net] Test conditions on: ...` to its log. Only a Development Build, or
 an extra player that the editor's Play starts, accepts them; any other
 build refuses them and does not start.

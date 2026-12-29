@@ -34,7 +34,7 @@ pub mod profile_capture;
 pub mod profile_link;
 pub use net::{
     game_key, Dialer, Discovery, NetConditions, NetDriver, DISCOVERY_PORT, JOIN_TIMEOUT,
-    MAX_DELAY_MS, MAX_JITTER_MS, MAX_STALL_PERCENT, SERVICE_INTERVAL, STALL_TIME,
+    MAX_DELAY_MS, MAX_JITTER_MS, MAX_LOSS_PERCENT, MAX_STALL_PERCENT, SERVICE_INTERVAL, STALL_TIME,
 };
 mod resources;
 #[cfg(test)]
