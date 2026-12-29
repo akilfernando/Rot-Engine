@@ -177,6 +177,8 @@ struct Open {
     /// Why the chosen picture cannot be a stamp.
     picture_error: Option<String>,
     applying: bool,
+    /// The imported mesh when Apply began.
+    before_apply: Option<Arc<Mesh>>,
 }
 
 #[derive(Default)]
@@ -396,6 +398,7 @@ impl ComponentWorkspace {
             error: None,
             picture_error: None,
             applying: false,
+            before_apply: None,
         });
     }
 
@@ -529,6 +532,7 @@ impl ComponentWorkspace {
             Text::LabelShapeTerrain
         };
         let source = open.source.clone();
+        let imported = self.imported_mesh(&open.asset);
         let idle = !self.terrain_worker_busy();
         if idle {
             self.submit_terrain_edit(
@@ -545,6 +549,7 @@ impl ComponentWorkspace {
         let failed = self.asset_import_error.clone();
         if let Some(open) = &mut self.terrain_shape.open {
             open.applying = queued;
+            open.before_apply = imported;
             open.error = if queued { None } else { failed };
         }
     }
@@ -567,9 +572,24 @@ impl ComponentWorkspace {
         if let Some(error) = errors.first() {
             open.applying = false;
             open.error = Some(error.clone());
-        } else {
-            self.terrain_shape.open = None;
+            return;
         }
+        let Some(open) = self.terrain_shape.open.take() else {
+            return;
+        };
+        // The snapshot with the written file can come before this answer. The
+        // preview was put over its mesh then, so show that mesh again.
+        let now = self.imported_mesh(&open.asset);
+        if !now.is_none_or(|now| {
+            let before = open.before_apply.as_ref();
+            before.is_some_and(|before| Arc::ptr_eq(before, &now))
+        }) {
+            self.show_imported_terrain(&open.asset);
+        }
+    }
+
+    fn imported_mesh(&self, asset: &str) -> Option<Arc<Mesh>> {
+        self.assets.as_ref()?.mesh_snapshots().remove(asset)
     }
 
     pub(super) fn show_terrain_shape(&mut self, ctx: &egui::Context) {
