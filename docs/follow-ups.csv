@@ -1228,3 +1228,5 @@ Visual scripting,left out,"The dialog cannot switch a breakpoint off without rem
 Animation,left out,"The Inspector's state list and the live Play Values list states flat, without the groups they are in; the graph and transition lists show them",P5B-282,small,open
 Animation,left out,"play_from_pose blends only in the game that calls it: Net Sync sends the state change, so other games see the get-up clip start at once",P5B-282,small,open
 Animation,not verified,Nobody has grouped Animator states or judged a get-up by eye; tests and screenshots used injected input,P5B-282,user,open
+Physics,left out,"A partly loose ragdoll: a Dynamic arm under a running Animator is put back on the clip each tick; sampling must skip loose bones and moving parents must not carry their bodies",P5B-282,package,open
+Animation,flaw,"play_from_pose has no floor contact: a limb passed 4 to 28 cm under the track in 3 of 25 rises of a draft of the Get Up sample, and in none of 33 as shipped",P5B-282,small,open

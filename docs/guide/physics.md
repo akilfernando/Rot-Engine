@@ -243,8 +243,8 @@ limits that were ignored before now keep to them. While a bone of a
 Dynamic body, the IK lets that chain go.
 
 Open the [ragdoll sample](../../examples/content/ragdoll/README.md): the
-runner runs into a swinging log and goes limp.
-The colliders keep the bone's rotation.
+runner runs into a swinging log and goes limp. In **Get Up** in the same
+folder it gets up again and runs on. The colliders keep the bone's rotation.
 
 ### Get up again
 
@@ -268,6 +268,9 @@ The character is drawn in the fallen pose once more and then blends into the
 clip over half a second. It works from any pose, so it also fits a character
 that a script or a Timeline posed. A get-up clip looks best when it starts
 near the pose bodies come to rest in, with the hips over the clip's origin.
+Each bone turns the short way into the clip, and nothing keeps it off the
+ground: an arm that lay far from the clip's may pass through the floor for a
+moment.
 [The Animator API](../LUA-API.md#get-up-from-a-pose) lists what each call
 returns and what ends the blend early.
 

@@ -1147,21 +1147,13 @@ impl AnimatorGraph {
             next.rename(name, &typed);
         }
         let mut label = None;
-        ui.horizontal(|ui| {
-            if ui_kit::button(ui, Text::ComponentOpen.plain())
-                .on_hover_text(Text::AnimatorGroupOpenTip.plain())
-                .clicked()
-            {
-                self.show_level(Some(name.to_owned()));
-            }
-            if ui_kit::button(ui, Text::AnimatorUngroup.plain())
-                .on_hover_text(Text::AnimatorUngroupTip.plain())
-                .clicked()
-            {
-                *next = self.ungroup(&machine, name);
-                label = Some(Text::AnimatorUngroup);
-            }
-        });
+        if ui_kit::button(ui, Text::AnimatorUngroup.plain())
+            .on_hover_text(Text::AnimatorUngroupTip.plain())
+            .clicked()
+        {
+            *next = self.ungroup(&machine, name);
+            label = Some(Text::AnimatorUngroup);
+        }
         label
     }
 
@@ -1251,6 +1243,18 @@ impl AnimatorGraph {
                     }
                 }
             });
+            // Opening a group is not an edit: it works during Play too.
+            let group = selected
+                .filter(|name| transition.is_none() && machine.group(name).is_some())
+                .filter(|_| self.canvas.nodes.len() < 2);
+            if let Some(name) = group {
+                if ui_kit::button(ui, Text::ComponentOpen.plain())
+                    .on_hover_text(Text::AnimatorGroupOpenTip.plain())
+                    .clicked()
+                {
+                    self.show_level(Some(name.to_owned()));
+                }
+            }
         }
         ui.add_space(SPACE_S);
         ui_kit::section_title(ui, Text::AnimatorParameters.plain());
