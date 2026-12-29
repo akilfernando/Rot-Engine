@@ -280,7 +280,9 @@ each beat, and `host.audio.beat()` gives the bar, the beat and how far
 through it the music is. A script can also run a clock of its own with
 `host.audio.start_clock(120)`. The [Beat clock](../LUA-API.md#beat-clock)
 reference has every function and rule. **Window → Audio Mixer** shows the
-bar, beat and tempo during Play.
+bar, beat and tempo during Play. The
+[Music on the Beat sample](../../examples/content/music-on-the-beat/beat.scene.json)
+has a drum on the next beat and a change of music on the next bar.
 
 ### Sounds asked for too late
 

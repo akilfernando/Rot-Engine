@@ -1,0 +1,406 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "music-on-the-beat",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            2.5,
+            9
+          ],
+          "rotation": [
+            -0.15,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "type": "camera",
+            "enabled": true,
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 45.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            -0.8,
+            -0.5,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "type": "light",
+            "enabled": true,
+            "color": [
+              1,
+              1,
+              1
+            ],
+            "intensity": 1.0,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            -0.55,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            12,
+            0.1,
+            8
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "type": "mesh_renderer",
+            "enabled": true,
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.3,
+              0.33,
+              0.38,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "dancer",
+        "name": "Dancer",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "dancer-mesh",
+            "type": "mesh_renderer",
+            "enabled": true,
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.9,
+              0.55,
+              0.2,
+              1
+            ]
+          },
+          {
+            "id": "dancer-script",
+            "type": "script",
+            "enabled": true,
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "dancer",
+              "source_id": "beat-dancer",
+              "enabled": true,
+              "properties": {}
+            }
+          }
+        ]
+      },
+      {
+        "id": "music",
+        "name": "Music",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "calm",
+            "type": "audio_source",
+            "enabled": true,
+            "clip": "beat-calm",
+            "bus": "music",
+            "volume": 0.5,
+            "looping": true,
+            "sets_beat": true
+          },
+          {
+            "id": "battle",
+            "type": "audio_source",
+            "enabled": true,
+            "clip": "beat-battle",
+            "bus": "music",
+            "volume": 0.4,
+            "looping": true,
+            "play_on_start": false,
+            "sets_beat": true
+          }
+        ]
+      },
+      {
+        "id": "drum",
+        "name": "Drum",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "drum-source",
+            "type": "audio_source",
+            "enabled": true,
+            "clip": "beat-drum",
+            "volume": 0.8,
+            "play_on_start": false
+          }
+        ]
+      },
+      {
+        "id": "canvas",
+        "name": "Canvas",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "canvas-canvas",
+            "type": "ui_canvas",
+            "enabled": true,
+            "reference_height": 720
+          }
+        ]
+      },
+      {
+        "id": "place",
+        "name": "Beat Label",
+        "parent": "canvas",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "place-rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              1
+            ],
+            "anchor_max": [
+              0.5,
+              1
+            ],
+            "offset_min": [
+              -400,
+              -90
+            ],
+            "offset_max": [
+              400,
+              -30
+            ]
+          },
+          {
+            "id": "place-text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Bar 1, beat 1",
+            "font_size": 40,
+            "align_x": "center",
+            "align_y": "center"
+          }
+        ]
+      },
+      {
+        "id": "hint",
+        "name": "Controls Hint",
+        "parent": "canvas",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "hint-rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0
+            ],
+            "anchor_max": [
+              0.5,
+              0
+            ],
+            "offset_min": [
+              -560,
+              24
+            ],
+            "offset_max": [
+              560,
+              64
+            ]
+          },
+          {
+            "id": "hint-text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "{action:drum} for a drum on the next beat, {action:battle} to change the music",
+            "font_size": 26,
+            "align_x": "center",
+            "align_y": "center"
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.06,
+      0.08,
+      0.1
+    ],
+    "ambient": {
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "intensity": 0.2
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}
