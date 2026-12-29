@@ -11,8 +11,8 @@ struct Recorder {
 }
 
 impl EditorScriptHost for Recorder {
-    fn selection(&mut self) -> Vec<String> {
-        self.selection.clone()
+    fn selection(&mut self) -> Result<Vec<String>, String> {
+        Ok(self.selection.clone())
     }
     fn select(&mut self, ids: Vec<String>) -> Result<(), String> {
         if ids.iter().any(|id| id == "missing") {

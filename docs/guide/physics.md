@@ -54,6 +54,91 @@ has two balls that share one file.
 3. Use the **Connected Body** dropdown to join it to another body in the
    scene instead. Press **Play** again to test the connection.
 
+## Break a joint
+
+Tick **Break Force** or **Break Torque** on a **Joint** to let it go when it
+carries too much: a rope bridge that snaps, a sign torn off its hook. Both
+objects stay in the scene and stop holding each other. Ticked, each starts at
+1000. Without them a joint never breaks.
+
+- **Break Force** is a pull in newtons. A hanging mass pulls with its mass
+  times gravity, 9.81: a 2 kg sign pulls 20 N, so 60 N holds the sign and
+  lets go when something about 4 kg more hangs on it. A blow counts too, as
+  mass times change of speed times 60: stopping a 0.5 kg ball that comes in at
+  20 units a second takes 600 N for one tick.
+- **Break Torque** is a twist about the anchor in newton metres: the pull
+  times how far out it is. Only a joint that stops some turning feels one, so
+  a **Ball** or **Spring** never breaks by it.
+
+A rope or bridge pulls far harder along its length than it weighs, and
+harder the straighter it hangs. Start with a high limit and lower it until it
+holds alone and snaps under the load you want.
+
+Scripts on both objects hear `on_joint_break`; see
+[Joint](../LUA-API.md#joint). The joint stays broken for the rest of Play,
+also when its object is switched off and on.
+
+## Break an object into pieces
+
+A **Breakable** swaps its object for a prefab of pieces when something hits
+it hard enough: a crate, a pot, a window.
+
+1. Select the object, which needs a **Mesh Renderer** and a **Collider**, and
+   choose **Component → Create Pieces**.
+2. Choose how many **Pieces**, 4 to 32, and a **Seed**: the same seed cuts the
+   same pieces. Select **Create**.
+3. Set **Strength** on the **Breakable** the object now has.
+
+**Strength** is the hardest push one contact may give it in one tick: a mass
+times the speed it loses. A 2 kg ball that stops from 10 units a second
+pushes with 20. A light object that is free to move gets out of the way, so
+the same ball pushes a loose 4 kg crate with only 13. Weight resting on it
+counts as mass times 0.16, so 100 kg on top pushes with 16. The default is
+10. To see what a hit measures, log `contact.impulse` in a script's
+`on_collision_enter`.
+
+- **Carry Speed**: on, the pieces keep the speed and spin the object had. Off,
+  they start still. Either way the pieces near the hit are pushed on.
+- **Pieces Last**: seconds until the pieces go again. `0` keeps them; many
+  pieces cost time every tick, so a few seconds is better in a busy scene.
+
+The pieces appear in the tick after the hit and collide with everything at
+once, the object that broke them too. What hit the object loses only what the
+object withstood and goes on into the pieces, so a fast ball flies through a
+weak crate. Pieces right under the prefab's root start 2 percent further
+apart than laid out, so that pieces side by side do not push each other. They
+take the object's size as well; a round Collider cannot be stretched
+unevenly, and then the object breaks without pieces and the Console says why.
+The object's children go with it. A piece can have a Breakable of its own,
+but not one that leads back to the same prefab.
+
+Scripts on the object hear `on_break` first and can break it themselves with
+`break_now`; see [Breakable](../LUA-API.md#breakable).
+
+### What Create Pieces makes
+
+**Create Pieces** cuts the mesh of the object's first Mesh Renderer at the
+size it has in the scene and saves two files in Assets: the pieces' meshes,
+such as `Crate Pieces.glb`, and `Crate Pieces.prefab`. Each piece has a
+Rigid Body with its share of the object's mass (1 kg a piece without one),
+a convex Collider and two Mesh Renderers: the first keeps the object's
+material, and the second, for the cut faces, has a **Material** of its own
+to set. A third Mesh Renderer, switched off, holds the Collider's shape.
+Undo takes back the prefab and the Breakable; the mesh file stays in Assets.
+
+The mesh must be closed and convex, as a box, cylinder or sphere is, with up
+to 5,000 triangles; otherwise the window says what is wrong. Vertex colours
+are not kept.
+
+You can also make the pieces by hand: an empty object with a child for each
+piece, laid out as the whole object is and centred on the empty object. Give
+each child a **Rigid Body** and a **Collider**, drag the empty object into
+**Assets** to make a prefab, delete it from the scene, and pick the prefab as
+**Pieces** on a **Breakable**.
+
+The [breakables sample](../../examples/content/breakables/README.md) has a
+wall of crates to break and a sign on a weak joint.
+
 ## Freeze axes
 
 A **Dynamic** Rigid Body has **Freeze Position** and **Freeze Rotation**

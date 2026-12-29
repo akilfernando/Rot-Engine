@@ -267,7 +267,7 @@ Physics,A ragdoll from a rigged character,Ragdoll Wizard,Physics Asset,common,do
 Physics,A drivable wheeled vehicle,Wheel Collider,Chaos Vehicles,common,done,Ray-cast wheels with an engine torque curve and up to 8 gears and a handbrake (P5B-115 and 224)
 Physics,Blend from a ragdoll back to animation; partial ragdolls,,Physical Animation,advanced,none,
 Physics,Cloth,Cloth component,Chaos Cloth,advanced,none,
-Physics,Breakable objects,,Chaos Destruction,advanced,none,P5B-275 planned
+Physics,Breakable objects,,Chaos Destruction,advanced,done,A Breakable turns into pieces when hit; Create Pieces cuts a convex mesh; joints break past a limit (P5B-275)
 Physics,Wind and force volumes,Wind Zone,Physics Volume and fields,advanced,partial,Force Volume pushes and drags Dynamic bodies in a box (P5B-250); wind reaches foliage only and has no volume
 Animation,Play an imported clip on a character with loop and speed,Animator and Animation Clip,Animation Sequence,common,done,Animator Clip and Playback Speed; animation.md
 Animation,Preview and scrub a clip in the editor,Animation preview,Animation Editor preview,common,done,Animator Preview with Previous and Next Key
@@ -499,7 +499,7 @@ Build and platforms,Read the shipped game's log file,Player.log,Saved/Logs,commo
 Build and platforms,Ship for Android,Android Build Support,Android packaging,common,none,
 Build and platforms,Ship for iOS,iOS Build Support,iOS packaging,advanced,none,
 Build and platforms,Ship for the web browser,Web build,,advanced,none,
-Build and platforms,Keep several saved build configurations,Build Profiles,Project Launcher profiles,advanced,none,Open follow-up; P5B-276 planned
+Build and platforms,Keep several saved build configurations,Build Profiles,Project Launcher profiles,advanced,done,Build page and --build --config: scenes format Development and folder each; player settings shared (P5B-276)
 Build and platforms,Ship downloadable content or patches,Addressables,Pak chunks and DLC,advanced,none,
 Profiling and debugging,"Read logs, warnings and errors in a console",Console,Output Log,common,done,
 Profiling and debugging,Filter the console by severity and search it,Console filters,Output Log filters,common,done,console.rs
@@ -561,7 +561,7 @@ Extensibility,Install and update packages from a registry or store,Package Manag
 Extensibility,Write a native plugin in a compiled language,Native plugins,C++ plugins and modules,advanced,none,
 Extensibility,Run code when assets are imported,AssetPostprocessor,Interchange pipelines,advanced,none,
 Extensibility,Run code before or after a build,IPreprocessBuildWithReport,,advanced,none,
-Extensibility,Run editor code from the command line without a window,-batchmode -executeMethod,Commandlets,advanced,none,rot-editor --test runs Play Checks only; P5B-276 planned
+Extensibility,Run editor code from the command line without a window,-batchmode -executeMethod,Commandlets,advanced,done,rot-editor --run PROJECT --script NAME runs one Tools script; --save keeps it (P5B-276)
 Networking,Host a session or join one by address,NetworkManager StartHost and StartClient,Listen server and open command,common,done,host.net.host and join over TCP; networking.md
 Networking,React when players join or leave,OnClientConnectedCallback,PostLogin and Logout,common,done,net_peer_joined and net_peer_left events
 Networking,Replicate an object's position and rotation,NetworkTransform,Replicate Movement,common,done,Net Sync component (P5B-72)

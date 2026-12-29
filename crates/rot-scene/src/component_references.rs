@@ -121,6 +121,7 @@ pub(super) fn visit(kind: &mut Component, each: &mut dyn FnMut(Named)) {
         | Component::AudioReverbZone(_)
         | Component::PostProcessVolume(_)
         | Component::ForceVolume(_)
+        | Component::Breakable(_)
         | Component::AnimationPlayer(_)
         | Component::Path(_)
         | Component::MeshRenderer { .. }

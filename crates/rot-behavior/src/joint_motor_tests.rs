@@ -31,6 +31,8 @@ fn joint(
         damping: 1.0,
         collide_connected: false,
         motor,
+        break_force: None,
+        break_torque: None,
     }
 }
 

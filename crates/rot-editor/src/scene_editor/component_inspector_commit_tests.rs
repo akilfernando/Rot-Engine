@@ -3361,6 +3361,9 @@ mod camera_post;
 #[path = "camera_area_tests.rs"]
 mod camera_area;
 
+#[path = "breakable_tests.rs"]
+mod breakable;
+
 #[path = "force_volume_tests.rs"]
 mod force_volume;
 

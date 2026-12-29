@@ -258,6 +258,7 @@ pub(super) enum Action {
     PlaceSelectionOnGround,
     SaveAsPrefab,
     CreateRagdoll,
+    CreatePieces,
     SnapSelectionToSurface,
     SnapVertexToVertex,
     SculptTerrain,
@@ -354,7 +355,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 154 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 155 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -434,6 +435,7 @@ impl Action {
         Self::PlaceSelectionOnGround,
         Self::SaveAsPrefab,
         Self::CreateRagdoll,
+        Self::CreatePieces,
         Self::SnapSelectionToSurface,
         Self::SnapVertexToVertex,
         Self::SculptTerrain,
@@ -598,6 +600,7 @@ impl Action {
             Self::PlaceSelectionOnGround => Text::LabelPlaceSelectionOnGround.plain(),
             Self::SaveAsPrefab => Text::SaveAsPrefab.plain(),
             Self::CreateRagdoll => Text::LabelCreateRagdoll.plain(),
+            Self::CreatePieces => Text::LabelCreatePieces.plain(),
             Self::SnapSelectionToSurface => Text::SnapSelectionToSurface.plain(),
             Self::SnapVertexToVertex => Text::SnapVertexToVertex.plain(),
             Self::SculptTerrain => Text::TerrainSculpt.plain(),
@@ -762,6 +765,7 @@ impl Action {
             Self::PlaceSelectionOnGround => "Place selection on ground",
             Self::SaveAsPrefab => "Save as prefab",
             Self::CreateRagdoll => "Create ragdoll",
+            Self::CreatePieces => "Create pieces",
             Self::SnapSelectionToSurface => "Snap selection to surface",
             Self::SnapVertexToVertex => "Snap vertex to vertex",
             Self::SculptTerrain => "Sculpt the selected terrain with a brush",
@@ -1221,6 +1225,7 @@ impl Default for Preferences {
                         Action::PlaceSelectionOnGround,
                         Action::SaveAsPrefab,
                         Action::CreateRagdoll,
+                        Action::CreatePieces,
                         Action::SculptTerrain,
                         Action::CreateFoliage,
                         Action::PaintFoliage,

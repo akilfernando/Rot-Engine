@@ -608,7 +608,9 @@ fn a_duck_edit_is_one_undo_step_and_play_shows_how_far_it_holds_the_bus() {
         );
         std::thread::sleep(Duration::from_millis(2));
     }
-    // Read only in Play: Capture is disabled.
+    // Read only in Play: Capture is disabled. Between frames egui reports the
+    // frame before the last, which can still be the stopped one.
+    pane.frame(&mut editor, vec![]);
     let capture = editor.audio_mixer.snapshots_drawn.capture.unwrap();
     assert!(!pane.response(capture).enabled());
 }

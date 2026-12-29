@@ -1,7 +1,9 @@
 //! Capture a build from the project's saved files. Build and
 //! `rot-editor --build` both call these, so a command-line build is the same
 //! request, staging and publication as the dialog's.
-use super::super::project_startup::{Observation, ProjectDirectory};
+use super::super::project_startup::{
+    configurations::DEFAULT_CONFIGURATION, BuildFormat, Observation, ProjectDirectory,
+};
 use super::*;
 
 /// Read the Startup Scene, its Start Transition target and Scenes in Build
@@ -157,6 +159,8 @@ pub(crate) struct ProjectBuild {
     pub(crate) path: PathBuf,
     pub(crate) archive: bool,
     pub(crate) development: bool,
+    /// The build configuration, when the command line named one.
+    pub(crate) configuration: Option<String>,
     pub(crate) scenes: usize,
     /// The project's scene files this build does not include.
     pub(crate) left_out: Vec<String>,
@@ -280,6 +284,7 @@ pub(crate) struct ProjectBuildError {
 }
 
 const EXIT_FAILED: u8 = 1;
+const EXIT_ARGUMENTS: u8 = 2;
 const EXIT_PROJECT: u8 = 3;
 const EXIT_DESTINATION: u8 = 4;
 const EXIT_PLAYER: u8 = 5;
@@ -290,6 +295,14 @@ impl ProjectBuildError {
         Self {
             code: "project_unavailable",
             exit: EXIT_PROJECT,
+            message: message.into(),
+        }
+    }
+
+    fn arguments(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            exit: EXIT_ARGUMENTS,
             message: message.into(),
         }
     }
@@ -348,13 +361,120 @@ pub(crate) fn build_project_with(
     development: bool,
     player: &Path,
     cancel: &AtomicBool,
+    progress: impl FnMut(&str),
+) -> Result<ProjectBuild, ProjectBuildError> {
+    let observed = observe_project(project)?;
+    build_observed(
+        observed,
+        destination,
+        archive,
+        development,
+        player,
+        cancel,
+        progress,
+    )
+}
+
+fn observe_project(project: &Path) -> Result<Observation, ProjectBuildError> {
+    ProjectDirectory::capture(project)
+        .and_then(|directory| directory.observe())
+        .map_err(|error| ProjectBuildError::project(format!("{}: {error}", project.display())))
+}
+
+/// A project seen through the build configuration a command line named.
+pub(crate) struct ConfiguredProject {
+    observed: Observation,
+    pub(crate) name: String,
+    pub(crate) archive: bool,
+    pub(crate) development: bool,
+}
+
+impl ConfiguredProject {
+    /// Unlike a build without `--config`, Default here means the options the
+    /// Build dialog and Project Settings keep for it.
+    pub(crate) fn open(project: &Path, name: &str) -> Result<Self, ProjectBuildError> {
+        let observed = observe_project(project)?;
+        let found = observed
+            .configurations()
+            .map_err(ProjectBuildError::project)?
+            .find(name)
+            .map_err(|message| ProjectBuildError::arguments("unknown_configuration", message))?
+            .cloned();
+        let observed = observed.with_configuration(found);
+        let options = observed
+            .build_preferences()
+            .map_err(ProjectBuildError::project)?;
+        Ok(Self {
+            name: observed
+                .configuration()
+                .map_or(DEFAULT_CONFIGURATION, |one| one.name())
+                .to_owned(),
+            archive: options.format == BuildFormat::LinuxArchive,
+            development: options.development,
+            observed,
+        })
+    }
+
+    /// The configuration's own output folder.
+    pub(crate) fn output(&self) -> Result<PathBuf, ProjectBuildError> {
+        match self.observed.output_folder() {
+            Ok(Some(folder)) => Ok(folder),
+            Ok(None) => Err(ProjectBuildError::arguments(
+                "output_folder_missing",
+                format!(
+                    "Configuration {} has no output folder. Add --out DESTINATION.",
+                    self.name
+                ),
+            )),
+            Err(message) => Err(ProjectBuildError {
+                code: "invalid_destination",
+                exit: EXIT_DESTINATION,
+                message: format!("Configuration {}: {message}", self.name),
+            }),
+        }
+    }
+
+    pub(crate) fn build(
+        self,
+        destination: &Path,
+        archive: bool,
+        development: bool,
+        player: &Path,
+        cancel: &AtomicBool,
+        progress: impl FnMut(&str),
+    ) -> Result<ProjectBuild, ProjectBuildError> {
+        if archive && !cfg!(target_os = "linux") {
+            return Err(ProjectBuildError::arguments(
+                "unsupported_format",
+                format!(
+                    "Configuration {} makes a Linux archive. Add --format folder.",
+                    self.name
+                ),
+            ));
+        }
+        let mut built = build_observed(
+            self.observed,
+            destination,
+            archive,
+            development,
+            player,
+            cancel,
+            progress,
+        )?;
+        built.configuration = Some(self.name);
+        Ok(built)
+    }
+}
+
+fn build_observed(
+    observed: Observation,
+    destination: &Path,
+    archive: bool,
+    development: bool,
+    player: &Path,
+    cancel: &AtomicBool,
     mut progress: impl FnMut(&str),
 ) -> Result<ProjectBuild, ProjectBuildError> {
-    let unreadable =
-        |error: String| ProjectBuildError::project(format!("{}: {error}", project.display()));
-    let observed = ProjectDirectory::capture(project)
-        .and_then(|directory| directory.observe())
-        .map_err(unreadable)?;
     let root = observed.project_root().to_owned();
     refuse_destination_in_assets(&root, destination).map_err(ProjectBuildError::from)?;
     observed
@@ -418,6 +538,7 @@ pub(crate) fn build_project_with(
         path,
         archive: format.is_archive(),
         development,
+        configuration: None,
         scenes,
         left_out,
         missing_prefabs,

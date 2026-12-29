@@ -67,8 +67,9 @@ const ARGUMENT_LIMITS: JsonLimits = JsonLimits {
 
 /// What a running editor script can reach in the editor.
 pub trait EditorScriptHost {
-    /// Selected object ids, the active object first.
-    fn selection(&mut self) -> Vec<String>;
+    /// Selected object ids, the active object first, or why there is no
+    /// selection to read.
+    fn selection(&mut self) -> Result<Vec<String>, String>;
     /// Replace the selection. The first id becomes the active object.
     fn select(&mut self, ids: Vec<String>) -> Result<(), String>;
     /// Run an allowed operation. The editor fills the session guards.
@@ -704,7 +705,10 @@ fn run(
         editor.raw_set(
             "selection",
             scope.create_function(|lua, ()| {
-                lua.create_sequence_from(host.borrow_mut().selection())
+                let ids = host.borrow_mut().selection().map_err(|error| {
+                    mlua::Error::runtime(format!("editor.selection: {error}"))
+                })?;
+                lua.create_sequence_from(ids)
             })?,
         )?;
         editor.raw_set(

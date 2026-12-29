@@ -95,6 +95,8 @@ mod audio_mixer_pane;
 mod behavior_tree_graph;
 #[path = "component_audio_settings.rs"]
 mod component_audio_settings;
+#[path = "component_build_configurations.rs"]
+mod component_build_configurations;
 #[path = "component_build_scenes.rs"]
 mod component_build_scenes;
 #[path = "component_display.rs"]
@@ -167,6 +169,8 @@ use component_project_switch::ProjectSwitch;
 mod component_commands;
 #[path = "component_hud.rs"]
 mod component_hud;
+#[path = "component_pieces.rs"]
+mod component_pieces;
 #[path = "component_placement.rs"]
 mod component_placement;
 #[path = "component_ragdoll.rs"]
@@ -368,6 +372,9 @@ mod button_counter_play_tests;
 #[cfg(test)]
 #[path = "component_behavior_tree_tests.rs"]
 mod component_behavior_tree_tests;
+#[cfg(test)]
+#[path = "component_build_configurations_tests.rs"]
+mod component_build_configurations_tests;
 #[cfg(test)]
 #[path = "component_decal_inspector_tests.rs"]
 mod component_decal_inspector_tests;
@@ -714,6 +721,7 @@ pub(super) struct ComponentWorkspace {
     prefab_feedback: Option<prefabs::PrefabFeedback>,
     prefab_details_open: bool,
     unpack_prefab_draft: Option<prefabs::UnpackDraft>,
+    pieces_dialog: Option<component_pieces::PiecesDialog>,
     #[cfg(any(target_os = "linux", windows))]
     asset_watcher: Option<super::project_assets::ProjectAssets>,
     #[cfg(any(target_os = "linux", windows))]
@@ -788,6 +796,7 @@ pub(super) struct ComponentWorkspace {
     startup_settings: Option<Result<super::project_startup::Observation, String>>,
     player_settings: Option<Result<component_player::PlayerSettings, String>>,
     build_scenes_settings: Option<Result<component_build_scenes::BuildScenesSettings, String>>,
+    build_configuration_rename: Option<component_build_configurations::Rename>,
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     /// Window → Audio Mixer.
     audio_mixer: audio_mixer_pane::MixerPane,
@@ -1070,6 +1079,17 @@ impl ComponentWorkspace {
         session: ComponentSession,
         prior: Option<&mut Self>,
     ) -> Self {
+        let mut editor = Self::assemble(path, session, prior);
+        editor.load_editor_scripts();
+        editor
+    }
+
+    /// The workspace without its editor scripts: none of them is read.
+    pub(super) fn assemble(
+        path: PathBuf,
+        session: ComponentSession,
+        prior: Option<&mut Self>,
+    ) -> Self {
         let mut prior = prior.filter(|prior| {
             prior
                 .startup_project
@@ -1258,6 +1278,7 @@ impl ComponentWorkspace {
             startup_settings: None,
             player_settings: None,
             build_scenes_settings: None,
+            build_configuration_rename: None,
             audio_settings,
             game_variables,
             localization_settings: None,
@@ -1316,6 +1337,7 @@ impl ComponentWorkspace {
             prefab_feedback: None,
             prefab_details_open: false,
             unpack_prefab_draft: None,
+            pieces_dialog: None,
             #[cfg(any(target_os = "linux", windows))]
             asset_watcher: prior.and_then(|prior| prior.asset_watcher.take()),
             #[cfg(any(target_os = "linux", windows))]
@@ -1523,7 +1545,6 @@ impl ComponentWorkspace {
                 .first()
                 .map(|object| object.id.clone()),
         );
-        editor.load_editor_scripts();
         editor
     }
 
@@ -2882,6 +2903,7 @@ impl ComponentWorkspace {
             || self.collider_fit.is_some()
             || self.unpack_prefab_draft.is_some()
             || self.prefab_change.is_some()
+            || self.create_pieces_pending()
             || self.prefab_overrides.apply_all.is_some()
     }
 
@@ -4603,6 +4625,10 @@ impl ComponentWorkspace {
                 self.create_ragdoll_from_ui();
                 return Handled::Done;
             }
+            Action::CreatePieces => {
+                self.open_create_pieces();
+                return Handled::Done;
+            }
             Action::GroupSelection => {
                 self.group_selection_from_ui(None);
                 return Handled::Done;
@@ -5835,7 +5861,7 @@ impl ComponentWorkspace {
             .startup_project
             .as_ref()
             .map_err(Clone::clone)
-            .and_then(super::project_startup::ProjectDirectory::observe);
+            .and_then(super::project_startup::ProjectDirectory::observe_chosen);
         self.build
             .open(&self.path, &self.session.scene().id, startup);
         self.build.prefer_run(action == Action::BuildAndRun);
@@ -6241,6 +6267,7 @@ impl ComponentWorkspace {
         }
         if self.project_settings != Some(ProjectPage::Build) {
             self.build_scenes_settings = None;
+            self.build_configuration_rename = None;
         }
         if self.project_settings != Some(ProjectPage::InputActions) {
             self.input_settings_observation = None;
@@ -6597,6 +6624,7 @@ impl ComponentWorkspace {
                             | Action::PlaceSelectionOnGround
                             | Action::SaveAsPrefab
                             | Action::CreateRagdoll
+                            | Action::CreatePieces
                             | Action::SnapSelectionToSurface
                             | Action::SnapVertexToVertex
                             | Action::SculptTerrain
@@ -6739,6 +6767,7 @@ impl ComponentWorkspace {
                         && (action != Action::PlayFromSceneView
                             || self.play_from_view_refusal().is_none())
                         && (action != Action::CreateRagdoll || self.ragdoll_root().is_some())
+                        && (action != Action::CreatePieces || self.pieces_target().is_some())
                         && (action != Action::SaveAsPrefab
                             || self.can_save_as_prefab(false) && self.selected_index.is_some())
                         && (action != Action::ClearPlaySaveData || self.can_clear_play_save_data())
@@ -6847,6 +6876,7 @@ impl ComponentWorkspace {
         self.show_collider_fit(&ctx);
         self.show_unpack_prefab(&ctx);
         self.show_prefab_change(&ctx);
+        self.show_create_pieces(&ctx);
         self.show_apply_all_overrides(&ctx);
         self.show_lua_completion(&ctx);
         self.open_requested_prefab_stage(&ctx);

@@ -95,6 +95,7 @@ fn addable_components() -> impl Iterator<Item = Component> {
         A::PostProcessVolume,
         A::CameraArea,
         A::ForceVolume,
+        A::Breakable,
         A::Path,
         A::TargetGroup,
     ]

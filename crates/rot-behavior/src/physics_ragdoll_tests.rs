@@ -28,6 +28,8 @@ pub(crate) fn joint(
             damping: 5.0,
             collide_connected: false,
             motor: None,
+            break_force: None,
+            break_torque: None,
         },
     }
 }

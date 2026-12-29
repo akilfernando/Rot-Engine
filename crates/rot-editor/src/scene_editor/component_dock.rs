@@ -3376,6 +3376,83 @@ mod tests {
         }
     }
 
+    /// The selected camera's preview follows Play when an object goes.
+    #[test]
+    fn a_camera_preview_outlives_an_object_that_breaks() {
+        use crate::scene_editor::component_inspector::AddComponent;
+
+        let mut rig = Rig::new();
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let camera = &mut scene.objects[0];
+        let owner = camera.id.clone();
+        camera
+            .components
+            .push(AddComponent::Camera.instance("preview-camera".into()));
+        // An egg inside a wall: the first contact breaks it.
+        for (id, parts) in [
+            ("wall", vec![AddComponent::Collider]),
+            (
+                "egg",
+                vec![
+                    AddComponent::Collider,
+                    AddComponent::RigidBody,
+                    AddComponent::Breakable,
+                ],
+            ),
+        ] {
+            let mut object = scene.objects[0].clone();
+            object.id = id.into();
+            object.name = id.into();
+            object.parent = None;
+            object.transform = Default::default();
+            object.transform.translation = [50.0, if id == "egg" { 0.8 } else { 0.0 }, 0.0];
+            object.components = parts
+                .into_iter()
+                .enumerate()
+                .map(|(index, part)| part.instance(format!("{id}-{index}")))
+                .collect();
+            for part in &mut object.components {
+                if let Component::Breakable(breakable) = &mut part.kind {
+                    breakable.strength = 0.0;
+                }
+            }
+            scene.objects.push(object);
+        }
+        let mut editor = rig.editor_with(scene);
+        editor.select(Some(owner));
+        rig.frame(&mut editor, vec![]);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let mut before = false;
+        for tick in 1.. {
+            editor.command(Action::Step);
+            while editor
+                .runtime
+                .displayed_frame()
+                .is_none_or(|frame| frame.tick < tick)
+            {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "tick {tick}: {}",
+                    editor.runtime.status
+                );
+                rig.frame(&mut editor, vec![]);
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            rig.frame(&mut editor, vec![]);
+            assert!(editor
+                .live_views()
+                .contains(&rot_render::ViewKey::CameraPreview));
+            let frame = editor.runtime.displayed_frame().unwrap();
+            let scene = frame.component_scene.as_ref().unwrap();
+            if scene.objects.iter().any(|object| object.id == "egg") {
+                before = true;
+            } else {
+                break;
+            }
+        }
+        assert!(before, "the preview was drawn before the egg broke");
+    }
+
     #[test]
     fn play_switches_to_game_and_restores_the_previous_view_on_stop() {
         use rot_scene::input::{ActionDefinition, ActionKind, InputKey};

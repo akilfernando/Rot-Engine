@@ -1889,6 +1889,7 @@ impl ComponentDrawPlan {
                     | Component::PostProcessVolume(_)
                     | Component::CameraArea(_)
                     | Component::ForceVolume(_)
+                    | Component::Breakable(_)
                     | Component::Path(_)
                     | Component::TargetGroup(_)
                     | Component::Script { .. } => {}
