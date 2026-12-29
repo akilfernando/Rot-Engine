@@ -291,6 +291,7 @@ fn install_scene(
             engine.set_commands_enabled(true);
             engine.set_clips(target.clips);
             engine.set_sound_durations(rot_app::audio::sound_durations(&target.sounds));
+            engine.set_sound_beats(rot_app::audio::sound_beats(&target.sounds));
             engine.set_collision_meshes(target.meshes);
             let scene = target.runtime.into_scene();
             let connected = shared.gamepad_connected.load(Ordering::Relaxed);

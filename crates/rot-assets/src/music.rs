@@ -2,6 +2,7 @@
 mod output;
 mod synth;
 
+pub(crate) use output::rendered_beat;
 pub use output::{
     inspect_export, list_scores, load_score, publish_export, publish_export_if, save_score,
     save_score_if, ExportKind, ExportReceipt, ScoreDocument, CANCELLED, MISSING_SCORE,
@@ -9,6 +10,7 @@ pub use output::{
 };
 
 use crate::audio::MAX_SOUND_SECONDS;
+use crate::SoundBeat;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -217,6 +219,15 @@ impl Score {
             peak_velocity,
             instrument: self.instrument,
         })
+    }
+}
+
+impl CompiledScore {
+    /// The beat its rendered sound keeps: four beats in a bar, from the
+    /// first sample. None for a tempo outside what a sound can have.
+    pub fn beat(&self) -> Option<SoundBeat> {
+        let beat = SoundBeat::new(60_000_000.0 / f64::from(self.tempo_us));
+        beat.validate().is_ok().then_some(beat)
     }
 }
 

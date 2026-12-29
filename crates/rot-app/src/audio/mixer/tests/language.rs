@@ -10,6 +10,7 @@ use rot_scene::SceneDrawFrame;
 /// A second of a steady level on both channels.
 fn level(value: f32) -> Arc<ResolvedSound> {
     Arc::new(ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
+        beat: None,
         channels: 2,
         sample_rate: 8_000,
         frames: vec![[value; 2]; 8_000].into(),

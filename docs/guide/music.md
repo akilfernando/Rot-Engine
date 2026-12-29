@@ -33,6 +33,9 @@ preview.
 Save the score, then choose **Render Sound**. Rot writes a mono 48 kHz WAV
 under Assets and imports it as a Sound. Assign that Sound to an Audio
 Source. Render again to the same output ID to update the same Sound asset.
+The sound gets the score's tempo and four beats in a bar as its import
+settings, so other sounds can
+[play on its beat](audio.md#play-sounds-on-the-beat).
 Music Composer shows which saved revision was exported. To exchange the
 melody with another music app, choose **Export MIDI**. The external app
 chooses how to play the MIDI lead program and supplies its own timbre.

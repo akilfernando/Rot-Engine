@@ -231,6 +231,7 @@ impl CompiledScore {
             sample_rate: SAMPLE_RATE,
             channels: 1,
             frames,
+            beat: None,
         }))))
     }
 }

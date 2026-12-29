@@ -366,7 +366,8 @@ pub fn catalog() -> Value {
             "volume_variation": optional("number", 0, "0..1. Each play multiplies volume by a random factor from 1 - this to 1."),
             "doppler": optional("number", 0, "0..5. Pitch rises as the source and listener close and falls as they part; 1 is true to life. Scales the spatial share only."),
             "occlusion": optional("number", 0, "0..1. A solid collider on occlusion_layers between the listener and this source lowers it by up to 12 dB and cuts its high tones, easing over 0.15 s. Spatial share only; sensors, the source's own object and the listener's do not block."),
-            "occlusion_layers": optional("integer", 4294967295u32, "Collision layers that block it, bit n for layer n (0..31), as in project_physics. Every layer when omitted.")
+            "occlusion_layers": optional("integer", 4294967295u32, "Collision layers that block it, bit n for layer n (0..31), as in project_physics. Every layer when omitted."),
+            "sets_beat": optional("boolean", false, "The scene's beat clock starts and stops with this source, at the Tempo in its sound's import settings; pausing it holds the clock. Without a Tempo it does nothing. Scripts then use play{on=\"beat\"}, host.audio.beat() and on_beat.")
         },
         "ui_button": {
             "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. Controls pointer and focus eligibility."),
@@ -1059,6 +1060,7 @@ mod tests {
                 doppler: 1.5,
                 occlusion: 0.6,
                 occlusion_layers: 1 << 2,
+                sets_beat: true,
             }),
             Component::ParticleSystem(crate::particles::ParticleSystem {
                 sub_emitters: vec![crate::particles::SubEmitter {

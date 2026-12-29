@@ -1,6 +1,7 @@
+use super::beat::SoundOptions;
 use super::*;
 use rot_scene::component_audio::{
-    AudioCommand, AudioSource, SourceAction, MAX_DOPPLER, MAX_FADE_SECONDS,
+    AudioCommand, AudioSource, BeatRequest, SourceAction, MAX_DOPPLER, MAX_FADE_SECONDS,
 };
 
 pub(super) struct AudioSourceHandle {
@@ -101,11 +102,23 @@ impl UserData for AudioSourceHandle {
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         component_edits::add_remove(methods);
-        methods.add_method("play", |lua, handle, ()| {
-            handle.change(lua, SourceAction::Play)
+        methods.add_method("play", |lua, handle, options: Option<Table>| {
+            let options = SoundOptions::read(options, false)?;
+            handle.change(
+                lua,
+                options.on.map_or(SourceAction::Play, |on| {
+                    SourceAction::OnBeat(on, BeatRequest::Play)
+                }),
+            )
         });
-        methods.add_method("stop", |lua, handle, ()| {
-            handle.change(lua, SourceAction::Stop)
+        methods.add_method("stop", |lua, handle, options: Option<Table>| {
+            let options = SoundOptions::read(options, false)?;
+            handle.change(
+                lua,
+                options.on.map_or(SourceAction::Stop, |on| {
+                    SourceAction::OnBeat(on, BeatRequest::Stop)
+                }),
+            )
         });
         methods.add_method("pause", |lua, handle, ()| {
             handle.change(lua, SourceAction::Pause)
@@ -164,12 +177,27 @@ impl UserData for AudioSourceHandle {
                 },
             )
         });
-        methods.add_method("play_one_shot", |lua, handle, value: Option<f32>| {
-            handle.change(
-                lua,
-                SourceAction::OneShot(value_in(value.unwrap_or(1.0), 0.0, 1.0, "volume")?),
-            )
-        });
+        // `play_one_shot(volume, options)`, either left out.
+        methods.add_method(
+            "play_one_shot",
+            |lua, handle, (volume, options): (Value, Option<Table>)| {
+                let (volume, options) = match volume {
+                    Value::Table(options) => (None, SoundOptions::read(Some(options), true)?),
+                    volume => (
+                        lua.unpack::<Option<f32>>(volume)?,
+                        SoundOptions::read(options, true)?,
+                    ),
+                };
+                let volume = volume.or(options.volume).unwrap_or(1.0);
+                let volume = value_in(volume, 0.0, 1.0, "volume")?;
+                handle.change(
+                    lua,
+                    options.on.map_or(SourceAction::OneShot(volume), |on| {
+                        SourceAction::OnBeat(on, BeatRequest::OneShot(volume))
+                    }),
+                )
+            },
+        );
     }
 }
 
@@ -194,14 +222,16 @@ pub(super) fn fade_seconds(seconds: f32) -> mlua::Result<f32> {
     }
 }
 
-/// `host.audio.crossfade(from, to, seconds)`: `from` fades out and stops,
-/// `to` fades in from where it is (from silence if stopped), both on
-/// sine and cosine curves so the summed power stays level.
+/// `host.audio.crossfade(from, to, seconds, options)`: `from` fades out and
+/// stops, `to` fades in from where it is (from silence if stopped), both on
+/// sine and cosine curves so the summed power stays level. On a beat or
+/// bar, `to` starts there from its first beat.
 pub(super) fn crossfade(
     lua: &Lua,
     from: &AudioSourceHandle,
     to: &AudioSourceHandle,
     seconds: f32,
+    options: &SoundOptions,
 ) -> mlua::Result<()> {
     let seconds = fade_seconds(seconds)?;
     if from.id == to.id {
@@ -218,6 +248,10 @@ pub(super) fn crossfade(
                 "too many AudioSource commands in this tick",
             ));
         }
+    }
+    if let Some(on) = options.on {
+        from.change(lua, SourceAction::OnBeat(on, BeatRequest::FadeOut(seconds)))?;
+        return to.change(lua, SourceAction::OnBeat(on, BeatRequest::FadeIn(seconds)));
     }
     from.change(
         lua,
@@ -256,10 +290,22 @@ pub(super) fn add_audio_fades(lua: &Lua, audio: &mlua::Table) -> mlua::Result<()
     audio.raw_set(
         "crossfade",
         lua.create_function(
-            |lua, (from, to, seconds): (mlua::AnyUserData, mlua::AnyUserData, f32)| {
+            |lua,
+             (from, to, seconds, options): (
+                mlua::AnyUserData,
+                mlua::AnyUserData,
+                f32,
+                Option<Table>,
+            )| {
                 let from = from.borrow::<AudioSourceHandle>()?;
                 let to = to.borrow::<AudioSourceHandle>()?;
-                crossfade(lua, &from, &to, seconds)
+                crossfade(
+                    lua,
+                    &from,
+                    &to,
+                    seconds,
+                    &SoundOptions::read(options, false)?,
+                )
             },
         )?,
     )

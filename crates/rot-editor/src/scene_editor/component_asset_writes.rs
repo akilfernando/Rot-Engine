@@ -1556,6 +1556,7 @@ mod tests {
         let economy = SoundImportSettings {
             load_type: Some(SoundLoadType::Streaming),
             encoding: SoundEncoding::FlacEconomy,
+            beat: None,
         };
         let has_settings = |settings| {
             Box::new(move |editor: &ComponentWorkspace| {

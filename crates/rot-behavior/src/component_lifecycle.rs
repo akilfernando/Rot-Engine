@@ -202,6 +202,7 @@ impl Engine {
                 queries: &queries,
                 audio: None,
                 audio_sources: Arc::clone(&runtime.source_audio.states),
+                beat_clock: runtime.source_audio.beat.clock,
                 playing_particles: world.particles.playing(),
                 ribbon_states: world.particles.ribbon_states(),
                 sprite_states: world.sprites.states(),

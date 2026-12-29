@@ -7,6 +7,7 @@ use rot_scene::component_audio::{AudioCommand, Emitter, SourceAction};
 /// Two seconds of a 0.2 tone, on both channels or on one.
 fn tone(channels: [bool; 2]) -> Arc<ResolvedSound> {
     Arc::new(ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
+        beat: None,
         channels: 2,
         sample_rate: 8_000,
         frames: (0..16_000)

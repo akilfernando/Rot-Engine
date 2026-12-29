@@ -269,7 +269,14 @@ pub(super) fn texture_settings(
 }
 
 const TEXTURE_KEYS: [&str; 4] = ["max_size", "compression", "filter", "edges"];
-const SOUND_KEYS: [&str; 3] = ["sound_load_type", "sound_compression", "sound_quality"];
+const SOUND_KEYS: [&str; 6] = [
+    "sound_load_type",
+    "sound_compression",
+    "sound_quality",
+    "sound_tempo",
+    "sound_beats_in_bar",
+    "sound_first_beat",
+];
 const LABEL_KEYS: [&str; 3] = ["labels", "add_labels", "remove_labels"];
 /// Assets one `asset_texture_settings` call can change.
 const MAX_ASSET_IDS: usize = 200;
@@ -452,7 +459,51 @@ fn sound_settings(
             _ => return Err(error("invalid_arguments", "Invalid sound_quality")),
         };
     }
+    settings.beat = sound_beat(map, settings.beat)?;
     Ok(settings)
+}
+
+fn sound_beat(
+    map: &serde_json::Map<String, Value>,
+    before: Option<rot_assets::SoundBeat>,
+) -> Result<Option<rot_assets::SoundBeat>, Error> {
+    let invalid = |text: &str| error("invalid_arguments", text);
+    let mut beat = before;
+    if let Some(tempo) = map.get("sound_tempo") {
+        beat = if tempo.is_null() {
+            None
+        } else {
+            let tempo = tempo
+                .as_f64()
+                .ok_or_else(|| invalid("sound_tempo must be a number or null"))?;
+            Some(rot_assets::SoundBeat {
+                tempo,
+                ..beat.unwrap_or(rot_assets::SoundBeat::new(tempo))
+            })
+        };
+    }
+    let (bar, first) = (map.get("sound_beats_in_bar"), map.get("sound_first_beat"));
+    if bar.is_some() || first.is_some() {
+        let beat = beat
+            .as_mut()
+            .ok_or_else(|| invalid("The sound has no beat: give sound_tempo too"))?;
+        if let Some(bar) = bar {
+            beat.beats_in_bar = bar
+                .as_u64()
+                .and_then(|bar| u32::try_from(bar).ok())
+                .ok_or_else(|| invalid("Invalid sound_beats_in_bar"))?;
+        }
+        if let Some(first) = first {
+            beat.first_beat = first
+                .as_f64()
+                .ok_or_else(|| invalid("Invalid sound_first_beat"))?;
+        }
+    }
+    if let Some(beat) = &beat {
+        beat.validate()
+            .map_err(|failure| invalid(&failure.to_string()))?;
+    }
+    Ok(beat)
 }
 
 pub(super) fn decimal(value: &Value, key: &str) -> Result<u64, Error> {
@@ -471,4 +522,44 @@ pub(super) fn decimal(value: &Value, key: &str) -> Result<u64, Error> {
         })?;
     text.parse()
         .map_err(|_| error("invalid_arguments", format!("Invalid {key}")))
+}
+
+#[cfg(test)]
+#[test]
+fn beat_settings_change_only_what_is_sent_and_null_takes_the_beat_away() {
+    use serde_json::json;
+    let settings = |before: SoundImportSettings, map: Value| {
+        sound_settings(map.as_object().unwrap(), before)
+            .map(|after| after.beat.map(|b| (b.tempo, b.beats_in_bar, b.first_beat)))
+            .map_err(|error| error.0)
+    };
+    let plain = SoundImportSettings::default();
+    let with = SoundImportSettings {
+        beat: Some(rot_assets::SoundBeat {
+            tempo: 96.0,
+            beats_in_bar: 3,
+            first_beat: 0.25,
+        }),
+        ..plain
+    };
+    for (before, sent, after) in [
+        (plain, json!({"sound_load_type":"streaming"}), None),
+        (plain, json!({"sound_tempo":120}), Some((120.0, 4, 0.0))),
+        (with, json!({"sound_tempo":97.5}), Some((97.5, 3, 0.25))),
+        (with, json!({"sound_beats_in_bar":7}), Some((96.0, 7, 0.25))),
+        (with, json!({"sound_first_beat":1.5}), Some((96.0, 3, 1.5))),
+        (with, json!({"sound_tempo":null}), None),
+    ] {
+        assert_eq!(settings(before, sent.clone()).ok(), Some(after), "{sent}");
+    }
+    for (before, bad) in [
+        (plain, json!({"sound_beats_in_bar":3})),
+        (with, json!({"sound_tempo":null, "sound_first_beat":1})),
+        (with, json!({"sound_tempo":19})),
+        (with, json!({"sound_beats_in_bar":17})),
+        (with, json!({"sound_first_beat":-1})),
+        (with, json!({"sound_tempo":"fast"})),
+    ] {
+        assert!(settings(before, bad.clone()).is_err(), "{bad}");
+    }
 }

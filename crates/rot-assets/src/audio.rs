@@ -1,5 +1,5 @@
 //! Bounded audio decoding shared by the asset catalog and packaged runtime.
-use super::{error, AssetError};
+use super::{error, AssetError, SoundBeat};
 use std::{
     fs::File,
     io::{BufReader, Cursor, Read, Seek, SeekFrom, Write},
@@ -63,6 +63,16 @@ impl SoundEncoding {
 pub struct SoundImportSettings {
     pub load_type: Option<SoundLoadType>,
     pub encoding: SoundEncoding,
+    /// Tempo, beats in a bar and first beat; nothing in the audio changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beat: Option<SoundBeat>,
+}
+
+impl SoundImportSettings {
+    /// Whether both give the same audio, whatever the beat.
+    pub fn same_audio(self, other: Self) -> bool {
+        (self.load_type, self.encoding) == (other.load_type, other.encoding)
+    }
 }
 
 impl SoundLoadType {
@@ -104,6 +114,28 @@ impl ResolvedSound {
         self.metadata().duration_seconds()
     }
 
+    /// The beat its import settings gave this sound.
+    pub fn beat(&self) -> Option<SoundBeat> {
+        match self {
+            Self::Decoded(clip) => clip.beat,
+            Self::Streaming(stream) => stream.beat,
+        }
+    }
+
+    /// The same audio, shared, with this beat.
+    pub fn with_beat(&self, beat: Option<SoundBeat>) -> Self {
+        match self {
+            Self::Decoded(clip) => Self::Decoded(Arc::new(AudioClip {
+                beat,
+                ..clip.as_ref().clone()
+            })),
+            Self::Streaming(stream) => Self::Streaming(SoundStream {
+                beat,
+                ..stream.clone()
+            }),
+        }
+    }
+
     pub fn load_type(&self) -> SoundLoadType {
         match self {
             Self::Decoded(_) => SoundLoadType::DecompressOnLoad,
@@ -127,6 +159,7 @@ pub struct SoundStream {
     relative: PathBuf,
     fingerprint: [u8; 32],
     metadata: SoundMetadata,
+    beat: Option<SoundBeat>,
     #[cfg(unix)]
     verified: Arc<std::sync::Mutex<Option<FileStamp>>>,
 }
@@ -137,6 +170,7 @@ impl PartialEq for SoundStream {
             && self.relative == other.relative
             && self.fingerprint == other.fingerprint
             && self.metadata == other.metadata
+            && self.beat == other.beat
     }
 }
 
@@ -177,6 +211,7 @@ impl SoundStream {
             relative,
             fingerprint,
             metadata,
+            beat: None,
             #[cfg(unix)]
             verified: Arc::default(),
         }
@@ -298,6 +333,8 @@ pub struct AudioClip {
     pub channels: u16,
     /// Interleaved stereo frames, with mono duplicated into both channels.
     pub frames: Arc<[[f32; 2]]>,
+    /// The beat from its import settings, given when a game takes it.
+    pub beat: Option<SoundBeat>,
 }
 
 /// Validated source metadata, independent of decoded sample storage.
@@ -381,6 +418,7 @@ pub fn decode_sound(bytes: &[u8]) -> Result<AudioClip, AssetError> {
         sample_rate: metadata.sample_rate,
         channels: metadata.channels,
         frames: frames.into(),
+        beat: None,
     })
 }
 
@@ -653,6 +691,7 @@ pub fn decode_wav(bytes: &[u8]) -> Result<AudioClip, AssetError> {
         sample_rate: metadata.sample_rate,
         channels: metadata.channels,
         frames: frames.into(),
+        beat: None,
     })
 }
 

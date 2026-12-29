@@ -1,6 +1,6 @@
 use super::{valid_id, write_vlq, Score};
 use crate::audio::MAX_SOUND_SOURCE_BYTES;
-use crate::{hex_hash, lock, read_bounded, reject_symlink};
+use crate::{hex_hash, lock, read_bounded, reject_symlink, SoundBeat};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -407,6 +407,18 @@ pub fn inspect_export(
         .transpose()
 }
 
+/// The beat of a sound rendered from a score of this project, while the
+/// score is still the one it was rendered from.
+pub(crate) fn rendered_beat(root: &Path, sound: &Path) -> Option<SoundBeat> {
+    let bytes = read_optional(sound, MAX_SOUND_SOURCE_BYTES).ok()??;
+    let stamp = OutputStamp::read(ExportKind::Sound, &bytes)?;
+    let document = load_score(root, &stamp.score_id).ok()?;
+    if document.digest != stamp.score_digest {
+        return None;
+    }
+    document.score.compile().ok()?.beat()
+}
+
 pub fn publish_export(
     root: &Path,
     score_id: &str,
@@ -484,6 +496,11 @@ pub fn publish_export_if(
         },
         || keep_running() && admit(),
     )?;
+    if kind == ExportKind::Sound {
+        // The first import of a new file reads the beat with `rendered_beat`.
+        crate::project_files::set_rendered_beat(&file, compiled.beat())
+            .map_err(|error| error.to_string())?;
+    }
     Ok(ExportReceipt {
         source: format!("{folder_name}/{output_id}.{extension}"),
         score_digest: expected_score_digest.into(),

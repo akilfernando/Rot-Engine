@@ -8,6 +8,7 @@ use rot_scene::component_audio::{AudioCommand, Emitter, SourceAction, SourceFade
 /// sample tells the position it was read from.
 fn ramp() -> Arc<ResolvedSound> {
     Arc::new(ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
+        beat: None,
         channels: 2,
         sample_rate: 8_000,
         frames: (0..16_000)
