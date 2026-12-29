@@ -454,3 +454,29 @@ fn a_cancel_between_files_and_a_later_restore_leave_the_old_files() {
     store.restore_import_edits(&published).unwrap();
     assert_eq!(files(dir.path()), before);
 }
+
+/// Whenever the cancel comes during one file's import, the batch hears that
+/// it was cancelled, not why that step gave up. A step may also stop with
+/// nothing to report; the batch then sees the cancel before the next file.
+#[test]
+fn a_cancel_at_any_point_of_an_import_says_cancelled() {
+    let mut refused = 0;
+    for point in 0.. {
+        assert!(point < 1000, "the import never finishes");
+        let (_dir, mut store) = textures(1);
+        publish(&store, &max_size(&store, 32)).unwrap();
+        let checks = AtomicUsize::new(0);
+        let result = store.reimport_project_source("Assets/wall000.png", || {
+            checks.fetch_add(1, Ordering::Relaxed) < point
+        });
+        if let Err(error) = &result {
+            assert_eq!(error.to_string(), "Cancelled.", "at check {point}");
+            refused += 1;
+        }
+        if checks.into_inner() <= point {
+            assert!(result.is_ok());
+            break;
+        }
+    }
+    assert!(refused > 0, "some step gives up when cancelled");
+}

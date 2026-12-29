@@ -200,10 +200,21 @@ impl AssetStore {
 
     /// Adopt one source's sidecar after a batch replaced it, as the project
     /// scan would. The caller scans the project once for the whole batch.
+    /// When `active` turns false on the way, the error says cancelled,
+    /// whichever step gave up.
     pub fn reimport_project_source(
         &mut self,
         source: &str,
         active: impl Fn() -> bool,
+    ) -> Result<(), AssetError> {
+        self.reimport_source(source, &active)
+            .map_err(|error| if active() { error } else { cancelled() })
+    }
+
+    fn reimport_source(
+        &mut self,
+        source: &str,
+        active: &impl Fn() -> bool,
     ) -> Result<(), AssetError> {
         let importer =
             Importer::from_path(source).ok_or_else(|| error("Unsupported asset source."))?;
@@ -214,7 +225,7 @@ impl AssetStore {
             Some(metadata),
             &BTreeMap::new(),
             Reconcile::Changed,
-            &active,
+            active,
         )?;
         match issues.first() {
             Some(issue) => Err(error(issue.to_string())),
