@@ -1,0 +1,414 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "leaf-shade",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            3.2,
+            7.5
+          ],
+          "rotation": [
+            -0.3573,
+            -0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 50.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            6.0,
+            0.0
+          ],
+          "rotation": [
+            -0.95,
+            0.6,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.95,
+              0.84
+            ],
+            "intensity": 2.0,
+            "kind": {
+              "type": "directional",
+              "shadow": {
+                "enabled": true,
+                "quality": "standard",
+                "depth_bias_texels": 0.5,
+                "normal_bias_texels": 1.0
+              }
+            },
+            "cookie": {
+              "texture": "asset-4c0d9ae7315b62f8e7a1d093",
+              "size": 5.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "ground",
+        "name": "Ground",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.1,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            24.0,
+            0.2,
+            24.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "sand"
+          }
+        ]
+      },
+      {
+        "id": "bench",
+        "name": "Bench",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.4,
+            0.5,
+            0.6
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.4,
+            0.12,
+            0.7
+          ]
+        },
+        "components": [
+          {
+            "id": "bench-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "wood"
+          }
+        ]
+      },
+      {
+        "id": "bench-leg-left",
+        "name": "Bench Leg Left",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.3,
+            0.22,
+            0.6
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.14,
+            0.44,
+            0.6
+          ]
+        },
+        "components": [
+          {
+            "id": "bench-leg-left-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "wood"
+          }
+        ]
+      },
+      {
+        "id": "bench-leg-right",
+        "name": "Bench Leg Right",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -0.5,
+            0.22,
+            0.6
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.14,
+            0.44,
+            0.6
+          ]
+        },
+        "components": [
+          {
+            "id": "bench-leg-right-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "wood"
+          }
+        ]
+      },
+      {
+        "id": "wall",
+        "name": "Garden Wall",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.6,
+            0.9,
+            -2.6
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            7.0,
+            1.8,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "wall-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "plaster"
+          }
+        ]
+      },
+      {
+        "id": "trunk",
+        "name": "Trunk",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.6,
+            1.5,
+            -0.4
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            1.5,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "trunk-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "wood"
+          }
+        ]
+      }
+    ],
+    "materials": {
+      "plaster": {
+        "name": "Plaster",
+        "tint": [
+          0.76,
+          0.73,
+          0.68
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.9
+        }
+      },
+      "sand": {
+        "name": "Sand",
+        "tint": [
+          0.62,
+          0.54,
+          0.4
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.95
+        }
+      },
+      "wood": {
+        "name": "Wood",
+        "tint": [
+          0.4,
+          0.25,
+          0.14
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.7
+        }
+      }
+    },
+    "display": {
+      "type": "surface_hdr",
+      "exposure_stops": 0.0
+    },
+    "background": [
+      0.05,
+      0.06,
+      0.08
+    ],
+    "sky": {
+      "zenith": [
+        0.12,
+        0.3,
+        0.7
+      ],
+      "horizon": [
+        0.6,
+        0.74,
+        0.88
+      ],
+      "ground": [
+        0.14,
+        0.12,
+        0.1
+      ],
+      "intensity": 0.8,
+      "show_backdrop": true
+    },
+    "ambient": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.05
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

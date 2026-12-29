@@ -1275,3 +1275,10 @@ Animation,left out,"Morph targets for tangents, UVs and vertex colours are not r
 Animation,left out,A scene with its own scene shader draws faces at rest unless that shader adds the shapes itself,P5B-274,small,open
 Animation,not verified,"The cost of 20 faces was measured in a debug build on Intel; not in release, on NVIDIA or on Windows",P5B-274,hardware,open
 Animation,left out,"In Play, the Inspector's Play Values list a renderer's Tint but not its blend shape weights",P5B-274,small,open
+Lighting and shadows,not verified,"Nobody has judged Area Lights, their grips or Cookies by eye or by hand; open examples/content/light-shapes, resize Window Light, change the lamp's Cookie and bake",P5B-280,user,open
+Lighting and shadows,left out,An Area Light's real-time shadow is drawn from its middle and does not widen with distance; a wide window has the shadow of a point,P5B-280,package,open
+Lighting and shadows,left out,"Scripts, Visual Script and Timeline cannot change a light's Cookie, a render texture cannot be one, and Point and Area Lights take none",P5B-280,small,open
+Lighting and shadows,left out,A disc draws as sixteen sides and costs twice a rectangle (4.4 ms against 1.9 ms over a full 1080p image on Iris Xe); fewer sides far away would save most of it,P5B-280,small,open
+Lighting and shadows,not verified,"Area Light and Cookie cost was timed in a debug build on one integrated GPU under load, without shadows; no discrete GPU was timed",P5B-280,hardware,open
+Lighting and shadows,flaw,"A Point Light's own shadow darkens open ground by up to a third along the seam between its cube faces, before and after P5B-280; an Area Light steps around it",P5B-280,small,open
+Lighting and shadows,flaw,"After Bake Lighting some boxes (light-shapes' Wall Near Window and Wall Beside Window) show flat light and a step beside longer walls, with Point Lights too; cause not known",P5B-280,small,open

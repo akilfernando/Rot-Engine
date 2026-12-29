@@ -41,6 +41,7 @@ softly nearby and leaves a highlight of its own shape on a smooth floor.
 4. **Two-Sided** lights from its back as well. Without it the back is dark.
    A light has no surface of its own: to see the panel, put a glowing
    material on a mesh beside it, a little behind the light.
+   For a window, put the light a centimetre or two inside the wall.
 
 **Intensity** is the light straight ahead from far away, the same as a Point
 Light's of that Intensity. A larger shape with the same Intensity is not
@@ -104,6 +105,9 @@ across. Reflection Probes and Light Probes see it as they see the room.
 Point and Area Lights take no Cookie, a render texture cannot be one, and
 fog and clear air do not show the beam. **Legacy SDR** leaves Cookies out. A
 scene with a Cookie opens only in an editor that has them.
+
+The [light shapes sample](../../examples/content/light-shapes/README.md) has
+a room with a window, a lamp and a round panel, and a yard under a tree.
 
 ## Shape shadows
 
