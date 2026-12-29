@@ -114,6 +114,8 @@ pub(super) struct Draft {
     /// The source file of each Base Color and Linear Data texture.
     texture_sources: BTreeMap<String, String>,
     opened_frame: Option<u64>,
+    /// The project's Shader Values, which its shader may read.
+    shared: Option<std::sync::Arc<rot_scene::shader_values::ShaderValues>>,
     error: Option<String>,
     graph: Option<graph_editor::Draft>,
     replace_graph_with_wgsl: bool,
@@ -629,6 +631,7 @@ impl ComponentWorkspace {
             occlusion_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Occlusion),
             data_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Data),
             texture_sources: material_shader_textures::sources(self.assets.as_ref()),
+            shared: self.shader_values.shown(),
             opened_frame: None,
             error: None,
             graph: None,
@@ -919,6 +922,7 @@ impl ComponentWorkspace {
             data_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Data),
             texture_sources: material_shader_textures::sources(self.assets.as_ref()),
             opened_frame: None,
+            shared: self.shader_values.shown(),
             error: None,
             graph: None,
             replace_graph_with_wgsl: false,
@@ -1552,7 +1556,8 @@ fn surface_shader_editor(ui: &mut egui::Ui, draft: &mut Draft) -> bool {
                 return true;
             }
             if !draft.replace_graph_with_wgsl {
-                let (id, state) = surface_draft(ui, &effective.surface_shader);
+                let (id, state) =
+                    surface_draft(ui, &effective.surface_shader, draft.shared.as_deref());
                 material_parameters::rows(ui, &state.declared, &mut effective.shader_parameters);
                 // The slots the graph samples; each row labels its own Undo step.
                 let choices = material_shader_textures::Choices {
@@ -1583,6 +1588,7 @@ fn surface_shader_editor(ui: &mut egui::Ui, draft: &mut Draft) -> bool {
             &mut raw_source,
             &mut effective.shader_parameters,
             (&mut effective.shader_textures, &textures),
+            draft.shared.as_deref(),
         );
         if changed && (graph.is_none() || raw_source.is_some()) {
             if let Err(error) = effective.set_surface_shader(raw_source) {
@@ -1597,22 +1603,29 @@ fn surface_shader_editor(ui: &mut egui::Ui, draft: &mut Draft) -> bool {
     .unwrap_or(false)
 }
 
-fn surface_draft(ui: &egui::Ui, source: &Option<std::sync::Arc<str>>) -> (egui::Id, SurfaceDraft) {
+fn surface_draft(
+    ui: &egui::Ui,
+    source: &Option<std::sync::Arc<str>>,
+    shared: Option<&rot_scene::shader_values::ShaderValues>,
+) -> (egui::Id, SurfaceDraft) {
     let id = ui.make_persistent_id("material_surface_shader_source");
     let mut state = ui
         .data(|data| data.get_temp::<SurfaceDraft>(id.with("draft")))
         .unwrap_or_default();
     if !state.loaded || state.origin != *source {
+        let resolved = source
+            .as_ref()
+            .map(|source| rot_render::resolve_surface_shader(source, &BTreeMap::new(), shared));
         state = SurfaceDraft {
             origin: source.clone(),
             text: source.as_deref().unwrap_or(SURFACE_IDENTITY).to_owned(),
             error: None,
             loaded: true,
-            declared: source
+            declared: resolved
                 .as_deref()
                 .and_then(|source| rot_render::surface_shader_parameters(source).ok())
                 .unwrap_or_default(),
-            textures: rot_render::surface_shader_texture_uses(source.as_deref()),
+            textures: rot_render::surface_shader_texture_uses(resolved.as_deref()),
         };
     }
     (id, state)
@@ -1627,10 +1640,11 @@ fn surface_wgsl_fields(
         &mut Vec<rot_scene::ShaderTexture>,
         &material_shader_textures::Choices,
     ),
+    shared: Option<&rot_scene::shader_values::ShaderValues>,
 ) -> bool {
     let mut changed = false;
     {
-        let (id, mut state) = surface_draft(ui, value);
+        let (id, mut state) = surface_draft(ui, value, shared);
         let state_id = id.with("draft");
         ui.label(Text::MaterialSurfaceHelp.plain())
             .on_hover_text(Text::MaterialSurfaceViewHelp.plain());
@@ -1659,10 +1673,15 @@ fn surface_wgsl_fields(
                 .on_hover_text(Text::ScreenColorApplyShortcut.plain())
                 .clicked();
             if apply || enter {
-                match rot_render::surface_shader_parameters(&state.text) {
+                let source = rot_render::resolve_surface_shader(
+                    &state.text.as_str().into(),
+                    &BTreeMap::new(),
+                    shared,
+                );
+                match rot_render::surface_shader_parameters(&source) {
                     Ok(declared) => {
                         state.declared = declared;
-                        state.textures = rot_render::surface_shader_texture_uses(Some(&state.text));
+                        state.textures = rot_render::surface_shader_texture_uses(Some(&source));
                         if value.as_deref() != Some(state.text.as_str()) {
                             *value = Some(state.text.as_str().into());
                             changed = true;
@@ -2206,7 +2225,12 @@ impl ComponentWorkspace {
             self.commit_material(
                 revision,
                 id,
-                material(&args["material"], prior.as_ref(), &self.material_functions)?,
+                material(
+                    &args["material"],
+                    prior.as_ref(),
+                    &self.material_functions,
+                    self.shader_values.shown().as_deref(),
+                )?,
                 assignment.zip(exact.as_deref()),
                 None,
             )
@@ -2368,8 +2392,10 @@ impl ComponentWorkspace {
                     row["graph_paged"] = json!(true);
                 }
             }
-            material_parameters::inspect(value, &mut row);
-            material_shader_textures::inspect(value, &mut row);
+            let shared = self.shader_values.shown();
+            let source = rot_render::resolve_material_shader(value, shared.as_deref());
+            material_parameters::inspect(value, source.as_deref(), &mut row);
+            material_shader_textures::inspect(value, source.as_deref(), &mut row);
             row
         }).scan(0, |bytes, row| {
             // Keep the complete response within one native transport frame.

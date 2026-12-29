@@ -568,6 +568,7 @@ impl ComponentWorkspace {
             HistoryChange::InputActions => self.refresh_input_actions(),
             HistoryChange::Audio => self.refresh_audio_settings(),
             HistoryChange::GameVariables => self.refresh_game_variables(),
+            HistoryChange::ShaderValues => self.refresh_shader_values(),
             HistoryChange::Physics(physics) => {
                 self.physics_error = None;
                 self.accept_physics_settings(*physics);

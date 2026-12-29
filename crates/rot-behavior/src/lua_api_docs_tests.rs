@@ -63,6 +63,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
                             | "window"
                             | "post"
                             | "wind"
+                            | "shader"
                             | "debug"
                             | "profile"
                             | "commands"
@@ -98,7 +99,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
     check("host");
     for namespace in [
         "ui", "audio", "save", "locale", "net", "quality", "debug", "nav", "ai", "window", "wind",
-        "vars",
+        "shader", "vars",
     ] {
         let table: Table = cache.host_table(true, true).get(namespace)?;
         let backing: Table = table.metatable().unwrap().raw_get("__index")?;

@@ -530,6 +530,55 @@ fn a_build_of_the_button_counter_carries_its_game_variable_defaults() {
     }
 }
 
+/// A project whose one material reads the Shader Value `name`, declared
+/// as `values`.
+fn shader_value_project(scratch: &Path, name: &str, values: serde_json::Value) -> PathBuf {
+    let project = small_project(scratch);
+    let path = project.join("scene.json");
+    let mut scene: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    scene["scene"]["materials"]["ground"] = serde_json::json!({
+        "tint": [0.5, 0.5, 0.5], "filter": "linear", "address": "repeat",
+        "surface_shader": format!("fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base * (1.0 - shared.{name}); }}"),
+    });
+    fs::write(&path, serde_json::to_vec(&scene).unwrap()).unwrap();
+    fs::write(
+        project.join(".rot-project.json"),
+        serde_json::json!({ "shader_values": values }).to_string(),
+    )
+    .unwrap();
+    project
+}
+
+/// Shader Values reach the built game's manifest with their defaults, and
+/// a material reading one the project lost stops the build by name.
+#[test]
+fn a_build_carries_shader_values_and_refuses_an_unknown_one() {
+    let scratch = tempfile::tempdir().unwrap();
+    let player = player_fixture(scratch.path());
+    let values = serde_json::json!([{"name":"wetness","type":"number","default":0.25}]);
+    let project = shader_value_project(scratch.path(), "wetness", values.clone());
+    let destination = scratch.path().join("Out");
+    headless(&project, &destination, false, &player).unwrap();
+    let (path, (bytes, _)) = tree(&destination)
+        .into_iter()
+        .find(|(path, _)| path.file_name().is_some_and(|name| name == "app.json"))
+        .unwrap();
+    let manifest: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(manifest["shader_values"], values);
+    let root = rot_app::ResourceRoot::new(destination.join(path.parent().unwrap())).unwrap();
+    let loaded = rot_app::creation::CreationManifest::load(&root).unwrap();
+    assert_eq!(loaded.shader_values[0].default[0], 0.25);
+
+    let other = tempfile::tempdir().unwrap();
+    let project = shader_value_project(other.path(), "wetnes", values);
+    let error = headless(&project, &other.path().join("Out"), false, &player).unwrap_err();
+    let shown = format!("{error:?}");
+    assert!(
+        shown.contains("material ground") && shown.contains("shared.wetnes is not a Shader Value"),
+        "{shown}"
+    );
+}
+
 /// Input Actions belong to the project (P5B-194): every built scene of
 /// Canopy Crossing carries the project's map, a moved build reads it with the
 /// player's loader and the binding drives the action, and a binding changed

@@ -4,12 +4,13 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use wgpu::naga::VectorSize;
+use wgpu::naga::{Span, VectorSize};
 
 use crate::scene_pipeline::{scene_pipeline_lazy, ScenePipelines, WarmKey};
 use crate::screen_color::{
-    on_compiler_stack, validated_set_with, Argument, Builtin, Checked, Contract, Extras,
+    located, on_compiler_stack, validated_set_with, Argument, Builtin, Checked, Contract, Extras,
 };
+use crate::shader_variant::{self, ShaderSwitch, Variant};
 use crate::{surface_shader, HDR_COLOR};
 
 pub use rot_scene::MAX_SURFACE_SHADER_BYTES;
@@ -502,14 +503,29 @@ pub fn surface_shader_parameters(source: &str) -> Result<Vec<ShaderParameter>, S
 /// The engine functions a material shader calls, by name (`base_texture`,
 /// `texture_a` and so on), after checking the whole source.
 pub fn surface_shader_builtins(source: &str) -> Result<Vec<&'static str>, String> {
-    checked(source).map(|checked| checked.called)
+    checked(source).map(|checked| checked.named)
+}
+
+/// The switches a material shader declares, in source order, after
+/// checking the whole source.
+pub fn surface_shader_switches(source: &str) -> Result<Vec<ShaderSwitch>, String> {
+    checked(source)?;
+    Ok(variant(source)?.map_or_else(Vec::new, |variant| {
+        variant
+            .switches
+            .into_iter()
+            .map(|(switch, _)| switch)
+            .collect()
+    }))
 }
 
 /// Whether a shader reads the opaque scene's depth with `scene_depth` or
-/// `scene_position`. A source that fails its check does not.
+/// `scene_position`, with its switches as they are set. A source that
+/// fails its check does not.
 pub fn surface_shader_reads_depth(source: &str) -> bool {
-    surface_shader_builtins(source)
-        .is_ok_and(|called| called.contains(&SCENE_DEPTH) || called.contains(&SCENE_POSITION))
+    checked(source).is_ok_and(|checked| {
+        checked.called.contains(&SCENE_DEPTH) || checked.called.contains(&SCENE_POSITION)
+    })
 }
 
 /// Whether a shader declares a `position` function, which moves the point
@@ -557,15 +573,46 @@ fn parameters_of(checked: &Checked) -> Vec<ShaderParameter> {
         .collect()
 }
 
+/// The Shader Values and switches a source names, if it names any.
+fn variant(source: &str) -> Result<Option<Variant>, String> {
+    let engine: Vec<_> = CONTRACTS
+        .iter()
+        .map(|contract| contract.name)
+        .chain(
+            BUILTINS
+                .iter()
+                .chain(&NOISE_BUILTINS)
+                .chain(&TANGENT_BUILTINS)
+                .chain(&GRADIENT_BUILTINS)
+                .map(|builtin| builtin.name),
+        )
+        .collect();
+    Variant::read(source, &engine).map_err(|(range, error)| {
+        let span = Span::new(range.start as u32, range.end as u32);
+        located(
+            LABEL,
+            shader_variant::authored_surface_shader(source),
+            span,
+            &error,
+        )
+    })
+}
+
 fn checked(source: &str) -> Result<Checked, String> {
-    rot_scene::validate_surface_shader_size(source).map_err(|error| error.to_string())?;
+    let authored = shader_variant::authored_surface_shader(source);
+    rot_scene::validate_surface_shader_size(authored).map_err(|error| error.to_string())?;
+    let variant = variant(source)?;
     let extras = Extras {
-        builtins: &builtins(source),
+        builtins: &builtins(authored),
         max_parameters: MAX_SHADER_PARAMETERS,
         structured: true,
+        variant: variant.as_ref(),
     };
-    on_compiler_stack(|| validated_set_with(source, LABEL, &CONTRACTS, &extras)).map_err(
+    on_compiler_stack(|| validated_set_with(authored, LABEL, &CONTRACTS, &extras)).map_err(
         |mut error| {
+            if let Some(variant) = &variant {
+                error = variant.as_written(error);
+            }
             for (name, usage) in USAGE {
                 if error.contains(name) {
                     error.push('\n');
@@ -574,6 +621,19 @@ fn checked(source: &str) -> Result<Checked, String> {
             }
             error
         },
+    )
+}
+
+/// The uniform the emitted functions read Shader Values from, for a
+/// source whose switches leave it one to read.
+fn shared_uniform(checked: &Checked, group: u32, binding: u32) -> String {
+    let uniform = shader_variant::UNIFORM;
+    if !checked.functions.contains(&format!("{uniform}[")) {
+        return String::new();
+    }
+    format!(
+        "@group({group}) @binding({binding}) var<uniform> {uniform}: array<vec4<f32>, {}>;\n",
+        rot_scene::shader_values::MAX_SHADER_VALUES
     )
 }
 
@@ -734,6 +794,11 @@ fn composed_with_surface(source: &str, surface: &str) -> Result<String, String> 
         );
     }
     shader.push('\n');
+    shader.push_str(&shared_uniform(
+        &checked,
+        2,
+        crate::lighting_gpu::SHARED_BINDING,
+    ));
     shader.push_str(&checked.functions);
     if views {
         shader.push_str(VIEW_FUNCTIONS);
@@ -911,6 +976,11 @@ pub(crate) fn shadow_mask_shader(source: &str) -> Option<String> {
             1,
         );
     shader.push('\n');
+    shader.push_str(&shared_uniform(
+        &checked,
+        0,
+        crate::shadow_gpu::SHARED_BINDING,
+    ));
     shader.push_str(&checked.functions);
     if calls_noise(&checked) {
         shader.push_str(NOISE_FUNCTIONS);
@@ -1038,10 +1108,10 @@ pub(crate) fn view_time(view: Option<f32>, frame: f32) -> f32 {
     view.unwrap_or(frame)
 }
 
-/// Give one view's packet its material shader clock. Every camera path
+/// Give one view's packet its material shader clock and Shader Values. Every camera path
 /// calls this: the main viewport, each Game camera region and each camera
 /// render texture, so they all show the same moment.
-pub(crate) fn set_view_time(
+pub(crate) fn set_view_values(
     lighting: &mut crate::lighting_gpu::PackedLighting,
     groups: &[crate::DrawGroup],
     navigation: &crate::NavigationOptions,
@@ -1052,6 +1122,26 @@ pub(crate) fn set_view_time(
         groups,
         view_time(navigation.shader_time, draw.shader_time),
     );
+    set_shared(lighting, groups, draw.shader_values);
+}
+
+/// Give the frame's surface functions the project's Shader Values. A frame
+/// that draws no function reading one is left alone, so a value a script
+/// changes uploads nothing and does not disturb a still view there.
+pub(crate) fn set_shared(
+    lighting: &mut crate::lighting_gpu::PackedLighting,
+    groups: &[crate::DrawGroup],
+    shared: Option<&rot_scene::shader_values::ShaderValues>,
+) {
+    let Some(shared) = shared.filter(|shared| !shared.is_empty()) else {
+        return;
+    };
+    if groups.iter().any(|group| {
+        let source = group.binding.surface.as_deref();
+        source.is_some_and(shader_variant::reads_shared)
+    }) {
+        lighting.shared_values = *shared.rows();
+    }
 }
 
 /// Give the frame's surface functions the seconds of Play, in the ambient
@@ -1195,6 +1285,26 @@ impl SurfaceBanks {
         }
     }
 
+    /// While `source` compiles, the bank of the same shader with the
+    /// nearest other switches.
+    pub(crate) fn stand_in(
+        &self,
+        target: (u32, crate::LocalVariant),
+        source: &str,
+    ) -> Option<&ScenePipelines> {
+        let banks = self.slots.get(&target)?;
+        if !matches!(banks.get(source)?, Slot::Pending(_)) {
+            return None;
+        }
+        shader_variant::nearest(
+            source,
+            banks.iter().filter_map(|(known, slot)| match slot {
+                Slot::Ready(Some(bank)) => Some((known.as_str(), bank)),
+                _ => None,
+            }),
+        )
+    }
+
     /// Whether any source is still compiling.
     pub(crate) fn pending(&self) -> bool {
         self.slots.values().flat_map(BTreeMap::values).any(|slot| {
@@ -1240,6 +1350,10 @@ mod normal_tests;
 #[cfg(test)]
 #[path = "shader_reemit_tests.rs"]
 mod reemit_tests;
+
+#[cfg(test)]
+#[path = "shader_variant_tests.rs"]
+mod variant_tests;
 
 #[cfg(test)]
 #[path = "shader_structure_tests.rs"]

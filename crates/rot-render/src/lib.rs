@@ -118,6 +118,10 @@ mod material_view_probe;
 mod phase3b_exit_probe;
 #[cfg(test)]
 mod selection_probe;
+#[cfg(test)]
+mod shared_value_bench;
+#[cfg(test)]
+mod shared_value_probe;
 mod surface_pick;
 mod terrain_layers;
 mod terrain_normals;
@@ -130,13 +134,18 @@ pub use vertex_pick::{VertexCache, VertexHit};
 mod material_shader;
 pub use material_shader::{
     surface_shader_builtins, surface_shader_moves_vertices, surface_shader_parameters,
-    surface_shader_reads_depth, surface_shader_texture_uses, surface_shaders_pending,
-    validate_surface_shader, ShaderParameter, ShaderParameterKind, MAX_SHADER_PARAMETERS,
-    MAX_SURFACE_SHADER_BYTES, MAX_VERTEX_OFFSET,
+    surface_shader_reads_depth, surface_shader_switches, surface_shader_texture_uses,
+    surface_shaders_pending, validate_surface_shader, ShaderParameter, ShaderParameterKind,
+    MAX_SHADER_PARAMETERS, MAX_SURFACE_SHADER_BYTES, MAX_VERTEX_OFFSET,
 };
 mod scene_pipeline;
 use scene_pipeline::{scene_pipeline_format_mode, ScenePipelines};
 mod shader_check;
+mod shader_variant;
+pub use shader_variant::{
+    authored_surface_shader, resolve_material_shader, resolve_surface_shader, ShaderSwitch,
+    MAX_SHADER_SWITCHES,
+};
 mod shadow_gpu;
 mod shadow_math;
 pub use shadow_gpu::ShadowStatus;
@@ -1948,6 +1957,8 @@ struct DrawScene<'a> {
     excluded_objects: &'a [String],
     /// Seconds of Play for material shaders.
     shader_time: f32,
+    /// The project's Shader Values and what each holds.
+    shader_values: Option<&'a rot_scene::shader_values::ShaderValues>,
     /// Multiplies a mesh's height on screen before its LOD level is chosen.
     lod_bias: f32,
     /// The wind Foliage with a Wind Response sways in.
@@ -2004,6 +2015,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             camera_outputs: &[],
             excluded_objects: &[],
             shader_time: 0.0,
+            shader_values: None,
             lod_bias: 1.0,
             wind: scene.wind.unwrap_or_default(),
             post_process: scene.post_process.as_ref(),
@@ -2056,6 +2068,7 @@ impl<'a> DrawScene<'a> {
             particles: frame.particles(),
             sprites: frame.sprites().map(Arc::as_ref),
             shader_time: frame.shader_time(),
+            shader_values: frame.shader_values().map(Arc::as_ref),
             lod_bias: 1.0,
             wind: frame.wind(),
             post_process: frame.post_process(),
@@ -2571,6 +2584,8 @@ pub struct ViewportSurface {
     pub input_owned: bool,
     allow_solid_sdr: bool,
     preview_particles: Option<Arc<rot_scene::particles::ParticleFrame>>,
+    /// What an edited scene's materials read; a frame carries its own.
+    preview_shader_values: Option<Arc<rot_scene::shader_values::ShaderValues>>,
     /// The selected sprite's previewed frame: its material ID and draw.
     preview_sprite: Option<(String, rot_scene::sprite::SpriteDraw)>,
     transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
@@ -2995,6 +3010,7 @@ pub fn allocate_viewport_with_menus(
         input_owned: false,
         allow_solid_sdr: false,
         preview_particles: None,
+        preview_shader_values: None,
         preview_sprite: None,
         transform_camera: None,
         view_camera: None,
@@ -3325,6 +3341,15 @@ impl ViewportSurface {
         frame: Option<Arc<rot_scene::particles::ParticleFrame>>,
     ) {
         self.preview_particles = frame;
+    }
+
+    /// Draw an edited scene's materials with the project's Shader Values. A
+    /// draw frame carries its own and does not read these.
+    pub fn set_preview_shader_values(
+        &mut self,
+        values: Option<Arc<rot_scene::shader_values::ShaderValues>>,
+    ) {
+        self.preview_shader_values = values;
     }
 
     /// Draw one sprite, by material ID, with a previewed frame instead of
@@ -3903,9 +3928,10 @@ fn render_draw_scene_to(
                 .any(|group| group.binding.render_texture.is_some()),
         );
         // Material surface functions read the seconds of Play from the
-        // ambient colour's spare lane. Scenes without one upload nothing new.
+        // ambient colour's spare lane, and the Shader Values from their own
+        // rows. Scenes without one upload nothing new.
         let mut lighting = lighting;
-        material_shader::set_view_time(&mut lighting, &groups, navigation, &draw);
+        material_shader::set_view_values(&mut lighting, &groups, navigation, &draw);
         let callback = Arc::new(SceneCallback {
             receipt: receipt.clone(),
             groups,
@@ -4246,6 +4272,9 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     let draws_lightmaps = draw
         .static_rows
         .is_some_and(|rows| rows.layout() == lightmap_layout::LAYOUT_VERSION);
+    // Before the groups, whose keys borrow the resolved sources.
+    let resolved_materials =
+        shader_variant::resolved_materials(&scene.materials, draw.shader_values);
     let mut grouped = BTreeMap::new();
     // Motion vectors key each row and, like capture, need the row each
     // instance came from.
@@ -4508,10 +4537,11 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         } else {
             None
         };
-        let material = object
-            .material
-            .as_ref()
-            .and_then(|id| scene.materials.get(id));
+        let material = object.material.as_ref().and_then(|id| {
+            resolved_materials
+                .get(id.as_str())
+                .or_else(|| scene.materials.get(id))
+        });
         let alpha_mode = material.map_or(rot_scene::AlphaMode::Opaque, |m| m.alpha_mode);
         let mut occluder_extent = 0.;
         // A Foliage plant with a Wind Response: it sways in the vertex stage.
@@ -5839,6 +5869,8 @@ impl SharedResources {
                 .into_iter()
                 .filter(|&variant| variant != target.1)
                 .find_map(|variant| self.surface_banks.get_for((target.0, variant), source))
+                // A material whose switch changed keeps the look it had.
+                .or_else(|| self.surface_banks.stand_in(target, source))
         })
     }
     fn ensure_local_pipelines(
@@ -6990,6 +7022,10 @@ impl SceneCallback {
                     queue.write_buffer(&view.instances, offset, bytes);
                 });
         let lighting_uploaded = view.lighting.prepare(queue, &self.lighting.uniform);
+        // Before the shadow passes, which read the same buffer.
+        let shared_uploaded = view
+            .lighting
+            .prepare_shared(queue, &self.lighting.shared_values);
         let local_bind_changed = if local_probes {
             let slots = ibl_gpu::IblGpu::prepare_local_maps(
                 &mut r.ibl_shared,
@@ -7083,6 +7119,7 @@ impl SceneCallback {
                     id: self.taa_content(),
                     changed: instance_uploads > 0
                         || lighting_uploaded
+                        || shared_uploaded
                         || display_changed
                         || local_bind_changed
                         || light_bind_changed

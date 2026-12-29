@@ -470,6 +470,7 @@ impl ComponentPreview {
                 .unwrap_or_default(),
             excluded_objects: &[],
             shader_time: 0.0,
+            shader_values: None,
             lod_bias: 1.0,
             wind: self.scene.wind.unwrap_or_default(),
             post_process: self.scene.post_process.as_ref(),
@@ -773,6 +774,7 @@ impl ComponentPreview {
         mut surface: ViewportSurface,
     ) -> ViewportInteraction {
         let particles = surface.preview_particles.take();
+        let shader_values = surface.preview_shader_values.take();
         let sprites = surface
             .preview_sprite
             .take()
@@ -782,6 +784,7 @@ impl ComponentPreview {
             ui,
             DrawScene {
                 particles: particles.as_ref(),
+                shader_values: shader_values.as_deref(),
                 sprites: sprites.as_ref().or(draw.sprites),
                 ..draw
             },
@@ -1753,6 +1756,7 @@ mod tests {
             camera_outputs: &[],
             excluded_objects: &[],
             shader_time: 0.0,
+            shader_values: None,
             lod_bias: 1.0,
             wind: Default::default(),
             post_process: None,

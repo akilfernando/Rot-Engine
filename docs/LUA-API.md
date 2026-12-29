@@ -612,6 +612,7 @@ fresh session.
 | `host.post` | Read-only namespace for the scene's post-processing while the game runs. See [Post-processing](#post-processing). |
 | `host.ai` | Read-only namespace for making noises Behavior Trees hear. See [Noises for Behavior Trees](#noises-for-behavior-trees). |
 | `host.wind` | Read-only namespace for the scene's Wind while the game runs. See [Wind](#wind). |
+| `host.shader` | Read-only namespace for the project's Shader Values, which every material shader can read. See [Shader Values](#shader-values). |
 | `host.debug` | Read-only namespace for drawing lines, shapes and labels to see what a script is doing. See [Debug drawing](#debug-drawing). |
 | `host.profile` | Read-only namespace for naming a stretch of script time in the Profiler. See [Profile markers](#profile-markers). |
 | `host.commands` | Read-only namespace for commands typed into the running game. See [Typed commands](#typed-commands). |
@@ -1793,6 +1794,30 @@ A change commits when the callback pass succeeds and is drawn from the next
 frame. It lasts until the scene is left, Reset, or Play stops, and is never
 written to the scene file. The sway follows game time, so it pauses with
 the game and repeats exactly in a replay.
+
+### Shader Values
+
+Shader Values are the project's named values that any material shader reads
+as `shared.name`, such as one `wetness` that darkens every ground material
+at once. **Edit › Project Settings… › Shader Values** lists up to eight, each
+with a name, a type and a default; see [Values every material can
+read](guide/look.md#values-every-material-can-read).
+
+| Signature | Behavior |
+| --- | --- |
+| `host.shader.get(name)` | The value now: a number, or a table of 2 to 4 numbers for a Vector or a Color (`{red, green, blue}`, linear). It counts a value set earlier in the same callback. |
+| `host.shader.set(name, value)` | Stage a new value: a number, or a table with as many numbers as the value's type has. The last set in a tick wins. |
+
+A change commits when the callback pass succeeds, and every material that
+reads the value shows it in the next frame. It holds until it is set again,
+through scene loads too, and returns to its default when Play starts or
+stops. Saves do not store it: a game that wants it back sets it after
+loading. A Timeline cannot key one. In a network session each game has its
+own; to change one for all, send a message and set it in each game.
+
+An unknown name, a number that is not finite or the wrong count of numbers
+raises an error naming the value, such as `host.shader.set: "wetnes" is not
+a Shader Value; use wetness, sun_tint`.
 
 ### Audio Source
 

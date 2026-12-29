@@ -70,6 +70,8 @@ mod save_objects_sample_tests;
 mod scene_load;
 mod server_log;
 #[cfg(test)]
+mod shader_value_tests;
+#[cfg(test)]
 mod sprite_sample_tests;
 #[cfg(test)]
 mod timeline_files_sample_tests;
@@ -187,6 +189,7 @@ pub struct PlayerApp {
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     physics_settings: rot_scene::physics_settings::PhysicsSettings,
     game_variables: Vec<rot_scene::game_variables::GameVariable>,
+    shader_values: Vec<rot_scene::shader_values::ShaderValue>,
     string_table: Option<Arc<rot_scene::localization::StringTable>>,
     localization: rot_scene::localization::LocalizationSettings,
     system_languages: Arc<[String]>,
@@ -302,6 +305,7 @@ impl PlayerApp {
             audio_settings: Default::default(),
             physics_settings: Default::default(),
             game_variables: Vec::new(),
+            shader_values: Vec::new(),
             string_table: None,
             localization: Default::default(),
             system_languages: Arc::default(),
@@ -656,6 +660,7 @@ impl PlayerApp {
         candidate.set_audio_settings(self.audio_settings.clone());
         candidate.set_physics_settings(self.physics_settings.clone());
         candidate.set_game_variables(self.game_variables.clone());
+        candidate.set_shader_values(self.shader_values.clone());
         candidate.gamepad_connected = self.gamepad_connected;
         candidate.gamepad_slots = self.gamepad_slots;
         let started = candidate
@@ -809,6 +814,12 @@ impl PlayerApp {
     /// defaults.
     pub fn set_game_variables(&mut self, variables: Vec<rot_scene::game_variables::GameVariable>) {
         self.game_variables = variables;
+    }
+
+    /// The project's Shader Values; a new Play session starts at their
+    /// defaults.
+    pub fn set_shader_values(&mut self, values: Vec<rot_scene::shader_values::ShaderValue>) {
+        self.shader_values = values;
     }
 
     /// The game's `strings.csv`, shown in its first language until the
@@ -1477,6 +1488,7 @@ impl Application for PlayerApp {
                 .with_audio_settings(self.audio_settings.clone())
                 .with_physics_settings(self.physics_settings.clone())
                 .with_game_variables(&self.game_variables)
+                .with_shader_values(&self.shader_values)
                 .with_gamepad_labels(self.input_settings.gamepad_labels);
             if let Some(table) = &self.string_table {
                 session = session.with_string_table(table.clone()).with_localization(

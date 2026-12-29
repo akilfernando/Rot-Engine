@@ -115,6 +115,8 @@ mod component_physics_settings;
 mod component_player;
 #[path = "component_quality_levels.rs"]
 mod component_quality_levels;
+#[path = "component_shader_values.rs"]
+mod component_shader_values;
 #[path = "component_sorting_layers.rs"]
 pub(super) mod component_sorting_layers;
 #[path = "component_spot.rs"]
@@ -783,6 +785,7 @@ pub(super) struct ComponentWorkspace {
     behavior_tree_graph: behavior_tree_graph::BehaviorTreeGraph,
     /// Project Settings → Game Variables, and the Visual Script menus.
     game_variables: component_game_variables::GameVariablesPage,
+    shader_values: component_shader_values::ShaderValuesPage,
     localization_settings: Option<component_localization::LocalizationSettings>,
     localization_check: component_localization::LocalizationCheck,
     physics_settings: rot_scene::physics_settings::PhysicsSettings,
@@ -1099,6 +1102,12 @@ impl ComponentWorkspace {
                 .and_then(|observed| observed.game_variables().ok())
                 .unwrap_or_default(),
         );
+        let shader_values = component_shader_values::ShaderValuesPage::new(
+            observed_settings
+                .as_ref()
+                .and_then(|observed| observed.shader_values().ok())
+                .unwrap_or_default(),
+        );
         let input_action_map = observed_settings
             .as_ref()
             .and_then(|observed| observed.input_actions().ok())
@@ -1245,6 +1254,7 @@ impl ComponentWorkspace {
             build_scenes_settings: None,
             audio_settings,
             game_variables,
+            shader_values,
             localization_settings: None,
             localization_check: Default::default(),
             physics_settings,
@@ -5360,6 +5370,7 @@ impl ComponentWorkspace {
         } else {
             None
         };
+        surface.set_preview_shader_values(self.shader_values.shown());
         surface.set_preview_particles(component_ribbons::with_lines(particles, lines));
         let preview = if frame.is_some() {
             None
@@ -6051,6 +6062,7 @@ impl ComponentWorkspace {
                 | ProjectPage::Player
                 | ProjectPage::Audio
                 | ProjectPage::GameVariables
+                | ProjectPage::ShaderValues
                 | ProjectPage::Physics
                 | ProjectPage::Localization
         ) && !pending
@@ -6073,6 +6085,7 @@ impl ComponentWorkspace {
                 | ProjectPage::Player
                 | ProjectPage::Audio
                 | ProjectPage::GameVariables
+                | ProjectPage::ShaderValues
                 | ProjectPage::Localization
         ) && editable)
             || (page == ProjectPage::Physics && physics_editable && self.physics_removal.is_none())
@@ -6130,6 +6143,12 @@ impl ComponentWorkspace {
                         self.refresh_game_variables();
                     }
                     self.show_game_variables(ui, editable);
+                }
+                ProjectPage::ShaderValues => {
+                    if self.project_settings != Some(ProjectPage::ShaderValues) {
+                        self.refresh_shader_values();
+                    }
+                    self.show_shader_values(ui, editable);
                 }
                 ProjectPage::Localization => self.show_localization_settings(ui, editable),
                 ProjectPage::Physics => {

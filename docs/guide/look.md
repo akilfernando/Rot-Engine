@@ -1017,6 +1017,39 @@ rust through worn paint with
 a helper sums four layers of noise in a `for` loop, and an `if` picks
 rust or paint by the result. Raise its `wear` for more rust.
 
+## Values every material can read
+
+A **Shader Value** is a named value of the whole project that any material
+shader reads. Set `wetness` once and every ground, wall and crate that reads
+it darkens together.
+
+1. Choose **Edit › Project Settings… › Shader Values** and press **Add
+   Shader Value**. Give it a name, a type (Number, Vector 2 to 4, or Color)
+   and a default. A project has up to eight. A name has letters, digits and
+   `_`, does not start with a digit, and is not a word WGSL or the engine
+   uses, such as `var` or `uv`.
+2. In a material's **Surface WGSL Source**, read it as `shared.` and its
+   name: `return base * (1.0 - 0.6 * shared.wetness);`. A Number is an
+   `f32`, a Vector a `vec2<f32>` to `vec4<f32>` and a Color a `vec3<f32>`
+   of linear red, green and blue. Every function and helper may read one,
+   `vertex_offset` too; none may assign to it. A name the project does not
+   have is refused with its line and column.
+3. In a script, call `host.shader.set("wetness", 0.8)`. Every material that
+   reads it changes in the next frame, on screen, in shadows and in every
+   camera and render texture. See
+   [Shader Values](../LUA-API.md#shader-values).
+
+While you edit, every view shows the defaults, and baked probes keep them.
+In Play a value holds until a script sets it again, through scene loads
+too. It is back at its default when Play starts or stops. Saves do not
+store it, and in a network session each game has its own. A Timeline
+cannot key one yet.
+
+Renaming or removing a value does not change your materials. One that still
+reads the old name draws without its shader until you correct it, and a
+build stops and names it. The values are in `.rot-project.json` only when
+there are some; an editor from before them refuses to open those settings.
+
 ## Add water
 
 **Object → 3D Object → Water** adds a 20 by 20 water surface whose waves

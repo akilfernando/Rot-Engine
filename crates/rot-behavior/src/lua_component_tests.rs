@@ -4542,6 +4542,8 @@ mod quality_tests;
 mod camera_view_tests;
 #[path = "lua_component_post_tests.rs"]
 mod post_tests;
+#[path = "lua_component_shader_tests.rs"]
+mod shader_tests;
 #[path = "lua_component_wind_tests.rs"]
 mod wind_tests;
 

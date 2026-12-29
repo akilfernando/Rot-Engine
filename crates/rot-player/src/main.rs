@@ -659,6 +659,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     app.set_quality_settings(manifest.player.quality_settings());
     app.set_physics_settings(manifest.physics.clone());
     app.set_game_variables(manifest.game_variables.clone());
+    app.set_shader_values(manifest.shader_values.clone());
     {
         use rot_scene::localization::{StringTable, MAX_FILE_BYTES, STRINGS_FILE};
         match root.read_optional(STRINGS_FILE, MAX_FILE_BYTES) {

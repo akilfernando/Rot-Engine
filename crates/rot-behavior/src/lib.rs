@@ -132,6 +132,7 @@ mod lua_net;
 mod lua_post;
 mod lua_quality;
 mod lua_save;
+mod lua_shader;
 pub mod lua_vector;
 mod lua_wind;
 mod sandbox_names;

@@ -2542,6 +2542,7 @@ fn process(
                         .with_game_variables(
                             &scenes.observation.game_variables().unwrap_or_default(),
                         )
+                        .with_shader_values(&scenes.observation.shader_values().unwrap_or_default())
                         .with_quality(
                             scenes
                                 .observation

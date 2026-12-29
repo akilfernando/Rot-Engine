@@ -97,6 +97,8 @@ pub struct SceneSession {
     globals: Arc<GlobalGraph>,
     /// The project's Game Variables and their committed values.
     game_vars: Arc<crate::game_vars::GameVars>,
+    /// The project's Shader Values and what scripts set them to.
+    shader: crate::lua_shader::ShaderState,
     saves: Arc<SaveSession>,
     previous_bindings: Option<Arc<SessionBindings>>,
     time_scale: f64,
@@ -152,6 +154,7 @@ impl SceneSession {
             current_file: current_file.into(),
             globals: Arc::default(),
             game_vars: Arc::default(),
+            shader: Default::default(),
             saves: Arc::default(),
             previous_bindings: None,
             time_scale: 1.0,
@@ -300,6 +303,13 @@ impl SceneSession {
         self
     }
 
+    /// Seed a fresh Play session with the project's Shader Values, each at
+    /// its default.
+    pub fn with_shader_values(mut self, values: &[rot_scene::shader_values::ShaderValue]) -> Self {
+        self.shader = crate::lua_shader::ShaderState::new(values);
+        self
+    }
+
     /// A Game Variable's committed value, by name.
     pub fn game_variable(&self, name: &str) -> Option<&rot_scene::game_variables::GameValue> {
         self.game_vars.value(name)
@@ -415,6 +425,7 @@ impl SceneFlow {
         }
         self.post.publish(frame, self.session.time);
         self.wind.publish(frame);
+        self.session.shader.publish(frame);
         self.debug.publish(frame);
     }
 
@@ -428,6 +439,7 @@ impl SceneFlow {
             current_file: current_file.into(),
             globals: self.globals.committed.borrow().clone(),
             game_vars: Arc::clone(&self.session.game_vars),
+            shader: self.session.shader.clone(),
             saves: self.saves.borrow().clone(),
             previous_bindings: Some(previous_bindings),
             time_scale: self.session.time_scale,
@@ -550,6 +562,7 @@ impl SceneFlow {
             net: self.net.view(),
             post: Rc::clone(&self.post),
             wind: self.wind.now(),
+            shader: self.session.shader.clone(),
             debug: self.debug.view(time),
             kept: self.kept.clone(),
             load: self.load.current.clone(),
@@ -809,6 +822,7 @@ impl SceneFlow {
         if let Some(wind) = writes.wind {
             self.wind.commit(wind);
         }
+        self.session.shader.commit(writes.shader);
         if let Some(scale) = writes.shake_scale {
             self.save_shake_scale(scale);
             self.session.shake_scale = scale;
@@ -867,6 +881,8 @@ pub(super) struct SceneWrites {
     post: Vec<rot_scene::post_effects::PostOverride>,
     /// The Wind a script set (`host.wind`).
     wind: Option<rot_scene::wind::Wind>,
+    /// Shader Values scripts set (`host.shader`).
+    shader: crate::lua_shader::StagedShader,
     /// A camera shake scale a script chose.
     shake_scale: Option<f64>,
     /// What scripts asked of the game window (`host.window`).
@@ -909,6 +925,8 @@ pub(super) struct SceneCallback {
     post: Rc<crate::lua_post::PostState>,
     /// The Wind when the callback began.
     wind: rot_scene::wind::Wind,
+    /// The Shader Values when the callback began.
+    shader: crate::lua_shader::ShaderState,
     /// `None` while debug drawing is off.
     debug: Option<crate::debug_draw::DebugView>,
     /// What the scene keeps, as committed before this pass.
@@ -1801,6 +1819,15 @@ impl SceneCallback {
     /// Stage a checked Wind, drawn from the next frame.
     pub(super) fn wind_stage(&self, wind: rot_scene::wind::Wind) {
         self.writes.borrow_mut().wind = Some(wind);
+    }
+
+    /// Read or stage a Shader Value: the values when the callback began and
+    /// the sets staged since.
+    pub(super) fn shader_value<T>(
+        &self,
+        with: impl FnOnce(&crate::lua_shader::ShaderState, &mut crate::lua_shader::StagedShader) -> T,
+    ) -> T {
+        with(&self.shader, &mut self.writes.borrow_mut().shader)
     }
 
     /// The post-processing now, counting values set earlier in this callback.

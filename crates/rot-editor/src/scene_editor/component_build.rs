@@ -284,6 +284,7 @@ struct BuildRequest {
     audio: rot_scene::audio_mixer::AudioMixerSettings,
     physics: rot_scene::physics_settings::PhysicsSettings,
     game_variables: Vec<rot_scene::game_variables::GameVariable>,
+    shader_values: Vec<rot_scene::shader_values::ShaderValue>,
     /// The project's Input Actions, given to the cooked scene.
     actions: rot_scene::input::ActionMap,
     project_root: PathBuf,
@@ -402,6 +403,7 @@ impl BuildRequest {
             audio: Default::default(),
             physics: Default::default(),
             game_variables: Vec::new(),
+            shader_values: Vec::new(),
             actions,
             strings: None,
             project_root,

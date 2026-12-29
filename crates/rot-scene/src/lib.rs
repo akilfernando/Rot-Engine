@@ -88,6 +88,7 @@ pub mod game_variables;
 pub mod look_at;
 pub mod physics_material;
 pub mod physics_settings;
+pub mod shader_values;
 pub mod sorting_layers;
 pub use component_scene::{JointKind, RigidBodyType, MAX_SKIN_JOINTS};
 pub mod ai_controller;

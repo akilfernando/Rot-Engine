@@ -166,7 +166,12 @@ impl ViewResources {
             &shared.lighting_layouts,
             shared.sample_count,
         );
-        let shadows = shadow_gpu::ShadowGpu::new_view(device, queue, &shared.shadows_shared);
+        let shadows = shadow_gpu::ShadowGpu::new_view(
+            device,
+            queue,
+            &shared.shadows_shared,
+            &lighting.shared_values,
+        );
         let post = post_gpu::PostGpu::new_view(device, &shared.post_shared);
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("scene camera"),

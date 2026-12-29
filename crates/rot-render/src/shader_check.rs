@@ -37,6 +37,8 @@ pub(super) type Refusal = (Span, String);
 const STATEMENTS: &str =
     "expected let, var, assignment, if, for, break, continue, return or a call";
 const LOOP_SHAPE: &str = "expected for (var i = A; i < B; i += C) with constant A, B and C";
+const READ_ONLY: &str =
+    "a Shader Value cannot be written in a shader; a script sets it with host.shader.set";
 const INTEGERS: &str = "integers may only count a for loop; use f32(i) in arithmetic";
 
 /// A call one function makes.
@@ -175,7 +177,14 @@ impl Walker<'_> {
                 }
                 Statement::Store { pointer, .. } => {
                     let Some(local) = self.local(*pointer) else {
-                        return Err((span, STATEMENTS.into()));
+                        return Err((
+                            span,
+                            if self.reads_shared(*pointer) {
+                                READ_ONLY.into()
+                            } else {
+                                STATEMENTS.into()
+                            },
+                        ));
                     };
                     if self.walked.counters.contains(&local) {
                         return Err((
@@ -215,6 +224,16 @@ impl Walker<'_> {
                 _ => None,
             },
             _ => None,
+        }
+    }
+
+    /// Whether a pointer reaches a Shader Value: the only global variables
+    /// a checked source has are their stand-ins.
+    fn reads_shared(&self, pointer: Handle<Expression>) -> bool {
+        match self.function.expressions[pointer] {
+            Expression::GlobalVariable(_) => true,
+            Expression::AccessIndex { base, .. } => self.reads_shared(base),
+            _ => false,
         }
     }
 
@@ -413,6 +432,8 @@ pub(super) fn allowed_expression(
     let allowed = match expression {
         Expression::CallResult(function) => helper_or_builtin(*function),
         Expression::LocalVariable(_) | Expression::Load { .. } => true,
+        // Shader Values and switches: the caller counts every declaration.
+        Expression::GlobalVariable(_) | Expression::Override(_) => true,
         Expression::Literal(Literal::I32(_) | Literal::U32(_)) => true,
         other => super::screen_color::allowed_expression(other),
     };

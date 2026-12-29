@@ -31,6 +31,7 @@ pub(super) fn explicit_scene_guards(name: &str) -> bool {
             | "project_localization_edit"
             | super::sorting_layer_tools::SET
             | super::game_variable_tools::SET
+            | super::shader_value_tools::SET
             | "visual_script_source_replace"
             | rot_support::agent_brief::REQUEST
             | rot_support::agent_brief::PROGRESS

@@ -1009,6 +1009,13 @@ pub struct CreationManifest {
         deserialize_with = "rot_scene::game_variables::deserialize_checked"
     )]
     pub game_variables: Vec<rot_scene::game_variables::GameVariable>,
+    /// The project's Shader Values and their defaults.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "rot_scene::shader_values::deserialize_checked"
+    )]
+    pub shader_values: Vec<rot_scene::shader_values::ShaderValue>,
     pub scene: String,
     #[serde(deserialize_with = "unique_meshes")]
     pub meshes: BTreeMap<String, String>,
@@ -2997,6 +3004,7 @@ mod tests {
             audio: Default::default(),
             physics: Default::default(),
             game_variables: Vec::new(),
+            shader_values: Vec::new(),
             player: PlayerWindow::default(),
             scene: "scene.json".into(),
             meshes: [("marker".into(), "marker.obj".into())].into(),

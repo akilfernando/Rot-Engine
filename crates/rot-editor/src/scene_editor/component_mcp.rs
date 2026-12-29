@@ -38,6 +38,7 @@ fn history_edit_label(op: &str) -> Text {
         "project_physics_material_edit" => Text::PhysicsMaterialEdit,
         "project_sorting_layers_set" => Text::SortingLayers,
         "project_game_variables_set" => Text::GameVariablesPage,
+        "project_shader_values_set" => Text::ShaderValuesPage,
         "scene_material_set" | "scene_material_assign" | "scene_material_copy" => {
             Text::ComponentMaterial
         }
@@ -117,6 +118,7 @@ impl ComponentWorkspace {
                     | "project_localization_edit"
                     | "project_sorting_layers_set"
                     | "project_game_variables_set"
+                    | "project_shader_values_set"
                     | "project_material_function_create"
                     | "project_material_function_edit"
                     | "project_physics_material_create"
@@ -481,6 +483,7 @@ impl ComponentWorkspace {
                 result["project_audio"] = self.inspect_project_audio();
                 result["project_player"] = self.inspect_project_player();
                 result["project_game_variables"] = self.inspect_game_variables();
+                result["project_shader_values"] = self.inspect_shader_values();
                 result["project_physics"] = match physics {
                     Ok(settings) => {
                         let layer_names: [_; LAYER_COUNT] =
@@ -646,7 +649,9 @@ impl ComponentWorkspace {
             }
             "scene_undo" | "scene_redo" => 2,
             "project_audio_edit" | "project_player_edit" | "project_localization_edit" => 4,
-            "project_sorting_layers_set" | "project_game_variables_set" => 3,
+            "project_sorting_layers_set"
+            | "project_game_variables_set"
+            | "project_shader_values_set" => 3,
             "project_lua_completion_write" => 2,
             "behavior_action" | "behavior_action_remove" => 3,
             "behavior_action_set" => 4,
@@ -709,6 +714,9 @@ impl ComponentWorkspace {
         }
         if op == "project_game_variables_set" {
             return self.edit_game_variables(&args["variables"]);
+        }
+        if op == "project_shader_values_set" {
+            return self.edit_shader_values(&args["values"]);
         }
         if op == super::lua_completion::OPERATION {
             return self.ai_lua_completion();

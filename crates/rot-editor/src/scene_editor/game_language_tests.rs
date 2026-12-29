@@ -63,7 +63,7 @@ fn stopped_canvas(editor: &mut ComponentWorkspace) -> UiFrame {
     let settings = editor.physics_settings.clone();
     editor
         .game_view
-        .prepare_preview(&editor.session, &settings, true);
+        .prepare_preview(&editor.session, &settings, None, true);
     let frame = editor
         .game_capture_frame(&egui::Context::default(), [512, 512])
         .unwrap();

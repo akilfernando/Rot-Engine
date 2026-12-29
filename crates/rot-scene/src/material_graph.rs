@@ -1740,7 +1740,7 @@ fn with_parameter_defaults(
     Ok(values)
 }
 
-fn valid_parameter(name: &str) -> bool {
+pub(crate) fn valid_parameter(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= MAX_SHADER_PARAMETER_NAME_BYTES
         && name

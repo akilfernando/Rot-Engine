@@ -54,11 +54,12 @@ impl InstanceDraft {
     }
 }
 
-fn declared_parameters(parent: &OpaqueMaterial) -> Vec<rot_render::ShaderParameter> {
-    parent
-        .surface_shader
-        .as_deref()
-        .and_then(|source| rot_render::surface_shader_parameters(source).ok())
+fn declared_parameters(
+    parent: &OpaqueMaterial,
+    shared: Option<&rot_scene::shader_values::ShaderValues>,
+) -> Vec<rot_render::ShaderParameter> {
+    rot_render::resolve_material_shader(parent, shared)
+        .and_then(|source| rot_render::surface_shader_parameters(&source).ok())
         .unwrap_or_default()
 }
 
@@ -181,7 +182,10 @@ impl ComponentWorkspace {
                 .unwrap_or_else(|| origin.parent.clone()),
             parent_value: origin.parent_material.clone(),
             overrides: origin.overrides.clone(),
-            declared: declared_parameters(&origin.parent_material),
+            declared: declared_parameters(
+                &origin.parent_material,
+                self.shader_values.shown().as_deref(),
+            ),
             broken: None,
             parent_choices: self.instance_parent_choices(id),
         })
@@ -234,7 +238,8 @@ impl ComponentWorkspace {
             .material_file_name(parent)
             .unwrap_or_else(|| parent.to_owned());
         instance.parent_value = resolved.material.clone();
-        instance.declared = declared_parameters(&resolved.material);
+        instance.declared =
+            declared_parameters(&resolved.material, self.shader_values.shown().as_deref());
         instance.broken = None;
         draft.value = instance.resolve(draft.value.name.clone());
     }

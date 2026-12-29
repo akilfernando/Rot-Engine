@@ -87,6 +87,7 @@ fn a_material_using_neither_feature_composes_the_surface_unchanged() {
                 builtins: &every_builtin,
                 max_parameters: MAX_SHADER_PARAMETERS,
                 structured: true,
+                variant: None,
             },
         )
         .unwrap();
