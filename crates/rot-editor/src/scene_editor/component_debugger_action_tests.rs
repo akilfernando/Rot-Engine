@@ -103,6 +103,15 @@ impl Dialog {
             .then_some(drawn.rect)
     }
 
+    /// Wait until a control is in view: the dialog may still be scrolling.
+    fn drawn(&mut self, name: &str) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.control(name).is_none() {
+            assert!(Instant::now() < deadline, "{name} was not drawn");
+            self.rig.frame(&mut self.editor, Vec::new());
+        }
+    }
+
     /// Click a control of the dialog once it has stopped moving.
     fn press(&mut self, name: &str) {
         let (mut before, mut still) = (None, 0);
@@ -227,8 +236,7 @@ fn a_stop_opens_the_dialog_on_its_action_and_steps_through_actions_and_lua() {
     dialog.until(|editor| editor.runtime.debug_snapshot().is_some());
     let stop = dialog.editor.runtime.debug_snapshot().unwrap();
     dialog.until(|editor| editor.visual_script.is_some());
-    dialog.rig.frame(&mut dialog.editor, Vec::new());
-    assert!(dialog.control("stopped").is_some());
+    dialog.drawn("stopped");
     dialog.shows("Stopped at On Update › Add to Variable");
     dialog.shows("count");
     dialog.shows("0");
@@ -268,7 +276,8 @@ fn a_stop_opens_the_dialog_on_its_action_and_steps_through_actions_and_lua() {
     dialog.shows("Stopped at Assets/Door.lua:4");
     dialog.shows("4          health = health - amount");
     dialog.press("show-lua");
-    assert!(dialog.control("stopped").is_some(), "the calling action");
+    // The calling action.
+    dialog.drawn("stopped");
     dialog.press("Step Out");
     let out = dialog.stop(lua.stop);
     dialog.shows("Stopped at On Update › Call Script Function");
@@ -345,7 +354,7 @@ fn a_dialog_with_changes_keeps_them_through_stops_and_after_play() {
     dialog.press("Continue");
     dialog.stop(stop.stop);
     dialog.shows("Stopped at On Update › Add to Variable");
-    assert!(dialog.control("stopped").is_some());
+    dialog.drawn("stopped");
     dialog.editor.command(Action::DebugStop);
     dialog.until(|editor| editor.runtime.debug_snapshot().is_none());
     // Longer than a dialog without changes would wait for another stop.

@@ -77,6 +77,7 @@ Return a table with at least one callback or a `functions` table of functions ot
 | `on_net_message(transform, properties, message, host)` | Runs on scripts on an object when another game sends it a message with `host.net.send_to`. `message` is `{name, from, data, object}`: the message name, the sender's peer ID, the payload and this object. Runs after `host.on` network events, before `on_update`. |
 | `on_beat(transform, properties, bar, beat, host)` | Runs in the tick after each beat of the scene's [beat clock](#beat-clock), before `on_update`, and once for each beat when a tick has several. `bar` and `beat` count from 1. |
 | `on_update(transform, properties, dt, host)` | Runs each tick with a positive time scale. `dt` is the fixed step in seconds multiplied by time scale. |
+| `on_predict(state, input, dt, host)` | Runs each tick with a positive time scale, after every script's `on_update` and the tick's coroutines and before `on_late_update`. One tick's movement of the object as a step that can run again. See [Steps that can run again](#steps-that-can-run-again). |
 | `on_late_update(transform, properties, dt, host)` | Runs each tick with a positive time scale, after every script's `on_update` and the tick's coroutines, in the same script order. Object reads in it see the poses staged earlier in the tick, so a camera can follow what moved this tick. |
 | `on_collision_enter(transform, properties, other, host, contact)` | Runs when solid collider contact with `other` begins. |
 | `on_collision_exit(transform, properties, other, host)` | Runs when solid collider contact with `other` ends. |
@@ -96,6 +97,86 @@ Return a table with at least one callback or a `functions` table of functions ot
 the tick; later `on_late_update` writes are not seen until the next tick.
 Physics queries still read the tick-start world. An error in it fails the
 tick as an error in `on_update` does.
+
+### Steps that can run again
+
+`on_predict(state, input, dt, host)` moves one object by one tick. It gets
+everything it needs and leaves everything it did in `state`, so the engine
+can run it again with an earlier state and the same input. A game that
+plays alone runs it once a tick.
+
+```lua
+return {
+  properties = { speed = 3.0 },
+  on_predict = function(state, input, dt, host)
+    local down = state.grounded and 0 or -4 * dt
+    local step = host.properties.speed * dt
+    local moved = host.move(state, {input.move_x * step, down, input.move_z * step})
+    state.grounded = moved and moved.grounded
+  end,
+}
+```
+
+- `state` starts as `{translation, rotation}`, the object's local position
+  and rotation in radians, and keeps what the script adds. After the run
+  the object's transform is `state.translation` and `state.rotation`. What
+  else moves the object, such as another script's `set_transform`, is in
+  the state before the next run.
+- `input` has the tick's actions by ID, as an active control set and the
+  processors leave them: a button is `{held, pressed, released}`, an axis a
+  number and a 2D axis `{x, y}`. An unknown ID is an error. Axes are
+  rounded to four decimals. Hold, Tap and Double Tap are not in it.
+- `dt` is the tick's length, as in `on_update`.
+- `host` has three things:
+  - `host.move(state, {x, y, z})` moves the object's **Character
+    Controller** from `state` by a distance in world units and writes
+    `state.translation`. It returns `{translation, grounded, sliding}`,
+    the distance it went, or `nil` without an enabled Character Controller.
+  - `host.raycast(origin, direction, distance)` returns the nearest solid
+    collider as `{object_id, distance, point, normal}`, or `nil`.
+  - `host.properties` is a copy of the script's properties. An object,
+    component or prefab reference in it is an error.
+
+Moves and rays meet what stands still and what is Kinematic, other
+characters included, where they are in this tick. They go through Dynamic
+bodies, triggers and the object's own colliders. A run changes nothing in
+the physics world: the character's body moves once, with the last run of
+the tick, and `on_trigger_enter` and `on_collision_enter` run once.
+
+A run starts from nothing but `state`. The script file is loaded anew for
+each, so a local, a global or a `require`d module it changes is back to its
+first value in the next run, and `on_update` in the same file has its own
+locals. Whatever could not be repeated is an error that names it: every
+other `host` function, such as `host.log cannot be used in on_predict`,
+`host.self`, `math.random`, coroutines and a write to `host` or `input`. Two
+things that differ between games are not refused: `tostring` of a table or
+function, which gives its address, and the order in which `pairs` goes
+through named fields. Let neither decide what goes into `state`. Read the
+result in another callback with `host.net.state(object)`, and play its
+sounds and effects there.
+
+A `state` holds up to 32 numbers, Booleans and texts of up to 64 bytes, in
+tables up to three deep counting itself, and up to 500 bytes of the script's
+own fields as JSON. `state.translation` stays within 10,000 units and
+`state.rotation` within 10,000 radians, as any transform. A table in it is a
+list from 1 without gaps or has named fields. Numbers are rounded to 32 bits
+after each run. One run has 50,000 Lua instructions, the loading of its
+script included, and 32 moves and rays. An error or a limit fails the tick
+as in `on_update`. Only the first enabled script with `on_predict` on an
+object runs it; the Console names the object when there are more. At time
+scale 0 and in a paused game it does not run.
+
+With **Host Decides** on the object's Net Sync, a network session runs the
+step in two games: at once in the one that controls the object, and on the
+host with the same input. `dt` is then the fixed step whatever the time
+scale. The controlling game runs up to its last 120 ticks again when the
+host's answer differs, within about 1,000,000 instructions in all; past
+that it waits for the next answer. From the moment another game controls
+the object, an error or a limit in its step no longer fails the tick, on
+the host or in the controlling game: it is written to the Console once and
+the step is left out. The same holds for a step that would take the object,
+or something below it, out of the world. See
+[Let the host decide where a player is](guide/networking.md#let-the-host-decide-where-a-player-is).
 
 ### Catching an error
 
@@ -1069,13 +1150,14 @@ the host, which passes them on to everyone else or to the one peer named.
 | `host.net.play_players` | A number: how many players the editor's Play started, 1 to 4. 1 in an ordinary game. Read-only and fixed for the run. |
 | `host.net.server` | A Boolean, not a function: `true` in a game started with `rot-player --server`, which has no window, no GPU and no sound device and hosts from its first tick; `false` everywhere else. Read-only and fixed for the run. |
 | `host.net.ping([peer])` | Returns the round-trip time to a peer in milliseconds, the median of the last eight pings, or `nil` before the first answer. A host measures each client; a client measures only the host (peer 1), so another client's ping is `nil`. Without an argument: a client's ping to the host, or a host's mean over its clients. Updated about once a second. |
-| `host.net.stats()` | Returns `{role, peers, ping_ms, sent_per_second, received_per_second, dropped, path, loss}`: `role` is `"host"`, `"client"` (joining or connected) or `"offline"`, `peers` counts the other games, `ping_ms` is `host.net.ping()`, the rates are bytes a second over the last second, and `dropped` counts the messages this game dropped in this session: object messages for an object it has not got with Net Sync or from `host.net.spawn`, and messages sent from a scene the session was leaving. `path` is how this game's updates go out, `"udp"`, `"tcp"` or on a host with both `"mixed"`, and `nil` before the first measurement. `loss` is the per cent of the UDP datagrams sent to this game that did not arrive over the last 5 seconds, or `nil` while none are. |
+| `host.net.stats()` | Returns `{role, peers, ping_ms, sent_per_second, received_per_second, dropped, path, loss, corrections}`: `role` is `"host"`, `"client"` (joining or connected) or `"offline"`, `peers` counts the other games, `ping_ms` is `host.net.ping()`, the rates are bytes a second over the last second, and `dropped` counts the messages this game dropped in this session: object messages for an object it has not got with Net Sync or from `host.net.spawn`, and messages sent from a scene the session was leaving. `path` is how this game's updates go out, `"udp"`, `"tcp"` or on a host with both `"mixed"`, and `nil` before the first measurement. `loss` is the per cent of the UDP datagrams sent to this game that did not arrive over the last 5 seconds, or `nil` while none are. `corrections` is how often in the last second the host's answer moved an object this game controls, or `nil` when it controls none with **Host Decides** and `on_predict`. |
 | `host.net.spawn(prefab, pose)` | Spawns a prefab from a Script property in every game and returns its Object, like `host.spawn` without a parent. In a session its ID is `rot-net-{peer}-{n}` in every game, and so are its children's and components' IDs. This game controls it: with **Net Sync** it sends its pose. Outside a session it is `host.spawn`. Up to 64 a tick, and 1,024 spawned objects alive in a session. |
 | `host.net.set_owner(object, peer)` | Host only. Stages handing a scene object with **Net Sync**, or an object from `host.net.spawn`, to a peer in the session, or back to the host with `1`. That game then sends its position and rotation. |
 | `host.net.owner(object)` | Returns the peer that owns a Net Sync object while hosting or connected, else `nil`. The host owns every one until it hands it out. |
-| `host.net.is_owner(object)` | Returns `true` when this game decides where the object is: it owns it, there is no session, or the object has no Net Sync. |
+| `host.net.is_owner(object)` | Returns `true` when this game controls the object: it owns it, there is no session, or the object has no Net Sync. It then decides where the object is, unless its Net Sync has **Host Decides**. |
 | `host.net.set_visible(object, peer, visible)` | Host only. Stages whether a peer in the session gets an object with **Net Sync**: `true` always, `false` never, `nil` as its **Send To** says. The game that controls the object always gets it, and so does the host: naming peer `1` is an error. Lasts until the object, the peer, the scene or the session goes. |
 | `host.net.set_value(object, key, value)` | Stages a shared value on an object with **Net Sync**. Only the game that controls the object may set it; elsewhere it is an error naming the controlling peer. `key` is 1 to 32 bytes. `value` is `nil` (removes the key), a Boolean, a finite number, a string up to 256 bytes or a list of 1 to 4 numbers. An object holds up to 16 values. Setting the value it already has sends nothing. |
+| `host.net.state(object)` | Returns a copy of the state that the object's [`on_predict`](#steps-that-can-run-again) left when it last ran, or `nil` before that. Works with and without a session. |
 | `host.net.value(object, key)` | Returns a shared value of an object with **Net Sync**, or `nil`. Includes this callback's own staged `set_value`. |
 
 Listen with `host.on`:
@@ -1116,6 +1198,11 @@ leaves, its objects return to the host. Net Sync traffic does not count
 against the 256 events or calls a tick. Events a failed tick never handled
 wait for the next tick; past 1,024 of them the oldest are dropped, keeping
 the session state they describe.
+
+With **Host Decides** the host sends an object's place whichever game
+controls it, and ignores any place that game sends. The controlling game
+sends its input for the object's
+[`on_predict`](#steps-that-can-run-again) instead.
 
 Net Sync's **Send To** decides which games the host sends an object to:
 Everyone, Near (an enabled object that game controls is within **Near

@@ -349,6 +349,9 @@ jobs:
           # The network's fast path (P5B-289): sockets behave differently here.
           cargo test -p rot-app --locked net::fast::tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Host Decides over real sockets (P5B-295).
+          cargo test -p rot-app --locked net::predict_tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test -p rot-player --locked --test packaged_play_check
           exit $LASTEXITCODE
 

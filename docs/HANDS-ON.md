@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 164 open rows of size `user` in
+This covers all 165 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (146 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (147 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 551 minutes of checks plus
+  grouped so each project is opened once. About 557 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 164 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, AR1, AS1, AT1, AU1, AV1, AV2, AW1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, AR1, AS1, AT1, AU1, AV1, AV2, AW1, AX1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -1096,6 +1096,16 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/touch-walk ~/rot-ha
 - Do: 1. In the size menu choose **Phone, Notch (1170 × 2532)**, then the sideways one. 2. Select **Canvas** and switch **Safe Area** off and on. 3. Press **Play**. Drag the stick, press **Jump**, then do both with two fingers if you have a touch screen. 4. With a mouse, hold Ctrl and drag on the floor.
 - Works: With Safe Area on, the hearts keep clear of the notch and round corners. The walker follows the stick and stops when you let go. With Ctrl held the top line says 2 fingers.
 - Fault: The stick sticks after you let go, a press on **Jump** also moves something in the game, a finger is lost, or a control sits under the notch.
+
+## AX. Host Decides copy (`~/rot-hands-on/host-decides`, open `yard.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/host-decides ~/rot-hands-on/host-decides`. Needs an editor installed from main after P5B-295. A second player window opens on your desktop.
+
+### AX1. Networking — Host Decides played by hand at a delay (6 min)
+- Open: the copy above. Beside **Players** choose 2, and the slowest **Connection**. Turn on **Stats** in the Game view.
+- Do: 1. Press **Play**. In the second window walk with W A S D and jump. 2. Walk into the wall and stand on the moving platform. 3. Stop, choose the best connection, and do it again.
+- Works: Your character moves as soon as you press a key at either connection. Walking on open ground never snaps back. Stats counts corrections; near the platform there can be a few, and each one glides.
+- Fault: The character waits before it moves, shakes or snaps on open ground, or ends in different places in the two windows.
 
 ## Decisions and things only you can supply
 

@@ -135,6 +135,7 @@ mod lua_ai;
 mod lua_nav;
 mod lua_net;
 mod lua_post;
+mod lua_predict;
 mod lua_quality;
 mod lua_save;
 mod lua_shader;
@@ -144,6 +145,7 @@ mod sandbox_names;
 pub use sandbox_names::sandbox_globals;
 mod lua_window;
 pub mod net;
+pub mod net_predict;
 mod save_settings;
 mod save_upgrade;
 mod script_markers;
@@ -171,6 +173,8 @@ mod physics;
 pub mod physics_debug;
 mod physics_lock;
 mod physics_mesh;
+mod predict_net;
+mod predict_reach;
 mod root_motion;
 mod timeline;
 mod timeline_property;
@@ -945,6 +949,9 @@ pub struct Engine {
     script_profile: script_profile::Capture,
     script_profile_active: bool,
     project_modules: Rc<RefCell<lua_modules::ProjectModules>>,
+    predict_programs: Rc<RefCell<lua_predict::Programs>>,
+    /// A script with `on_predict` was loaded, ever.
+    predicts: Cell<bool>,
     closing_play: Rc<Cell<bool>>,
     /// Whether `host.debug` calls queue shapes.
     debug_draw: bool,
@@ -1115,6 +1122,7 @@ impl Engine {
         let debugger = Rc::new(RefCell::new(None));
         // Weak: a step holds a Lua thread, so a strong link would keep the VM alive.
         lua.set_app_data(debug::DebugLink(Rc::downgrade(&debugger)));
+        lua.set_app_data(lua_predict::RunCell::default());
         let guard = lua_pcall::PcallGuard {
             failure: Rc::clone(&failure),
             ..Default::default()
@@ -1151,6 +1159,8 @@ impl Engine {
             script_profile: Default::default(),
             script_profile_active: false,
             project_modules: Rc::default(),
+            predict_programs: Rc::default(),
+            predicts: Cell::new(false),
             closing_play: Rc::default(),
             debug_draw: true,
             debug_warned: Rc::default(),
@@ -2869,6 +2879,10 @@ mod net_sync_tests;
 mod net_value_tests;
 #[cfg(test)]
 mod physics_lock_tests;
+#[cfg(test)]
+mod predict_play_tests;
+#[cfg(test)]
+mod predict_tests;
 #[cfg(test)]
 mod ragdoll_tests;
 #[cfg(test)]

@@ -22,6 +22,8 @@ pub(in crate::scene_editor) fn fields(ui: &mut egui::Ui, value: &mut NetSync) {
         .on_hover_text(Text::NetInterpolateHelp.plain());
     crate::ui_kit::checkbox_row(ui, &mut value.sync_animator, Text::NetSyncAnimator.plain())
         .on_hover_text(Text::NetSyncAnimatorHelp.plain());
+    crate::ui_kit::checkbox_row(ui, &mut value.host_decides, Text::NetHostDecides.plain())
+        .on_hover_text(Text::NetHostDecidesHelp.plain());
     send_to_row(ui, value);
     if value.send_to == SendTo::Near {
         ui_kit::property_row_with_label(ui, Text::NetNearDistance.plain(), |ui, id| {
@@ -198,12 +200,13 @@ mod tests {
             sync(
                 "replace",
                 "runner-sync",
-                json!({"send_to":"near", "near_distance":30.0}),
+                json!({"send_to":"near", "near_distance":30.0, "host_decides":true}),
             ),
         );
         assert_eq!(near["ok"], true, "{near}");
         let kept = stored(&editor).unwrap();
         assert_eq!((kept.send_to, kept.near_distance), (SendTo::Near, 30.0));
+        assert!(kept.host_decides);
         let revision = editor.session.revision();
         for invalid in [
             json!({"send_rate":0}),

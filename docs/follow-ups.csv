@@ -99,7 +99,8 @@ Scene view,not verified,Open time and idle frames of the new-scene look in a foc
 Visual scripting,left out,"A node canvas (planned as P5B-245), drag to reorder",,package,open
 Visual scripting,not verified,Typing in the editor and the Create menu item were tested in-process only,,user,open
 Visual scripting,flaw,A combo opened by an injected click swallowed the first Escape,,small,open
-Networking,left out,"Encryption, client prediction and correction, and joining through a home router",,package,open
+Networking,left out,"Encryption, and joining through a home router",,package,open
+Networking,left out,"Client prediction and correction: Host Decides on Net Sync with on_predict (P5B-295)",,package,done
 Networking,not verified,A session between two machines; discovery beyond loopback,"P5B-63, 90",hardware,open
 Networking,not verified,Editor Play with a live peer; Controlled By seen on screen,"P5B-63, 72, 82",user,open
 Networking,flaw,Hosting still binds synchronously; accept has no per-poll limit,R-JOIN,small,open
@@ -1342,3 +1343,12 @@ Game view and Play,not verified,"Phone corner, cut-out and safe-area numbers are
 Game view and Play,left out,Extra player windows in Play and the Player window do not show a phone's cut-out or safe area; only the Game view does,P5B-293,small,open
 Game view and Play,left out,An AI app cannot choose a phone size; captures keep to the safe area but do not draw the corners or cut-out,P5B-293,small,open
 Input,not verified,"Fingers in a popped-out Game window, or in a window moved between displays, were not tried",P5B-293,small,open
+Networking,not verified,"Nobody has played with Host Decides by hand: the feel at a real delay, and how a correction looks, were only measured in tests",P5B-295,user,open
+Networking,left out,"Predicting Dynamic bodies or whole games; on_predict steps go through Dynamic bodies, so a predicted player cannot push a crate",P5B-295,package,open
+Networking,left out,"Shots judged by what the shooter saw: the host has no past places of the other objects to test a ray against",P5B-295,package,open
+Networking,left out,"on_predict meets moving platforms and other players where each game shows them now, and a platform does not carry the character",P5B-295,package,open
+Networking,left out,"A script on the host can move a predicted object but not set another part of its on_predict state, such as its speed",P5B-295,small,open
+Networking,left out,"on_predict input has no hold or tap interactions, and a predicted character cannot drop through a one-way platform",P5B-295,small,open
+Networking,flaw,"A changed game that sends no input stops its own character on the host, in the air as well; nothing makes it fall",P5B-295,small,open
+Networking,flaw,"With plain Net Sync a changed game can put a parent near the end of the world, so that a collider below it leaves the world and the host's Play ends",P5B-295,small,open
+Networking,left out,"The Walk Controller starter still moves in on_update, because on_predict goes through Dynamic bodies; its guide has the other form",P5B-295,small,open

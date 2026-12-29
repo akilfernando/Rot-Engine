@@ -810,6 +810,10 @@ impl NetDriver {
                     Ok(Wire::Anim { tick, objects, .. }) => {
                         self.peer_anim(host, id, tick, objects, size)
                     }
+                    Ok(Wire::Input { o, k, i }) => {
+                        self.peer_input(host, id, (o, k, &i), size);
+                        Ok(())
+                    }
                     Ok(Wire::Msg {
                         to,
                         name,
@@ -973,6 +977,11 @@ impl NetDriver {
                 let event = match serde_json::from_slice(body) {
                     Ok(wire @ (Wire::Sync { .. } | Wire::Anim { .. })) => update_event(own, wire),
                     Ok(wire @ Wire::Msg { u: true, .. }) => update_event(own, wire),
+                    Ok(Wire::Answer { o, k, u, s }) => {
+                        // One that breaks a rule is dropped alone here too.
+                        let _ = self.take_answer((o, k, u, s), bytes.len());
+                        return;
+                    }
                     _ => return,
                 };
                 if let Ok(event) = event {

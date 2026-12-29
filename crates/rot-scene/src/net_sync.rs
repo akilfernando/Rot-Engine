@@ -38,6 +38,12 @@ pub struct NetSync {
     /// parameters. Off unless set, and not written when off.
     #[serde(skip_serializing_if = "is_false")]
     pub sync_animator: bool,
+    /// The host decides where the object is, also while another game
+    /// controls it: that game sends its input, runs the script's
+    /// `on_predict` at once and corrects itself by the host's answers. Off
+    /// unless set, and not written when off.
+    #[serde(skip_serializing_if = "is_false")]
+    pub host_decides: bool,
     /// Which games are sent the object. Not written for Everyone.
     #[serde(skip_serializing_if = "SendTo::is_everyone")]
     pub send_to: SendTo,
@@ -61,6 +67,7 @@ impl Default for NetSync {
             send_rate: 20,
             interpolate: true,
             sync_animator: false,
+            host_decides: false,
             send_to: SendTo::Everyone,
             near_distance: Self::DEFAULT_NEAR_DISTANCE,
         }
@@ -217,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn sync_animator_is_off_unless_set_and_written_only_when_on() {
+    fn sync_animator_and_host_decides_are_off_unless_set_and_written_only_when_on() {
         let text = |value: NetSync| {
             let mut bytes = Vec::new();
             scene_with(vec![part("sync", Component::NetSync(value))])
@@ -227,6 +234,16 @@ mod tests {
         };
         assert!(!NetSync::default().sync_animator);
         assert!(!text(NetSync::default()).contains("sync_animator"));
+        assert!(!text(NetSync::default()).contains("host_decides"));
+        let decides = NetSync {
+            host_decides: true,
+            ..NetSync::default()
+        };
+        let written = text(decides.clone());
+        assert!(written.contains("\"host_decides\": true"), "{written}");
+        let read = ComponentScene::read_json(written.as_bytes()).unwrap();
+        let mut components = read.objects.iter().flat_map(|object| &object.components);
+        assert!(components.any(|component| component.kind == Component::NetSync(decides.clone())));
         let on = NetSync {
             sync_animator: true,
             ..NetSync::default()

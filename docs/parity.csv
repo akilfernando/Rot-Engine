@@ -78,7 +78,7 @@ Scene view,Drag a model or prefab from the assets into the view,Drag and drop,Dr
 Scene view,Move the selected object or camera to the current view,Align With View,Snap Object to View,common,done,"Move to View, Align with View and Set Game Camera from View (P5B-153)"
 Scene view,Hide everything except the selection,Isolation view,Hide Unselected,common,done,Isolate Selection (Shift+H) with a notice and Exit Isolation; lights keep lighting (P5B-153)
 Scene view,Save and recall view positions,,Bookmarks (Ctrl+number),advanced,done,Each scene remembers its camera; up to 10 named Saved Views with Shift+F1 to F4 (P5B-259)
-Scene view,Show several viewports at once,Multiple Scene views,Viewport layouts,advanced,none,
+Scene view,Show several viewports at once,Multiple Scene views,Viewport layouts,advanced,none,P5B-298 planned
 Scene view,Measure a distance in the view,,Measure (middle-drag),advanced,done,Tools → Measure reads the distance and offsets between two clicked points (P5B-259)
 Game view and Play,Start and stop the game inside the editor,Play Mode,Play In Editor,common,done,
 Game view and Play,Pause and advance one frame,Pause and Step,Pause and Frame Skip,common,done,guide play-and-build.md
@@ -98,7 +98,7 @@ Game view and Play,Start play from where the editor camera is,,Play From Here,co
 Game view and Play,Write automated tests that play the game,Test Framework Play Mode tests,Functional Tests,advanced,partial,"One recorded-input check per scene, checked at the last tick; not written in Lua"
 Game view and Play,Run all play tests and list the failures,Test Runner,Session Frontend Automation,advanced,done,Run All Play Checks (P5B-114)
 Game view and Play,Run play tests from the command line or CI,Test Runner batch mode,Automation RunTests,advanced,done,rot-editor --test
-Game view and Play,Run physics without controlling a player,,Simulate,advanced,none,
+Game view and Play,Run physics without controlling a player,,Simulate,advanced,none,P5B-298 planned
 Game view and Play,Run several players at once for a networked game,Multiplayer Play Mode,Number of Players,advanced,done,The Players choice beside Play starts 2 to 4 players on one machine (P5B-242)
 Game view and Play,Preview a phone screen and its safe area,Device Simulator,Mobile Previewer,advanced,done,Three phone shapes both ways round and a Canvas Safe Area switch; sizes are rounded (P5B-293)
 Assets and import,Bring in a 3D model by copying or dropping it into the project,Model Importer,Import into Content Browser,common,done,"glTF, GLB and OBJ; drag and drop onto the editor; guide/assets.md"
@@ -224,7 +224,7 @@ Rendering at scale,Render at a lower resolution and upscale,Render Scale,Screen 
 Rendering at scale,Offer players low to high graphics settings,Quality Settings,Scalability Settings,common,done,"Levels set AA, render scale, Sun shadow size and LOD bias; host.quality; choice saved (P5B-135)"
 Rendering at scale,Fade smoothly between LOD levels,LOD Cross Fade,Dithered LOD Transition,advanced,done,Cross-Fade beside the levels; 10% margin against flicker; shadows switch at once (P5B-273)
 Rendering at scale,Stream texture detail by distance to save memory,Mipmap Streaming,Texture Streaming,advanced,none,
-Rendering at scale,Load parts of a large world by distance,Scene streaming,World Partition,advanced,none,
+Rendering at scale,Load parts of a large world by distance,Scene streaming,World Partition,advanced,none,P5B-297 planned
 Rendering at scale,Draw very dense geometry without hand-made LODs,,Nanite,advanced,none,
 Scripting,Write a gameplay script and attach it to an object,MonoBehaviour script,Blueprint or C++ Actor Component,common,done,Lua Script component; guide/scripting.md
 Scripting,"Run code on start, every tick and when an object is destroyed","Start, Update, OnDestroy","BeginPlay, Tick, EndPlay",common,done,LUA-API.md Script lifecycle
@@ -385,7 +385,7 @@ Scenes and game flow,Add another scene's objects to the running one,LoadSceneMod
 Scenes and game flow,Unload an added scene,SceneManager.UnloadSceneAsync,Unload Stream Level,common,done,host.destroy on the part's root
 Scenes and game flow,Load a scene in the background behind a loading screen,SceneManager.LoadSceneAsync,Load Stream Level (async),common,done,host.load_scene_async; progress counts six stages; a real built-game load was not timed (P5B-185)
 Scenes and game flow,Open and edit several scenes together in the editor,Multi-Scene Editing,Levels window sublevels,advanced,done,Open Scene Beside; objects move between scenes; Play loads all; lights of the active one only (P5B-290)
-Scenes and game flow,Stream parts of a large world in and out by distance,,World Partition,advanced,none,Parts are packed with the scene that loads them (P5B-108)
+Scenes and game flow,Stream parts of a large world in and out by distance,,World Partition,advanced,none,P5B-297 planned
 Scenes and game flow,Set game rules and the player class per level,,Game Mode,advanced,none,
 Save data,Save player preferences such as options,PlayerPrefs,Game User Settings,common,done,host.save default slot; LUA-API.md Save data
 Save data,Save and load game progress as structured data,JsonUtility to a file,SaveGame object,common,done,host.save.set and get with nested tables
@@ -478,7 +478,7 @@ Timeline and cinematics,Loop a sequence or hold its last frame,Wrap Mode,Loop an
 Timeline and cinematics,Reuse one sequence in several scenes,Timeline asset,Level Sequence asset,common,done,A .timeline.json file bound per scene by slots; the Timeline pane and Record edit its keys (P5B-192 and 230)
 Timeline and cinematics,Start a particle effect at a set time,Control Track,Niagara Track,advanced,done,An Effects list starts and stops a Particle System at set times (P5B-263); shows in Play only
 Timeline and cinematics,Nest one sequence inside another,Control Track with a nested Timeline,Subsequence Track,advanced,done,A Timelines list plays another Timeline inside this one at its own speed (P5B-263)
-Timeline and cinematics,Render a sequence to video,Recorder,Movie Render Queue,advanced,none,
+Timeline and cinematics,Render a sequence to video,Recorder,Movie Render Queue,advanced,none,P5B-300 planned
 Timeline and cinematics,Fade the screen in and out,,Fade Track,advanced,done,A Fades list covers the picture and Game UI with a colour in or out (P5B-263)
 Build and platforms,Choose the scenes and settings that go into a build,Build Profiles,Project Settings Packaging,common,done,Project Settings > Build; play-and-build.md
 Build and platforms,Build a runnable desktop game,Build,Package Project,common,done,File > Build; folder or archive
@@ -578,7 +578,7 @@ Networking,Replicate animation state,NetworkAnimator,,common,done,Net Sync's Syn
 Networking,Find games over the internet through lobbies,Lobby service,Online Subsystem sessions,common,none,
 Networking,Connect players behind home routers through a relay,Relay service,,common,none,No NAT traversal (networking.md)
 Networking,Run a headless dedicated server,Dedicated Server build target,Dedicated server target,advanced,done,rot-player --server hosts with no window or devices until stopped (P5B-251); the host is still a player
-Networking,Predict local movement and correct it from the server,Client-side prediction,Character Movement prediction,advanced,none,P5B-295 planned
+Networking,Predict local movement and correct it from the server,Client-side prediction,Character Movement prediction,advanced,done,Host Decides on Net Sync: on_predict runs at once and is corrected; characters only (P5B-295)
 Networking,Send fast unreliable traffic,Unreliable RPC delivery,Unreliable RPCs,advanced,done,Poses and unreliable messages by UDP with TCP as fallback; not encrypted; only run on one machine (P5B-289)
 Networking,Encrypt session traffic,Unity Transport DTLS,,advanced,none,follow-ups.csv: left out
 Networking,Limit which objects each player receives,NetworkObject visibility,Net relevancy,advanced,done,Send To Near with a distance; set_visible in Lua; no lower rate far away (P5B-289)
@@ -641,5 +641,5 @@ Localization,Preview a language in the editor,Localization Scene Controls,Previe
 Localization,"Swap images, sounds or other assets per language",Asset Table,Localized assets,advanced,done,Pictures and Sounds in Project Settings > Localization; not fonts or prefabs or scenes (P5B-278)
 Localization,Find all text that needs translation automatically,,Gather Text,advanced,done,The Check list shows Text with no key or a missing key and untranslated cells (P5B-261); not prefabs or Lua
 Localization,Format numbers and dates for each language,,FText::AsNumber and AsDate,advanced,done,Numbers and dates and times and money for 22 languages in places and host.locale (P5B-140 and P5B-278)
-Localization,Show right-to-left languages such as Arabic,,Bidirectional text,advanced,none,
+Localization,Show right-to-left languages such as Arabic,,Bidirectional text,advanced,none,P5B-301 planned
 Localization,Test layouts with fake long translations,Pseudo-Localization,Pseudo-localization,advanced,done,Language menu Test: Long Text lengthens and accents the base language as a preview (P5B-261)

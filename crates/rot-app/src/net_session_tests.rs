@@ -6,6 +6,7 @@ use rot_behavior::{Engine, Limits, Runtime};
 use rot_scene::component_scene::{
     Component, ComponentInstance, ComponentScene, RuntimePrefab, ScriptFile, ScriptMovement,
 };
+use rot_scene::input::ActionFrame;
 use rot_scene::{BehaviorBinding, BindingTarget, PropertyValue};
 use serde_json::json;
 
@@ -62,14 +63,14 @@ fn object(id: &str, x: f32, net_sync: Json) -> Json {
     })
 }
 
-fn read(id: &str, objects: Vec<Json>) -> ComponentScene {
+pub(super) fn read(id: &str, objects: Vec<Json>) -> ComponentScene {
     let scene = json!({
         "format": "rot-scene", "format_version": 23, "scene": {"id": id, "objects": objects},
     });
     ComponentScene::read_json(serde_json::to_vec(&scene).unwrap().as_slice()).unwrap()
 }
 
-fn script(scene: &mut ComponentScene, object: &str, source: &str, code: &str) {
+pub(super) fn script(scene: &mut ComponentScene, object: &str, source: &str, code: &str) {
     let file = ScriptFile {
         asset_id: format!("asset-{source}"),
         path: format!("Assets/{source}.lua"),
@@ -154,6 +155,16 @@ impl Game {
         }
     }
 
+    /// Puts the scene the host chose in place of this one.
+    pub(super) fn start_again(&mut self, scene: &ComponentScene) {
+        let session = self.runtime.net_scene_session_for(scene.id.clone());
+        let next = self
+            .engine
+            .reset_component_with_session(scene, 0, false, session);
+        self.runtime = next.unwrap();
+        self.driver.scene_ready();
+    }
+
     pub(super) fn order(&mut self, data: Json) {
         self.orders.push(NetEvent::Message {
             from: 9,
@@ -163,11 +174,27 @@ impl Game {
     }
 
     pub(super) fn step(&mut self) {
+        self.step_with(&ActionFrame::default());
+    }
+
+    /// Whether this game controls the object in its session.
+    pub(super) fn plays(&self, id: &str) -> bool {
+        let owners = self.runtime.net_owners().unwrap_or_default();
+        owners.get(id).is_some_and(|(_, own)| *own) && self.runtime.net_stats().role() == "client"
+    }
+
+    pub(super) fn path(&self) -> Option<&'static str> {
+        self.runtime.net_stats().path
+    }
+
+    pub(super) fn step_with(&mut self, input: &ActionFrame) {
         let mut events = self.driver.poll();
         events.append(&mut self.orders);
         self.runtime.set_net_inbox(events.clone());
         self.events = events;
-        self.engine.step(&mut self.runtime).unwrap();
+        self.engine
+            .step_with_input(&mut self.runtime, input)
+            .unwrap();
         self.logs.extend(
             self.runtime
                 .take_script_logs()
@@ -196,7 +223,7 @@ impl Game {
     }
 
     /// The script log so far, which is then forgotten.
-    fn take_logs(&mut self) -> Vec<String> {
+    pub(super) fn take_logs(&mut self) -> Vec<String> {
         std::mem::take(&mut self.logs)
     }
 }
@@ -502,6 +529,40 @@ fn control_of_a_hidden_object_starts_from_where_it_is() {
 }
 
 #[test]
+fn an_object_shown_and_handed_over_at_once_follows_its_new_owner() {
+    let scene = scene(false);
+    let (mut h, port) = hosting(&scene, NetDriver::default());
+    // The host has played alone for long, so the others' ticks are far
+    // behind its own.
+    for _ in 0..2000 {
+        h.step();
+    }
+    let mut a = Game::new(&scene, super::message_tests::join(port));
+    until("a joins", [&mut h, &mut a], |[_, a]| {
+        a.runtime.net_stats().peers == 1
+    });
+    let mut b = Game::new(&scene, super::message_tests::join(port));
+    until("b joins", [&mut h, &mut a, &mut b], |[h, _, b]| {
+        h.runtime.net_stats().peers == 2 && b.runtime.net_stats().peers == 2
+    });
+    h.order(json!({"op": "visible", "id": "hero-a", "peer": 2, "on": false}));
+    until("it hides", [&mut h, &mut a, &mut b], |[_, a, _]| {
+        !a.shows("hero-a")
+    });
+    h.order(json!({"op": "owner", "id": "hero-a", "peer": 3}));
+    h.order(json!({"op": "visible", "id": "hero-a", "peer": 2, "on": true}));
+    until("it shows", [&mut h, &mut a, &mut b], |[_, a, b]| {
+        a.shows("hero-a") && b.plays("hero-a")
+    });
+    b.order(json!({"op": "place", "id": "hero-a", "x": 5.0}));
+    // Far fewer ticks than the host is ahead.
+    for _ in 0..10 {
+        settle([&mut h, &mut a, &mut b]);
+    }
+    assert_eq!([h.x("hero-a"), a.x("hero-a")], [5.0, 5.0]);
+}
+
+#[test]
 fn spawns_out_of_range_are_hidden_and_a_despawn_removes_them() {
     let (mut h, mut a, mut b, _) = session(true);
     a.order(json!({"op": "spawn", "x": 5.0}));
@@ -570,7 +631,12 @@ fn games_without_send_to_send_the_frames_they_did() {
             assert!(
                 !game.sent.iter().any(|command| matches!(
                     command,
-                    NetCommand::Limit { .. } | NetCommand::Show { .. } | NetCommand::Hide { .. }
+                    NetCommand::Limit { .. }
+                        | NetCommand::Show { .. }
+                        | NetCommand::Hide { .. }
+                        | NetCommand::Decides { .. }
+                        | NetCommand::Input { .. }
+                        | NetCommand::Answer { .. }
                 )),
                 "{:?}",
                 game.sent

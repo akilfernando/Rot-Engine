@@ -285,6 +285,109 @@ trees follow through the parameters.
   Animators are not sent. Only the object's first state machine Animator
   is synced.
 
+### Let the host decide where a player is
+
+With plain Net Sync the game that controls an object says where it is, and
+everyone believes it: a changed copy of your game can walk through walls.
+Turn on **Host Decides** on the player's Net Sync and the host decides
+instead. The player's game sends what the player presses, the host moves
+the character, and its answer counts. So that the player does not wait for
+that answer, the same movement script runs in the player's game at once,
+as in Unity's Netcode for Entities or Unreal's Character Movement.
+
+1. Give the player a **Character Controller** and a **Net Sync** with
+   **Host Decides** on.
+2. Write its movement as `on_predict`. The host and the player's game both
+   run it, so it may use only what it is given:
+
+   ```lua
+   return {
+     properties = { speed = 5.0 },
+     on_predict = function(state, input, dt, host)
+       local down = state.grounded and 0 or -4 * dt
+       local step = host.properties.speed * dt
+       local moved = host.move(state, {input.move_x * step, down, input.move_z * step})
+       state.grounded = moved and moved.grounded
+     end,
+   }
+   ```
+
+3. Let the host spawn each player and hand it over in the next tick:
+
+   ```lua
+   host.on("net_peer_joined", function(event, host)
+     new = {player = host.net.spawn(player_prefab, pose), peer = event.peer}
+   end)
+   -- In on_update. The object is there from the next tick on.
+   if new and new.player.transform then
+     host.net.set_owner(new.player, new.peer)
+     new = nil
+   end
+   ```
+
+[Steps that can run again](../LUA-API.md#steps-that-can-run-again) lists
+what `on_predict` can use. The same script works for the host's own player
+and in a game without a network; those take no detour. The sample in
+`examples/content/host-decides` has two to four players, a wall and a
+sliding platform.
+
+**When the two differ.** The player's game keeps its last two seconds of
+input. If the host's answer is more than 0.005 away, it takes the answer
+and runs the inputs after it again. The object then glides to the right
+place in 0.15 seconds; the camera and everything below it glide with it.
+Past 3 units it jumps. Set the Animator and play sounds in `on_update`, which
+never runs a tick again. **Stats** and `host.net.stats().corrections` count
+corrections in the last second. On a steady line there should be none while
+a player walks among things that stand still. These can cause one:
+
+| What differs | Why | What to do |
+| --- | --- | --- |
+| Moving platforms and doors, other players | Steps meet them where this game shows them now, which is a little behind the host | Expect a small correction on contact |
+| Dynamic bodies | Every game has them somewhere else, so steps go through them on both sides | Block players with something that stands still |
+| An object only one game has switched off, moved or hidden | The step meets it in one game | Change it in every game, for example with a shared value |
+| The script's properties | Each game has its own copy | Change them in every game |
+| `on_update` moving the object in the player's game | The host does not see it | Move it in `on_predict`, or on the host |
+| Another computer's `math.sin` | Its last digit can differ | Nothing: far below 0.005 |
+
+A host script may still move the player, for example to a respawn point or
+with a push. The player's game takes that over with the next answer.
+
+**What the host checks.** Nothing the player's game says about a place is
+used. The host runs one step for each of its own ticks, and at most 15
+more to make up for ones that arrived late, so sending more or faster
+gains nothing. It keeps at most 32 waiting inputs and drops the oldest
+past that. An input it has already run, one over 256 ticks ahead, a number
+past what the action can give, an unknown action or an object the sender
+does not control is dropped, and Play goes on. A step whose result cannot
+be used, such as a turn past 10,000 radians or a place out of the world
+for the object, a collider below it or its camera, is left out with one
+line in the Console. The player's game holds the host's answers to the
+same rules, so a step for one game never ends the other's Play. What is
+not checked: mouse movement has no limit of its own, and a game that
+spawns its own player chooses the place, so let the host spawn it. Shared
+values, Animators and messages come from the controlling game as before.
+
+**What happens when...**
+
+| | |
+| --- | --- |
+| An input is lost | Each is sent three times. If all are, the host goes on without it and corrects the player |
+| No answer comes for two seconds | The player stands still and goes on with the next answer |
+| Control changes | Inputs still on their way are dropped. The new game starts from where it sees the object |
+| A game joins late | It gets the object from the host like any other |
+| The object is out of reach by **Send To** | The game that controls it always has it; for the others it goes and comes back as with plain Net Sync |
+| The player's game pauses, or its time scale is 0 | It sends nothing; the character stands still on the host, also in the air |
+| The host hitches | It catches up as far as its 15 steps go. If it is still behind a second later, it passes over the oldest inputs: one correction and no lasting delay |
+| The host pauses | The player goes on for two seconds, then waits, and is corrected |
+| The time scale is something else | `on_predict` still gets whole ticks, so both games agree |
+| The object is switched off or destroyed on the host | Its steps stop and its inputs are dropped |
+| The host leaves | The player goes on alone from where it is |
+| The host loads a scene for everyone | Everything starts anew in the new scene |
+
+Everyone else sees the object as with plain Net Sync. Without an
+`on_predict` script, only the host moves an object with **Host Decides**,
+and the game that controls it sees that a little behind.
+
 ### Physics objects
 
 Net Sync works beside a **Dynamic** Rigid Body, like Unity's Network
@@ -308,9 +411,10 @@ if host.net.is_owner(ball) then
 end
 ```
 
-Games do not predict or extrapolate a body they do not control: it shows
-about two updates behind, like any synced object, and a game cannot
-push another game's body with its own physics.
+Games do not predict or extrapolate a Dynamic body. One they do not
+control shows about two updates behind, like any synced object, and a game
+cannot push another game's body with its own physics. With **Host
+Decides** the host simulates the body whichever game controls it.
 
 ### The fast path (UDP)
 
@@ -586,8 +690,7 @@ session starts again on the address and port it names, and games already
 in it are dropped.
 
 Messages travel over TCP and arrive in the order they were sent, unless
-you send them as `unreliable`. There's no encryption, no NAT traversal for
-internet play and no prediction:
-what another game owns shows a little behind. Host on `127.0.0.1` unless you mean to accept
+you send them as `unreliable`. There's no encryption and no NAT traversal
+for internet play. What another game controls shows a little behind. Host on `127.0.0.1` unless you mean to accept
 games from other machines. [docs/LUA-API.md](../LUA-API.md#networking)
 lists every function and limit.
