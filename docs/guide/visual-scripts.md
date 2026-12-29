@@ -290,6 +290,60 @@ press.
 
 Functions belong to one script; another script cannot run them.
 
+## Call a function in a Lua script
+
+**Call Script Function** runs a function that a Lua script on an object
+offers, and can keep what it returns. A Lua script offers functions in its
+`functions` table:
+
+```lua
+return {
+    functions = {
+        take_damage = function(properties, host, amount)
+            properties.health = properties.health - amount
+            return properties.health
+        end,
+    },
+}
+```
+
+1. Choose **Add Action → Call Script Function** and set **Target** to the
+   object: **Self**, an Object variable, or **Other** in trigger and
+   collision events.
+2. Type the **Function**, `take_damage`, or choose it from the **⌄** menu.
+   The menu is there when the object is known: **Self**, or a variable you
+   filled in the scene. A function the script adds while it runs is not in
+   the menu, but its name can be typed.
+3. **Add Argument** passes a value: a number, Boolean, text, vector or
+   Object variable, at most 8. The function gets them after `properties`
+   and `host`.
+4. Choose a variable for **Result** to keep what the function returns, or
+   leave it at **None**.
+
+- On an object with several scripts, the first enabled one that offers the
+  function runs, in the order they have in the **Inspector**.
+- The function runs at once, as its own script. The event goes on when it
+  returns.
+- A call that cannot be made never stops the event. The **Console** shows one
+  warning for that action, such as `On Click › Call Script Function
+  (events[0].actions[0]): no script on "Door" offers a function "open"`, and
+  the next action runs. The same goes for an empty or destroyed target, a
+  disabled script and an error inside the function.
+- A result the variable cannot hold exactly, such as text for a Number,
+  shows a warning and leaves the variable as it was. A vector is a table of
+  three numbers. No result empties an Object variable.
+- The function cannot wait. `host.wait` in it is an error like any other;
+  start a coroutine there with `host.start_coroutine` and the call returns
+  at once.
+- An object destroyed by a call can still be called until the tick ends. From
+  the next tick the call warns.
+
+In the file:
+
+```json
+{ "do": "call_script_function", "target": "door", "function": "take_damage", "args": [10], "result": "health" }
+```
+
 ## The file underneath
 
 You never need to open the file, but an AI app or a code editor can. The

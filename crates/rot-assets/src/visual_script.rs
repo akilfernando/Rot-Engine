@@ -13,12 +13,15 @@ use std::fmt::Write as _;
 #[path = "visual_script_calc.rs"]
 mod calc;
 pub use calc::{sentence, Calc, CalcOp, Shape, MAX_CALC_DEPTH};
+#[path = "visual_script_call.rs"]
+mod call;
 #[path = "visual_script_property.rs"]
 mod property;
 pub use crate::runtime_fields::{
     field_components, fields_of, runtime_field, RuntimeField, Setter, ValueKind, WriteLands,
     RUNTIME_FIELDS,
 };
+pub use call::{CALL_RESULTS, MAX_CALL_ARGS};
 
 pub const EXTENSION: &str = ".vscript";
 /// A Target spelling that cannot be a declared variable name.
@@ -158,6 +161,10 @@ pub enum FieldKind {
     /// One value per input of the function the node's `function` key
     /// names: `[{ "name", "value" }]`.
     Inputs,
+    /// The name of a function a Lua script on the target offers.
+    ScriptFunction,
+    /// A list of values of any type, at most [`MAX_CALL_ARGS`].
+    Values,
 }
 
 impl FieldKind {
@@ -169,10 +176,13 @@ impl FieldKind {
             Self::Bool => Arg::Value(Expr::Bool(true)),
             Self::Text | Self::Value => Arg::Value(Expr::Text(String::new())),
             Self::Target => Arg::Name("self".into()),
-            Self::Variable(_) | Self::GameVariable | Self::Name | Self::Function => {
-                Arg::Name(String::new())
-            }
+            Self::Variable(_)
+            | Self::GameVariable
+            | Self::Name
+            | Self::Function
+            | Self::ScriptFunction => Arg::Name(String::new()),
             Self::Inputs => Arg::Inputs(Vec::new()),
+            Self::Values => Arg::Values(Vec::new()),
             Self::Component => Arg::Name(DEFAULT_PROPERTY.0.into()),
             Self::Property => Arg::Name(DEFAULT_PROPERTY.1.into()),
             Self::Condition => Arg::Condition(Condition::Compare {
@@ -686,6 +696,7 @@ pub const ACTIONS: &[Spec] = &[
         ],
         example: r#"{ "do": "run_function", "function": "show_presses", "inputs": [{ "name": "count", "value": 3 }] }"#,
     },
+    call::SPEC,
 ];
 
 /// The Calculations section of the reference: one row and example per operation.
@@ -861,6 +872,7 @@ pub fn reference_markdown() -> String {
          The generated Lua starts with a `-- Generated from` comment and marks each action with \
          `-- events[E].actions[N]`, so a Console error line can be traced back to the file.\n",
     );
+    out.push_str(call::REFERENCE);
     out
 }
 
@@ -952,6 +964,8 @@ pub enum Arg {
     Actions(Vec<Node>),
     /// The Inputs key of `run_function`.
     Inputs(Vec<InputValue>),
+    /// The arguments of `call_script_function`.
+    Values(Vec<Expr>),
 }
 
 /// A value: a literal, a variable or something read from the game.
@@ -1126,12 +1140,14 @@ impl Node {
                     | FieldKind::Component
                     | FieldKind::Property
                     | FieldKind::Name
-                    | FieldKind::Function,
+                    | FieldKind::Function
+                    | FieldKind::ScriptFunction,
                     Some(Arg::Name(_)),
                 )
                 | (FieldKind::Condition, Some(Arg::Condition(_)))
                 | (FieldKind::Actions, Some(Arg::Actions(_)))
-                | (FieldKind::Inputs, Some(Arg::Inputs(_))) => true,
+                | (FieldKind::Inputs, Some(Arg::Inputs(_)))
+                | (FieldKind::Values, Some(Arg::Values(_))) => true,
                 _ => false,
             };
             if !fits {
@@ -1368,14 +1384,17 @@ fn parse_arg(
                 .ok_or_else(|| at(path, "expected a variable name in quotes"))?
                 .to_owned(),
         ),
-        FieldKind::Name | FieldKind::Component | FieldKind::Property | FieldKind::Function => {
-            Arg::Name(
-                value
-                    .as_str()
-                    .ok_or_else(|| at(path, "expected a name in quotes"))?
-                    .to_owned(),
-            )
-        }
+        FieldKind::Name
+        | FieldKind::Component
+        | FieldKind::Property
+        | FieldKind::Function
+        | FieldKind::ScriptFunction => Arg::Name(
+            value
+                .as_str()
+                .ok_or_else(|| at(path, "expected a name in quotes"))?
+                .to_owned(),
+        ),
+        FieldKind::Values => Arg::Values(call::parse_values(path, value, depth)?),
         FieldKind::Inputs => Arg::Inputs(
             array(path, value)?
                 .iter()
@@ -1741,6 +1760,7 @@ fn write_node(out: &mut String, node: &Node, level: usize, head: &str) {
                 out.push_str(" }");
             }
             Arg::Actions(actions) => write_nodes(out, actions, level + 1, "do"),
+            Arg::Values(values) => call::write_values(out, values),
             Arg::Inputs(inputs) => {
                 out.push('[');
                 for (index, input) in inputs.iter().enumerate() {
@@ -2027,6 +2047,10 @@ struct Compiler {
     assigns: std::cell::Cell<bool>,
     /// Whether the Lua rounds a whole number with `whole`.
     wholes: std::cell::Cell<bool>,
+    /// Whether the Lua calls a script's function with `call_function`.
+    calls: std::cell::Cell<bool>,
+    /// Whether the Lua keeps a call's result with `call_result`.
+    results: std::cell::Cell<bool>,
     /// The file's functions, for `run_function`.
     functions: Vec<FunctionInfo>,
     /// The inputs of the function being compiled; `None` in an event.
@@ -2171,6 +2195,8 @@ impl VisualScript {
             properties: std::cell::Cell::new(false),
             assigns: std::cell::Cell::new(false),
             wholes: std::cell::Cell::new(false),
+            calls: std::cell::Cell::new(false),
+            results: std::cell::Cell::new(false),
             functions: Vec::new(),
             inputs: None,
         };
@@ -2361,6 +2387,12 @@ impl VisualScript {
         }
         if compiler.wholes.get() {
             out.push_str(property::WHOLE_HELPER);
+        }
+        if compiler.calls.get() {
+            out.push_str(call::CALL_HELPER);
+        }
+        if compiler.results.get() {
+            out.push_str(call::RESULT_HELPER);
         }
         out.push_str(&functions);
         out.push_str(
@@ -3482,6 +3514,9 @@ impl Compiler {
                 let _ = writeln!(out, "{i}end");
             }
             "run_function" => self.run_function(out, path, node, scope, depth)?,
+            "call_script_function" => {
+                self.call_script_function(out, path, node, scope, &handle, depth)?
+            }
             _ => unreachable!("every action in ACTIONS is compiled"),
         }
         Ok(())
@@ -3491,6 +3526,10 @@ impl Compiler {
 #[cfg(test)]
 #[path = "visual_script_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "visual_script_call_tests.rs"]
+mod call_tests;
 
 #[cfg(test)]
 #[path = "visual_script_property_tests.rs"]

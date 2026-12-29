@@ -18,6 +18,8 @@ use rot_assets::visual_script::{
 use rot_scene::game_variables::{GameVariable, GameVariableType};
 use std::collections::VecDeque;
 
+#[path = "component_visual_script/call.rs"]
+mod call;
 #[path = "component_visual_script/dialog.rs"]
 mod dialog;
 
@@ -119,6 +121,8 @@ pub(super) struct Editor {
     /// The open scene's objects this script is on, for the warning on a
     /// component property the object lacks.
     pub(super) owners: Vec<Owner>,
+    /// The functions the known targets' Lua scripts offer.
+    pub(super) offers: call::Offers,
 }
 
 /// An object the script is on: its name and its components' types.
@@ -202,6 +206,7 @@ impl Editor {
             inputs: InputNames::default(),
             games: Vec::new(),
             owners: Vec::new(),
+            offers: call::Offers::default(),
         }
     }
 
@@ -321,6 +326,20 @@ impl ComponentWorkspace {
         editor.inputs = InputNames::of(&self.input_action_map);
         editor.games.clone_from(&self.game_variables.list);
         editor.owners = Owner::of(self.session.scene(), &editor.id);
+        let assets = self.assets.as_ref();
+        editor.offers.refresh(
+            (
+                self.session.revision(),
+                assets.map(rot_assets::AssetStore::revision),
+            ),
+            self.session.scene(),
+            &editor.id,
+            |id| {
+                let (info, text) = assets?.ready_script(id)?;
+                (!rot_assets::visual_script::is_visual_script(&info.source))
+                    .then_some(text.as_ref())
+            },
+        );
         let window_close = editor.close_after_edit;
         match editor.show(ctx) {
             None => self.visual_script = Some(editor),
@@ -593,6 +612,8 @@ struct Cx<'a> {
     repeat: bool,
     /// The objects the script is on.
     owners: &'a [Owner],
+    /// The functions the known targets' Lua scripts offer.
+    offers: &'a call::Offers,
     /// Whether Other and Current Object exist for the node being drawn.
     scope: ActionScope,
     /// The node's `component`, for its Property menu.
@@ -744,6 +765,7 @@ fn script_ui(
     inputs: &InputNames,
     games: &[GameVariable],
     owners: &[Owner],
+    offers: &call::Offers,
 ) {
     let form_right = ui.max_rect().right();
     let VisualScript {
@@ -767,6 +789,7 @@ fn script_ui(
         games,
         repeat: false,
         owners,
+        offers,
         scope: ActionScope::default(),
         component: None,
         functions: &signatures,
@@ -1058,6 +1081,7 @@ fn each_expr(node: &mut Node, visit: &mut dyn FnMut(&mut Expr)) {
             Arg::Inputs(list) => list
                 .iter_mut()
                 .for_each(|given| walk(&mut given.value, visit)),
+            Arg::Values(list) => list.iter_mut().for_each(|value| walk(value, visit)),
             Arg::Name(_) | Arg::Actions(_) => {}
         }
     }
@@ -1432,6 +1456,17 @@ fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, cx: &Cx, scope: Act
                     });
             }
             call_inputs_ui(ui, &path, arg, signature, cx);
+            continue;
+        }
+        let target = node_name(node, "target");
+        if call::field_ui(
+            ui,
+            &path,
+            field,
+            &mut node.args[index],
+            target.as_deref(),
+            cx,
+        ) {
             continue;
         }
         let arg = &mut node.args[index];
@@ -1990,8 +2025,8 @@ fn arg_ui(
             };
             function_combo(ui, path, name, cx, label);
         }
-        // Drawn by `fields_ui`, which knows the function.
-        FieldKind::Actions | FieldKind::Inputs => {}
+        // Drawn by `fields_ui`, which knows the function or the target.
+        FieldKind::Actions | FieldKind::Inputs | FieldKind::ScriptFunction | FieldKind::Values => {}
     }
 }
 
@@ -3061,6 +3096,10 @@ fn describe(script: &VisualScript, message: &str) -> String {
                     // A Run Function value is named by its input.
                     (Some(Arg::Inputs(list)), Some(index)) => {
                         words.extend(list.get(index).map(|given| given.name.clone()));
+                        break;
+                    }
+                    (Some(Arg::Values(_)), Some(index)) => {
+                        words.push(call::argument_title(index));
                         break;
                     }
                     _ => {

@@ -101,6 +101,7 @@ impl Editor {
                                     &self.inputs,
                                     &self.games,
                                     &self.owners,
+                                    &self.offers,
                                 );
                                 reveal_focus(ui, &mut self.body_focus, &mut self.body_clip_size);
                             });

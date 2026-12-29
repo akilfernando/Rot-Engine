@@ -1224,6 +1224,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:add_component(kind [, fields])` | Adds a component to a live object, or to one spawned this tick, and returns its handle. See [Add and remove components](#add-and-remove-components). |
 | `Object:remove_component(kind [, which])` | Removes the first component of the kind, the one numbered `which` from 1, or the one with that component ID. Raises an error when there is none. |
 | `Object:script(name [, id])` | Returns a [Script](#script) handle for the first Script on this object whose file is `name`, exact and case-sensitive: `"Door"` for `Assets/Door.lua`. With `id`, only the Script with that component ID matches. Returns `nil` when missing. A disabled Script still has a handle; see `Script.enabled`. |
+| `Object:script_with_function(name)` | Returns the first enabled, started Script on this object that offers the function `name`, in component order, as a Script Task picks one. When the only one has not started yet, returns that one, and calling it says so. When there is none, returns `nil` and the reason as text. |
 
 ### Add and remove components
 
@@ -1401,8 +1402,12 @@ function that nothing catches fails the tick like any other script error.
 The world rolls back and the called script counts as having run, so Play
 does not continue until it, the caller and any other script that ran are
 replaced or Play restarts. Calls stay inside one game and never
-go over the network. A breakpoint in the called script does not stop during
-a call.
+go over the network. A breakpoint in the called function stops there, as
+the called script.
+
+A called function cannot wait: `host.wait` or `coroutine.yield` in it raises
+an error in the call, which `pcall` can catch. Start a coroutine in the
+function to wait there; the call returns at once and the coroutine goes on.
 
 ### Light
 

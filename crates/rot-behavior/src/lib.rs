@@ -2866,6 +2866,8 @@ mod two_bone_ik_tests;
 #[cfg(test)]
 mod vehicle_tests;
 #[cfg(test)]
+mod visual_script_call_tests;
+#[cfg(test)]
 mod visual_script_flow_tests;
 #[cfg(test)]
 mod visual_script_function_tests;

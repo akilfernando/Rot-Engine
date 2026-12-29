@@ -4482,6 +4482,13 @@ impl UserData for ObjectHandle {
                 script_calls::find(lua, &snapshot, owner, &name, id.as_ref())
             },
         );
+        methods.add_method("script_with_function", |lua, object, name: LuaString| {
+            let snapshot = current_callback(lua)?;
+            match object.index_in(&snapshot) {
+                Some(owner) => script_calls::find_offering(lua, &snapshot, owner, &name),
+                None => Ok((None, Some("the object was destroyed".into()))),
+            }
+        });
     }
 }
 

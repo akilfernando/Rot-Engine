@@ -7,6 +7,7 @@
 //! nesting limit and the caller's instruction budget.
 use super::*;
 use mlua::MultiValue;
+use rot_scene::component_scene::ObjectNode;
 use rot_scene::BehaviorBinding;
 
 /// What another script reaches on one Script instance. The Module and the
@@ -192,23 +193,100 @@ pub(super) fn find(
     object
         .components
         .iter()
-        .find(|component| {
+        .find_map(|component| {
             let Component::Script { binding, .. } = &component.kind else {
-                return false;
+                return None;
             };
-            id.as_ref().is_none_or(|id| id.as_ref() == component.id)
-                && script_name(scene, &binding.source_id) == name.as_ref()
+            (id.as_ref().is_none_or(|id| id.as_ref() == component.id)
+                && script_name(scene, &binding.source_id) == name.as_ref())
+            .then(|| script_handle(snapshot, object, &component.id, &binding.source_id))
         })
-        .map(|component| {
-            lua.create_userdata(ScriptHandle {
-                session: Rc::downgrade(&snapshot.lookup.session),
-                id: component.id.clone(),
-                owner: object.id.clone(),
-                name: name.as_ref().to_owned(),
-                object_name: object.name.clone(),
-            })
-        })
+        .map(|handle| lua.create_userdata(handle))
         .transpose()
+}
+
+/// `Object:script_with_function(name)`: the first enabled, started Script on
+/// the object that offers the function `name`, in component order, as a
+/// Script Task picks one. Without such a script, the first that has not
+/// started, so `Script:call` says why. With neither, `nil` and the reason. A
+/// disabled script is not loaded, so what it offers is not known.
+pub(super) fn find_offering(
+    lua: &Lua,
+    snapshot: &CallbackSnapshot,
+    owner: usize,
+    name: &LuaString,
+) -> mlua::Result<(Option<AnyUserData>, Option<String>)> {
+    let object = &snapshot.lookup.scene.objects[owner];
+    let calls = snapshot
+        .calls
+        .as_ref()
+        .ok_or_else(|| mlua::Error::runtime("Script calls require a running game"))?;
+    let mut scripts = 0;
+    let mut off = false;
+    // 0 can run now, 1 offers it and is starting, 2 is not loaded yet.
+    let mut best: Option<(u8, &str, &str)> = None;
+    for component in &object.components {
+        let Component::Script { binding, .. } = &component.kind else {
+            continue;
+        };
+        scripts += 1;
+        if !(component.enabled && binding.enabled) {
+            off = true;
+            continue;
+        }
+        let Some(index) = snapshot.lookup.slot_index(&component.id) else {
+            continue;
+        };
+        let rank = match calls.slot(index) {
+            Slot::Legacy => continue,
+            Slot::Pending => 2,
+            Slot::Ready(target) => {
+                let offered = target
+                    .functions
+                    .as_ref()
+                    .map(|functions| functions.raw_get::<Option<Function>>(name))
+                    .transpose()?
+                    .flatten();
+                if offered.is_none() {
+                    continue;
+                }
+                u8::from(!target.started.get())
+            }
+        };
+        if best.is_none_or(|(known, ..)| rank < known) {
+            best = Some((rank, &component.id, &binding.source_id));
+        }
+    }
+    if let Some((_, id, source)) = best {
+        let handle = script_handle(snapshot, object, id, source);
+        return Ok((Some(lua.create_userdata(handle)?), None));
+    }
+    let object = &object.name;
+    let reason = if scripts == 0 {
+        format!("\"{object}\" has no script")
+    } else {
+        format!(
+            "no {}script on \"{object}\" offers a function \"{}\"",
+            if off { "enabled " } else { "" },
+            name.to_string_lossy()
+        )
+    };
+    Ok((None, Some(reason)))
+}
+
+fn script_handle(
+    snapshot: &CallbackSnapshot,
+    object: &ObjectNode,
+    id: &str,
+    source_id: &str,
+) -> ScriptHandle {
+    ScriptHandle {
+        session: Rc::downgrade(&snapshot.lookup.session),
+        id: id.to_owned(),
+        owner: object.id.clone(),
+        name: script_name(&snapshot.lookup.scene, source_id).to_owned(),
+        object_name: object.name.clone(),
+    }
 }
 
 /// `Object:script`: one Script component, resolved by its component ID on
@@ -403,15 +481,40 @@ fn call(
     values.push_back(Value::Table(target.host.clone()));
     values.extend(args);
     let name_text = name.to_string_lossy();
-    let results: MultiValue = snapshot.profile(
+    let results: mlua::Result<MultiValue> = snapshot.profile(
         index,
         Profile::Call,
         &function,
         None,
         Some(&name_text),
         || function.call(values),
-    )?;
+    );
+    let results = results.map_err(|error| {
+        if waited(&error) {
+            handle.fail(&format!(
+                "cannot wait inside a called function (\"{name_text}\"); start a coroutine there"
+            ))
+        } else {
+            error
+        }
+    })?;
     copy_values(lua, &snapshot, &results)
+}
+
+/// Whether an error is Lua's refusal to yield through a host call, which is
+/// what `host.wait` in a called function meets.
+fn waited(error: &mlua::Error) -> bool {
+    match error {
+        mlua::Error::RuntimeError(message) => {
+            let first = message.lines().next().unwrap_or_default();
+            first.ends_with("attempt to yield across a C-call boundary")
+                || first.ends_with("attempt to yield from outside a coroutine")
+        }
+        mlua::Error::CallbackError { cause, .. } | mlua::Error::WithContext { cause, .. } => {
+            waited(cause)
+        }
+        _ => false,
+    }
 }
 
 /// The function a Script Task or Script Check calls: the first started,
