@@ -26,6 +26,7 @@ impl ComponentWorkspace {
                 editor_theme::text_menu(ui, Text::ComponentFileMenu.plain(), |ui| {
                     self.menu_action(ui, Action::New);
                     self.menu_action(ui, Action::Open);
+                    self.menu_action(ui, Action::OpenBeside);
                     ui.add_enabled_ui(self.prefab_stage.is_none(), |ui| self.open_recent_menu(ui));
                     self.menu_action(ui, Action::Save);
                     self.menu_action(ui, Action::SaveAs);

@@ -1,23 +1,13 @@
 //! The prefab draft borrows the normal editing surfaces while its host scene is parked.
+use super::parked_document::ParkedDocument;
 use super::*;
 use rot_assets::PrefabFile;
 use rot_scene::component_scene::PrefabSource;
 
 pub(super) struct PrefabStage {
     pub(super) file: PrefabFile,
-    host: ComponentSession,
-    #[cfg(any(target_os = "linux", windows))]
-    scene_agent: crate::scene_editor::agent_panel::AgentPanel,
-    selection: HashSet<String>,
-    selection_anchor: Option<String>,
-    selected_asset: Option<String>,
-    collapsed_objects: HashSet<String>,
-    scene_view: SceneViewState,
+    host: ParkedDocument,
     navigation: rot_render::NavigationOptions,
-    search: component_hierarchy_search::Search,
-    ai_activity: component_ai_activity::RecentActivity,
-    undo_history: component_undo_history::UndoHistory,
-    material_hashes: BTreeMap<String, String>,
     exit: Option<StageExit>,
 }
 
@@ -83,14 +73,14 @@ impl ComponentWorkspace {
     pub(super) fn host_session(&self) -> &ComponentSession {
         self.prefab_stage
             .as_ref()
-            .map_or(&self.session, |stage| &stage.host)
+            .map_or(&self.session, |stage| &stage.host.session)
     }
 
     pub(super) fn note_host_prefab_save_ai(&mut self, previous: u64, app: Option<String>) {
         if let Some(stage) = &mut self.prefab_stage {
-            stage
-                .ai_activity
-                .note(&mut stage.host, previous, Text::SavePrefabStage, app);
+            let host = &mut stage.host;
+            host.ai_activity
+                .note(&mut host.session, previous, Text::SavePrefabStage, app);
         } else {
             self.note_ai_edit(previous, Text::SavePrefabStage, app);
         }
@@ -102,7 +92,7 @@ impl ComponentWorkspace {
             json!({
                 "kind":"prefab", "asset_id":stage.file.id, "source":stage.file.source,
                 "source_hash":stage.file.hash, "root_id":self.session.prefab_root(),
-                "host_scene_id":stage.host.scene().id,
+                "host_scene_id":stage.host.session.scene().id,
             })
         } else {
             json!({"kind":"scene", "scene_id":self.session.scene().id})
@@ -121,6 +111,7 @@ impl ComponentWorkspace {
                 action,
                 Action::New
                     | Action::Open
+                    | Action::OpenBeside
                     | Action::SaveAs
                     | Action::OpenProject
                     | Action::Play
@@ -210,57 +201,20 @@ impl ComponentWorkspace {
                 .to_owned();
             draft.set_variant_base_name(name);
         }
-        let host = std::mem::replace(&mut self.session, draft);
-        #[cfg(any(target_os = "linux", windows))]
-        self.agent_panel.park_document();
+        let navigation = self.navigation.clone();
         self.prefab_stage = Some(PrefabStage {
             file,
-            host,
-            #[cfg(any(target_os = "linux", windows))]
-            scene_agent: std::mem::take(&mut self.agent_panel),
-            selection: std::mem::take(&mut self.selection),
-            selection_anchor: self.selection_anchor.take(),
-            selected_asset: self.asset_browser.selected.take(),
-            collapsed_objects: std::mem::take(&mut self.collapsed_objects),
-            scene_view: std::mem::take(&mut self.scene_view),
-            navigation: self.navigation.clone(),
-            search: std::mem::take(&mut self.hierarchy_search),
-            ai_activity: std::mem::take(&mut self.ai_activity),
-            undo_history: std::mem::take(&mut self.undo_history),
-            material_hashes: std::mem::take(&mut self.applied_material_hashes),
+            host: self.park_document(draft),
+            navigation,
             exit: None,
         });
-        // Isolation belongs to the document it was made in.
-        self.isolation = None;
         self.navigation.camera = None;
         self.navigation.reset = true;
         self.navigation.frame_selected = false;
         self.navigation.view_preset = None;
-        #[cfg(target_os = "linux")]
-        self.terrain_tool.exit();
-        self.sound_audition.stop();
         self.select(Some(root));
-        self.reset_prefab_document_views();
+        self.reset_document_views();
         Ok(())
-    }
-
-    fn reset_prefab_document_views(&mut self) {
-        self.document_epoch = self.document_epoch.wrapping_add(1);
-        #[cfg(any(target_os = "linux", windows))]
-        self.asset_browser.clear_pending_agent_attachment();
-        #[cfg(any(target_os = "linux", target_os = "windows"))]
-        self.runtime.invalidate_authored_fault_run();
-        self.hierarchy_search_index = Default::default();
-        self.hierarchy_search_reveal = None;
-        self.selection_after_property = None;
-        // The lock named objects in the document just left.
-        self.inspector_lock = None;
-        self.rejected_camera_output_revision = None;
-        self.camera_authoring = Default::default();
-        self.material_usage = Default::default();
-        self.asset_uses = None;
-        self.error = None;
-        self.refresh();
     }
 
     /// Save keeps the stage open. Its working history and the host transaction have
@@ -279,9 +233,9 @@ impl ComponentWorkspace {
             .as_ref()
             .map_err(|error| invalid(error.clone()))?;
         let root = project_directory(&self.path);
-        let revision = stage.host.revision();
+        let revision = stage.host.session.revision();
         let mut published = None;
-        stage.host.publish_prefab_draft_with(
+        stage.host.session.publish_prefab_draft_with(
             &mut self.session,
             stage.file.id.clone(),
             stage.file.source.clone(),
@@ -314,10 +268,11 @@ impl ComponentWorkspace {
                 Ok(())
             },
         )?;
-        let drops = stage.host.take_prefab_drops();
+        let drops = stage.host.session.take_prefab_drops();
         if let Some(file) = published {
             stage
                 .host
+                .session
                 .label_edit(revision, Text::SavePrefabStage.plain());
             stage.file = file.clone();
             self.prefab_generation = self.prefab_generation.wrapping_add(1);
@@ -332,25 +287,11 @@ impl ComponentWorkspace {
             .prefab_stage
             .take()
             .ok_or_else(|| invalid(Text::PrefabStageRequired.plain()))?;
-        self.session = stage.host;
-        #[cfg(any(target_os = "linux", windows))]
-        {
-            self.agent_panel = stage.scene_agent;
-        }
-        self.selection = stage.selection;
-        self.selection_anchor = stage.selection_anchor;
-        self.asset_browser.selected = stage.selected_asset;
-        self.collapsed_objects = stage.collapsed_objects;
-        self.scene_view = stage.scene_view;
-        self.isolation = None;
+        self.restore_document(stage.host);
         self.navigation = stage.navigation;
-        self.hierarchy_search = stage.search;
-        self.ai_activity = stage.ai_activity;
-        self.undo_history = stage.undo_history;
-        self.applied_material_hashes = stage.material_hashes;
         self.prefab_feedback = None;
         self.prefab_details_open = false;
-        self.reset_prefab_document_views();
+        self.reset_document_views();
         Ok(())
     }
 

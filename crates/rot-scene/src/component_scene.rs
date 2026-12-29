@@ -43,8 +43,11 @@ pub use prefab::{
 #[path = "component_prefab_nesting.rs"]
 mod prefab_nesting;
 pub use prefab_nesting::{PrefabLibrary, ResolvedPrefab, MAX_PREFAB_NESTING};
+#[path = "component_beside.rs"]
+mod beside;
 #[path = "component_prefab_variant.rs"]
 mod prefab_variant;
+pub use beside::SceneBeside;
 #[path = "component_references.rs"]
 mod references;
 #[path = "component_scene_part.rs"]

@@ -942,6 +942,29 @@ with its own `object_id`; a `removed_object` has the root's `object_id` and
 a `removed_id`. `scene_prefab` takes both with `revert`, and with `apply`
 and a `prefab_id`.
 
+## Open several scenes together
+
+Choose **File → Open Scene Beside…**, pick a scene of the project and choose
+**Open Beside**. The scene you were editing stays the active one, at the top
+of the Hierarchy. The other scene is listed below it under its file name and
+drawn in the Scene view where its file places it. Use the arrow to fold it
+away and the **×** to close it. Up to eight scenes can be open together, and
+each only once.
+
+Only the active scene's lights, sky, fog, post-processing and other scene
+settings are used; the line above the other scenes names it. The other
+scenes are drawn without their own lights, reflection and light probes,
+baked light, cameras and particles.
+
+The editor remembers which scenes were open together. They come back when
+you next open one of them, until you open a scene that was not among them.
+The list is kept with the window's settings, never in a scene file.
+
+When another program changes the file of a scene listed below the active
+one, the editor reads it again within a second or two. A scene whose file is
+gone or cannot be read keeps showing its last version and is marked with
+**!**.
+
 ## Load another scene beside this one
 
 A level can be split into scenes: a hub that loads a room when the player

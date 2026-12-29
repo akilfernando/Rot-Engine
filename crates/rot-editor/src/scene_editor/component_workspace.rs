@@ -358,6 +358,12 @@ mod inspector_lock;
 mod inspector_search;
 #[path = "lua_completion.rs"]
 pub(super) mod lua_completion;
+#[path = "open_scenes.rs"]
+mod open_scenes;
+#[path = "open_scenes_panel.rs"]
+mod open_scenes_panel;
+#[path = "parked_document.rs"]
+mod parked_document;
 #[path = "prefab_change.rs"]
 mod prefab_change;
 #[path = "prefab_levels.rs"]
@@ -900,6 +906,8 @@ pub(super) struct ComponentWorkspace {
     scene_view: SceneViewState,
     /// The remembered Scene view camera and saved views (P5B-259).
     saved_views: scene_saved_views::SavedViews,
+    /// The scenes open beside this one (P5B-290); usually none.
+    open_scenes: open_scenes::OpenScenes,
     /// Tools → Measure (P5B-259).
     measure: component_collider::scene_measure::MeasureTool,
     view_flags: Vec<ViewFlags>,
@@ -1293,6 +1301,7 @@ impl ComponentWorkspace {
             parents,
             scene_view: SceneViewState::default(),
             saved_views: Default::default(),
+            open_scenes: Default::default(),
             measure: Default::default(),
             view_flags: Vec::new(),
             isolation: None,
@@ -2121,6 +2130,7 @@ impl ComponentWorkspace {
         #[cfg(target_os = "linux")]
         self.terrain_preview_frame();
         self.reconcile_prefabs();
+        self.look_at_open_scenes(ctx);
     }
 
     #[cfg(any(target_os = "linux", windows))]
@@ -2485,6 +2495,9 @@ impl ComponentWorkspace {
             Err(error) => self.error = Some(error),
         }
         self.workspace = workspace;
+        if self.open_scenes.is_empty() {
+            self.restore_open_scenes();
+        }
     }
 
     /// The scene is closing: its Scene view camera is remembered first.
@@ -3048,18 +3061,9 @@ impl ComponentWorkspace {
                 self.view_flags[index] = flags;
             }
         }
-        let layers = self.physics_settings.sorting_layers();
-        match rot_render::component_preview::project_editor_keeping_lights(
-            scene,
-            &hidden,
-            &lights_only,
-            locked,
-            layers,
-        ) {
-            Ok((mut preview, world)) => {
-                // Only a missing parent fails here, and that refused above.
-                let _ = preview.set_ground(scene, &self.meshes);
-                self.preview = Ok(preview.with_object_layers(scene, &self.physics_settings));
+        match self.project_open_scenes(&hidden, &lights_only, locked) {
+            Ok((preview, world)) => {
+                self.preview = Ok(preview);
                 self.preview_world = world;
             }
             Err(error) => {
@@ -4486,6 +4490,15 @@ impl ComponentWorkspace {
                     &self.path,
                 ));
                 self.open_focused = false;
+                self.error = None;
+                return Handled::Done;
+            }
+            Action::OpenBeside => {
+                self.scene_picker = Some(ScenesPicker::new(
+                    ScenePickerPurpose::Beside,
+                    self.startup_project.clone(),
+                    &self.path,
+                ));
                 self.error = None;
                 return Handled::Done;
             }
@@ -6674,6 +6687,7 @@ impl ComponentWorkspace {
                         action,
                         Action::New
                             | Action::Open
+                            | Action::OpenBeside
                             | Action::Save
                             | Action::SaveAs
                             | Action::RecoveryCheckpoints
@@ -7013,6 +7027,19 @@ impl ComponentWorkspace {
                     self.error = None;
                 }
                 Some(SceneChoice::Cancel) => {}
+                Some(SceneChoice::Beside(pin, document)) => {
+                    let opened = pin
+                        .check_source(Some(self))
+                        .and_then(|()| pin.verify())
+                        .and_then(|_| self.show_opened_beside(*document));
+                    match opened {
+                        Ok(()) => self.error = None,
+                        Err(error) => {
+                            picker.problem(error);
+                            self.scene_picker = Some(picker);
+                        }
+                    }
+                }
                 Some(SceneChoice::Open(mut pin, document, save)) => {
                     match pin.check_source(Some(self)).and_then(|()| pin.verify()) {
                         Ok(path) => {

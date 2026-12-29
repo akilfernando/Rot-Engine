@@ -19,6 +19,8 @@ use std::sync::{
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Purpose {
     Open,
+    /// Show the scene with the one being edited.
+    Beside,
     Destination,
 }
 
@@ -26,6 +28,7 @@ pub(super) enum Outcome {
     Browse,
     Cancel,
     Open(ScenePin, Box<OpenedScene>, bool),
+    Beside(ScenePin, Box<OpenedScene>),
     Choose(ScenePin, String),
 }
 
@@ -263,6 +266,7 @@ impl Picker {
                     (OpenedScene::Components(_, session), Purpose::Destination) => {
                         return Some(Outcome::Choose(pin, session.scene().id.clone()))
                     }
+                    (_, Purpose::Beside) => return Some(Outcome::Beside(pin, document)),
                     (_, Purpose::Open) if !dirty => {
                         return Some(Outcome::Open(pin, document, false))
                     }
@@ -438,10 +442,10 @@ impl Picker {
                     });
                 } else {
                     let opening = self.purpose == Purpose::Open;
-                    let primary = if opening {
-                        Text::ComponentOpen
-                    } else {
-                        Text::ProjectScenesChoose
+                    let primary = match self.purpose {
+                        Purpose::Open => Text::ComponentOpen,
+                        Purpose::Beside => Text::OpenBeside,
+                        Purpose::Destination => Text::ProjectScenesChoose,
                     }
                     .plain();
                     let browse = Text::Browse.plain();

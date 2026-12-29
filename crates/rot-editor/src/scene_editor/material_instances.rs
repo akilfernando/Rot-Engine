@@ -86,6 +86,7 @@ impl ComponentWorkspace {
     /// resolve, with the reason; they have no resolved entry.
     pub(in crate::scene_editor) fn rebuild_material_resolved(&mut self) -> Vec<(String, String)> {
         let mut failures = Vec::new();
+        self.open_scenes.linked_files_changed = true;
         self.material_resolved = material_library(&self.material_files)
             .resolve_all()
             .into_iter()

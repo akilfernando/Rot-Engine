@@ -1646,9 +1646,10 @@ impl ComponentWorkspace {
         });
         let mut rename_step = RenameStep::FocusLost;
         let mut rename = None;
+        let (root_label, root_tip) = self.scene_root_label();
         let root = ui
-            .selectable_label(self.selection.is_empty(), Text::ComponentSceneRoot.plain())
-            .on_hover_text(Text::HierarchySceneRootTip.plain());
+            .selectable_label(self.selection.is_empty(), root_label)
+            .on_hover_text(root_tip);
         if self.rows.is_empty() && !self.runtime_rows.active() {
             ui.weak(Text::EmptyHierarchy.plain());
         }
@@ -1672,6 +1673,10 @@ impl ComponentWorkspace {
         let revision = self.session.revision();
         let mut moved = hierarchy_drop(ui, &root, None, revision, &self.selection, by_name);
         let mut scroll = egui::ScrollArea::vertical().id_salt("hierarchy_tree");
+        if self.lists_open_scenes() {
+            let available = ui.available_height();
+            scroll = scroll.max_height(available - self.open_scenes_height(available));
+        }
         let reveal = self
             .hierarchy_search_reveal
             .take()
@@ -2144,6 +2149,7 @@ impl ComponentWorkspace {
         });
         self.hierarchy_clipboard_focus = clipboard_focus;
         ui.spacing_mut().item_spacing.y = item_spacing;
+        self.open_scenes_ui(ui, blocked);
         if name_click.is_some() {
             self.hierarchy_name_click = name_click;
         }
