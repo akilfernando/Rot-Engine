@@ -307,14 +307,18 @@ editor_text! {
     PlayConnectionPoor => "Poor",
     PlayConnectionCustom => "Custom",
     PlayConnectionGoodTip => "The network as it is, with nothing added",
-    PlayConnectionNumbersTip => "{delay} ms delay, up to {jitter} ms more, {stall}% stalls",
-    PlayConnectionCustomTip => "Set the delay, jitter and stalls yourself",
+    PlayConnectionNumbersTip => "{delay} ms delay, up to {jitter} ms more, {stall}% stalls, {loss}% lost",
+    PlayConnectionCustomTip => "Set the delay, jitter, stalls and loss yourself",
     PlayConnectionDelay => "Delay (ms)",
     PlayConnectionDelayTip => "Added to everything each game sends",
     PlayConnectionJitter => "Jitter (ms)",
     PlayConnectionJitterTip => "A random extra delay, from none up to this",
     PlayConnectionStall => "Stalls (%)",
     PlayConnectionStallTip => "How often a send, and all after it, waits 300 ms like a lost packet",
+    PlayConnectionLoss => "Loss (%)",
+    PlayConnectionLossTip => "How many Net Sync updates sent by UDP never arrive",
+    PlayConnectionReorder => "Reordering (%)",
+    PlayConnectionReorderTip => "How many of them arrive after later ones",
     HandleOrientation => "Handle Orientation",
     SnapTip => "Snap moves, turns and scaling to steps; set the step sizes here",
     AssetFolderTip => "Show the assets in this folder",
@@ -5190,6 +5194,14 @@ editor_text! {
     UiFitPaddingHint => "Space on each side of the text on a fitted axis, in reference units.",
     NetSyncAnimator => "Sync Animator",
     NetSyncAnimatorHelp => "Also send this object's Animator: its state, time and parameters.",
+    // Which games are sent an object (P5B-289)
+    NetSendTo => "Send To",
+    NetSendToHelp => "Which games get this object. The host and the game controlling it always do.",
+    NetSendToEveryone => "Everyone",
+    NetSendToNear => "Near",
+    NetSendToOwnerOnly => "Owner Only",
+    NetNearDistance => "Near Distance",
+    NetNearDistanceHelp => "Sent to games that control an object this close. Others hide it.",
     // Foliage distance and wind (P5B-155)
     FoliageDrawDistance => "Draw Distance",
     FoliageDrawDistanceHint => "Plants farther than this from the camera are not drawn and cast no shadow.",
@@ -5349,6 +5361,10 @@ mod tests {
             for word in line.split(|c: char| !c.is_ascii_alphabetic()) {
                 let lower = word.to_ascii_lowercase();
                 let singular = lower.strip_suffix('s').unwrap_or(&lower);
+                // Net Sync's Send To choice, as Unity and Unreal name it.
+                if matches!(key, Text::NetSendToOwnerOnly) && singular == "owner" {
+                    continue;
+                }
                 assert!(!internal.contains(&singular), "{key:?}: {word}");
             }
         }

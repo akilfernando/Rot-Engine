@@ -954,7 +954,9 @@ and nothing changes. `host.save.objects` cannot run inside `on_save`.
 
 ### Networking
 
-One running game hosts a session and others join it over TCP. The host is
+One running game hosts a session and others join it over TCP. Net Sync's
+updates and unreliable messages use UDP on the same port number where it
+works. The host is
 peer 1 and gives each game that joins the next number. Messages go through
 the host, which passes them on to everyone else or to the one peer named.
 
@@ -965,7 +967,7 @@ the host, which passes them on to everyone else or to the one peer named.
 | `host.net.leave()` | Stages leaving the session, or closing it on the host. |
 | `host.net.announce(name)` | While hosting, answers searches from copies of the same game on the local network with `name`, 1 to 48 bytes of text. `nil` stops. Call it after `host.net.host`, in the same tick or later; leaving or losing the session stops it. An error on a game that is joining or connected. |
 | `host.net.search([seconds])` | Stages a search of the local network for announcing hosts of the same game, for 0.5 to 10 seconds (default 2). Each host found raises `net_found` once, then `net_search_done` follows. A second call restarts the search. |
-| `host.net.send(name [, payload [, peer]])` | Stages a message to every other peer, or to one peer ID. Names are 1 to 64 bytes. |
+| `host.net.send(name [, payload [, peer [, options]]])` | Stages a message to every other peer, or to one peer ID. Names are 1 to 64 bytes. `options` is `nil` or `{unreliable = true}`: the message then goes by UDP where that works, may be lost, and is dropped when a newer one overtook it. One over about 1,100 bytes as JSON, or to a game UDP does not reach, goes by TCP as usual. A paused game does not keep it. |
 | `host.net.send_to(object, name [, payload [, peer]])` | Stages a message to the scripts on `object` in every other game, or in one peer's; they receive it as `on_net_message`. In a session the object must have **Net Sync** in the scene or come from `host.net.spawn`, so its ID is the same in every game; any other object is an error. Any game may message any such object. Names, payloads and limits are those of `host.net.send`, and the two share the 256 calls a tick. Outside a session it sends nothing. |
 | `host.net.load_scene(scene)` | Host only; elsewhere an error. Takes every game in the session to a scene from Scenes in Build, named as for `host.load_scene`, and keeps the session. Games name it to each other by its scene ID, so every game's Scenes in Build must list it. After the tick commits, each game hears `net_scene_loading` as the last event of a tick and loads the scene before its next one. Net-spawned objects, shared values and owners end with the old scene: the host owns every Net Sync object of the new one. The host hears `net_scene_ready` or `net_scene_failed` for each game, and every game hears `net_scene_loaded` when all have loaded or 30 seconds have passed. A game that cannot load the scene leaves the session with the reason and plays on alone. One load at a time: a call while one runs is ignored with a warning. `host.load_scene` still leaves the session. |
 | `host.net.status()` | Returns `"offline"`, `"hosting"`, `"joining"` or `"connected"`. |
@@ -975,11 +977,12 @@ the host, which passes them on to everyone else or to the one peer named.
 | `host.net.play_players` | A number: how many players the editor's Play started, 1 to 4. 1 in an ordinary game. Read-only and fixed for the run. |
 | `host.net.server` | A Boolean, not a function: `true` in a game started with `rot-player --server`, which has no window, no GPU and no sound device and hosts from its first tick; `false` everywhere else. Read-only and fixed for the run. |
 | `host.net.ping([peer])` | Returns the round-trip time to a peer in milliseconds, the median of the last eight pings, or `nil` before the first answer. A host measures each client; a client measures only the host (peer 1), so another client's ping is `nil`. Without an argument: a client's ping to the host, or a host's mean over its clients. Updated about once a second. |
-| `host.net.stats()` | Returns `{role, peers, ping_ms, sent_per_second, received_per_second, dropped}`: `role` is `"host"`, `"client"` (joining or connected) or `"offline"`, `peers` counts the other games, `ping_ms` is `host.net.ping()`, the rates are bytes a second over the last second, and `dropped` counts the messages this game dropped in this session: object messages for an object it has not got with Net Sync or from `host.net.spawn`, and messages sent from a scene the session was leaving. |
+| `host.net.stats()` | Returns `{role, peers, ping_ms, sent_per_second, received_per_second, dropped, path, loss}`: `role` is `"host"`, `"client"` (joining or connected) or `"offline"`, `peers` counts the other games, `ping_ms` is `host.net.ping()`, the rates are bytes a second over the last second, and `dropped` counts the messages this game dropped in this session: object messages for an object it has not got with Net Sync or from `host.net.spawn`, and messages sent from a scene the session was leaving. `path` is how this game's updates go out, `"udp"`, `"tcp"` or on a host with both `"mixed"`, and `nil` before the first measurement. `loss` is the per cent of the UDP datagrams sent to this game that did not arrive over the last 5 seconds, or `nil` while none are. |
 | `host.net.spawn(prefab, pose)` | Spawns a prefab from a Script property in every game and returns its Object, like `host.spawn` without a parent. In a session its ID is `rot-net-{peer}-{n}` in every game, and so are its children's and components' IDs. This game controls it: with **Net Sync** it sends its pose. Outside a session it is `host.spawn`. Up to 64 a tick, and 1,024 spawned objects alive in a session. |
 | `host.net.set_owner(object, peer)` | Host only. Stages handing a scene object with **Net Sync**, or an object from `host.net.spawn`, to a peer in the session, or back to the host with `1`. That game then sends its position and rotation. |
 | `host.net.owner(object)` | Returns the peer that owns a Net Sync object while hosting or connected, else `nil`. The host owns every one until it hands it out. |
 | `host.net.is_owner(object)` | Returns `true` when this game decides where the object is: it owns it, there is no session, or the object has no Net Sync. |
+| `host.net.set_visible(object, peer, visible)` | Host only. Stages whether a peer in the session gets an object with **Net Sync**: `true` always, `false` never, `nil` as its **Send To** says. The game that controls the object always gets it, and so does the host: naming peer `1` is an error. Lasts until the object, the peer, the scene or the session goes. |
 | `host.net.set_value(object, key, value)` | Stages a shared value on an object with **Net Sync**. Only the game that controls the object may set it; elsewhere it is an error naming the controlling peer. `key` is 1 to 32 bytes. `value` is `nil` (removes the key), a Boolean, a finite number, a string up to 256 bytes or a list of 1 to 4 numbers. An object holds up to 16 values. Setting the value it already has sends nothing. |
 | `host.net.value(object, key)` | Returns a shared value of an object with **Net Sync**, or `nil`. Includes this callback's own staged `set_value`. |
 
@@ -1021,6 +1024,17 @@ leaves, its objects return to the host. Net Sync traffic does not count
 against the 256 events or calls a tick. Events a failed tick never handled
 wait for the next tick; past 1,024 of them the oldest are dropped, keeping
 the session state they describe.
+
+Net Sync's **Send To** decides which games the host sends an object to:
+Everyone, Near (an enabled object that game controls is within **Near
+Distance**, or it controls none) or Owner Only. In a game that is not sent
+it, the object is hidden: switched off with everything under it, so that
+`on_disable` runs and it gets no pose, Animator, `net_value` or
+`on_net_message`. `host.find`, `host.net.owner` and `host.net.value` still
+work, the last with the last value received. `Object.enabled` and
+`Object:set_enabled` use the object's own flag, which applies when it comes
+back; `on_enable` then runs, and `net_value` is raised for each value that
+changed.
 
 Searching uses UDP port 47,777. A search sends a small request three times,
 300 ms apart, to the IPv4 broadcast address and to `127.0.0.1`. Only hosts

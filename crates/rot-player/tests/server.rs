@@ -289,7 +289,7 @@ fn test_conditions_need_a_development_build_and_say_they_are_on() {
     let (status, _, errors) = run(false);
     assert_eq!(status.code(), Some(2), "{errors}");
     assert!(
-        errors.contains("--net-delay, --net-jitter and --net-stall need a Development Build"),
+        errors.contains("--net-loss and --net-reorder need a Development Build"),
         "{errors}"
     );
     let (status, output, errors) = run(true);

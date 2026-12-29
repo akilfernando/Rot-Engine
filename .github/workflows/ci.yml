@@ -330,6 +330,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test -p rot-editor --locked the_connection_reaches_the_editors_game
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The network's fast path (P5B-289): sockets behave differently here.
+          cargo test -p rot-app --locked net::fast::tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test -p rot-player --locked --test packaged_play_check
           exit $LASTEXITCODE
 

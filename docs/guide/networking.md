@@ -87,6 +87,19 @@ updates small and send movement about ten times a second, not every
 tick. A `net_status` event reports a failed host or join, or a lost
 connection, in `event.error`.
 
+A message sent this way always arrives, in order, so one lost packet
+holds up everything behind it. For something you send often and that only
+matters while it is new, such as where a player aims, let it be lost
+instead:
+
+```lua
+host.net.send("aim", { x = 0.4, y = 1 }, nil, { unreliable = true })
+```
+
+It then goes by the [fast path](#the-fast-path-udp) where that is open. It may not
+arrive, and one that a newer one overtook is dropped. Longer than about
+1,100 bytes, it goes the ordinary way. A paused game does not get it.
+
 ### Message one object
 
 `host.net.send_to` sends a message to the scripts on one object in the
@@ -121,7 +134,9 @@ Every game pings each game it is connected to once a second.
 the host, or on the host the mean over its clients. `host.net.ping(2)`
 asks about one peer. A client talks only to the host, so it has no ping
 for the other clients. `host.net.stats()` returns the role, the number
-of other games, the ping, and the bytes sent and received a second.
+of other games, the ping, the bytes sent and received a second, and
+whether updates go by UDP or TCP. On UDP it also has the per cent of
+datagrams sent to this game that never arrived, over the last 5 seconds.
 
 ```lua
 local ping = host.net.ping()
@@ -143,8 +158,9 @@ error saying so. A game that is stuck for 5 seconds, rather than paused,
 is still dropped.
 
 Turn on **Stats** in the Game view, or in a development build's toolbar,
-to see a Network row such as `Host · 3 peers · 24 ms · 1.8 kB/s` while a
-session is live.
+to see a Network row such as
+`Host · 3 peers · 24 ms · 1.8 kB/s · UDP · 2% lost` while a session is
+live.
 
 ## Replicate movement with Net Sync
 
@@ -160,6 +176,8 @@ updates and about two updates behind.
   to each one as it arrives.
 - **Sync Animator** also sends the object's state machine Animator, like
   Unity's Network Animator. It is off unless you turn it on.
+- **Send To** is which games get the object: **Everyone**, **Near** or
+  **Owner Only**. See [Large levels](#large-levels).
 
 The host owns every synced object until a script hands one to another
 game. The game that owns an object moves it however it likes, by script,
@@ -184,6 +202,62 @@ Net Sync replicates objects placed in the scene and objects spawned
 with `host.net.spawn`, which have the same ID in every game. Objects
 from `host.spawn` exist only in the game that spawned them. Net Sync
 moves position and rotation only, not scale or other components.
+
+### Large levels
+
+In a large level, a game needs only the objects around its player. **Send
+To** says which games get an object, like Unity's network visibility or
+Unreal's relevancy:
+
+- **Everyone** is the default.
+- **Near** sends it to the games that control an object within **Near
+  Distance** of it, 50 units unless you change it. The distance is
+  measured between the objects' positions in the world, five times a second,
+  from every enabled Net Sync object that game controls. Once a game has
+  the object, it keeps it until it is a tenth further away than that, so
+  an object at the edge does not flicker. A game that controls nothing,
+  such as one that has just joined, gets everything.
+- **Owner Only** sends it to the game that controls it, for example a hand
+  of cards.
+
+The host decides, also for objects another game controls, and always has
+every object itself. The game that controls an object always has it too.
+
+In a game that is not sent an object, the object is **hidden**, not
+destroyed. It and everything under it stop drawing, colliding, animating
+and running scripts, as if switched off with `set_enabled(false)`:
+`on_disable` runs, and `on_enable` when it comes back. It comes back where
+it is by then, without sliding there, with its shared values and Animator
+as they are now. The values that changed meanwhile arrive as `net_value`.
+
+While an object is hidden in a game, scripts there still find it with
+`host.find`:
+
+- It stays where it was last seen, and `host.net.value` returns the last
+  value received.
+- `object.enabled` and `set_enabled` read and set the object's own switch,
+  which applies when the object comes back. Saves keep that switch too.
+- Messages sent to it with `host.net.send_to` do not reach that game.
+- Destroying a spawned object removes it there as well.
+
+A spawned object that is out of range arrives hidden, and so does an
+object with Near or Owner Only when a game joins, until the host says the
+game gets it. A Net Sync object under a hidden one is hidden with it, and
+a Near object above one that a game gets is sent as well.
+
+A script on the host can decide for one game, whatever **Send To** says:
+
+```lua
+host.net.set_visible(ghost, 2, true)    -- peer 2 always gets it
+host.net.set_visible(ghost, 2, false)   -- peer 2 never gets it
+host.net.set_visible(ghost, 2, nil)     -- back to Send To
+```
+
+This lasts until the object, that game, the scene or the session goes. The
+game that controls an object has it even so. Hiding saves traffic and
+work; do not rely on it alone to keep a secret, since every game's scene
+file still holds the object. An older editor refuses a scene that uses
+**Send To**.
 
 ### Animators
 
@@ -236,6 +310,36 @@ end
 Games do not predict or extrapolate a body they do not control: it shows
 about two updates behind, like any synced object, and a game cannot
 push another game's body with its own physics.
+
+### The fast path (UDP)
+
+Net Sync's positions and Animators go by UDP when they can, so a lost
+packet costs one update of a few objects rather than holding up every one
+behind it. There is nothing to turn on. The host uses the same port number
+for UDP as for TCP; when it first has something to send this way, it gives
+each game a random key over TCP, and the two try UDP out. If an answer
+comes back, updates go that way. If not, because a firewall or router
+blocks UDP or another program has the port, everything stays on TCP and
+works the same, only slower to recover from loss. Each game has its own
+path, so one can be on UDP and another on TCP in the same session.
+
+- An object's last position is sent by TCP as well, a quarter of a second
+  after it stops, and once a second while it keeps moving. Animator
+  states, triggers and Boolean parameters always go by TCP. So everything
+  ends up right however much is lost.
+- If nothing comes back by UDP for 3 seconds, updates return to TCP. The
+  games keep trying, and go back to UDP when it works again.
+- Spawns, shared values, owners, scene loads and ordinary messages always
+  go by TCP.
+- To let games on other computers use it, allow the game's port for UDP as
+  well as TCP in the host's firewall.
+
+The traffic is **not encrypted**. A datagram counts only if it carries the
+session's key, comes from the address the game joined from and passes
+every check a TCP message does, so a stranger who only knows your address
+can do nothing with it, and gets no answer. But someone who can read the
+traffic, for example on the same open Wi-Fi, can read the key and forge
+updates. Do not host for strangers over a network you do not trust.
 
 ## Spawn objects in every game
 
@@ -414,25 +518,30 @@ would see before any player does. It applies to the editor's game and to
 every extra player, and is kept for each project in the editor's own
 settings, not in the scene.
 
-| Connection | Delay | Jitter | Stalls |
-| --- | --- | --- | --- |
-| **Good** | none | none | none |
-| **Fair** | 40 ms | up to 10 ms | none |
-| **Slow** | 120 ms | up to 40 ms | 0.5% |
-| **Poor** | 250 ms | up to 150 ms | 3% |
+| Connection | Delay | Jitter | Stalls | Loss | Reordering |
+| --- | --- | --- | --- | --- | --- |
+| **Good** | none | none | none | none | none |
+| **Fair** | 40 ms | up to 10 ms | none | none | none |
+| **Slow** | 120 ms | up to 40 ms | 0.5% | 0.5% | 0.5% |
+| **Poor** | 250 ms | up to 150 ms | 3% | 3% | 3% |
 
-**Custom** sets the three numbers yourself: a **Delay** of 0 to 500 ms
-added to everything each game sends, a **Jitter** of 0 to 500 ms added at
-random on top, and **Stalls**, the chance from 0 to 10% that a send waits
-300 ms more, as a lost packet does before TCP sends it again. A stall
-holds everything sent after it too, and then it all arrives at once.
-Nothing arrives out of order and nothing is lost. Each game delays what
-it sends, so a ping between two games reads about twice the delay. The
-limits keep every wait under 1.3 seconds, so no setting makes a game look
-gone.
+**Custom** sets the numbers yourself: a **Delay** of 0 to 500 ms added to
+everything each game sends, a **Jitter** of 0 to 500 ms added at random on
+top, and three chances:
 
-A built game takes the same three numbers on its command line, as
-`--net-delay`, `--net-jitter` and `--net-stall`, and writes
+- **Stalls**, 0 to 10%, is for what goes by TCP: a send waits 300 ms more,
+  as a lost packet does before TCP sends it again. A stall holds everything
+  sent after it too, and then it all arrives at once. By TCP nothing arrives
+  out of order and nothing is lost.
+- **Loss** and **Reordering**, 0 to 50%, are for what goes by UDP: a
+  datagram never arrives, or waits 50 ms more while later ones pass it.
+
+Each game delays what it sends, so a ping between two games reads about
+twice the delay. The limits keep every wait under 1.3 seconds, so no
+setting makes a game look gone.
+
+A built game takes the same numbers on its command line, as `--net-delay`,
+`--net-jitter`, `--net-stall`, `--net-loss` and `--net-reorder`, and writes
 `[Net] Test conditions on: ...` to its log. Only a Development Build, or
 an extra player that the editor's Play starts, accepts them; any other
 build refuses them and does not start.
@@ -475,8 +584,9 @@ A script need not call `host.net.host` on a server. If one does, the
 session starts again on the address and port it names, and games already
 in it are dropped.
 
-Messages travel over TCP and arrive in the order they were sent. There's
-no encryption, no NAT traversal for internet play and no prediction:
+Messages travel over TCP and arrive in the order they were sent, unless
+you send them as `unreliable`. There's no encryption, no NAT traversal for
+internet play and no prediction:
 what another game owns shows a little behind. Host on `127.0.0.1` unless you mean to accept
 games from other machines. [docs/LUA-API.md](../LUA-API.md#networking)
 lists every function and limit.

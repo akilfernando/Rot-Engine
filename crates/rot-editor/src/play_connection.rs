@@ -6,12 +6,16 @@ use rot_app::NetConditions;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-/// A preset's or Custom's three numbers.
+/// A preset's or Custom's numbers.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Numbers {
     pub delay_ms: u32,
     pub jitter_ms: u32,
     pub stall_percent: f32,
+    /// Of the datagrams the fast path sends, how many are lost, and how many
+    /// later ones overtake.
+    pub loss_percent: f32,
+    pub reorder_percent: f32,
 }
 
 impl Numbers {
@@ -20,19 +24,35 @@ impl Numbers {
             delay_ms,
             jitter_ms,
             stall_percent,
+            loss_percent: 0.0,
+            reorder_percent: 0.0,
+        }
+    }
+
+    /// The same with datagrams lost and overtaken this often.
+    const fn losing(self, loss_percent: f32, reorder_percent: f32) -> Self {
+        Self {
+            loss_percent,
+            reorder_percent,
+            ..self
         }
     }
 
     /// Within the limits the game's network takes.
     pub fn clamped(self) -> Self {
+        let percent = |value: f32, most: f32| {
+            if value.is_finite() {
+                value.clamp(0.0, most)
+            } else {
+                0.0
+            }
+        };
         Self {
             delay_ms: self.delay_ms.min(rot_app::MAX_DELAY_MS),
             jitter_ms: self.jitter_ms.min(rot_app::MAX_JITTER_MS),
-            stall_percent: if self.stall_percent.is_finite() {
-                self.stall_percent.clamp(0.0, rot_app::MAX_STALL_PERCENT)
-            } else {
-                0.0
-            },
+            stall_percent: percent(self.stall_percent, rot_app::MAX_STALL_PERCENT),
+            loss_percent: percent(self.loss_percent, rot_app::MAX_LOSS_PERCENT),
+            reorder_percent: percent(self.reorder_percent, rot_app::MAX_LOSS_PERCENT),
         }
     }
 }
@@ -53,13 +73,14 @@ impl Connection {
     pub const PRESETS: [Self; 4] = [Self::Good, Self::Fair, Self::Slow, Self::Poor];
 
     /// What each choice does. The presets are this editor's own choice:
-    /// a home line, a busy line and a poor mobile line.
+    /// a home line, a busy line and a poor mobile line. A packet lost as
+    /// often as TCP stalls is the same line seen by UDP.
     pub fn numbers(self) -> Numbers {
         match self {
             Self::Good => Numbers::new(0, 0, 0.0),
             Self::Fair => Numbers::new(40, 10, 0.0),
-            Self::Slow => Numbers::new(120, 40, 0.5),
-            Self::Poor => Numbers::new(250, 150, 3.0),
+            Self::Slow => Numbers::new(120, 40, 0.5).losing(0.5, 0.5),
+            Self::Poor => Numbers::new(250, 150, 3.0).losing(3.0, 3.0),
             Self::Custom(numbers) => numbers.clamped(),
         }
     }
@@ -71,8 +92,11 @@ impl Connection {
             delay_ms,
             jitter_ms,
             stall_percent,
+            loss_percent,
+            reorder_percent,
         } = self.numbers();
         NetConditions::new(delay_ms, jitter_ms, stall_percent)
+            .and_then(|conditions| conditions.with_loss(loss_percent, reorder_percent))
             .ok()
             .filter(|conditions| !conditions.is_off())
     }
@@ -93,6 +117,15 @@ impl Connection {
             value["delay_ms"] = json!(numbers.delay_ms);
             value["jitter_ms"] = json!(numbers.jitter_ms);
             value["stall_percent"] = json!(numbers.stall_percent);
+            // Only when set, so that an older editor reads the rest.
+            for (key, percent) in [
+                ("loss_percent", numbers.loss_percent),
+                ("reorder_percent", numbers.reorder_percent),
+            ] {
+                if percent > 0.0 {
+                    value[key] = json!(percent);
+                }
+            }
         }
         value
     }
@@ -103,8 +136,8 @@ const MAX_PROJECTS: usize = 10;
 
 /// `play_connections` in the editor's settings: `[{"project": PATH,
 /// "connection": "fair" | "slow" | "poor" | "custom", and for custom
-/// "delay_ms", "jitter_ms", "stall_percent"}]`, each folder once. Good is
-/// not stored.
+/// "delay_ms", "jitter_ms", "stall_percent" and, above 0, "loss_percent"
+/// and "reorder_percent"}]`, each folder once. Good is not stored.
 pub fn parse(value: &Value) -> Result<Vec<(PathBuf, Connection)>, String> {
     let invalid = || "Invalid play_connections preference.".to_string();
     let entries = value
@@ -131,15 +164,24 @@ pub fn parse(value: &Value) -> Result<Vec<(PathBuf, Connection)>, String> {
                         .and_then(|value| u32::try_from(value).ok())
                         .ok_or_else(invalid)
                 };
+                let percent = |key: &str| match object.get(key) {
+                    None => Ok(0.0),
+                    Some(value) => value.as_f64().map(|value| value as f32).ok_or_else(invalid),
+                };
                 let numbers = Numbers::new(
                     millis("delay_ms")?,
                     millis("jitter_ms")?,
                     entry["stall_percent"].as_f64().ok_or_else(invalid)? as f32,
-                );
+                )
+                .losing(percent("loss_percent")?, percent("reorder_percent")?);
                 if numbers.clamped() != numbers {
                     return Err(invalid());
                 }
-                (Connection::Custom(numbers), 5)
+                let extra = ["loss_percent", "reorder_percent"]
+                    .iter()
+                    .filter(|key| object.contains_key(**key))
+                    .count();
+                (Connection::Custom(numbers), 5 + extra)
             }
             _ => return Err(invalid()),
         };
@@ -200,7 +242,12 @@ mod tests {
         let (a, b) = (folder.path().join("a"), folder.path().join("b"));
         let mut workspace = Workspace::at_for_test(settings.clone());
         assert_eq!(workspace.play_connection(&a), Connection::Good);
-        let custom = Connection::Custom(Numbers::new(75, 30, 2.5));
+        let plain = Connection::Custom(Numbers::new(75, 30, 2.5));
+        let old = json!([{"project": b, "connection": "custom",
+            "delay_ms": 75, "jitter_ms": 30, "stall_percent": 2.5}]);
+        assert_eq!(parse(&old).unwrap(), [(b.clone(), plain)]);
+        assert_eq!(json(&[(b.clone(), plain)]), Some(old));
+        let custom = Connection::Custom(Numbers::new(75, 30, 2.5).losing(4.0, 1.5));
         workspace.set_play_connection(&a, Connection::Slow);
         workspace.set_play_connection(&b, custom);
         // A restart reads them back from the editor's own settings.
@@ -221,18 +268,17 @@ mod tests {
             (slow.delay_ms, slow.jitter_ms, slow.stall_percent),
             (120, 40, 0.5)
         );
+        assert_eq!((slow.loss_percent, slow.reorder_percent), (0.5, 0.5));
+        let fair = Connection::Fair.conditions().unwrap();
+        assert_eq!((fair.loss_percent, fair.reorder_percent), (0.0, 0.0));
         let custom = custom.conditions().unwrap();
         assert_eq!(
             (custom.delay_ms, custom.jitter_ms, custom.stall_percent),
             (75, 30, 2.5)
         );
+        assert_eq!((custom.loss_percent, custom.reorder_percent), (4.0, 1.5));
         for preset in Connection::PRESETS {
-            assert!(NetConditions::new(
-                preset.numbers().delay_ms,
-                preset.numbers().jitter_ms,
-                preset.numbers().stall_percent
-            )
-            .is_ok());
+            assert_eq!(preset.numbers().clamped(), preset.numbers());
         }
         assert_eq!(
             Connection::Custom(Numbers::new(9_000, 9_000, 50.0)).numbers(),
@@ -250,6 +296,8 @@ mod tests {
             json!([{"project": b, "connection": "slow", "delay_ms": 1}]),
             json!([{"project": b, "connection": "custom", "delay_ms": 1, "jitter_ms": 1}]),
             json!([{"project": b, "connection": "custom", "delay_ms": 501, "jitter_ms": 0, "stall_percent": 0}]),
+            json!([{"project": b, "connection": "custom", "delay_ms": 1, "jitter_ms": 0, "stall_percent": 0, "loss_percent": 51}]),
+            json!([{"project": b, "connection": "custom", "delay_ms": 1, "jitter_ms": 0, "stall_percent": 0, "loss": 1}]),
             json!([{"project": b, "connection": "slow"}, {"project": b, "connection": "poor"}]),
             json!(vec![json!({"project": b, "connection": "slow"}); 11]),
         ] {

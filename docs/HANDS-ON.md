@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 156 open rows of size `user` in
+This covers all 157 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (138 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (139 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 505 minutes of checks plus
+  grouped so each project is opened once. About 511 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 156 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -1020,6 +1020,16 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/blend-shapes ~/rot-
 - Do: 1. Select **Script Face**. Under **Mesh Renderer › Blend Shapes** drag **Smile**, then **Blink**, then **Surprise**. Press Ctrl+Z three times. 2. Select **Face.glb** in Assets and drag its sliders in the Inspector, then press **Reset Preview**. 3. Press **Play** and watch both faces for 20 s. **Stop**.
 - Works: The mouth and lids follow the slider with no lag, and two shapes at once still look like a face. Each drag is one step. The model's sliders change only its preview. In Play one face follows the model's clip and the other its script, and both blink and smile smoothly.
 - Fault: The skin tears or the shading flickers as a shape moves, a lid goes through the eye, the outline or shadow stays behind, or a face looks wrong after **Stop**.
+
+## AQ. Net Session copy (`~/rot-hands-on/net-near`, open `session.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/net-session ~/rot-hands-on/net-near`. Needs an editor installed from main after P5B-289.
+
+### AQ1. Networking — Nobody has played with Send To Near or over UDP (6 min)
+- Open: the copy above.
+- Do: 1. Select **Session** and set **Start** to `auto`. Select **Capsule 1** and, under **Net Sync**, set **Send To** to **Near** and **Near Distance** to 3. Save. 2. Choose **2 Players** and the **Poor** connection, press **Play** and turn on **Stats** in the Game view. 3. In the second window move Capsule 2 up to Capsule 1, then away again. **Stop**.
+- Works: Capsule 1 is missing from the second window until Capsule 2 comes near, appears where it really is and goes again as you leave. **Network** in Stats says UDP. Both capsules move without long stalls.
+- Fault: Capsule 1 slides in from another place, flickers at the edge of its distance, never comes back, or Stats says TCP for the whole run.
 
 ## Decisions and things only you can supply
 

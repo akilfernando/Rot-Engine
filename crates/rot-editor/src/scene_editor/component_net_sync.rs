@@ -1,9 +1,10 @@
 //! Inspector fields for the Net Sync component.
 use super::component_field;
+use crate::scene_editor::combo_focus::ComboFocus;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::component_scene::{Component, ObjectNode};
-use rot_scene::net_sync::NetSync;
+use rot_scene::net_sync::{NetSync, SendTo};
 
 pub(in crate::scene_editor) fn fields(ui: &mut egui::Ui, value: &mut NetSync) {
     ui_kit::property_row_with_label(ui, Text::NetSendRate.plain(), |ui, id| {
@@ -21,6 +22,61 @@ pub(in crate::scene_editor) fn fields(ui: &mut egui::Ui, value: &mut NetSync) {
         .on_hover_text(Text::NetInterpolateHelp.plain());
     crate::ui_kit::checkbox_row(ui, &mut value.sync_animator, Text::NetSyncAnimator.plain())
         .on_hover_text(Text::NetSyncAnimatorHelp.plain());
+    send_to_row(ui, value);
+    if value.send_to == SendTo::Near {
+        ui_kit::property_row_with_label(ui, Text::NetNearDistance.plain(), |ui, id| {
+            component_field::number(
+                ui,
+                &mut value.near_distance,
+                Text::NetNearDistance,
+                0.5,
+                NetSync::MIN_NEAR_DISTANCE..=NetSync::MAX_NEAR_DISTANCE,
+            )
+            .labelled_by(id)
+            .on_hover_text(Text::NetNearDistanceHelp.plain());
+        });
+    }
+}
+
+/// Which games are sent the object.
+fn send_to_row(ui: &mut egui::Ui, value: &mut NetSync) {
+    let name = |choice| match choice {
+        SendTo::Everyone => Text::NetSendToEveryone,
+        SendTo::Near => Text::NetSendToNear,
+        SendTo::OwnerOnly => Text::NetSendToOwnerOnly,
+    };
+    ui_kit::property_row_with_label(ui, Text::NetSendTo.plain(), |ui, label_id| {
+        let salt = "net-send-to";
+        let focus = ComboFocus::capture(ui, salt);
+        let mut chosen = false;
+        let response = egui::ComboBox::from_id_salt(salt)
+            .selected_text(name(value.send_to).plain())
+            .width(ui.available_width())
+            .truncate()
+            .show_ui(ui, |ui| {
+                for choice in [SendTo::Everyone, SendTo::Near, SendTo::OwnerOnly] {
+                    if ui
+                        .selectable_value(&mut value.send_to, choice, name(choice).plain())
+                        .clicked()
+                    {
+                        chosen = true;
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .labelled_by(label_id)
+            .on_hover_text(Text::NetSendToHelp.plain());
+        focus.restore(ui, &response, chosen);
+        if chosen {
+            // The distance only means something for Near, and is not kept
+            // in the file for the others.
+            if value.send_to != SendTo::Near {
+                value.near_distance = NetSync::DEFAULT_NEAR_DISTANCE;
+            }
+            component_field::note(ui, Text::NetSendTo);
+        }
+    });
 }
 
 /// Who sends this object's pose in the running game, shown in Play Values.
@@ -54,7 +110,7 @@ mod tests {
     use super::super::ComponentWorkspace;
     use crate::workspace::Action;
     use rot_scene::component_scene::{Component, ComponentScene, ComponentSession};
-    use rot_scene::net_sync::NetSync;
+    use rot_scene::net_sync::{NetSync, SendTo};
     use rot_scene::{Scene, Session};
     use serde_json::json;
 
@@ -137,8 +193,24 @@ mod tests {
             (&component["send_rate"], &component["interpolate"]),
             (&json!(30), &json!(false))
         );
+        let near = edit(
+            &mut editor,
+            sync(
+                "replace",
+                "runner-sync",
+                json!({"send_to":"near", "near_distance":30.0}),
+            ),
+        );
+        assert_eq!(near["ok"], true, "{near}");
+        let kept = stored(&editor).unwrap();
+        assert_eq!((kept.send_to, kept.near_distance), (SendTo::Near, 30.0));
         let revision = editor.session.revision();
-        for invalid in [json!({"send_rate":0}), json!({"send_rate":61})] {
+        for invalid in [
+            json!({"send_rate":0}),
+            json!({"send_rate":61}),
+            json!({"send_to":"near", "near_distance":0.0}),
+            json!({"send_to":"nobody"}),
+        ] {
             let refused = edit(&mut editor, sync("replace", "runner-sync", invalid));
             assert_eq!(refused["ok"], false, "{refused}");
         }

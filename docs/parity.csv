@@ -579,9 +579,9 @@ Networking,Find games over the internet through lobbies,Lobby service,Online Sub
 Networking,Connect players behind home routers through a relay,Relay service,,common,none,No NAT traversal (networking.md)
 Networking,Run a headless dedicated server,Dedicated Server build target,Dedicated server target,advanced,done,rot-player --server hosts with no window or devices until stopped (P5B-251); the host is still a player
 Networking,Predict local movement and correct it from the server,Client-side prediction,Character Movement prediction,advanced,none,follow-ups.csv: left out
-Networking,Send fast unreliable traffic,Unreliable RPC delivery,Unreliable RPCs,advanced,none,P5B-289 planned
+Networking,Send fast unreliable traffic,Unreliable RPC delivery,Unreliable RPCs,advanced,done,Poses and unreliable messages by UDP with TCP as fallback; not encrypted; only run on one machine (P5B-289)
 Networking,Encrypt session traffic,Unity Transport DTLS,,advanced,none,follow-ups.csv: left out
-Networking,Limit which objects each player receives,NetworkObject visibility,Net relevancy,advanced,none,P5B-289 planned
+Networking,Limit which objects each player receives,NetworkObject visibility,Net relevancy,advanced,done,Send To Near with a distance; set_visible in Lua; no lower rate far away (P5B-289)
 Networking,Simulate lag and packet loss while testing,Network Simulator,Network Emulation,advanced,done,A Connection choice beside Players adds delay jitter and stalls (P5B-251); TCP so no real loss or reordering
 2D,Place a sprite in the scene,Sprite Renderer,Paper2D Sprite Actor,common,done,Object → 2D → Sprite; guide/scene.md
 2D,Cut a sprite sheet into frames,Sprite Editor: Slice,Extract Sprites,common,done,Sprite Editor cuts by grid or alpha islands or by hand; each frame has a pivot (P5B-209)

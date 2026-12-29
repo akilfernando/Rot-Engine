@@ -54,6 +54,7 @@ impl ComponentWorkspace {
                 .replace("{delay}", &numbers.delay_ms.to_string())
                 .replace("{jitter}", &numbers.jitter_ms.to_string())
                 .replace("{stall}", &numbers.stall_percent.to_string())
+                .replace("{loss}", &numbers.loss_percent.to_string())
         };
         let enabled = self.startup_project.is_ok() && !self.runtime.in_play_mode();
         let mut chosen = current;
@@ -245,7 +246,7 @@ pub(super) fn start(
     }
 }
 
-/// Custom's three numbers, each kept within what the game's network takes.
+/// Custom's numbers, each kept within what the game's network takes.
 fn custom_numbers(ui: &mut egui::Ui, numbers: &mut Numbers) {
     egui::Grid::new("play_connection_custom")
         .num_columns(2)
@@ -265,18 +266,28 @@ fn custom_numbers(ui: &mut egui::Ui, numbers: &mut Numbers) {
                 crate::ui_kit::name_control(&field, egui::Role::SpinButton, name.plain(), None);
                 ui.end_row();
             }
-            let (name, tip) = (Text::PlayConnectionStall, Text::PlayConnectionStallTip);
-            ui.label(name.plain()).on_hover_text(tip.plain());
-            let field = ui
-                .add(
-                    egui::DragValue::new(&mut numbers.stall_percent)
-                        .range(0.0..=rot_app::MAX_STALL_PERCENT)
-                        .speed(0.1)
-                        .max_decimals(1),
-                )
-                .on_hover_text(tip.plain());
-            crate::ui_kit::name_control(&field, egui::Role::SpinButton, name.plain(), None);
-            ui.end_row();
+            let rows = [
+                (Text::PlayConnectionStall, Text::PlayConnectionStallTip),
+                (Text::PlayConnectionLoss, Text::PlayConnectionLossTip),
+                (Text::PlayConnectionReorder, Text::PlayConnectionReorderTip),
+            ];
+            for ((name, tip), (value, limit)) in rows.into_iter().zip([
+                (&mut numbers.stall_percent, rot_app::MAX_STALL_PERCENT),
+                (&mut numbers.loss_percent, rot_app::MAX_LOSS_PERCENT),
+                (&mut numbers.reorder_percent, rot_app::MAX_LOSS_PERCENT),
+            ]) {
+                ui.label(name.plain()).on_hover_text(tip.plain());
+                let field = ui
+                    .add(
+                        egui::DragValue::new(value)
+                            .range(0.0..=limit)
+                            .speed(0.1)
+                            .max_decimals(1),
+                    )
+                    .on_hover_text(tip.plain());
+                crate::ui_kit::name_control(&field, egui::Role::SpinButton, name.plain(), None);
+                ui.end_row();
+            }
         });
     *numbers = numbers.clamped();
 }

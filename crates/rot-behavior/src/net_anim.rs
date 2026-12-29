@@ -24,6 +24,7 @@ use crate::net::{
     AnimPose, AnimValue, NetCommand, NetEvent, NetState, MAX_ANIM_ITEMS, MAX_SYNC_OBJECTS,
 };
 
+use super::relevance::{machine_states, shown_slots};
 use super::{interval_ticks, net_sync_of, NetSyncRuntime, NetSyncTick, RING, SYNC_JSON_BUDGET};
 
 /// JSON bytes of an `Anim` entry besides its ID, parameters and triggers,
@@ -36,7 +37,7 @@ const TRIGGER_JSON_BYTES: usize = 6;
 
 /// The owner's Animator as a follower rebuilds it.
 #[derive(Clone, Debug, PartialEq)]
-struct AnimFull {
+pub(super) struct AnimFull {
     state: u16,
     time: f64,
     layer_time: f64,
@@ -46,7 +47,7 @@ struct AnimFull {
 }
 
 impl AnimFull {
-    fn of(state: &RuntimeAnimatorState) -> Self {
+    pub(super) fn of(state: &RuntimeAnimatorState) -> Self {
         let params = (0u16..)
             .zip(&state.params)
             .filter_map(|(index, value)| {
@@ -73,6 +74,25 @@ impl AnimFull {
                 )
             }),
             params,
+        }
+    }
+
+    /// The whole state as one update for `object`.
+    pub(super) fn pose(&self, object: &str) -> AnimPose {
+        AnimPose {
+            object: object.to_owned(),
+            state: self.state,
+            time: self.time,
+            layer_time: self.layer_time,
+            speed: self.speed,
+            blend: self.blend,
+            params: self
+                .params
+                .iter()
+                .map(|(&index, &value)| (index, value))
+                .collect(),
+            triggers: Vec::new(),
+            full: true,
         }
     }
 
@@ -118,6 +138,13 @@ pub(super) struct AnimSlot {
     sent: Option<AnimSent>,
     /// Triggers set here since the last update this game sent.
     pending: Vec<u16>,
+    /// The owner's tick each parameter in `merged` is from. An update sent
+    /// by TCP can arrive after a later one that went by UDP.
+    changed: BTreeMap<u16, u64>,
+    /// Parameters and triggers of such an update, when the later one has
+    /// been taken over already: the next tick takes them.
+    late_params: BTreeMap<u16, AnimValue>,
+    late_triggers: Vec<u16>,
 }
 
 /// What a tick's Animators read: received updates, and which Animators
@@ -131,7 +158,7 @@ pub(crate) struct AnimFollow {
 }
 
 /// The first state machine Animator on each object.
-fn machines(animations: &[ResolvedComponentAnimation]) -> HashMap<&str, usize> {
+pub(super) fn machines(animations: &[ResolvedComponentAnimation]) -> HashMap<&str, usize> {
     let mut found = HashMap::new();
     for (index, animation) in animations.iter().enumerate() {
         if matches!(animation.mode, ResolvedAnimatorMode::StateMachine(_)) {
@@ -165,18 +192,31 @@ fn adopt(state: &mut RuntimeAnimatorState, full: &AnimFull, machine_states: usiz
         let Some(param) = state.params.get_mut(usize::from(index)) else {
             continue;
         };
-        *param = match (*param, *value) {
-            (RuntimeParamValue::Bool(_), AnimValue::Bool(value)) => RuntimeParamValue::Bool(value),
-            (RuntimeParamValue::Float(_), AnimValue::Number(value)) => {
-                RuntimeParamValue::Float(value as f32)
-            }
-            (RuntimeParamValue::Int(_), AnimValue::Number(value)) => RuntimeParamValue::Int(
-                value
-                    .round()
-                    .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32,
-            ),
-            (other, _) => other,
-        };
+        *param = parameter(*param, *value);
+    }
+}
+
+/// `value` as this Animator's own kind of parameter, else what it has.
+fn parameter(param: RuntimeParamValue, value: AnimValue) -> RuntimeParamValue {
+    match (param, value) {
+        (RuntimeParamValue::Bool(_), AnimValue::Bool(value)) => RuntimeParamValue::Bool(value),
+        (RuntimeParamValue::Float(_), AnimValue::Number(value)) => {
+            RuntimeParamValue::Float(value as f32)
+        }
+        (RuntimeParamValue::Int(_), AnimValue::Number(value)) => RuntimeParamValue::Int(
+            value
+                .round()
+                .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32,
+        ),
+        (other, _) => other,
+    }
+}
+
+fn pull(params: &mut [RuntimeParamValue], triggers: &[u16]) {
+    for &trigger in triggers {
+        if let Some(param @ RuntimeParamValue::Trigger(_)) = params.get_mut(usize::from(trigger)) {
+            *param = RuntimeParamValue::Trigger(true);
+        }
     }
 }
 
@@ -238,6 +278,20 @@ impl NetSyncRuntime {
                         anim.receive(*from, tick.now, *sent, pose);
                     }
                 }
+                NetEvent::Show(shown) => {
+                    if let Some(&slot) = self.index.get(&shown.pose.object) {
+                        let mut anim = AnimSlot::default();
+                        if let Some((sent, pose)) = &shown.anim {
+                            anim.receive(shown.from, tick.now, *sent, pose);
+                        }
+                        slots.insert(slot, anim);
+                    }
+                }
+                NetEvent::Hide { object } => {
+                    if let Some(&slot) = self.index.get(object) {
+                        slots.insert(slot, AnimSlot::default());
+                    }
+                }
                 _ => {}
             }
         }
@@ -246,6 +300,21 @@ impl NetSyncRuntime {
             return follow;
         }
         let machines = machines(animations);
+        // An object shown again takes over its controller's Animator at
+        // once, also when it now belongs to this game.
+        let shown = shown_slots(self, tick.view);
+        for slot in &shown {
+            let Some(anim) = slots.get_mut(slot) else {
+                continue;
+            };
+            if let (Some(&animation), Some(full)) =
+                (machines.get(self.slots[*slot].id.as_str()), &anim.merged)
+            {
+                let count = machine_states(&animations[animation]);
+                adopt(&mut states[animation], full, count);
+                anim.adopted = anim.received.back().map_or(0, |newest| newest.sent);
+            }
+        }
         for (slot_index, slot) in self.slots.iter().enumerate() {
             let Some(owner) = state.owner(&slot.id) else {
                 continue;
@@ -262,7 +331,7 @@ impl NetSyncRuntime {
             else {
                 continue;
             };
-            if !object_enabled(index) {
+            if !object_enabled(index) && !shown.contains(&slot_index) {
                 continue;
             }
             let ResolvedAnimatorMode::StateMachine(machine) = &animations[animation].mode else {
@@ -283,6 +352,12 @@ impl NetSyncRuntime {
             if anim.from != owner {
                 continue;
             }
+            for (index, value) in std::mem::take(&mut anim.late_params) {
+                if let Some(param) = st.params.get_mut(usize::from(index)) {
+                    *param = parameter(*param, value);
+                }
+            }
+            pull(&mut st.params, &std::mem::take(&mut anim.late_triggers));
             let render = if sync.interpolate {
                 tick.now
                     .saturating_sub(2 * interval_ticks(sync.send_rate, tick.fixed_dt))
@@ -299,13 +374,7 @@ impl NetSyncRuntime {
             };
             adopt(st, &newest.full, machine.states.len());
             for snapshot in &due {
-                for &trigger in &snapshot.triggers {
-                    if let Some(param @ RuntimeParamValue::Trigger(_)) =
-                        st.params.get_mut(usize::from(trigger))
-                    {
-                        *param = RuntimeParamValue::Trigger(true);
-                    }
-                }
+                pull(&mut st.params, &snapshot.triggers);
             }
             anim.adopted = newest.sent;
         }
@@ -444,7 +513,19 @@ impl NetSyncRuntime {
 }
 
 impl AnimSlot {
-    fn receive(&mut self, from: u32, at: u64, sent: u64, pose: &AnimPose) {
+    /// The newest whole state `from` sent, with its tick.
+    pub(super) fn newest(&self, from: u32, object: &str) -> Option<(u64, AnimPose)> {
+        if self.from != from {
+            return None;
+        }
+        let sent = self
+            .received
+            .back()
+            .map_or(self.adopted, |newest| newest.sent);
+        Some((sent, self.merged.as_ref()?.pose(object)))
+    }
+
+    pub(super) fn receive(&mut self, from: u32, at: u64, sent: u64, pose: &AnimPose) {
         if from != self.from {
             *self = Self {
                 from,
@@ -452,6 +533,7 @@ impl AnimSlot {
             };
         }
         if self.received.back().is_some_and(|last| sent <= last.sent) || sent <= self.adopted {
+            self.receive_late(sent, pose);
             return;
         }
         let mut full = if pose.full {
@@ -478,6 +560,8 @@ impl AnimSlot {
             }
         };
         full.params.extend(pose.params.iter().copied());
+        self.changed
+            .extend(pose.params.iter().map(|(index, _)| (*index, sent)));
         self.merged = Some(full.clone());
         let mut triggers = pose.triggers.clone();
         if let Some(last) = self.received.back_mut().filter(|last| last.at == at) {
@@ -503,6 +587,38 @@ impl AnimSlot {
                     }
                 }
             }
+        }
+    }
+    /// An update overtaken by a later one: its state and clocks are past,
+    /// but parameters nothing newer changed, and its triggers, still count.
+    fn receive_late(&mut self, sent: u64, pose: &AnimPose) {
+        let Some(merged) = &mut self.merged else {
+            return;
+        };
+        for &(index, value) in &pose.params {
+            if self.changed.get(&index).is_some_and(|&tick| tick >= sent) {
+                continue;
+            }
+            self.changed.insert(index, sent);
+            merged.params.insert(index, value);
+            for later in self.received.iter_mut().filter(|later| later.sent >= sent) {
+                later.full.params.insert(index, value);
+            }
+            if sent <= self.adopted {
+                self.late_params.insert(index, value);
+            }
+        }
+        let adopted = self.adopted;
+        let next = self
+            .received
+            .iter_mut()
+            .find(|later| later.sent >= sent && later.sent > adopted);
+        let triggers = match next {
+            Some(next) if sent > adopted => &mut next.triggers,
+            _ => &mut self.late_triggers,
+        };
+        if triggers.len() + pose.triggers.len() <= MAX_ANIM_ITEMS {
+            triggers.extend(&pose.triggers);
         }
     }
 }

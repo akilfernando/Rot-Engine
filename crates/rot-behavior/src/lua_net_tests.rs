@@ -264,6 +264,7 @@ fn ping_and_stats_read_the_drivers_last_measure() {
             h.log(string.format("%s %d %s %.0f %.0f | %s %s %s %s", s.role, s.peers,
               ms(s.ping_ms), s.sent_per_second, s.received_per_second, ms(h.net.ping()),
               ms(h.net.ping(1)), ms(h.net.ping(2)), ms(h.net.ping(3.0))))
+            if s.path then h.log(s.path .. " " .. ms(s.loss)) end
           end,
         }"#,
     );
@@ -272,6 +273,8 @@ fn ping_and_stats_read_the_drivers_last_measure() {
             pings,
             sent_per_second: 120.0,
             received_per_second: 340.0,
+            fast_peers: 1,
+            loss: Some(0.025),
         })
     };
     let connected = |status, id| NetEvent::Status {
@@ -296,7 +299,8 @@ fn ping_and_stats_read_the_drivers_last_measure() {
         logs(&runtime),
         [
             "heard connected",
-            "client 2 24.5 120 340 | 24.5 24.5 nil nil"
+            "client 2 24.5 120 340 | 24.5 24.5 nil nil",
+            "udp 2.5"
         ]
     );
 
@@ -314,13 +318,17 @@ fn ping_and_stats_read_the_drivers_last_measure() {
         [
             "heard offline",
             "heard hosting",
-            "host 2 20.0 120 340 | 20.0 nil 10.0 30.0"
+            "host 2 20.0 120 340 | 20.0 nil 10.0 30.0",
+            "mixed 2.5"
         ]
     );
     // A peer that leaves takes its ping with it.
     runtime.set_net_inbox(vec![NetEvent::PeerLeft(3)]);
     engine.step(&mut runtime).unwrap();
-    assert_eq!(logs(&runtime), ["host 1 10.0 120 340 | 10.0 nil 10.0 nil"]);
+    assert_eq!(
+        logs(&runtime),
+        ["host 1 10.0 120 340 | 10.0 nil 10.0 nil", "udp 2.5"]
+    );
     // Every status starts afresh, and quality events never reach scripts.
     runtime.set_net_inbox(vec![connected(NetStatus::Offline, None)]);
     engine.step(&mut runtime).unwrap();

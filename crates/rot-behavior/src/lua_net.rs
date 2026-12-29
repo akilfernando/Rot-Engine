@@ -77,7 +77,7 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
     if let Ok(table) = lua.named_registry_value::<Table>(BACKING) {
         return read_only_table(lua, &table);
     }
-    let table = lua.create_table_with_capacity(0, 23)?;
+    let table = lua.create_table_with_capacity(0, 24)?;
     let play = lua
         .app_data_ref::<PlayPlayers>()
         .map(|play| *play)
@@ -157,10 +157,17 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
     )?;
     table.raw_set(
         "send",
-        lua.create_function(|lua, (name, payload, to): (Value, Value, Value)| {
-            let (name, payload, to) = message_parts("host.net.send", name, payload, to)?;
-            stage(lua, NetCommand::Send { to, name, payload })
-        })?,
+        lua.create_function(
+            |lua, (name, payload, to, options): (Value, Value, Value, Value)| {
+                let (name, payload, to) = message_parts("host.net.send", name, payload, to)?;
+                let command = if unreliable(&options)? {
+                    NetCommand::SendUnreliable { to, name, payload }
+                } else {
+                    NetCommand::Send { to, name, payload }
+                };
+                stage(lua, command)
+            },
+        )?,
     )?;
     table.raw_set(
         "send_to",
@@ -245,12 +252,14 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
         "stats",
         lua.create_function(|lua, ()| {
             let stats = current_callback(lua)?.scene.net().state.stats();
-            let table = lua.create_table_with_capacity(0, 6)?;
+            let table = lua.create_table_with_capacity(0, 8)?;
             table.raw_set("role", stats.role())?;
             table.raw_set("peers", stats.peers)?;
             table.raw_set("ping_ms", stats.ping_ms)?;
             table.raw_set("sent_per_second", stats.sent_per_second)?;
             table.raw_set("received_per_second", stats.received_per_second)?;
+            table.raw_set("path", stats.path)?;
+            table.raw_set("loss", stats.loss)?;
             let dropped = current_callback(lua)?.scene.net().state.dropped_messages;
             table.raw_set("dropped", dropped)?;
             Ok(table)
@@ -279,6 +288,48 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
                 )));
             }
             stage(lua, NetCommand::Owner { object, peer })
+        })?,
+    )?;
+    table.raw_set(
+        "set_visible",
+        lua.create_function(|lua, (object, peer, visible): (Value, Value, Value)| {
+            let object = visible_object(lua, &object)?;
+            let peer = peer_id(peer).ok_or_else(|| {
+                mlua::Error::runtime("host.net.set_visible peer must be a peer id")
+            })?;
+            let visible = match visible {
+                Value::Nil => None,
+                Value::Boolean(visible) => Some(visible),
+                _ => {
+                    return Err(mlua::Error::runtime(
+                        "host.net.set_visible takes true, false or nil",
+                    ))
+                }
+            };
+            let state = Arc::clone(&current_callback(lua)?.scene.net().state);
+            if state.status != NetStatus::Hosting {
+                return Err(mlua::Error::runtime(
+                    "only the host can call host.net.set_visible",
+                ));
+            }
+            if peer == HOST_PEER {
+                return Err(mlua::Error::runtime(
+                    "host.net.set_visible: the host always has every object",
+                ));
+            }
+            if state.peers.binary_search(&peer).is_err() {
+                return Err(mlua::Error::runtime(format!(
+                    "host.net.set_visible: peer {peer} is not in the session"
+                )));
+            }
+            stage(
+                lua,
+                NetCommand::SetVisible {
+                    object,
+                    peer,
+                    visible,
+                },
+            )
         })?,
     )?;
     table.raw_set(
@@ -332,6 +383,44 @@ fn message_parts(
         ));
     }
     Ok((name, payload, to))
+}
+
+/// The options of `host.net.send`: whether the message may be lost.
+fn unreliable(options: &Value) -> mlua::Result<bool> {
+    let wrong = || {
+        mlua::Error::runtime("host.net.send options take unreliable, true or false, and no other")
+    };
+    let options = match options {
+        Value::Nil => return Ok(false),
+        Value::Table(options) if options.metatable().is_none() => options,
+        _ => return Err(wrong()),
+    };
+    let mut unreliable = false;
+    for pair in options.pairs::<Value, Value>() {
+        match pair? {
+            (Value::String(key), Value::Boolean(on)) if key.as_bytes() == b"unreliable" => {
+                unreliable = on;
+            }
+            _ => return Err(wrong()),
+        }
+    }
+    Ok(unreliable)
+}
+
+/// The object `host.net.set_visible` names: one with Net Sync, or one this
+/// callback just spawned, which has it once the tick commits.
+fn visible_object(lua: &Lua, object: &Value) -> mlua::Result<String> {
+    const CALL: &str = "host.net.set_visible";
+    let id = live_object_id(lua, object, CALL)?;
+    let spawned = current_callback(lua)?.scene.net_commands(|commands| {
+        commands.iter().any(
+            |command| matches!(command, NetCommand::Spawn { object: spawned, .. } if *spawned == id),
+        )
+    });
+    if spawned {
+        return Ok(id);
+    }
+    crate::net_value::synced_object(lua, object, CALL)
 }
 
 fn stage(lua: &Lua, command: NetCommand) -> mlua::Result<()> {
@@ -492,6 +581,8 @@ pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result
             | NetEvent::Owner { .. }
             | NetEvent::Spawn { .. }
             | NetEvent::Despawn { .. }
+            | NetEvent::Show(_)
+            | NetEvent::Hide { .. }
             | NetEvent::Quality(_)
             | NetEvent::Dropped(_)
             | NetEvent::Warning(_) => continue,
