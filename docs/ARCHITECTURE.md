@@ -97,7 +97,10 @@ The editor's Play and the shipped player run the same runtime.
   shader (`WATER_SHADER`, one source for every water; values are
   parameters). `Water::height_at` evaluates the same waves for Lua;
   `rot-render/src/water_shader_tests.rs` runs the WGSL on the CPU to
-  keep the two equal.
+  keep the two equal. `rot-scene/src/water_volume.rs` says which Water holds
+  a point, for `Water:contains` and for the pass that draws a view under
+  water (`rot-render/src/underwater.rs`), which runs before every other
+  effect and only while the near plane may be in one.
 - **Terrain:** `rot-assets/src/terrain.rs` reads a `.terrain` height file
   and builds its mesh. `parse_mesh_source` picks it by extension for
   import, packaging and the player. `terrain_shape.rs` beside it holds the

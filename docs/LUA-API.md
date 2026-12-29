@@ -2165,6 +2165,7 @@ the second argument. The fields read the authored values.
 | Signature | Behavior |
 | --- | --- |
 | `Water:height_at(x, z)` | The world height of the surface at world `x`, `z` now: the object's height plus the waves the shader draws at `host.time()`, within **Wave Height** of it. Set an object's height to it to float the object. |
+| `Water:contains(x, y, z)` | Whether a world point is under water now: inside **Size X** and **Size Z**, below the waves at `host.time()` and above **Depth**. It answers the same whether **Underwater** is on or off, and `false` while the component or its object is off. |
 | `Water.size` | `{x, z}` in scene units, before the object's scale. |
 | `Water.color` | Shallow water colour, `{r, g, b}` in `[0, 1]`. |
 | `Water.deep_color` | Colour where the ground is far below, `{r, g, b}` in `[0, 1]`. |
@@ -2179,6 +2180,11 @@ the second argument. The fields read the authored values.
 | `Water.foam` | Metres of depth the shore foam line covers; 0 is none. |
 | `Water.foam_color` | Foam colour, `{r, g, b}` in `[0, 1]`. |
 | `Water.whitecaps` | `[0, 1]`, the top fraction of the waves' rise that foams. |
+| `Water.depth` | Metres of water below the surface, before the object's scale. |
+| `Water.underwater` | Whether a camera below the waves sees through the water. |
+| `Water.underwater_color` | What the view fades to under water, `{r, g, b}` in `[0, 1]`. |
+| `Water.underwater_visibility` | Metres of water through which 5% of the view is left. |
+| `Water.underwater_distortion` | `[0, 1]`, how much the view bends and wavers under water. |
 
 ### UI Text and Image
 

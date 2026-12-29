@@ -74,7 +74,7 @@ Timeline and cinematics,left out,"Curves, multi-select, Animator state previews,
 "Terrain, foliage, water",left out,Water sun glint,,package,open
 "Terrain, foliage, water",flaw,Water looks quilted from above,,small,open
 "Terrain, foliage, water",not verified,Water was never run in a built game (also buoyancy and foam),"P5B-80, 97, 100",small,done
-"Terrain, foliage, water",not verified,Water in a second camera or render texture is unprobed,R-CAM-TIME,small,open
+"Terrain, foliage, water",not verified,"The water surface itself in a second camera or render texture is unprobed; the view under it is, in both","R-CAM-TIME, P5B-285",small,open
 "Terrain, foliage, water",not verified,P5B-88 measured the frame about 3% slower without water in a noisy run,P5B-88,small,open
 "Terrain, foliage, water",flaw,"Foam reads as a thin stylised band with a regular scalloped edge, not lacy foam",P5B-100,small,open
 "Terrain, foliage, water",not verified,Foam's cost per water pixel was not timed in release,P5B-100,small,open
@@ -1328,3 +1328,10 @@ Post-processing,flaw,"A flare fades by the share of a disc that shows, facing th
 Post-processing,flaw,"A flare begins to fade at 85% of the way to the edge of the view, so a source that leaves the picture takes its flare with it; Unity can keep an off-screen flare",P5B-284,small,open
 Post-processing,not verified,Lens Flare cost was timed in a debug build on one integrated GPU with other builds running; no discrete GPU was timed,P5B-284,hardware,open
 Post-processing,not verified,"Lens Flares judged by eye in a running game, and their Inspector rows used by a person: presets, elements, the fade behind a wall",P5B-284,user,open
+"Terrain, foliage, water",not verified,"Nobody has dived under a water by hand: the line, the fade, Distortion and the surface from below were judged from screenshots only",P5B-285,user,open
+"Terrain, foliage, water",left out,"Glass, particles, sprites, world UI and the surface from below take the underwater fog of what is behind them, as they write no depth",P5B-285,package,open
+"Terrain, foliage, water",left out,"The view under water has no caustics, light shafts or bubbles, and sound is not muffled there",P5B-285,package,open
+"Terrain, foliage, water",left out,"Underwater Fog Color is not lit, so it does not darken at night; a scene must change it, and Lua can only read it",P5B-285,small,open
+"Terrain, foliage, water",left out,"Orthographic cameras, Legacy SDR and baked reflections and probes do not draw the view under water",P5B-285,small,open
+"Terrain, foliage, water",flaw,"The underwater line follows the drawn grid, so it can be about a centimetre off Water:contains, and more on a very large water",P5B-285,small,open
+"Terrain, foliage, water",not verified,"The underwater pass was timed in a debug build on one integrated GPU with other builds running; no discrete GPU was timed",P5B-285,hardware,open
