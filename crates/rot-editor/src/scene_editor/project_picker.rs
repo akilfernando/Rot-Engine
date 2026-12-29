@@ -589,11 +589,7 @@ impl ProjectForm {
                                     ui,
                                     &mut self.path,
                                     &mut self.error,
-                                    if creating {
-                                        BrowseKind::Directory
-                                    } else {
-                                        BrowseKind::OpenScene
-                                    },
+                                    BrowseKind::Directory,
                                 );
                                 field
                             })
@@ -892,6 +888,9 @@ pub(super) enum BrowseKind {
 
 pub(super) type BrowseResult = Result<Option<PathBuf>, String>;
 
+#[cfg(test)]
+type TestPicker = std::sync::Arc<dyn Fn(BrowseKind) -> BrowseResult + Send + Sync>;
+
 #[derive(Default)]
 pub(super) struct FileBrowser {
     pending: Option<std::sync::mpsc::Receiver<BrowseResult>>,
@@ -942,6 +941,11 @@ pub(super) fn browse(
     kind: BrowseKind,
 ) -> std::sync::mpsc::Receiver<BrowseResult> {
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    #[cfg(test)]
+    if let Some(pick) = ctx.data(|data| data.get_temp::<TestPicker>(egui::Id::NULL)) {
+        tx.send(pick(kind)).unwrap();
+        return rx;
+    }
     std::thread::spawn(move || {
         let picked = match kind {
             BrowseKind::Directory => {
@@ -976,6 +980,82 @@ pub(super) fn browse(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_project_browse_opens_startup_and_cancel_preserves_a_typed_scene() {
+        use egui::accesskit::{Action, ActionRequest, Role, TreeId, TreeUpdate};
+        use rot_scene::{component_scene::ComponentScene, Scene, Session};
+
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let typed = root.join("scene.json");
+        let title = root.join("title.scene.json");
+        for (path, id) in [(&typed, "main"), (&title, "title")] {
+            ComponentScene::from_legacy(&Session::new(Scene::empty(id)).unwrap())
+                .unwrap()
+                .save_new(path)
+                .unwrap();
+        }
+        super::super::project_startup::Observation::read(&root)
+            .unwrap()
+            .use_saved(&title, &ComponentSession::open(&title).unwrap())
+            .unwrap();
+
+        let click = |tree: &TreeUpdate, label| {
+            let target_node = tree
+                .nodes
+                .iter()
+                .find(|(_, node)| node.role() == Role::Button && node.label() == Some(label))
+                .unwrap_or_else(|| panic!("missing {label} button"))
+                .0;
+            egui::Event::AccessKitActionRequest(ActionRequest {
+                action: Action::Click,
+                target_tree: TreeId::ROOT,
+                target_node,
+                data: None,
+            })
+        };
+        for (selected, expected) in [(Some(root.clone()), &title), (None, &typed)] {
+            let ctx = egui::Context::default();
+            crate::editor_theme::configure(&ctx);
+            ctx.enable_accesskit();
+            let pick: TestPicker = std::sync::Arc::new(move |kind| {
+                assert!(
+                    matches!(kind, BrowseKind::Directory),
+                    "Browse in Open Project must request a folder"
+                );
+                Ok(selected.clone())
+            });
+            ctx.data_mut(|data| data.insert_temp(egui::Id::NULL, pick));
+            let mut form = ProjectForm::open_project();
+            form.path = typed.to_str().unwrap().into();
+            let mut frame = |event: Option<egui::Event>| {
+                let mut result = (None, false);
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        events: event.into_iter().collect(),
+                        ..Default::default()
+                    },
+                    |ui| result = form.show(ui.ctx()),
+                );
+                output.textures_delta.clear();
+                (result, output.platform_output.accesskit_update.unwrap())
+            };
+            frame(None);
+            let (_, tree) = frame(None);
+            let ((session, close), tree) = frame(Some(click(&tree, Text::Browse.plain())));
+            assert!(
+                session.is_none() && !close,
+                "Browse should leave the form open"
+            );
+            let ((session, close), _) = frame(Some(click(&tree, Text::ComponentOpen.plain())));
+            let Some(OpenedScene::Components(path, _)) = session else {
+                panic!("expected the project form to open a scene");
+            };
+            assert!(close);
+            assert_eq!(&path, expected);
+        }
+    }
 
     #[test]
     fn new_projects_keep_editor_files_out_of_git() {

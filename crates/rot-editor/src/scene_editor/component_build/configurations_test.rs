@@ -221,7 +221,9 @@ fn the_dialog_opens_with_the_chosen_configuration_and_does_not_change_it() {
                 .unwrap(),
         ));
     }
+    super::tests::assert_startup_scene_label(&mut ui, &session, None, "Room 2.scene.json");
     let request = ui.capture_project_request(&session, None).unwrap();
+    assert_eq!(request.scene.scene().id, "room-2");
     assert_eq!(request.catalog.unwrap().0.scenes.len(), 1);
     // What the dialog ticks for one build stays out of the configuration.
     let bytes = fs::read(&file).unwrap();

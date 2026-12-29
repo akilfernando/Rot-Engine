@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-28.
+Updated 2026-12-29.
 [Checks through 2026-12-03](archive/STATUS-2026-12-03.md); [older](archive/).
 
 ## Where to work
@@ -41,7 +41,7 @@ Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. 
 Mesh Renderers have generated LODs and occlusion by walls or meshes.
 Dock Scene, Game and Camera Preview; maximize or pop out panes and save layouts. Split, mute or fix the size of Game, show camera feeds on materials, follow targets around walls or in 2D, switch cameras by area, hide layers.
 Project actions take Hold, Tap, Double Tap and processors; scripts read four gamepads. Set export name, version, icon, window and anti-aliasing.
-[Canopy Crossing](../examples/rot-platformer/README.md) is the sample game.
+Open the [Canopy Crossing](../examples/rot-platformer/README.md) folder.
 
 [Parity scorecard](PARITY-PLAN.md#2-where-we-are).
 
@@ -50,8 +50,9 @@ Project actions take Hold, Tap, Double Tap and processors; scripts read four gam
 - Network discovery beyond loopback (no broadcast was sent, no second machine). Synced Dynamic bodies: in-process and two-player tests only.
 - Synced spawns in two windows or a built game; tile strokes, the dope sheet and editor script dialogs by hand (tests and injected events only).
 - Water depth colour and shore fade on Windows. A moved Linux build passed on Intel and NVIDIA.
-- More by area in [follow-ups.csv](follow-ups.csv).
-- Switching windows mid-edit by hand. Linux draft recovery passed.
+- [More by area](follow-ups.csv).
+- Native folder chooser.
+- Switching windows mid-edit. Linux draft recovery passed.
 - Physical Windows Vulkan, keyboard startup, controller and stereo audio.
 - Canopy look feel and pointer-to-display gizmo latency.
 
