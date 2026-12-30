@@ -2638,6 +2638,7 @@ pub(crate) mod tests {
 
     pub(crate) fn base_scene() -> ComponentScene {
         ComponentScene {
+            folders: Default::default(),
             id: "physics-test".into(),
             objects: Vec::new(),
             prefabs: BTreeMap::new(),

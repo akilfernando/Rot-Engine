@@ -861,6 +861,7 @@ pub(crate) fn build_sm_scene(
     }
 
     let scene = ComponentScene {
+        folders: Default::default(),
         open_parts: Vec::new(),
         id: "sm-test".into(),
         prefabs: BTreeMap::new(),
