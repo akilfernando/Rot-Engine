@@ -26,8 +26,6 @@ const SETTLE_SECONDS: f64 = 1.0;
 
 #[derive(Default)]
 pub(super) struct SavedViews {
-    /// The camera waiting to be written and when it last moved.
-    settle: Option<(CameraState, f64)>,
     dialog: Option<ViewDialog>,
 }
 
@@ -59,8 +57,8 @@ impl ComponentWorkspace {
             return;
         }
         if let Some(camera) = state.camera.filter(|camera| camera.is_valid()) {
-            self.navigation.camera = Some(camera);
-            self.navigation.view_preset = None;
+            self.view.navigation.camera = Some(camera);
+            self.view.navigation.view_preset = None;
         }
     }
 
@@ -69,7 +67,7 @@ impl ComponentWorkspace {
     fn scene_camera(&self) -> Option<CameraState> {
         match &self.prefab_stage {
             Some(stage) => stage.host_camera(),
-            None => self.navigation.camera,
+            None => self.view.navigation.camera,
         }
         .filter(|camera| camera.is_valid())
     }
@@ -78,7 +76,7 @@ impl ComponentWorkspace {
     /// it changed. A failed write is not reported: this runs as the scene
     /// closes, and the next close or pause tries again.
     pub(super) fn remember_view_camera(&mut self) {
-        self.saved_views.settle = None;
+        self.view.settle = None;
         let Some(camera) = self.scene_camera() else {
             return;
         };
@@ -104,23 +102,28 @@ impl ComponentWorkspace {
         if self.prefab_stage.is_some() {
             return;
         }
-        let Some(camera) = self.navigation.camera.filter(|camera| camera.is_valid()) else {
+        let Some(camera) = self
+            .view
+            .navigation
+            .camera
+            .filter(|camera| camera.is_valid())
+        else {
             return;
         };
         if self.scene_view.camera == Some(camera) {
-            self.saved_views.settle = None;
+            self.view.settle = None;
             return;
         }
         let (now, held) = ctx.input(|input| (input.time, input.pointer.any_down()));
         // No frame is asked for: a settled editor stays idle, and the next
         // frame after the wait, or closing the scene, writes the camera.
-        match self.saved_views.settle {
+        match self.view.settle {
             Some((waiting, since)) if waiting == camera && !held => {
                 if now - since >= SETTLE_SECONDS {
                     self.remember_view_camera();
                 }
             }
-            _ => self.saved_views.settle = Some((camera, now)),
+            _ => self.view.settle = Some((camera, now)),
         }
     }
 }
@@ -136,7 +139,7 @@ impl ComponentWorkspace {
     /// Why Save View… cannot run now, if it cannot.
     pub(super) fn save_view_refusal(&self) -> Option<Text> {
         self.views_refusal()
-            .or(if self.navigation.camera.is_none() {
+            .or(if self.view.navigation.camera.is_none() {
                 Some(Text::ViewMoveOpenScene)
             } else if self.scene_view.views.len() >= MAX_SAVED_VIEWS {
                 Some(Text::ViewLimit)
@@ -177,7 +180,7 @@ impl ComponentWorkspace {
             self.error = Some(reason.plain().into());
             return;
         }
-        let Some(camera) = self.navigation.camera else {
+        let Some(camera) = self.view.navigation.camera else {
             return;
         };
         let views = &self.scene_view.views;
@@ -312,10 +315,10 @@ impl ComponentWorkspace {
                     .plain()
                     .replace("{n}", &(index + 1).to_string())
             })?;
-        self.navigation.camera = Some(camera);
-        self.navigation.view_preset = None;
-        self.navigation.frame_selected = false;
-        self.navigation.reset = false;
+        self.view.navigation.camera = Some(camera);
+        self.view.navigation.view_preset = None;
+        self.view.navigation.frame_selected = false;
+        self.view.navigation.reset = false;
         Ok(camera)
     }
 

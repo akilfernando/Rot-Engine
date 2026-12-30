@@ -203,17 +203,17 @@ impl ComponentWorkspace {
                 .to_owned();
             draft.set_variant_base_name(name);
         }
-        let navigation = self.navigation.clone();
+        let navigation = self.view.navigation.clone();
         self.prefab_stage = Some(PrefabStage {
             file,
             host: self.park_document(draft),
             navigation,
             exit: None,
         });
-        self.navigation.camera = None;
-        self.navigation.reset = true;
-        self.navigation.frame_selected = false;
-        self.navigation.view_preset = None;
+        self.view.navigation.camera = None;
+        self.view.navigation.reset = true;
+        self.view.navigation.frame_selected = false;
+        self.view.navigation.view_preset = None;
         self.select(Some(root));
         self.reset_document_views();
         Ok(())
@@ -291,7 +291,7 @@ impl ComponentWorkspace {
             .take()
             .ok_or_else(|| invalid(Text::PrefabStageRequired.plain()))?;
         self.restore_document(stage.host);
-        self.navigation = stage.navigation;
+        self.view.navigation = stage.navigation;
         self.prefab_feedback = None;
         self.prefab_details_open = false;
         self.reset_document_views();
@@ -556,7 +556,7 @@ mod tests {
         editor.select(Some(unrelated.clone()));
         editor.collapsed_objects.insert(second.clone());
         editor.scene_view.hidden.insert(first.clone());
-        editor.navigation.movement_speed = 2.0;
+        editor.view.navigation.movement_speed = 2.0;
         let host = editor.session.scene().clone();
         let host_history = editor.session.history_position();
         let ctx = egui::Context::default();
@@ -628,13 +628,13 @@ mod tests {
         assert!(!editor.session.is_dirty());
         let after = fs::read(&source_path).unwrap();
         assert_ne!(after, BYTES);
-        editor.navigation.movement_speed = 3.0;
+        editor.view.navigation.movement_speed = 3.0;
         editor.request_prefab_stage_exit(None);
         assert!(editor.prefab_stage.is_none());
         assert_eq!(editor.selection, HashSet::from([unrelated]));
         assert!(editor.collapsed_objects.contains(&second));
         assert!(editor.scene_view.hidden.contains(&first));
-        assert!((editor.navigation.movement_speed - 2.0).abs() < f32::EPSILON);
+        assert!((editor.view.navigation.movement_speed - 2.0).abs() < f32::EPSILON);
         assert_eq!(
             editor.session.history_position(),
             (host_history.0 + 1, host_history.1 + 1)

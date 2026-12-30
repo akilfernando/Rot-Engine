@@ -844,7 +844,7 @@ impl ComponentWorkspace {
             unreachable!()
         };
         let metrics = match key {
-            ViewKey::Scene => self.navigation.metrics.as_ref(),
+            ViewKey::Scene => self.view.navigation.metrics.as_ref(),
             ViewKey::Game => self.game_view.navigation.metrics.as_ref(),
             ViewKey::CameraPreview | ViewKey::MaterialPreview | ViewKey::ModelPreview => None,
         };
@@ -1179,14 +1179,14 @@ mod tests {
             let center =
                 DVec3::from_array(serde_json::from_value(reference["center"].clone()).unwrap());
             assert!(center.abs_diff_eq(DVec3::new(-0.2, 3.5, 0.0), 1e-6));
-            editor.navigation.camera = Some(rot_render::CameraState {
+            editor.view.navigation.camera = Some(rot_render::CameraState {
                 target: center.as_vec3().to_array(),
                 yaw: 0.6,
                 pitch: 0.3,
                 distance: 6.0,
                 orthographic,
             });
-            editor.navigation.reset = false;
+            editor.view.navigation.reset = false;
             let ctx = egui::Context::default();
             let draw = |editor: &mut ComponentWorkspace, events| {
                 ctx.run_ui(
@@ -1319,14 +1319,14 @@ mod tests {
         else {
             panic!("fixture box must resolve");
         };
-        editor.navigation.camera = Some(rot_render::CameraState {
+        editor.view.navigation.camera = Some(rot_render::CameraState {
             target: world.center.as_vec3().to_array(),
             yaw: 0.54,
             pitch: 0.38,
             distance: 6.0,
             orthographic: true,
         });
-        editor.navigation.reset = false;
+        editor.view.navigation.reset = false;
         let ctx = egui::Context::default();
         let authority = Authority::test_approved();
         let draw = |editor: &mut ComponentWorkspace, events| {
@@ -1504,14 +1504,14 @@ mod tests {
             vec![scene.objects[2].id.clone()],
         );
         let center = (world[0].w_axis.truncate() + world[2].w_axis.truncate()) / 2.;
-        editor.navigation.camera = Some(rot_render::CameraState {
+        editor.view.navigation.camera = Some(rot_render::CameraState {
             target: center.as_vec3().to_array(),
             yaw: 0.4,
             pitch: 0.32,
             distance: 8.,
             orthographic: true,
         });
-        editor.navigation.reset = false;
+        editor.view.navigation.reset = false;
         let ctx = egui::Context::default();
         let authority = Authority::test_approved();
         let frame = |editor: &mut ComponentWorkspace, focused, events| {
@@ -1738,14 +1738,14 @@ mod tests {
         let mut editor =
             ComponentWorkspace::new(path, ComponentSession::new(scene.clone()).unwrap());
         editor.select(Some(owner.clone()));
-        editor.navigation.camera = Some(rot_render::CameraState {
+        editor.view.navigation.camera = Some(rot_render::CameraState {
             target: [0.; 3],
             yaw: 0.4,
             pitch: 0.32,
             distance: 8.,
             orthographic: true,
         });
-        editor.navigation.reset = false;
+        editor.view.navigation.reset = false;
         editor.transform_tool.snap = true;
 
         let ctx = egui::Context::default();

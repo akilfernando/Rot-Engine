@@ -48,7 +48,7 @@ impl ComponentWorkspace {
             Some(Text::PlayFromViewStopPlay)
         } else if self.runtime.recording_armed() {
             Some(Text::PlayFromViewRecording)
-        } else if self.navigation.camera.is_none() {
+        } else if self.view.navigation.camera.is_none() {
             Some(Text::ViewMoveOpenScene)
         } else {
             None
@@ -89,6 +89,7 @@ impl ComponentWorkspace {
 
     fn play_start_from_view(&self) -> Result<PlayStart, String> {
         let state = self
+            .view
             .navigation
             .camera
             .ok_or(Text::ViewMoveOpenScene.plain())?;
@@ -109,7 +110,8 @@ impl ComponentWorkspace {
             (None, _) => (None, Some(Text::PlayFromViewWhichPlayer.plain())),
         };
         let aspect = self
-            .viewport_aspect
+            .view
+            .aspect
             .filter(|aspect| aspect.is_finite() && *aspect > 0.0)
             .unwrap_or(16.0 / 9.0);
         let matrices = state
@@ -158,7 +160,7 @@ impl ComponentWorkspace {
             |world| world.w_axis.truncate(),
         );
         let pivot = DVec3::from_array(state.target.map(f64::from));
-        let world = if self.navigation.flat_view {
+        let world = if self.view.navigation.flat_view {
             DVec3::new(pivot.x, pivot.y, origin.z)
         } else {
             // The player and its children are never its own surface.

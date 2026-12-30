@@ -168,7 +168,7 @@ impl ComponentWorkspace {
         if let Some(point) = hit.map(DVec3::from_array) {
             return Some(point);
         }
-        let camera = self.navigation.camera?;
+        let camera = self.view.navigation.camera?;
         if !camera.orthographic {
             return None;
         }

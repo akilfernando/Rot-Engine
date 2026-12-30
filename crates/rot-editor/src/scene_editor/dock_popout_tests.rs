@@ -1041,9 +1041,9 @@ fn popped_scene(
         .borrow_mut()
         .focused
         .insert(viewport_id(Pane::Scene));
-    editor.navigation.camera = Some(OVERHEAD);
+    editor.view.navigation.camera = Some(OVERHEAD);
     unfocused(rig, &mut editor, &windows, 3);
-    assert_eq!(editor.navigation.camera, Some(OVERHEAD), "camera held");
+    assert_eq!(editor.view.navigation.camera, Some(OVERHEAD), "camera held");
     (editor, windows)
 }
 
@@ -1461,13 +1461,13 @@ fn mcp_lists_saved_views_and_frames_one_by_name() {
     };
     let gone = frame(&mut editor, "Back");
     assert_eq!(gone["error"]["code"], "no_saved_view", "{gone}");
-    assert_eq!(editor.navigation.camera, Some(OVERHEAD));
+    assert_eq!(editor.view.navigation.camera, Some(OVERHEAD));
     let moved = frame(&mut editor, "side");
     assert_eq!(moved["ok"], true, "{moved}");
     assert_eq!(moved["result"]["saved_view"], "side");
-    assert_eq!(editor.navigation.camera, Some(side));
+    assert_eq!(editor.view.navigation.camera, Some(side));
     unfocused(&mut rig, &mut editor, &windows, 2);
-    assert_eq!(editor.navigation.camera, Some(side));
+    assert_eq!(editor.view.navigation.camera, Some(side));
     assert_eq!(editor.session.revision(), 0);
     assert!(!editor.session.is_dirty());
 }
@@ -1617,7 +1617,7 @@ fn saved_views_save_and_move_the_popped_out_scene_view() {
         key(egui::Key::F1, egui::Modifiers::SHIFT),
     );
     unfocused(&mut rig, &mut editor, &windows, 2);
-    assert_eq!(editor.navigation.camera, Some(side));
+    assert_eq!(editor.view.navigation.camera, Some(side));
     assert!(!editor.session.is_dirty());
 }
 
@@ -1691,7 +1691,7 @@ fn measure_reads_two_surface_points_and_changes_nothing() {
         }],
     );
     unfocused(&mut rig, &mut editor, &windows, 1);
-    assert!(editor.navigation.camera.unwrap().distance < OVERHEAD.distance);
+    assert!(editor.view.navigation.camera.unwrap().distance < OVERHEAD.distance);
     // Escape leaves the tool and forgets the measurement.
     send(
         &mut rig,
@@ -1773,7 +1773,7 @@ fn measure_on_empty_ground_uses_the_view_plane_only_when_orthographic() {
         orthographic: true,
         ..OVERHEAD
     };
-    editor.navigation.camera = Some(flat);
+    editor.view.navigation.camera = Some(flat);
     unfocused(&mut rig, &mut editor, &windows, 2);
     click_view(&mut rig, &mut editor, &windows, empty);
     let [point] = editor.measure.points() else {

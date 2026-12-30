@@ -221,6 +221,8 @@ mod scene_drop;
 mod scene_isolation;
 #[path = "scene_saved_views.rs"]
 mod scene_saved_views;
+#[path = "scene_view.rs"]
+mod scene_view;
 #[path = "scene_view_move.rs"]
 mod scene_view_move;
 use component_commands::{Handled, ObjectClipboard};
@@ -901,8 +903,8 @@ pub(super) struct ComponentWorkspace {
     textures: rot_app::TextureMap,
     /// `textures` as the last frame's language draws them.
     shown_textures: rot_app::language_textures::ShownTextures,
-    navigation: rot_render::NavigationOptions,
-    viewport_aspect: Option<f32>,
+    /// The Scene view: its camera, draw mode and switches.
+    view: scene_view::SceneView,
     preview: Result<rot_render::component_preview::ComponentPreview, rot_scene::SceneError>,
     preview_world: Vec<DMat4>,
     component_markers: component_markers::Guides,
@@ -939,9 +941,6 @@ pub(super) struct ComponentWorkspace {
     /// `None` is every row in scene order.
     visible_rows: Option<Vec<usize>>,
     hierarchy_focus: Option<(usize, bool)>,
-    /// When Animate Materials was ticked in the Scene view; `None` is off.
-    /// Not saved: each session starts with it off.
-    animate_materials: Option<std::time::Instant>,
     hierarchy_clipboard_focus: Option<egui::Id>,
     scene_clipboard_focus: bool,
     scene_clipboard_anchor: Option<egui::Id>,
@@ -1354,7 +1353,6 @@ impl ComponentWorkspace {
             hierarchy_name_order: None,
             visible_rows: None,
             hierarchy_focus: None,
-            animate_materials: None,
             hierarchy_clipboard_focus: None,
             scene_clipboard_focus: false,
             scene_clipboard_anchor: None,
@@ -1511,16 +1509,7 @@ impl ComponentWorkspace {
             meshes,
             textures,
             scene_canvases: Default::default(),
-            navigation: rot_render::NavigationOptions {
-                wording: &crate::strings::VIEWPORT,
-                show_editor_grid: true,
-                lens_effects: false,
-                lod_switching: rot_render::LodSwitching::Steady,
-                reset: fit,
-                selection_feedback: true,
-                ..Default::default()
-            },
-            viewport_aspect: None,
+            view: scene_view::SceneView::new(fit),
             selected_index: None,
             inspector_lock: None,
             inspected_index: None,
@@ -1956,7 +1945,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn set_metrics(&mut self, metrics: Option<rot_render::MetricsHandle>) {
-        self.navigation.metrics = metrics;
+        self.view.navigation.metrics = metrics;
     }
 
     pub(super) fn live_views(&self) -> &[rot_render::ViewKey] {
@@ -1971,16 +1960,16 @@ impl ComponentWorkspace {
         let receipt = self.profiler.begin_frame(id, seconds);
         self.capture_profile_exception();
         if self.game_view_active() {
-            self.navigation.profiler = None;
+            self.view.navigation.profiler = None;
             self.game_view.navigation.profiler = receipt;
         } else {
-            self.navigation.profiler = receipt;
+            self.view.navigation.profiler = receipt;
             self.game_view.navigation.profiler = None;
         }
     }
 
     pub(super) fn set_frame_cpu_seconds(&mut self, seconds: Option<f32>) {
-        self.navigation.frame_cpu_seconds = seconds;
+        self.view.navigation.frame_cpu_seconds = seconds;
         self.game_view.navigation.frame_cpu_seconds = seconds;
     }
 
@@ -4870,51 +4859,51 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::ShadingLit => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Lit;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Lit;
                 return Handled::Done;
             }
             Action::ShadingUnlit => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Unlit;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Unlit;
                 return Handled::Done;
             }
             Action::ShadingWireframe => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Wireframe;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Wireframe;
                 return Handled::Done;
             }
             Action::ShadingNormals => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Normals;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Normals;
                 return Handled::Done;
             }
             Action::ShadingRoughness => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Roughness;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Roughness;
                 return Handled::Done;
             }
             Action::ShadingMetallic => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Metallic;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Metallic;
                 return Handled::Done;
             }
             Action::ShadingAlbedo => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Albedo;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Albedo;
                 return Handled::Done;
             }
             Action::ShadingAo => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Ao;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Ao;
                 return Handled::Done;
             }
             Action::ShadingDepth => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Depth;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Depth;
                 return Handled::Done;
             }
             Action::ShadingClusters => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Clusters;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Clusters;
                 return Handled::Done;
             }
             Action::ShadingCascades => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Cascades;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Cascades;
                 return Handled::Done;
             }
             Action::ShadingCycle => {
-                self.navigation.shading_mode = self.navigation.shading_mode.next();
+                self.view.navigation.shading_mode = self.view.navigation.shading_mode.next();
                 return Handled::Done;
             }
             Action::CreateCanvas
@@ -4987,7 +4976,7 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::Projection => {
-                self.navigation.toggle_projection = true;
+                self.view.navigation.toggle_projection = true;
                 return Handled::Done;
             }
             Action::Front
@@ -4998,7 +4987,7 @@ impl ComponentWorkspace {
             | Action::Bottom
             | Action::Isometric
             | Action::FreeView => {
-                self.navigation.view_preset = component_commands::view_preset(action);
+                self.view.navigation.view_preset = component_commands::view_preset(action);
                 return Handled::Done;
             }
             Action::Quit => {
@@ -5299,7 +5288,7 @@ impl ComponentWorkspace {
         if running && direction.is_some() {
             return Err("Stop Play to frame scene objects.");
         }
-        let aspect = self.viewport_aspect.ok_or("Open the Scene view first.")?;
+        let aspect = self.view.aspect.ok_or("Open the Scene view first.")?;
         let scene = self.session.scene();
         let mut ids = HashSet::new();
         let mut lights = Vec::new();
@@ -5348,11 +5337,11 @@ impl ComponentWorkspace {
                 lights.into_iter(),
                 &self.meshes,
                 aspect,
-                self.navigation.camera,
+                self.view.navigation.camera,
             )
             .ok_or("The selected objects are not in the running scene.")?;
-            self.navigation.camera = Some(camera);
-            self.navigation.clear_fit_error = true;
+            self.view.navigation.camera = Some(camera);
+            self.view.navigation.clear_fit_error = true;
             return Ok(camera);
         }
         let camera = self
@@ -5365,13 +5354,13 @@ impl ComponentWorkspace {
                     lights.into_iter(),
                     &self.meshes,
                     aspect,
-                    self.navigation.camera,
+                    self.view.navigation.camera,
                     direction,
                 )
             })
             .ok_or("The selected hierarchy has no visible geometry or lights to frame.")?;
-        self.navigation.camera = Some(camera);
-        self.navigation.clear_fit_error = true;
+        self.view.navigation.camera = Some(camera);
+        self.view.navigation.clear_fit_error = true;
         Ok(camera)
     }
 
@@ -5401,20 +5390,21 @@ impl ComponentWorkspace {
                     .runtime
                     .frame_is_current(frame, self.session.revision())
         });
-        self.navigation.collider_overlay_available = true;
-        self.navigation.capture_camera_label = (!self.runtime.in_play_mode()
+        self.view.navigation.collider_overlay_available = true;
+        self.view.navigation.capture_camera_label = (!self.runtime.in_play_mode()
             && self.prefab_stage.is_none())
         .then_some(Text::SetGameCameraFromView.plain());
-        self.navigation.enabled = !blocked && !self.viewport_edit_active();
+        self.view.navigation.enabled = !blocked && !self.viewport_edit_active();
         let mut tool = None;
         let mut scene_icons = self.workspace.prefs.scene_icons;
         let mut script_gizmos = self.workspace.prefs.script_gizmos;
-        self.navigation.flat_view = self.workspace.prefs.scene_2d;
-        let mut animate_materials = self.animate_materials.is_some();
+        self.view.navigation.flat_view = self.workspace.prefs.scene_2d;
+        let mut animate_materials = self.view.animate_materials.is_some();
         // Material shaders and film grain see this view's own clock while
         // editing with the box ticked, and the game clock in Play. Repaint only when there is
         // a shader to animate, so an idle editor stays idle.
-        self.navigation.shader_time = self
+        self.view.navigation.shader_time = self
+            .view
             .animate_materials
             .filter(|_| editing)
             .map(|since| since.elapsed().as_secs_f32());
@@ -5438,11 +5428,12 @@ impl ComponentWorkspace {
                 });
         // A screen color shader that takes time moves with it too.
         let timed_screen = self
+            .view
             .navigation
             .screen_color
             .as_ref()
             .is_some_and(rot_render::PreparedScreenColor::uses_time);
-        if self.navigation.shader_time.is_some()
+        if self.view.navigation.shader_time.is_some()
             && (grain
                 || swaying
                 || timed_screen
@@ -5470,7 +5461,7 @@ impl ComponentWorkspace {
             ui,
             scene,
             selection.as_slice(),
-            &mut self.navigation,
+            &mut self.view.navigation,
             Some(rot_render::ViewportMenus {
                 shortcut: &|command| component_chrome::viewport_shortcut(&self.workspace, command),
                 extra: &mut |ui| {
@@ -5507,11 +5498,11 @@ impl ComponentWorkspace {
             }),
         );
         tool = tool.or(view_action);
-        if animate_materials != self.animate_materials.is_some() {
-            self.animate_materials = animate_materials.then(std::time::Instant::now);
+        if animate_materials != self.view.animate_materials.is_some() {
+            self.view.animate_materials = animate_materials.then(std::time::Instant::now);
         }
-        if self.navigation.flat_view != self.workspace.prefs.scene_2d {
-            self.workspace.prefs.scene_2d = self.navigation.flat_view;
+        if self.view.navigation.flat_view != self.workspace.prefs.scene_2d {
+            self.workspace.prefs.scene_2d = self.view.navigation.flat_view;
             self.workspace.changed();
             self.workspace.flush();
         }
@@ -5532,7 +5523,7 @@ impl ComponentWorkspace {
         {
             self.scene_clipboard_focus = true;
         }
-        self.viewport_aspect = rect.is_positive().then(|| rect.width() / rect.height());
+        self.view.aspect = rect.is_positive().then(|| rect.width() / rect.height());
         // Measure owns a plain primary press, so it starts no box selection.
         surface.input_owned = self.viewport_edit_active()
             || (self.transform_tool.surface_armed
@@ -5627,7 +5618,7 @@ impl ComponentWorkspace {
                     .map(|draw| draw.scene())
             })
             .unwrap_or(scene);
-        self.navigation.screen_color = self.screen_color.for_view(
+        self.view.navigation.screen_color = self.screen_color.for_view(
             self.screen_color_renderer.as_ref(),
             ui.ctx(),
             displayed_scene.screen_color.as_ref(),
@@ -5648,7 +5639,7 @@ impl ComponentWorkspace {
                 .map(rot_render::frame_screen_colors)
                 .unwrap_or_default(),
         };
-        self.navigation.screen_colors = self.screen_color.for_sources(
+        self.view.navigation.screen_colors = self.screen_color.for_sources(
             self.screen_color_renderer.as_ref(),
             ui.ctx(),
             sources,
@@ -5668,17 +5659,17 @@ impl ComponentWorkspace {
                 .and_then(rot_scene::SceneDrawFrame::ui_world),
         }
         .cloned();
-        self.navigation.world_ui =
+        self.view.navigation.world_ui =
             self.scene_canvases
                 .painter(ui.ctx(), canvases.as_ref(), &self.textures);
-        self.navigation.atlases = self.sprite_atlases.map();
+        self.view.navigation.atlases = self.sprite_atlases.map();
         let interaction = if let Some(preview) = preview {
             preview.render(
                 ui,
                 selection.as_slice(),
                 &self.meshes,
                 &self.textures,
-                &mut self.navigation,
+                &mut self.view.navigation,
                 surface,
             )
         } else if let Some(draw) = frame.as_ref().and_then(|frame| frame.draw_frame.as_ref()) {
@@ -5694,7 +5685,7 @@ impl ComponentWorkspace {
                 selection.as_slice(),
                 &self.meshes,
                 self.shown_textures.for_frame(&self.textures, &draw),
-                &mut self.navigation,
+                &mut self.view.navigation,
                 surface,
             )
         } else {
@@ -5704,7 +5695,7 @@ impl ComponentWorkspace {
                 selection.as_slice(),
                 &self.meshes,
                 &self.textures,
-                &mut self.navigation,
+                &mut self.view.navigation,
                 surface,
             )
         };
@@ -5844,10 +5835,10 @@ impl ComponentWorkspace {
             });
         if editing && !moving && !ctx.will_discard() {
             self.camera_authoring
-                .submit_scene_view(self.navigation.camera, &interaction);
+                .submit_scene_view(self.view.navigation.camera, &interaction);
         }
         self.settle_view_camera(&ctx);
-        if std::mem::take(&mut self.navigation.capture_camera_requested) {
+        if std::mem::take(&mut self.view.navigation.capture_camera_requested) {
             self.begin_camera_capture();
         }
         #[cfg(any(unix, windows))]
@@ -5856,7 +5847,7 @@ impl ComponentWorkspace {
                 ui,
                 frame.as_ref(),
                 &interaction,
-                capture::CaptureCamera::Scene(self.navigation.camera),
+                capture::CaptureCamera::Scene(self.view.navigation.camera),
             )
         });
         #[cfg(not(any(unix, windows)))]
@@ -5878,7 +5869,7 @@ impl ComponentWorkspace {
                         matrices: (interaction.view, interaction.projection),
                         rect: interaction.rect,
                         pointer,
-                        pivot: self.navigation.camera.map(|camera| camera.target),
+                        pivot: self.view.navigation.camera.map(|camera| camera.target),
                         snap: self.transform_tool.snap || ctrl,
                     };
                     self.place_asset_in_view(&asset, view);
@@ -8140,9 +8131,9 @@ mod tests {
         scene.save_new(&path).unwrap();
         let mut editor =
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
-        editor.viewport_aspect = Some(1.5);
+        editor.view.aspect = Some(1.5);
         let expected_camera = editor.frame_objects(Some(&child), None).unwrap();
-        editor.navigation.camera = None;
+        editor.view.navigation.camera = None;
         editor.toggle_disclosure(0);
         assert!(editor.visible_row_of(1).is_none());
 
@@ -8153,12 +8144,12 @@ mod tests {
         editor.select_and_frame_hierarchy_name(0);
         assert_eq!(editor.target_ids(None), [child]);
         assert!(editor.inspector_scrub.is_some());
-        assert_eq!(editor.navigation.camera, None);
+        assert_eq!(editor.view.navigation.camera, None);
 
         editor.rebuild_draft();
         editor.select_and_frame_hierarchy_name(0);
         assert_eq!(editor.target_ids(None), [assembly]);
-        assert_eq!(editor.navigation.camera, Some(expected_camera));
+        assert_eq!(editor.view.navigation.camera, Some(expected_camera));
         assert!(editor.visible_row_of(1).is_none());
         assert!(editor.error.is_none());
         assert_eq!(editor.session.scene(), &scene);
@@ -8284,7 +8275,7 @@ mod tests {
         editor.collapsed_objects.insert("rig".into());
         editor.refresh_disclosure();
         assert!(editor.visible_row_of(1).is_none());
-        editor.viewport_aspect = Some(0.5);
+        editor.view.aspect = Some(0.5);
 
         let top = editor
             .frame_objects(Some("near"), Some(rot_render::ViewPreset::Top))
@@ -8319,11 +8310,11 @@ mod tests {
         assert!((mixed.distance - 3. * (64_f32 + 4. + 8.5 * 8.5).sqrt()).abs() < 1e-5);
         for id in ["hidden", "disabled-leaf", "disabled-component", "empty"] {
             assert!(editor.frame_objects(Some(id), None).is_err());
-            assert_eq!(editor.navigation.camera, Some(mixed));
+            assert_eq!(editor.view.navigation.camera, Some(mixed));
         }
-        editor.viewport_aspect = Some(f32::NAN);
+        editor.view.aspect = Some(f32::NAN);
         assert!(editor.frame_objects(Some("rig"), None).is_err());
-        assert_eq!(editor.navigation.camera, Some(mixed));
+        assert_eq!(editor.view.navigation.camera, Some(mixed));
         assert_eq!(editor.session.revision(), 1);
         assert!(editor.collapsed_objects.contains("rig"));
     }
@@ -9931,24 +9922,30 @@ mod tests {
         let path = dir.path().join("scene.json");
         let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
         let mut editor = ComponentWorkspace::new(path, ComponentSession::new(scene).unwrap());
-        assert_eq!(editor.navigation.shading_mode, rot_render::ShadingMode::Lit);
+        assert_eq!(
+            editor.view.navigation.shading_mode,
+            rot_render::ShadingMode::Lit
+        );
         editor.command(Action::ShadingWireframe);
         assert_eq!(
-            editor.navigation.shading_mode,
+            editor.view.navigation.shading_mode,
             rot_render::ShadingMode::Wireframe
         );
         editor.command(Action::ShadingClusters);
         assert_eq!(
-            editor.navigation.shading_mode,
+            editor.view.navigation.shading_mode,
             rot_render::ShadingMode::Clusters
         );
         editor.command(Action::ShadingCycle);
         assert_eq!(
-            editor.navigation.shading_mode,
+            editor.view.navigation.shading_mode,
             rot_render::ShadingMode::Cascades
         );
         editor.command(Action::ShadingCycle);
-        assert_eq!(editor.navigation.shading_mode, rot_render::ShadingMode::Lit);
+        assert_eq!(
+            editor.view.navigation.shading_mode,
+            rot_render::ShadingMode::Lit
+        );
     }
 
     #[test]

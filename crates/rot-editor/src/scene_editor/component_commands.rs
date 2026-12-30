@@ -738,11 +738,14 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let mut editor = editor(&folder);
         editor.command(Action::Top);
-        assert_eq!(editor.navigation.view_preset, Some(ViewPreset::Top));
+        assert_eq!(editor.view.navigation.view_preset, Some(ViewPreset::Top));
         editor.command(Action::Isometric);
-        assert_eq!(editor.navigation.view_preset, Some(ViewPreset::Isometric));
+        assert_eq!(
+            editor.view.navigation.view_preset,
+            Some(ViewPreset::Isometric)
+        );
         editor.command(Action::Projection);
-        assert!(editor.navigation.toggle_projection);
+        assert!(editor.view.navigation.toggle_projection);
     }
 
     #[test]

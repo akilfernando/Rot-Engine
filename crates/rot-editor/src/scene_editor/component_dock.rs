@@ -936,7 +936,7 @@ impl ComponentWorkspace {
             game_visible && (!scene_visible || self.focused_view == rot_render::ViewKey::Game);
         let request = self.frame_debugger.request();
         self.game_view.navigation.frame_debugger = request.clone().filter(|_| debug_game);
-        self.navigation.frame_debugger = request.filter(|_| !debug_game);
+        self.view.navigation.frame_debugger = request.filter(|_| !debug_game);
         let mut game_tree = maximized.then(|| {
             self.game_view
                 .maximized
@@ -1021,7 +1021,7 @@ impl ComponentWorkspace {
         }
         if maximized || !self.pane_active(Pane::Scene) {
             self.camera_authoring.clear_scene_view();
-            self.viewport_aspect = None;
+            self.view.aspect = None;
         }
         if !ui.ctx().will_discard() && draw_viewport {
             if !self.live_views.contains(&rot_render::ViewKey::Scene) {
@@ -3149,13 +3149,14 @@ mod tests {
 
         let mut editor = rig.editor_with(shaded.clone());
         settle(&mut rig, &mut editor);
-        assert_eq!(editor.navigation.shader_time, None, "off by default");
+        assert_eq!(editor.view.navigation.shader_time, None, "off by default");
         let idle = rig.ctx.has_requested_repaint();
         assert!(!idle, "a settled editor asks for no frames");
 
-        editor.animate_materials = Some(std::time::Instant::now());
+        editor.view.animate_materials = Some(std::time::Instant::now());
         rig.frame(&mut editor, vec![]);
         let first = editor
+            .view
             .navigation
             .shader_time
             .expect("ticked: the view has a clock");
@@ -3165,15 +3166,15 @@ mod tests {
         );
         std::thread::sleep(std::time::Duration::from_millis(20));
         rig.frame(&mut editor, vec![]);
-        let second = editor.navigation.shader_time.unwrap();
+        let second = editor.view.navigation.shader_time.unwrap();
         assert!(
             second >= first + 0.015,
             "the clock runs: {first} -> {second}"
         );
 
-        editor.animate_materials = None;
+        editor.view.animate_materials = None;
         settle(&mut rig, &mut editor);
-        assert_eq!(editor.navigation.shader_time, None, "unticked again");
+        assert_eq!(editor.view.navigation.shader_time, None, "unticked again");
         assert_eq!(
             rig.ctx.has_requested_repaint(),
             idle,
@@ -3184,9 +3185,9 @@ mod tests {
         let mut editor = rig.editor_with(plain);
         settle(&mut rig, &mut editor);
         let idle = rig.ctx.has_requested_repaint();
-        editor.animate_materials = Some(std::time::Instant::now());
+        editor.view.animate_materials = Some(std::time::Instant::now());
         settle(&mut rig, &mut editor);
-        assert!(editor.navigation.shader_time.is_some());
+        assert!(editor.view.navigation.shader_time.is_some());
         assert_eq!(
             rig.ctx.has_requested_repaint(),
             idle,
@@ -4059,20 +4060,20 @@ mod tests {
         for _ in 0..3 {
             rig.frame_at(&mut editor, size, true, vec![]);
         }
-        let before = editor.navigation.camera;
+        let before = editor.view.navigation.camera;
         let hierarchy = pane_rect(&editor, Pane::Hierarchy).center();
         for _ in 0..3 {
             rig.frame_at(&mut editor, size, true, mouse_wheel(hierarchy));
         }
         assert_eq!(
-            editor.navigation.camera, before,
+            editor.view.navigation.camera, before,
             "Hierarchy keeps the wheel"
         );
         let scene = pane_rect(&editor, Pane::Scene).center();
         for _ in 0..3 {
             rig.frame_at(&mut editor, size, true, mouse_wheel(scene));
         }
-        assert_ne!(editor.navigation.camera, before, "the viewport zooms");
+        assert_ne!(editor.view.navigation.camera, before, "the viewport zooms");
     }
 
     /// Clicks near each edge of the Scene tab pick the object under the
@@ -4127,11 +4128,11 @@ mod tests {
         for _ in 0..3 {
             rig.frame_at(&mut editor, size, true, vec![]);
         }
-        editor.navigation.camera = Some(state);
+        editor.view.navigation.camera = Some(state);
         for _ in 0..3 {
             rig.frame_at(&mut editor, size, true, vec![]);
         }
-        assert_eq!(editor.navigation.camera, Some(state), "camera held");
+        assert_eq!(editor.view.navigation.camera, Some(state), "camera held");
         let rect = pane_rect(&editor, Pane::Scene);
         let matrices = state.matrices(rect.width() / rect.height()).unwrap();
         let inset = 12.0;

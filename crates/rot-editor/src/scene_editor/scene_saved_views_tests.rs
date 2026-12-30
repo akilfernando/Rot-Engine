@@ -70,8 +70,8 @@ fn a_reopened_scene_starts_with_the_camera_it_was_closed_with() {
     let path = scene_file(folder.path());
     let bytes = std::fs::read(&path).unwrap();
     let mut editor = open(folder.path(), &path);
-    assert_eq!(editor.navigation.camera, None, "a new scene is fitted");
-    editor.navigation.camera = Some(CAMERA);
+    assert_eq!(editor.view.navigation.camera, None, "a new scene is fitted");
+    editor.view.navigation.camera = Some(CAMERA);
     // Closing the scene (another scene, the Project Hub) takes the workspace.
     let workspace = editor.take_workspace();
     assert!(!editor.session.is_dirty());
@@ -86,7 +86,7 @@ fn a_reopened_scene_starts_with_the_camera_it_was_closed_with() {
     let mut reopened =
         ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
     reopened.adopt_workspace(workspace);
-    assert_eq!(reopened.navigation.camera, Some(CAMERA));
+    assert_eq!(reopened.view.navigation.camera, Some(CAMERA));
     assert!(!reopened.session.is_dirty());
     assert_eq!(reopened.session.history_position().0, 0, "no Undo step");
 
@@ -95,10 +95,13 @@ fn a_reopened_scene_starts_with_the_camera_it_was_closed_with() {
         distance: 9.0,
         ..CAMERA
     };
-    reopened.navigation.camera = Some(moved);
+    reopened.view.navigation.camera = Some(moved);
     reopened.approve_exit();
     assert_eq!(stored(folder.path(), &path).camera, Some(moved));
-    assert_eq!(open(folder.path(), &path).navigation.camera, Some(moved));
+    assert_eq!(
+        open(folder.path(), &path).view.navigation.camera,
+        Some(moved)
+    );
 }
 
 #[test]
@@ -106,13 +109,16 @@ fn a_scene_never_opened_starts_with_the_default_view() {
     let folder = tempfile::tempdir().unwrap();
     let first = scene_file(folder.path());
     let mut editor = open(folder.path(), &first);
-    editor.navigation.camera = Some(CAMERA);
+    editor.view.navigation.camera = Some(CAMERA);
     drop(editor.take_workspace());
     let other_folder = folder.path().join("other");
     std::fs::create_dir(&other_folder).unwrap();
     let second = scene_file(&other_folder);
     let fresh = open(folder.path(), &second);
-    assert_eq!(fresh.navigation.camera, None, "fitted on its first frame");
+    assert_eq!(
+        fresh.view.navigation.camera, None,
+        "fitted on its first frame"
+    );
     assert_eq!(fresh.scene_view.camera, None);
 }
 
@@ -122,7 +128,7 @@ fn old_and_damaged_scene_view_files_load_and_an_invalid_camera_is_ignored() {
     let path = scene_file(folder.path());
     // Write the file once so its hashed name exists.
     let mut editor = open(folder.path(), &path);
-    editor.navigation.camera = Some(CAMERA);
+    editor.view.navigation.camera = Some(CAMERA);
     drop(editor.take_workspace());
     let file = scene_view_file(folder.path());
     let written: serde_json::Value =
@@ -138,7 +144,7 @@ fn old_and_damaged_scene_view_files_load_and_an_invalid_camera_is_ignored() {
     // A file from before P5B-259 has no camera: the scene starts fitted.
     std::fs::write(&file, br#"{"hidden":[],"locked":["ghost"]}"#).unwrap();
     let old = open(folder.path(), &path);
-    assert_eq!(old.navigation.camera, None);
+    assert_eq!(old.view.navigation.camera, None);
     assert!(old.scene_view.locked.contains("ghost"));
     assert!(old.error.is_none());
 
@@ -155,7 +161,7 @@ fn old_and_damaged_scene_view_files_load_and_an_invalid_camera_is_ignored() {
         )
         .unwrap();
         let damaged = open(folder.path(), &path);
-        assert_eq!(damaged.navigation.camera, None, "{camera}");
+        assert_eq!(damaged.view.navigation.camera, None, "{camera}");
         assert!(damaged.scene_view.hidden.contains("ghost"));
         assert!(damaged.error.is_none(), "{:?}", damaged.error);
     }
@@ -170,7 +176,7 @@ fn the_camera_is_written_once_the_view_stays_still() {
     let mut time = 0.0;
     // Every frame of an orbit moves the camera: nothing is written.
     for step in 0..30 {
-        editor.navigation.camera = Some(CameraState {
+        editor.view.navigation.camera = Some(CameraState {
             yaw: CAMERA.yaw + step as f32 * 0.05,
             ..CAMERA
         });
@@ -178,7 +184,7 @@ fn the_camera_is_written_once_the_view_stays_still() {
         time += 0.1;
     }
     assert!(!folder.path().join("scene-views").exists());
-    let last = editor.navigation.camera;
+    let last = editor.view.navigation.camera;
     // Holding a button keeps it waiting, however long.
     let held_until = time + 3.0;
     while time < held_until {
@@ -256,11 +262,11 @@ fn saved_views_save_go_to_rename_and_remove_without_touching_the_scene() {
     let path = scene_file(folder.path());
     let bytes = std::fs::read(&path).unwrap();
     let mut editor = open(folder.path(), &path);
-    editor.navigation.camera = Some(view(1.0));
+    editor.view.navigation.camera = Some(view(1.0));
     // Save View… offers the next free name and saves the camera it had.
     editor.command(Action::SaveView);
     assert_eq!(editor.saved_views.dialog.as_ref().unwrap().name, "View 1");
-    editor.navigation.camera = Some(view(9.0));
+    editor.view.navigation.camera = Some(view(9.0));
     let dialog = editor.saved_views.dialog.take().unwrap();
     editor.save_view(&dialog.name, dialog.camera).unwrap();
     editor.save_view("  Tower top ", view(2.0)).unwrap();
@@ -280,12 +286,12 @@ fn saved_views_save_go_to_rename_and_remove_without_touching_the_scene() {
 
     // Going to a view moves the camera at once.
     assert_eq!(editor.go_to_view(0), Ok(view(1.0)));
-    assert_eq!(editor.navigation.camera, Some(view(1.0)));
+    assert_eq!(editor.view.navigation.camera, Some(view(1.0)));
     editor.command(Action::GoToView2);
-    assert_eq!(editor.navigation.camera, Some(view(2.0)));
+    assert_eq!(editor.view.navigation.camera, Some(view(2.0)));
     editor.command(Action::GoToView3);
     assert_eq!(editor.error.as_deref(), Some("There is no saved view 3."));
-    assert_eq!(editor.navigation.camera, Some(view(2.0)));
+    assert_eq!(editor.view.navigation.camera, Some(view(2.0)));
 
     editor.rename_view(1, "Gate").unwrap();
     assert_eq!(
@@ -314,7 +320,7 @@ fn a_scene_keeps_ten_saved_views() {
     let folder = tempfile::tempdir().unwrap();
     let path = scene_file(folder.path());
     let mut editor = open(folder.path(), &path);
-    editor.navigation.camera = Some(view(0.0));
+    editor.view.navigation.camera = Some(view(0.0));
     for n in 0..10 {
         assert_eq!(editor.save_view_refusal(), None);
         editor.save_view(&format!("V{n}"), view(n as f32)).unwrap();
@@ -376,7 +382,11 @@ fn go_to_view_shortcuts_move_the_scene_view_and_are_listed() {
         full_frame(&ctx, &mut editor, vec![key(key_name, shift)]);
         // The next frame draws from it and keeps it.
         full_frame(&ctx, &mut editor, Vec::new());
-        assert_eq!(editor.navigation.camera, Some(view(n as f32)), "Shift+F{n}");
+        assert_eq!(
+            editor.view.navigation.camera,
+            Some(view(n as f32)),
+            "Shift+F{n}"
+        );
     }
     assert!(!editor.session.is_dirty());
     assert_eq!(editor.session.history_position(), (0, 0));
@@ -389,7 +399,7 @@ fn save_view_dialog_saves_on_enter_and_cancels_on_escape() {
     let mut editor = open(folder.path(), &path);
     let ctx = egui::Context::default();
     full_frame(&ctx, &mut editor, Vec::new());
-    editor.navigation.camera = Some(view(5.0));
+    editor.view.navigation.camera = Some(view(5.0));
     editor.command(Action::SaveView);
     // Escape closes it and saves nothing.
     full_frame(&ctx, &mut editor, Vec::new());
