@@ -1254,6 +1254,7 @@ editor_text! {
     BuildDevelopmentHint => "The game opens with pause, step and reset controls and frame stats.",
     BuildSizeSummary => "{files} files · {size}",
     BuildSizeLanguages => "Pictures and sounds by language: {files} files · {size}",
+    BuildSizeAddressed => "Only by address: {files} files · {size}",
     BuildScenesLeftOut => "Not in this build: {scenes}.",
     BuildScenesLeftOutMore => " and {count} more",
     BuildScenesLeftOutHint => "Add scenes in Project Settings → Build → Scenes in Build.",

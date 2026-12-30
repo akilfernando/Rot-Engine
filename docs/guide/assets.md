@@ -187,6 +187,10 @@ move or rename it. A duplicate starts without one. Play uses the addresses
 the project has when it starts. An editor from before addresses refuses a
 `.rotmeta` file that has one, as with [labels](#label-assets-and-find-them).
 
+A build holds every asset with an address and what it uses, also when no
+scene names it. The build's report has a line for each one that came in only
+for its address, with its size.
+
 ## Select several assets
 
 In **Assets**, click one asset, then **Ctrl**-click others to add or remove

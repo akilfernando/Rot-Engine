@@ -1,5 +1,6 @@
 # Architecture and project decisions
 
+- [Assets loaded by address](2026-12-30-assets-by-address.md) records how P5B-307 reads an asset while the game runs, on which tick a script is told, and when the asset goes.
 - [Folders in the Hierarchy](2026-12-30-hierarchy-folders.md) records where P5B-305 keeps folders, what an older editor says to them, and why a game never sees one.
 - [Walkable ground that follows the level](2026-12-30-ground-that-follows-the-level.md) records how P5B-302 bakes only what changed on a worker, and keeps every run the same.
 - [Large worlds in parts](2026-12-30-large-worlds.md) records how P5B-297 brings and removes scenes by distance, on which tick, and what is kept of them.

@@ -31,6 +31,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+mod addressed;
 mod atlases;
 mod cook;
 mod language_assets;
@@ -315,6 +316,9 @@ struct BuildRequest {
     language_assets: language_assets::Packed,
     /// The Sprite Atlas files with a picture that this scene draws.
     atlases: atlases::Atlases,
+    /// What the project's addresses bring. Only the request for the whole
+    /// game has it.
+    addressed: Option<addressed::AddressedBuild>,
 }
 
 impl BuildRequest {
@@ -441,6 +445,7 @@ impl BuildRequest {
             language_file: languages.cloned(),
             language_assets,
             atlases,
+            addressed: None,
             project_root,
             project_owner,
             source,
@@ -912,6 +917,18 @@ impl BuildUi {
                 if let (files @ 1.., bytes) = report.languages {
                     result["language_files"] = files.into();
                     result["language_bytes"] = bytes.to_string().into();
+                }
+                if let Some(addressed) = &report.addressed {
+                    let (named, more) = addressed.named();
+                    result["addressed_files"] = addressed.files.into();
+                    result["addressed_bytes"] = addressed.bytes.to_string().into();
+                    result["addressed"] = named
+                        .iter()
+                        .map(|(name, bytes)| json!({"address": name, "bytes": bytes.to_string()}))
+                        .collect();
+                    if more > 0 {
+                        result["addressed_more"] = more.into();
+                    }
                 }
                 result["largest"] = report
                     .largest
@@ -3991,6 +4008,9 @@ mod cook_test;
 #[path = "component_build/play_players_test.rs"]
 pub(super) mod play_players_test;
 
+#[cfg(test)]
+#[path = "component_build/addressed_test.rs"]
+mod addressed_test;
 #[cfg(test)]
 #[path = "component_build/open_scenes_play_test.rs"]
 mod open_scenes_play_test;

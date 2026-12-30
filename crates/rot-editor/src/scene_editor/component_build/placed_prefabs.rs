@@ -105,6 +105,12 @@ pub(super) fn pins(request: &BuildRequest) -> Result<BTreeMap<String, PrefabFile
             .placed_prefabs
             .files()
             .chain(request.script_prefabs.files())
+            .chain(
+                request
+                    .addressed
+                    .iter()
+                    .flat_map(|addressed| addressed.prefabs()),
+            )
         {
             match pins.get(&file.id) {
                 Some(pin) if pin != file => {

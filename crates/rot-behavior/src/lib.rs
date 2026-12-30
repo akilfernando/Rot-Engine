@@ -115,6 +115,7 @@ pub use editor_script::{
     EditorScriptReportLine, EditorScriptShortcut, EDITOR_SCRIPT_OPERATIONS,
     MAX_EDITOR_SCRIPT_ARGUMENTS, MAX_EDITOR_SCRIPT_BUTTONS, MAX_EDITOR_SCRIPT_REPORT_LINES,
 };
+pub mod addressed;
 mod game_vars;
 pub use game_vars::GameVars;
 mod kept;

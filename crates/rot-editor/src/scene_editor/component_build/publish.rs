@@ -238,6 +238,10 @@ impl BuildRequest {
         let game_name = self.game_name.take();
         let strings = self.strings.clone();
         let language_file = self.language_file.clone();
+        let addressed = self.addressed.take();
+        let project_root = self.project_root.clone();
+        let shader_values = self.shader_values.clone();
+        let mut folders = vec![String::new()];
         report(BuildStage::CookingScenes);
         let check_warning =
             self.stage_scene(files, stage, game_name.as_deref(), icon, cancel, cancelled)?;
@@ -245,6 +249,7 @@ impl BuildRequest {
             cancelled()?;
             let child = stage.join(STARTUP_TARGET_DIRECTORY);
             files.mkdir(&child).map_err(|error| error.to_string())?;
+            folders.push(STARTUP_TARGET_DIRECTORY.into());
             target.player.clone_from(&profile);
             let _ = target
                 .stage_scene(files, &child, game_name.as_deref(), icon, cancel, cancelled)
@@ -263,7 +268,8 @@ impl BuildRequest {
         if let Some((catalog, scenes)) = catalog {
             for (directory, mut request) in scenes {
                 cancelled()?;
-                let child = stage.join(directory);
+                let child = stage.join(&directory);
+                folders.push(directory);
                 files.mkdir_all(&child).map_err(|error| error.to_string())?;
                 request.player.clone_from(&profile);
                 let _ = request.stage_scene(
@@ -281,6 +287,16 @@ impl BuildRequest {
                     serde_json::to_vec_pretty(&catalog).map_err(|error| error.to_string())?,
                 )
                 .map_err(|error| error.to_string())?;
+        }
+        if let Some(addressed) = addressed {
+            addressed.stage(
+                files,
+                stage,
+                &folders,
+                &project_root,
+                &shader_values,
+                cancelled,
+            )?;
         }
         if let Some((bytes, _)) = &strings {
             files
