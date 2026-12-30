@@ -6,6 +6,7 @@ use rot_scene::{
         DrawLook, DrawParticle, DrawParticleSystem, ParticleFrame, ParticleShape, ParticleSystem,
         SheetMode, SimulationSpace, SubEmitterTrigger,
     },
+    wind_zone::{WindField, PUSH},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -423,7 +424,7 @@ impl Emitter {
 
     #[cfg(test)]
     fn integrate(&mut self, dt: f64, gravity: Vec3, pose: Mat4, collide: Option<Collide<'_>>) {
-        self.integrate_recording(dt, gravity, pose, collide, None, None);
+        self.integrate_recording(dt, (gravity, None), pose, collide, None, None);
     }
 
     /// Steps every particle. With a recorder, deaths and hits that fire one
@@ -432,7 +433,7 @@ impl Emitter {
     fn integrate_recording(
         &mut self,
         dt: f64,
-        gravity: Vec3,
+        (gravity, air): (Vec3, Option<&WindField>),
         pose: Mat4,
         collide: Option<Collide<'_>>,
         mut recorder: Option<&mut Recorder>,
@@ -503,7 +504,20 @@ impl Emitter {
             let decay = (-drag * motion_dt).exp();
             (decay, (1.0 - decay) / drag, gravity / drag)
         });
+        // Wind differs from place to place, so each particle adds its own.
+        let wind = air
+            .filter(|air| self.authored.wind > 0.0 && !air.is_calm())
+            .and_then(|air| {
+                let into = local.then(|| pose.inverse());
+                into.is_none_or(|into| into.is_finite()).then(|| Blown {
+                    air,
+                    push: self.authored.wind * PUSH,
+                    drag,
+                    pose: into.map(|into| (pose, into)),
+                })
+            });
         let stepper = Stepper {
+            wind,
             dt,
             motion_dt,
             dragged,
@@ -786,7 +800,28 @@ fn retain_stepped(
 }
 
 /// One tick's settings for every particle of a system.
+/// The wind on one system's particles.
+struct Blown<'a> {
+    air: &'a WindField,
+    push: f32,
+    drag: f32,
+    /// A Local system's pose and its inverse.
+    pose: Option<(Mat4, Mat4)>,
+}
+
+impl Blown<'_> {
+    /// How the wind at a particle speeds it up, in its system's space.
+    fn at(&self, position: Vec3) -> Vec3 {
+        let at = |point: Vec3| Vec3::from_array(self.air.at(point.to_array())) * self.push;
+        match &self.pose {
+            Some((pose, into)) => into.transform_vector3(at(pose.transform_point3(position))),
+            None => at(position),
+        }
+    }
+}
+
 struct Stepper<'a> {
+    wind: Option<Blown<'a>>,
     dt: f64,
     motion_dt: f32,
     dragged: Option<(f32, f32, Vec3)>,
@@ -820,9 +855,17 @@ impl Stepper<'_> {
             return false;
         }
         let from = particle.position;
-        match self.dragged {
+        let (mut dragged, mut velocity_delta) = (self.dragged, self.velocity_delta);
+        if let Some(wind) = &self.wind {
+            let push = wind.at(from);
+            velocity_delta += push * self.motion_dt;
+            if let Some((_, _, terminal)) = &mut dragged {
+                *terminal += push / wind.drag;
+            }
+        }
+        match dragged {
             None => {
-                particle.velocity += self.velocity_delta;
+                particle.velocity += velocity_delta;
                 particle.position += particle.velocity * self.motion_dt;
             }
             Some((decay, reach, terminal)) => {
@@ -999,6 +1042,7 @@ impl ParticleRuntime {
         dt: f64,
         commands: &[Command],
         collide: Option<Collide<'_>>,
+        air: Option<&WindField>,
         listeners: &[usize],
     ) -> Option<Arc<ParticleFrame>> {
         let scene_changed = self.sync(scene, hierarchy);
@@ -1013,8 +1057,25 @@ impl ParticleRuntime {
             commands,
             scene_changed || poses_changed,
             collide,
+            air,
             listeners,
         )
+    }
+
+    /// Whether a system the next [`Self::advance`] steps takes wind.
+    pub(super) fn feels_wind(
+        &mut self,
+        scene: &Arc<ComponentScene>,
+        hierarchy: &ObjectHierarchy,
+    ) -> bool {
+        self.sync(scene, hierarchy);
+        self.blows()
+    }
+
+    fn blows(&self) -> bool {
+        self.emitters
+            .values()
+            .any(|emitter| emitter.authored.wind > 0.0)
     }
 
     /// Some enabled system collides, so its hits may reach scripts.
@@ -1040,6 +1101,7 @@ impl ParticleRuntime {
         commands: &[Command],
         redraw: bool,
         collide: Option<Collide<'_>>,
+        air: Option<&WindField>,
         listeners: &[usize],
     ) -> Option<Arc<ParticleFrame>> {
         if self.emitters.is_empty() && self.ribbons.is_empty() {
@@ -1061,7 +1123,7 @@ impl ParticleRuntime {
                     && listeners.binary_search(&emitter.owner).is_ok();
                 emitter.integrate_recording(
                     dt,
-                    gravity,
+                    (gravity, air),
                     pose,
                     collide,
                     Some(&mut self.sub_events),
@@ -1397,7 +1459,12 @@ impl ParticlePreview {
         let pose_changed = self.pose.replace(pose) != Some(pose);
         self.runtime
             // Without a scene, there is nothing to hit.
-            .advance_emitters(&[pose], gravity, dt, &[], pose_changed, None, &[])
+            .advance_emitters(&[pose], gravity, dt, &[], pose_changed, None, None, &[])
+    }
+
+    /// Some previewed system takes wind, so the preview needs the scene's.
+    pub fn feels_wind(&self) -> bool {
+        self.runtime.blows()
     }
 
     /// Some previewed system collides, so the preview needs the scene's
@@ -1408,13 +1475,14 @@ impl ParticlePreview {
 
     /// Advances a preview from [`Self::for_object`]; `poses` are the world
     /// poses of [`Self::objects`], in order. Colliding systems hit the
-    /// solid colliders in `colliders`, as in Play.
+    /// solid colliders in `colliders` and drift in `air`, as in Play.
     pub fn advance_objects(
         &mut self,
         poses: &[DMat4],
         gravity: Option<[f32; 3]>,
         dt: f64,
         colliders: Option<&PreviewColliders>,
+        air: Option<&WindField>,
     ) -> Option<Arc<ParticleFrame>> {
         assert_eq!(poses.len(), self.objects.len().max(1), "a pose per object");
         let poses_changed = self.poses != poses;
@@ -1431,6 +1499,7 @@ impl ParticlePreview {
             &[],
             poses_changed,
             physics.is_some().then_some(&collide),
+            air,
             &[],
         )
     }
@@ -1787,6 +1856,7 @@ mod tests {
                     lock_translation: [false; 3],
                     lock_rotation: [false; 3],
                     ccd: false,
+                    wind: 0.0,
                 },
             },
             ComponentInstance {

@@ -2243,6 +2243,7 @@ pub(crate) mod tests {
         assert!(operations.contains(&"project_player_edit"));
         assert!(operations.contains(&"scene_copy_local_transform"));
         assert!(operations.contains(&"scene_place_on_ground"));
+        assert!(operations.contains(&"scene_folder_edit"));
         for debugger_op in [
             "script_debugger_inspect",
             "script_debugger_breakpoint",

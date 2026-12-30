@@ -410,3 +410,45 @@ fn mcp_refuses_a_particle_mesh_the_project_does_not_have() {
     assert_eq!(changed["ok"], true, "{changed}");
     assert!(rig.system().mesh.is_some());
 }
+
+/// The Scene view's preview blows a system about as Play does.
+#[test]
+fn the_preview_drifts_in_a_wind_zone_and_stands_without_one() {
+    let farthest = |blows: bool| {
+        let mut scene = drops();
+        let Component::ParticleSystem(system) = &mut scene.objects[0].components[0].kind else {
+            panic!("a Particle System");
+        };
+        (system.wind, system.gravity_modifier) = (1.0, 0.0);
+        system.simulation_space = SimulationSpace::World;
+        if blows {
+            let mut fan = scene.objects[0].clone();
+            (fan.id, fan.name) = ("fan".into(), "Fan".into());
+            // Along +X, over all of the scene.
+            fan.transform.rotation = [0.0, -std::f32::consts::FRAC_PI_2, 0.0];
+            fan.components = vec![rot_scene::component_scene::ComponentInstance {
+                id: "fan-zone".into(),
+                enabled: true,
+                kind: Component::WindZone(rot_scene::wind_zone::WindZone {
+                    shape: rot_scene::wind_zone::WindShape::Scene,
+                    strength: 2.0,
+                    ..Default::default()
+                }),
+            }];
+            scene.objects.push(fan);
+        }
+        let mut rig = Rig::new(scene);
+        // At most four steps a frame, however slow the machine.
+        for _ in 0..if blows { 400 } else { 40 } {
+            rig.run_for(0.02);
+            let positions = rig.editor.particle_preview.positions();
+            let far = positions.iter().map(|at| at[0].abs()).fold(0.0, f32::max);
+            if far > 3.0 {
+                return far;
+            }
+        }
+        0.0
+    };
+    assert!(farthest(true) > 3.0);
+    assert_eq!(farthest(false), 0.0);
+}

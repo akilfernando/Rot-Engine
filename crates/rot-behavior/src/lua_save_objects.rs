@@ -9,7 +9,8 @@
 //! named by its ID; a spawned root by what it was spawned from, its parent
 //! and pose, since its ID differs every run. An object also holds the
 //! weight, target and turn of each Look At on it or below it, so a head
-//! carries on turning from where it was. A restore stages transform,
+//! carries on turning from where it was, and every bone there that physics
+//! has (`Animator:set_loose`), with its pose and speed. A restore stages transform,
 //! switch, velocity, spawn and destroy writes in the calling tick; scripts'
 //! `on_load` and a respawned body's velocity follow at the start of the
 //! next tick, once spawned objects exist.
@@ -19,6 +20,9 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{Map, Value as Json};
 
 use super::*;
+
+#[path = "lua_save_loose.rs"]
+mod loose;
 use crate::component_topology::SpawnOrigin;
 use crate::lua_save::{capture, ObjectLoad};
 
@@ -319,6 +323,12 @@ fn fill(
     if !scripts.is_empty() {
         record.insert("scripts".into(), Json::Object(scripts));
     }
+    if !snapshot.loose.is_empty() {
+        let bones = loose::state(snapshot, index);
+        if !bones.is_empty() {
+            record.insert("loose".into(), Json::Object(bones));
+        }
+    }
     if !looks.is_empty() {
         let state = look_state(snapshot, index, looks);
         if !state.is_empty() {
@@ -508,6 +518,7 @@ struct Record {
     broken_joints: Vec<String>,
     scripts: Vec<(String, Json)>,
     looks: Vec<(String, SavedLook)>,
+    loose: Vec<loose::SavedBone>,
 }
 
 /// A Force Volume's saved switch, Force and Drag.
@@ -600,7 +611,7 @@ impl SavedLook {
     }
 }
 
-const FIELDS: [&str; 16] = [
+const FIELDS: [&str; 17] = [
     "id",
     "destroyed",
     "spawn",
@@ -617,6 +628,7 @@ const FIELDS: [&str; 16] = [
     "broken_joints",
     "scripts",
     "look_at",
+    "loose",
 ];
 
 fn text(record: &Map<String, Json>, field: &str) -> Result<Option<String>, String> {
@@ -692,6 +704,7 @@ impl Record {
                 broken_joints: Vec::new(),
                 scripts: Vec::new(),
                 looks: Vec::new(),
+                loose: Vec::new(),
             });
         }
         let pose = match (
@@ -761,6 +774,7 @@ impl Record {
             broken_joints,
             scripts,
             looks,
+            loose: loose::read(record.get("loose"))?,
         })
     }
 }
@@ -832,6 +846,7 @@ struct Set {
     broken_joints: Vec<String>,
     scripts: Vec<(String, Json)>,
     looks: Vec<(String, SavedLook)>,
+    loose: Vec<loose::SavedBone>,
 }
 
 /// `host.save.restore(key)`: put the objects saved under `key` back.
@@ -864,6 +879,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
             broken_joints,
             scripts,
             looks,
+            loose,
         } = record;
         let live = match &who {
             Who::Authored(id) => lookup.ids.get(id).copied(),
@@ -900,6 +916,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
                 broken_joints,
                 scripts,
                 looks,
+                loose,
             });
             continue;
         }
@@ -1028,6 +1045,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
             broken_joints,
             scripts,
             looks,
+            loose,
         } = set;
         snapshot.stage_object_transform(index, pose);
         snapshot.stage_object_enabled(index, enabled);
@@ -1085,6 +1103,9 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
             let entry = writes.look_at.entry(id).or_default();
             entry.target = Some(target);
             entry.aim = Some(look.aim);
+        }
+        if !loose.is_empty() || !snapshot.loose.is_empty() || !writes.loose.is_empty() {
+            warnings.extend(loose::stage(&snapshot, &mut writes, index, loose));
         }
         if !scripts.is_empty() {
             loads.push(ObjectLoad {

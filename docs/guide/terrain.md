@@ -243,7 +243,8 @@ repeats exactly in a replay. In the Scene view, tick **Animate Materials**
 to watch it while editing. A script can change the wind during Play with
 `host.wind.set`; see [the Lua API](../LUA-API.md#wind). An AI app sets
 `draw_distance` and `wind_response` through `scene_components_edit` and the
-wind through `scene_display_set` with `wind`.
+wind through `scene_display_set` with `wind`. For wind in one place, such as
+a fan or a blast, add a [Wind Zone](physics.md#blow-with-a-wind-zone).
 
 Open [Foxglove Ridge](../../examples/content/foliage/foxglove-ridge.scene.json)
 to try a painted grove using one Bayberry mesh and material, with a Draw

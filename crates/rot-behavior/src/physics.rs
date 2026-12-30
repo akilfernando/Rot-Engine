@@ -211,6 +211,11 @@ struct PhysicsBodySlot {
     /// A Dynamic body another game controls: kinematic here, following the
     /// poses it receives. See `physics_net.rs`.
     driven: bool,
+    /// An Animator's bone that physics has for now. See `physics_loose.rs`.
+    loose: bool,
+    mass: f64,
+    /// How much the wind pushes it. See `physics_wind.rs`.
+    wind: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -341,6 +346,8 @@ pub(crate) struct PhysicsState {
     joint_breaks: joint_break::JointBreaks,
     /// See `physics_breakable.rs`.
     breakables: breakable::Breakables,
+    /// See `physics_loose.rs`.
+    loose: loose::Loose,
 }
 
 impl Clone for PhysicsState {
@@ -396,6 +403,7 @@ impl Clone for PhysicsState {
             carried_contacts: self.carried_contacts.clone(),
             joint_breaks: self.joint_breaks.clone(),
             breakables: self.breakables.clone(),
+            loose: self.loose.clone(),
         }
     }
 }
@@ -421,6 +429,7 @@ struct BodyAuthoring {
     lock_translation: [bool; 3],
     lock_rotation: [bool; 3],
     ccd: bool,
+    wind: f32,
 }
 
 struct JointAuthoring {
@@ -668,6 +677,7 @@ impl PhysicsState {
                         lock_translation,
                         lock_rotation,
                         ccd,
+                        wind,
                     } => {
                         let slot_idx = authored_bodies.len();
                         owner_to_body[owner_index] = Some(slot_idx);
@@ -682,6 +692,7 @@ impl PhysicsState {
                             lock_translation: *lock_translation,
                             lock_rotation: *lock_rotation,
                             ccd: *ccd,
+                            wind: *wind,
                         });
                     }
                     Component::Joint {
@@ -886,6 +897,9 @@ impl PhysicsState {
                 body_type: authored.body_type,
                 handle,
                 driven: false,
+                loose: false,
+                mass: f64::from(authored.mass),
+                wind: authored.wind,
             });
         }
 
@@ -1212,6 +1226,7 @@ impl PhysicsState {
             carried_contacts: Default::default(),
             joint_breaks,
             breakables: Default::default(),
+            loose: Default::default(),
             collect_events,
             has_simulation,
             driven_count: 0,
@@ -1594,9 +1609,10 @@ impl PhysicsState {
         let platforms = |handle: ColliderHandle, collider: &rapier3d_f64::geometry::Collider| {
             !past.is_some_and(|past| past(collider))
                 && self.character_blocked_by(handle, collider, character)
+                && !self.own_loose(slot.collider_handle, handle)
         };
-        // Without one-way colliders the query is unchanged.
-        let filter = if self.one_way.is_empty() && past.is_none() {
+        // Without one-way colliders and loose bones the query is unchanged.
+        let filter = if self.one_way.is_empty() && past.is_none() && !self.has_loose() {
             filter
         } else {
             filter.predicate(&platforms)
@@ -1742,6 +1758,7 @@ impl PhysicsState {
                 }
             }
             next.adopt_driven(prev);
+            next.adopt_loose(prev, hierarchy);
             next.adopt_vehicles(prev);
             next.one_way.adopt(&prev.one_way);
             next.pending_events = prev.pending_events.clone();
@@ -1810,6 +1827,10 @@ impl PhysicsState {
         for &owner_index in changed_owners {
             if let Some(Some(slot_idx)) = self.owner_to_body.get(owner_index) {
                 let slot = &self.body_slots[*slot_idx];
+                // Its Joint takes it along.
+                if slot.loose {
+                    continue;
+                }
                 let pose =
                     pose_from_world(world_matrices[owner_index], world_rotations[owner_index])
                         .map_err(|msg| {
@@ -2388,10 +2409,10 @@ impl PhysicsState {
         // Body slots are in hierarchy order, so a parent body is written back
         // before its children and they are posed from its new pose.
         let mut posed = self
-            .chained_dynamic
+            .poses_chains()
             .then(|| vec![None; world_matrices.len()]);
         for slot in &self.body_slots {
-            if slot.body_type != RigidBodyType::Dynamic || slot.driven {
+            if !slot.simulated() {
                 continue;
             }
             let Some(body) = self.world.bodies.get(slot.handle) else {
@@ -2583,6 +2604,8 @@ mod ground;
 pub(crate) mod joint_break;
 #[path = "physics_joint_load.rs"]
 mod joint_load;
+#[path = "physics_loose.rs"]
+pub(crate) mod loose;
 #[path = "physics_net.rs"]
 mod net;
 #[path = "physics_one_way.rs"]
@@ -2601,6 +2624,8 @@ mod ui;
 pub(crate) mod vehicle;
 #[path = "physics_water.rs"]
 mod water;
+#[path = "physics_wind.rs"]
+mod wind;
 pub(crate) use net::BodyVelocity;
 
 #[cfg(test)]
@@ -2638,6 +2663,7 @@ pub(crate) mod tests {
 
     pub(crate) fn base_scene() -> ComponentScene {
         ComponentScene {
+            folders: Default::default(),
             id: "physics-test".into(),
             objects: Vec::new(),
             prefabs: BTreeMap::new(),
@@ -2736,6 +2762,7 @@ pub(crate) mod tests {
                 lock_translation: [false; 3],
                 lock_rotation: [false; 3],
                 ccd: false,
+                wind: 0.0,
             },
         }
     }
@@ -3037,6 +3064,7 @@ pub(crate) mod tests {
                     lock_translation: [false, true, false],
                     lock_rotation: [true, true, true],
                     ccd: false,
+                    wind: 0.0,
                 },
             }),
         ));
@@ -3057,6 +3085,7 @@ pub(crate) mod tests {
                     lock_translation: [false; 3],
                     lock_rotation: [false; 3],
                     ccd: false,
+                    wind: 0.0,
                 },
             }),
         ));
@@ -3077,6 +3106,7 @@ pub(crate) mod tests {
                     lock_translation: [false; 3],
                     lock_rotation: [false; 3],
                     ccd: true,
+                    wind: 0.0,
                 },
             }),
         ));

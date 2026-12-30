@@ -138,6 +138,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::PostProcessVolume(_) => AddComponent::PostProcessVolume,
         Component::CameraArea(_) => AddComponent::CameraArea,
         Component::ForceVolume(_) => AddComponent::ForceVolume,
+        Component::WindZone(_) => AddComponent::WindZone,
         Component::Breakable(_) => AddComponent::Breakable,
         Component::AnimationPlayer(_) => AddComponent::AnimationPlayer,
         Component::Path(_) => AddComponent::Path,

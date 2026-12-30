@@ -174,10 +174,10 @@ fn two_runs_and_the_preview_tumble_the_same_tick_by_tick() {
     for _ in 0..2 {
         // Restart plays the very same tumble again.
         preview.restart();
-        preview.advance_objects(&[pose], None, 0.0, Some(&colliders));
+        preview.advance_objects(&[pose], None, 0.0, Some(&colliders), None);
         for (tick, (first, second)) in first.iter().zip(&second).enumerate() {
             assert_eq!(first.meshes, second.meshes, "tick {tick}");
-            let shown = preview.advance_objects(&[pose], None, TICK, Some(&colliders));
+            let shown = preview.advance_objects(&[pose], None, TICK, Some(&colliders), None);
             let shown = shown.map(|frame| frame.meshes.clone()).unwrap_or_default();
             assert_eq!(first.meshes, shown, "tick {tick}");
         }

@@ -38,6 +38,7 @@ property_list! {
     Duration => duration, Looping => looping, PlayOnStart => play_on_start,
     MaxParticles => max_particles, Lifetime => start_lifetime, Speed => start_speed,
     Size => start_size, Color => start_color, Gravity => gravity_modifier, Drag => drag, Force => force,
+    Wind => wind,
     Space => simulation_space, Rate => emission_rate, Bursts => bursts,
     Shape => shape, ColorLifetime => color_over_lifetime, SizeLifetime => size_over_lifetime,
     SizeCurve => size_curve, Texture => texture, Blend => blend, Collision => collision,
@@ -464,6 +465,12 @@ fn draw_fields(
             forced |= committed;
         });
         record(Force, forced);
+        let blown = ui_kit::with_row_tip(ui, Some(Text::WindAmountHint.plain()), |ui| {
+            let range = rot_scene::wind_zone::AMOUNT;
+            let value = &mut value.wind;
+            number(ui, Text::WindAmount, value, 0.05, range, mixed(Wind), "")
+        });
+        record(Wind, blown);
         record(
             Space,
             choice(
@@ -1115,7 +1122,7 @@ fn checkbox(ui: &mut egui::Ui, label: Text, value: &mut bool, mixed: bool) -> bo
     changed
 }
 
-pub(super) fn number<N: component_field::FieldNumber>(
+pub(in crate::scene_editor) fn number<N: component_field::FieldNumber>(
     ui: &mut egui::Ui,
     label: Text,
     value: &mut N,
@@ -1159,7 +1166,7 @@ fn number_cell<N: component_field::FieldNumber>(
     (response, before != *value)
 }
 
-pub(super) fn choice<T: Copy + PartialEq>(
+pub(in crate::scene_editor) fn choice<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     label: Text,
     value: &mut T,
@@ -1559,6 +1566,8 @@ struct Preview {
     runtime: rot_behavior::ParticlePreview,
     last: std::time::Instant,
     accumulator: f64,
+    /// Seconds previewed: the clock its wind blows by.
+    clock: f64,
     playing: bool,
 }
 
@@ -1630,6 +1639,7 @@ impl ScenePreview {
                         runtime,
                         last: now,
                         accumulator: 0.0,
+                        clock: 0.0,
                         playing: true,
                     }
                 });
@@ -1653,6 +1663,13 @@ impl ScenePreview {
         for &object in current.runtime.objects() {
             poses.push(*worlds.get(object)?);
         }
+        use rot_scene::wind_zone::{WindField, WindZones};
+        let zones = (current.runtime.feels_wind())
+            .then(|| WindZones::of(scene).placed(scene, &active, worlds));
+        let air = |clock: f64| {
+            let wind = scene.wind.unwrap_or_default();
+            (zones.as_ref()).map(|zones| WindField::over(wind, zones, clock as f32))
+        };
         let rect = surface.rect;
         if !rect.is_positive() {
             return None;
@@ -1684,6 +1701,7 @@ impl ScenePreview {
                             }
                             if ui_kit::button(ui, Text::ParticlePreviewRestart.plain()).clicked() {
                                 current.runtime.restart();
+                                current.clock = 0.0;
                                 current.playing = true;
                                 current.last = now;
                                 current.accumulator = 0.0;
@@ -1699,16 +1717,19 @@ impl ScenePreview {
         const STEP: f64 = 1.0 / 60.0;
         let mut frame = current
             .runtime
-            .advance_objects(&poses, gravity, 0.0, colliders);
+            .advance_objects(&poses, gravity, 0.0, colliders, None);
         if current.playing && current.runtime.active() {
             current.accumulator += now
                 .duration_since(current.last)
                 .as_secs_f64()
                 .min(4.0 * STEP);
             while current.accumulator >= STEP {
-                frame = current
-                    .runtime
-                    .advance_objects(&poses, gravity, STEP, colliders);
+                let air = air(current.clock);
+                current.clock += STEP;
+                frame =
+                    current
+                        .runtime
+                        .advance_objects(&poses, gravity, STEP, colliders, air.as_ref());
                 current.accumulator -= STEP;
             }
             if current.runtime.active() {
@@ -1783,7 +1804,7 @@ mod tests {
         assert_eq!(second.spin, [-30.0, 30.0]);
         assert_eq!([second.sheet_columns, second.sheet_rows], [2, 2]);
         assert_eq!(second.trail, None);
-        // All 29 fields fit the edit mask.
+        // All 30 fields fit the edit mask.
         assert!((Property::Trail as u32) < 32);
     }
 

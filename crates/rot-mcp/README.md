@@ -535,6 +535,18 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   reports committed child transforms in that same space. If a Step would
   exceed the composed world bounds, the previous tick, transforms and
   camera stay committed.
+- Use `rot_tools` to call `scene_folder_edit` for the Hierarchy's folders,
+  with the current scene guards and an `action`. `create` takes `name` and
+  optionally `parent_id` (a folder) and `object_ids`. `rename` takes
+  `folder_id` and `name`. `delete` takes `folder_id` and keeps what is in the
+  folder. `move` takes `folder_id` and one of `parent_id`, `before_id` or
+  `after_id`. `put` takes `object_ids` and a `folder_id`, or null for none.
+  Each is one Undo step and none changes the order of the objects. The first
+  page of `scene_inspect` lists up to 100 folders and the `folder_count`;
+  `search` finds any by name. An object in one has its `folder_id`.
+  `scene_reparent` with a `parent_id` takes an object out of its folder; with
+  `before_id` or `after_id` it joins the folder of that object. A null
+  `parent_id` leaves an object that is at the top already in its folder.
 - In legacy scenes, `scene_inspect` reports `group_creation_blockers` for
   `scene_group_create`. Each entry includes a `code` and can include a named
   `example`. Codes are `input_actions`, `hud`, `script_sources`,

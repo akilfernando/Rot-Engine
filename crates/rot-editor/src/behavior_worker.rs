@@ -6448,6 +6448,7 @@ mod tests {
             ..Limits::default()
         });
         let mut scene = ComponentScene {
+            folders: Default::default(),
             id: "live-worker".into(),
             objects: vec![ObjectNode {
                 tags: Vec::new(),

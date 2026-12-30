@@ -2,8 +2,8 @@
 //! that may be repeated any number of times in a tick.
 //!
 //! They meet what stands still and what is Kinematic, other characters
-//! included, where it is now. They go through Dynamic bodies, which are
-//! somewhere else in every game, and through the object's own colliders,
+//! included, where it is now. They go through Dynamic bodies and loose
+//! bones, which are somewhere else in every game, and through the object's own colliders,
 //! which stay where the object was while its steps run again.
 use std::sync::Arc;
 
@@ -39,7 +39,10 @@ impl PhysicsState {
             // A body's user data is its object's place from 1.
             .and_then(|body| (body.user_data as usize).checked_sub(1))
             .and_then(|owner| self.owner_to_body.get(owner).copied().flatten())
-            .is_some_and(|slot| self.body_slots[slot].body_type == RigidBodyType::Dynamic)
+            .is_some_and(|slot| {
+                let slot = &self.body_slots[slot];
+                slot.body_type == RigidBodyType::Dynamic || slot.loose
+            })
     }
 
     /// The Character Controller in this world on the object `owner`.

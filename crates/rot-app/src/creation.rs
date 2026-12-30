@@ -345,8 +345,10 @@ impl RuntimeScene {
         Self::from_components_checked(scene).map_err(|error| error.to_string())
     }
 
-    pub fn from_components_checked(scene: Box<ComponentScene>) -> Result<Self, SceneError> {
+    /// The Hierarchy's folders end here: a running game has none.
+    pub fn from_components_checked(mut scene: Box<ComponentScene>) -> Result<Self, SceneError> {
         scene.validate()?;
+        scene.folders = Default::default();
         Ok(Self {
             scene,
             loaded_legacy_version: None,
@@ -2298,6 +2300,32 @@ mod tests {
                 .contains("Sprite Renderer texture hero-image requires the Base Color import role"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn a_running_scene_has_no_folders_of_the_hierarchy() {
+        let scene = |folders: serde_json::Value| {
+            let mut document = serde_json::json!({
+                "format":"rot-scene", "format_version":rot_scene::component_scene::FORMAT_VERSION,
+                "scene":{"id":"yard","objects":[{
+                    "id":"lamp","name":"Lamp","enabled":true,"parent":null,
+                    "transform":{"translation":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]},
+                    "components":[]
+                }]}
+            });
+            if !folders.is_null() {
+                document["scene"]["folders"] = folders;
+            }
+            RuntimeScene::from_snapshot(document.to_string().as_bytes())
+        };
+        let sorted = scene(serde_json::json!({
+            "list":[{"id":"lights","name":"Lights"}], "objects":{"lamp":"lights"}
+        }))
+        .unwrap();
+        let plain = scene(serde_json::Value::Null).unwrap();
+        assert_eq!(sorted.scene(), plain.scene());
+        // A damaged file is still refused.
+        assert!(scene(serde_json::json!({"list":[], "objects":{"lamp":"lights"}})).is_err());
     }
 
     #[test]

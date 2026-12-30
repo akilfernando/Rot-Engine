@@ -235,6 +235,7 @@ pub(super) fn plan(scene: &ComponentScene, root: &str) -> Result<Ragdoll, Vec<Pa
                 lock_translation: [false; 3],
                 lock_rotation: [false; 3],
                 ccd: false,
+                wind: 0.0,
             },
         });
         let parent = std::iter::successors(hierarchy.parents[index], |&row| hierarchy.parents[row])

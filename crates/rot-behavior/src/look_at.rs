@@ -251,6 +251,21 @@ impl LookAtRuntime {
             .flat_map(|look| std::iter::once(look.bone).chain(look.neck))
     }
 
+    /// Tell `each` the turned and the animated pose of `object` in every Look
+    /// At that turned it, the last first.
+    pub(crate) fn each_turned(&self, object: usize, each: &mut dyn FnMut(&Transform, &Transform)) {
+        for (look, memory) in self.looks.iter().zip(&self.memory).rev() {
+            let Some(memory) = memory else {
+                continue;
+            };
+            let neck = memory.neck.as_ref().filter(|_| look.neck == Some(object));
+            let bone = (look.bone == object).then_some(&memory.bone);
+            for held in neck.into_iter().chain(bone) {
+                each(&held.solved, &held.animated);
+            }
+        }
+    }
+
     /// Turn every enabled Look At over the staged poses, moving each turn
     /// by at most its speed times `dt`.
     #[allow(clippy::too_many_arguments)]

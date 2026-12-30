@@ -72,6 +72,7 @@ impl ComponentSession {
 
 fn empty_prefab(id: &str) -> ComponentScene {
     ComponentScene {
+        folders: Default::default(),
         id: id.to_owned(),
         objects: Vec::new(),
         prefabs: BTreeMap::new(),

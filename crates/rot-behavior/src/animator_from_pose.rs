@@ -109,6 +109,12 @@ impl FromPose {
         self.bones.iter().any(|bone| bone.object == object)
     }
 
+    /// Where the scene places a bone of the blend.
+    pub(super) fn rest(&self, object: usize) -> Option<&Transform> {
+        let bone = self.bones.iter().find(|bone| bone.object == object)?;
+        Some(&bone.rest)
+    }
+
     pub(super) fn remap(&mut self, remap: &[Option<usize>]) {
         self.bones = self
             .bones
