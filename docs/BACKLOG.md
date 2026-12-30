@@ -68,7 +68,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-245](briefs/P5B-245.md) | Visual scripting: edit a Visual Script as boxes and wires | Play | in review — Codex draft PR #276 |
 | [P5B-297](briefs/P5B-297.md) | Large worlds: parts that load and leave by distance | Play | in progress — Opus helper, 2026-12-30 |
 | [P5B-302](briefs/P5B-302.md) | Navigation: walkable ground that follows the level in Play | Play | in progress — Opus helper, 2026-12-30 |
-| [P5B-303](briefs/P5B-303.md) | Post-processing: screen-space reflections | Rendering | ready |
+| [P5B-303](briefs/P5B-303.md) | Post-processing: screen-space reflections | Rendering | in progress — Opus helper, 2026-12-30 |
 | [P5B-304](briefs/P5B-304.md) | Editor shell: history, differences and commits | Editor | in progress — Opus helper, 2026-12-30 |
 | [P5B-306](briefs/P5B-306.md) | Particles: very many, on the graphics processor | Rendering | in progress — Opus helper, 2026-12-30 |
 | [P5B-307](briefs/P5B-307.md) | Assets: load on demand by address | Play | in progress — Opus helper, 2026-12-30 |
