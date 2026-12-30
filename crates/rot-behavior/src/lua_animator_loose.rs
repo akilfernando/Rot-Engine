@@ -2,7 +2,7 @@
 //! physics while the Animator plays the rest.
 use super::animator_pose::slot;
 use super::{current_callback, AnimatorHandle, CallbackSnapshot, ObjectHandle};
-use crate::loose_bones::{bones_at, Request, MAX_STRENGTH};
+use crate::loose_bones::{bones_at, Ask, Request, MAX_STRENGTH};
 use mlua::{AnyUserData, Table, UserDataMethods, Value};
 
 fn fail<T>(message: String) -> mlua::Result<T> {
@@ -77,13 +77,13 @@ pub(super) fn add_methods<M: UserDataMethods<AnimatorHandle>>(methods: &mut M) {
                 ));
             }
             snapshot.writes_dirty.set(true);
-            snapshot.writes.borrow_mut().loose.push(Request {
+            snapshot.writes.borrow_mut().loose.push(Ask::Set(Request {
                 animator: handle.id.clone(),
                 object,
                 weight,
                 seconds,
                 strength,
-            });
+            }));
             Ok(())
         },
     );
@@ -95,8 +95,12 @@ pub(super) fn add_methods<M: UserDataMethods<AnimatorHandle>>(methods: &mut M) {
             std::iter::successors(Some(object), |&row| lookup.parents[row]).any(|row| row == at)
         };
         let writes = snapshot.writes.borrow();
-        let staged = writes.loose.iter().rev().find(|request| {
-            request.animator == handle.id && request.seconds <= 0.0 && held(request.object)
+        let staged = writes.loose.iter().rev().find_map(|ask| match ask {
+            Ask::Set(request) => {
+                (request.animator == handle.id && request.seconds <= 0.0 && held(request.object))
+                    .then_some(request)
+            }
+            Ask::Restore(..) => None,
         });
         let has_body = || bones_at(&lookup.scene, &lookup.parents, object).first() == Some(&object);
         Ok(match staged.filter(|_| has_body()) {

@@ -490,5 +490,7 @@ fn set_loose_says_what_is_wrong() {
 
 #[path = "loose_bones_edge_tests.rs"]
 mod edge;
+#[path = "loose_bones_handover_tests.rs"]
+mod handover;
 #[path = "loose_bones_with_tests.rs"]
 mod with;

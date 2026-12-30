@@ -5,26 +5,26 @@ use crate::SceneSession;
 use rot_scene::component_scene::ComponentInstance;
 use rot_support::save_data::SaveStore;
 
-fn clip(seconds: f64, tracks: Value) -> Arc<Clip> {
+pub(super) fn clip(seconds: f64, tracks: Value) -> Arc<Clip> {
     let file = json!({"format": "rot-clip", "version": 1, "duration": seconds, "tracks": tracks});
     Arc::new(Clip::decode(&serde_json::to_vec(&file).unwrap()).unwrap())
 }
 
-fn still(node: &str, axis: DVec3, angle: f64) -> Value {
+pub(super) fn still(node: &str, axis: DVec3, angle: f64) -> Value {
     json!({"node": node, "property": "rotation", "interpolation": "linear",
         "times": [0.0], "values": [DQuat::from_axis_angle(axis, angle).to_array()]})
 }
 
-fn part<'a>(scene: &'a mut ComponentScene, id: &str) -> &'a mut Vec<ComponentInstance> {
+pub(super) fn part<'a>(scene: &'a mut ComponentScene, id: &str) -> &'a mut Vec<ComponentInstance> {
     let object = scene.objects.iter_mut().find(|object| object.id == id);
     &mut object.unwrap().components
 }
 
-fn component(value: Value) -> ComponentInstance {
+pub(super) fn component(value: Value) -> ComponentInstance {
     serde_json::from_value(value).unwrap()
 }
 
-fn animator(scene: &mut ComponentScene) -> &mut ComponentInstance {
+pub(super) fn animator(scene: &mut ComponentScene) -> &mut ComponentInstance {
     &mut part(scene, "rig")[0]
 }
 
@@ -93,24 +93,26 @@ fn a_hit_arm_swings_away_and_is_the_clips_again() {
     assert_eq!(off[79], 0.0, "and exactly the clip's after that");
 }
 
+/// The arms' scene with a Two Bone IK that holds the hand out in front.
+pub(super) fn reaching(script: &str) -> ComponentScene {
+    let mut scene = arms(&[("", 0.0)], script);
+    let mut target = scene.objects[0].clone();
+    target.id = "reach".into();
+    target.parent = Some("spine".into());
+    target.components.clear();
+    target.transform.translation = [0.25, 0.35, 0.4];
+    scene.objects.push(target);
+    part(&mut scene, "hand").push(component(
+        json!({"id": "hand-ik", "enabled": true, "type": "two_bone_ik", "target": "reach"}),
+    ));
+    scene
+}
+
 #[test]
 fn ik_and_layers_shape_what_a_loose_bone_is_pulled_to() {
     let pulled = running("if tick == 20 then arm(0.02, {strength = 12}) end");
     // Two Bone IK holds the hand out in front.
     let mut engine = run_engine();
-    let reaching = |script: &str| {
-        let mut scene = arms(&[("", 0.0)], script);
-        let mut target = scene.objects[0].clone();
-        target.id = "reach".into();
-        target.parent = Some("spine".into());
-        target.components.clear();
-        target.transform.translation = [0.25, 0.35, 0.4];
-        scene.objects.push(target);
-        part(&mut scene, "hand").push(component(
-            json!({"id": "hand-ik", "enabled": true, "type": "two_bone_ik", "target": "reach"}),
-        ));
-        scene
-    };
     let (loose, plain) = (reaching(&pulled), reaching(&running("")));
     let without = arms(&[("", 0.0)], &running(""));
     assert!(apart(&mut engine, &plain, &without, "upper") > 0.5);
@@ -285,7 +287,7 @@ fn a_bone_without_a_joint_falls_and_comes_back() {
     assert!(gap < 1e-5, "back at the shoulder: {gap}");
 }
 
-fn saving(scene: &ComponentScene, store: &SaveStore) -> (Engine, Runtime) {
+pub(super) fn saving(scene: &ComponentScene, store: &SaveStore) -> (Engine, Runtime) {
     let mut engine = run_engine();
     let session = SceneSession::new(Vec::new(), scene.id.clone()).with_save_store(store.clone());
     let runtime = engine
@@ -345,7 +347,8 @@ fn a_save_in_the_middle_puts_a_loose_arm_back_as_it_was() {
     assert_eq!(seen[59 + 17].2, 0.0, "given back before the restore");
     for after in 0..25 {
         let off = same(&seen[29 + after], &seen[29 + CYCLE + after]);
-        assert!(off < 0.06, "{after} ticks after the restore: {off}");
+        // A swing into a limit of its Joint opens a small difference up.
+        assert!(off < 0.1, "{after} ticks after the restore: {off}");
     }
     assert!(runtime.flush_saves().is_empty());
     let saved = store.load("default").unwrap();
@@ -364,7 +367,7 @@ fn a_save_in_the_middle_puts_a_loose_arm_back_as_it_was() {
         let weight = world.loose.weight(world.object_indices["upper"]);
         let now = (local(&runtime, "upper"), local(&runtime, "fore"), weight);
         let off = same(&seen[29 + after], &now);
-        assert!(off < 0.06, "{after} ticks after the load: {off}");
+        assert!(off < 0.1, "{after} ticks after the load: {off}");
         steps(&mut engine, &mut runtime, 1);
     }
 
@@ -426,6 +429,27 @@ fn a_restore_in_on_start_finds_the_arm_loose() {
     steps(&mut engine, &mut runtime, 1);
     let gap = drawn_pose(&runtime, "upper").0.distance(shoulder(&runtime));
     assert!(gap < 0.01, "{gap}");
+}
+
+#[test]
+fn a_restore_in_on_start_goes_over_ik() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = SaveStore::for_game(&temp.path().canonicalize().unwrap(), "Arms").unwrap();
+    let first = reaching(&running(
+        r#"if tick == 5 then arm(1) end
+        if tick == 40 then host.save.objects("arm", { runner }) end"#,
+    ));
+    let (mut engine, mut runtime) = saving(&first, &store);
+    steps(&mut engine, &mut runtime, 39);
+    let was = ["upper", "fore"].map(|id| bits(&local(&runtime, id)));
+    steps(&mut engine, &mut runtime, 1);
+    assert!(runtime.flush_saves().is_empty());
+    let second = reaching(
+        r#"return { on_start = function(_, _, host) assert(host.save.restore("arm")) end }"#,
+    );
+    let (_, runtime) = saving(&second, &store);
+    let now = ["upper", "fore"].map(|id| bits(&local(&runtime, id)));
+    assert_eq!(now, was);
 }
 
 #[test]

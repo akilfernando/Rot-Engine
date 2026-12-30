@@ -3180,13 +3180,18 @@ What is loose:
   Kinematic or Dynamic **Rigid Body** gets the weight; none there is an error.
   **Create Ragdoll** adds the bodies and the Joints that hold them.
 - A later call on a bone further down changes that part alone. A bone below a
-  loose one stays with physics even at weight 0, pulled at full strength.
+  loose one stays with physics even at weight 0, pulled at full strength. One
+  spawned or switched on there later joins it if its Joint hangs from the
+  loose bone.
 - The bone's own **Joint** holds it to the body above, from where the clip has
   it: limits the clip goes past open that far. A bone without a Joint to a
   bone above falls. A Spring or Slider Joint keeps the pose it was made with.
 - A loose bone passes through the rest of its own character, and hits the
-  world and other characters. `RigidBody` calls work on it, and its
-  `body_type` still reads what the scene gives it.
+  world and other characters. The nearest Rigid Body above the Animator is the
+  character's own when the first bone hangs from it by a Joint or is inside of
+  its collider; else it is something the character stands on, such as a lift.
+  `RigidBody` calls work on a loose bone, and its `body_type` still reads what
+  the scene gives it.
 - **Strength** is how fast the bone swings back to the clip at weight 0, in
   swings a second, 5 when omitted. It allows for what hangs from the bone, and
   weight 0.5 swings half as fast. Weight 1 has no pull.
@@ -3201,14 +3206,18 @@ What else moves the character:
 - Bones without a Rigid Body, such as fingers, play their clip from where
   their loose parent is, and skins bend with both.
 - Root Motion goes on, unless the root bone itself is loose.
-- An object placed more than 1 unit away or turned more than 30 degrees in one
-  tick takes its loose bones along at once.
+- An object placed more than 1 unit off its way or turned more than 30 degrees
+  in one tick takes its loose bones along at once. One that goes on as fast
+  gives them its speed in the next tick.
+- `play_from_pose` starts from a loose bone's pose too, and the bone stays
+  loose.
 - `Animator.enabled = false` ends it: the bones stay where they are, for a
   script to make Dynamic.
 - `host.save.objects` keeps every loose bone on a saved object or below it:
   its weight, fade, strength, pose, velocity and spin. A restore brings those
   back, and gives any other bone there back to its clip. The Animator's own
-  clip time is not saved.
+  clip time is not saved. A saved spawn that has to be spawned again, and a
+  kept object in its next scene, start with no bone loose.
 - In a network session looseness is not sent. While another game controls an
   Animator with Sync Animator, or a bone with Net Sync, `set_loose` leaves it
   alone and the Console says so.

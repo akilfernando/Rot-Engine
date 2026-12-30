@@ -27,12 +27,18 @@ below it to physics while the Animator plays the rest.
   strayed up to 0.57 radians from its clip; now it strays 0.07.
 - **Coming back** keeps the bone's difference from the clip and its speed, and
   takes both to nothing over a quarter of a second. Fading the difference
-  alone stopped a swinging arm dead in one tick.
+  alone stopped a swinging arm dead in one tick. The difference is laid on
+  after IK. Easing IK in instead moved the parts of its chain that were never
+  loose. Of the last two ticks the slower speed counts, since a clip cut to
+  another pose looks like one very fast tick.
 - **Its own character is not in the way.** Clips let limbs overlap, and an arm
   let go inside the body would be thrown out. A contact hook leaves those
   pairs out, only while something is loose.
-- **A character placed elsewhere takes the arm along.** Over 1 unit or 30
-  degrees in one tick counts as placed.
+- **A character placed elsewhere takes the arm along.** Over 1 unit off its way
+  or 30 degrees in one tick counts as placed. When the next tick goes on the
+  same way it was a dash or a stop, and the arm takes on that speed.
+- **A lift is not the character.** The nearest body above the Animator belongs
+  to the character only if its first bone is held by it or inside of it.
 - **A save** holds each loose bone's pose, speed and weight by object ID on
   the saved object above it, as Look At does. The Animator's clip time was
   never saved, so the arm is pulled to wherever the clip is then.
@@ -45,13 +51,13 @@ not measured on the Joint of a loose bone.
 ## Cost
 
 `cost_of_ten_loose_arms`, ten running characters of five bodies each, taking
-turns over 600 ticks. Unoptimised test build, load average 11.
+turns over 600 ticks. Unoptimised test build, load average 8.
 
 | Arms | Median | 95th percentile |
 | --- | --- | --- |
-| None loose | 3.42 ms a tick | 7.35 ms |
-| Ten loose, weight 1 | 4.16 ms | 9.00 ms |
-| Ten pulled, weight 0.5 | 4.55 ms | 9.82 ms |
+| None loose | 2.93 ms a tick | 5.64 ms |
+| Ten loose, weight 1 | 3.59 ms | 7.13 ms |
+| Ten pulled, weight 0.5 | 3.94 ms | 7.70 ms |
 
 ## Wind with a place
 

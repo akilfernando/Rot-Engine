@@ -29,12 +29,16 @@ use super::super::two_bone_ik::rotation_of;
 use super::net::vector;
 use super::{pose_from_world, BodyVelocity, PhysicsBodySlot, PhysicsState, PhysicsWorld};
 
-/// A body holding loose bones that goes further or turns more in one tick
-/// than this was placed, not moved, and takes them along.
+/// A body holding loose bones that goes further off its way or turns more in
+/// one tick than this was placed, not moved, and takes them along.
 const PLACED_DISTANCE: f64 = 1.0;
 const PLACED_TURN: f64 = std::f64::consts::FRAC_PI_6;
 
 const ANGLES: [JointAxis; 3] = [JointAxis::AngX, JointAxis::AngY, JointAxis::AngZ];
+
+/// The object of a character's Animator, and the nearest one from there up
+/// that has a body, with whether that is surely the character's own.
+pub(crate) type Character = (usize, Option<(usize, bool)>);
 
 /// One loose bone, as the runtime wants it this tick.
 pub(crate) struct LoosePose<'a> {
@@ -43,9 +47,7 @@ pub(crate) struct LoosePose<'a> {
     pub(crate) clip: &'a Transform,
     /// How hard the bone is pulled to the clip, in swings per second, or 0.
     pub(crate) pull: f64,
-    /// The object everything of the character is at or below. A loose bone
-    /// passes through what else is there.
-    pub(crate) family: usize,
+    pub(crate) character: Character,
     /// Put where its object is this tick, at this velocity and spin.
     pub(crate) placed: Option<BodyVelocity>,
 }
@@ -75,6 +77,8 @@ struct Hold {
     open: [[f64; 2]; 3],
     /// The clip's turn against the connected body a tick ago.
     clip: Option<DQuat>,
+    /// How fast that turned in the last tick.
+    turning: Option<DVec3>,
     pull: Option<ImpulseJointHandle>,
     /// What the pull has to turn, about each of the bone's own axes
     /// ([`PhysicsState::loads`]).
@@ -84,8 +88,34 @@ struct Hold {
 #[derive(Clone, Debug)]
 struct LooseBody {
     slot: usize,
+    /// The object everything of the character is at or below. The bone
+    /// passes through what else is there.
     family: usize,
+    /// Whether the body above the character's Animator is its own.
+    own: bool,
     hold: Option<Hold>,
+}
+
+/// How a Kinematic body that holds loose bones goes.
+#[derive(Clone, Copy, Debug)]
+struct Stride {
+    slot: usize,
+    /// The velocity physics has it move at.
+    speed: DVec3,
+    /// The velocity it was asked to go at in the last tick.
+    asked: DVec3,
+    /// It was placed in the last tick.
+    placed: bool,
+}
+
+/// What a tick does to the loose bones of a body that was placed, or that
+/// goes on as it was placed.
+#[derive(Clone, Copy, Debug)]
+struct Taken {
+    by: Option<Pose>,
+    /// Its velocity before.
+    speed: DVec3,
+    faster: DVec3,
 }
 
 /// The colliders of loose bones and of the characters they belong to.
@@ -113,6 +143,8 @@ impl Families {
 pub(super) struct Loose {
     /// In the order of the body slots: parents before children.
     bodies: Vec<LooseBody>,
+    /// The Kinematic bodies they hang from.
+    strides: Vec<Stride>,
     families: Families,
 }
 
@@ -294,19 +326,23 @@ impl PhysicsState {
                 continue;
             };
             let found = old.iter().position(|body| body.slot == slot);
+            let (animator, above) = pose.character;
             let body = match found.map(|row| old.swap_remove(row)) {
                 Some(body) => {
-                    changed |= body.family != pose.family;
-                    LooseBody {
-                        family: pose.family,
-                        ..body
-                    }
+                    let above = above.filter(|&(_, sure)| sure || body.own);
+                    let family = above.map_or(animator, |(above, _)| above);
+                    changed |= body.family != family;
+                    LooseBody { family, ..body }
                 }
                 None if self.let_go(slot) => {
                     changed = true;
+                    let above = above.filter(|&(above, sure)| {
+                        sure || self.around(above, animator, frames.hierarchy)
+                    });
                     LooseBody {
                         slot,
-                        family: pose.family,
+                        family: above.map_or(animator, |(above, _)| above),
+                        own: above.is_some(),
                         hold: self.holding_joint(pose.owner, frames.hierarchy),
                     }
                 }
@@ -322,8 +358,8 @@ impl PhysicsState {
         if changed {
             self.find_families(frames.hierarchy);
         }
-        self.carry_placed(frames);
-        self.place(wanted, frames);
+        self.carry_placed(frames, dt);
+        self.place(wanted, frames, dt);
         let loads = self.loads();
         let mut bodies = std::mem::take(&mut self.loose.bodies);
         for (body, load) in bodies.iter_mut().zip(loads) {
@@ -339,6 +375,33 @@ impl PhysicsState {
             }
         }
         self.loose.bodies = bodies;
+    }
+
+    /// Whether the body on `above` is a character's own, whose Animator is on
+    /// `animator` below it: its first bone hangs from that body by a Joint, or
+    /// is inside of one of its colliders. The character stands on a lift.
+    fn around(&self, above: usize, animator: usize, hierarchy: &ObjectHierarchy) -> bool {
+        let within = |owner: usize| {
+            std::iter::successors(Some(owner), |&row| hierarchy.parents[row])
+                .any(|row| row == animator)
+        };
+        let first = hierarchy
+            .order
+            .iter()
+            .copied()
+            .find(|&owner| within(owner) && self.body_of(owner).is_some());
+        let bodies = first.and_then(|first| Some((first, self.body_of(first)?)));
+        let Some(((first, bone), around)) = bodies.zip(self.body_of(above)) else {
+            return false;
+        };
+        let at = self.world.bodies[bone].translation();
+        self.joint_breaks
+            .joints_of(first)
+            .any(|(_, connected, _)| connected == above)
+            || self.world.bodies[around].colliders().iter().any(|&handle| {
+                let collider = &self.world.colliders[handle];
+                !collider.is_sensor() && collider.shape().contains_point(collider.position(), at)
+            })
     }
 
     /// Hand the body in `slot` to physics where it is, at the speed it has.
@@ -403,6 +466,7 @@ impl PhysicsState {
             bend: bend_of(&authored, frames_apart(&authored, now)),
             open: [[f64::INFINITY; 2]; 3],
             clip: None,
+            turning: None,
             pull: None,
             load: DVec3::ZERO,
         })
@@ -480,7 +544,19 @@ impl PhysicsState {
         if let Some(joint) = self.world.impulse_joints.get_mut(hold.handle, true) {
             hold.aim(&mut joint.data, clip, at, now, follow);
         }
-        let before = hold.clip.replace(clip);
+        // The clip's own turning, so a moving clip is not trailed. Of the last
+        // two ticks the slower: a cut to another pose is no turning.
+        let turning = hold
+            .clip
+            .replace(clip)
+            .filter(|_| dt > 0.0)
+            .map(|before| short((before.inverse() * clip).normalize()).to_scaled_axis() / dt);
+        let before = std::mem::replace(&mut hold.turning, turning);
+        let turning = turning.map_or(DVec3::ZERO, |now| {
+            before
+                .filter(|before| before.length_squared() < now.length_squared())
+                .unwrap_or(now)
+        });
         if pose.pull <= 0.0 {
             self.drop_pull(hold);
             return;
@@ -499,10 +575,6 @@ impl PhysicsState {
             return;
         };
         joint.data.local_frame2 = Pose::from_parts(Vector::ZERO, rotation(clip));
-        // The clip's own turning, so a moving clip is not trailed.
-        let turning = before.filter(|_| dt > 0.0).map_or(DVec3::ZERO, |before| {
-            short((before.inverse() * clip).normalize()).to_scaled_axis() / dt
-        });
         for (axis, (turning, load)) in ANGLES
             .into_iter()
             .zip(turning.to_array().into_iter().zip(hold.load.to_array()))
@@ -646,38 +718,108 @@ impl PhysicsState {
     }
 
     /// Take loose bones along with a character that was placed somewhere else
-    /// or turned about at once, instead of dragging them there.
-    fn carry_placed(&mut self, frames: &LooseFrames<'_>) {
-        let mut moves: HashMap<usize, Pose> = HashMap::new();
+    /// or turned about at once, instead of dragging them there. One that goes
+    /// on like that is moving: its loose bones get its speed.
+    fn carry_placed(&mut self, frames: &LooseFrames<'_>, dt: f64) {
+        let old = std::mem::take(&mut self.loose.strides);
+        let mut strides: Vec<Stride> = Vec::new();
+        let mut moves: HashMap<usize, Taken> = HashMap::new();
         for row in 0..self.loose.bodies.len() {
             let Some(holder) = self.holder(&self.loose.bodies[row], frames.hierarchy) else {
                 continue;
             };
-            let by = if self.body_slots[holder].loose {
-                moves.get(&holder).copied()
-            } else {
-                self.placed_by(holder)
-            };
-            let Some(by) = by else {
+            let new = !strides.iter().any(|stride| stride.slot == holder);
+            if new && !self.body_slots[holder].loose {
+                let last = old.iter().find(|stride| stride.slot == holder).copied();
+                if let Some((stride, taken)) = self.stride(holder, last, dt) {
+                    strides.push(stride);
+                    moves.extend(taken.map(|taken| (holder, taken)));
+                }
+            }
+            let Some(taken) = moves.get(&holder).copied() else {
                 continue;
             };
             let slot = self.loose.bodies[row].slot;
-            moves.insert(slot, by);
+            moves.insert(slot, taken);
             let handle = self.body_slots[slot].handle;
             if let Some(body) = self.world.bodies.get_mut(handle) {
-                let pose = by * *body.position();
-                let (linear, angular) = (by.rotation * body.linvel(), by.rotation * body.angvel());
-                body.set_position(pose, true);
-                body.set_linvel(linear, true);
-                body.set_angvel(angular, true);
+                if let Some(by) = taken.by {
+                    let speed = Vector::from_array(taken.speed.to_array());
+                    let linear = speed + by.rotation * (body.linvel() - speed);
+                    let angular = by.rotation * body.angvel();
+                    body.set_position(by * *body.position(), true);
+                    body.set_linvel(linear, true);
+                    body.set_angvel(angular, true);
+                }
+                let faster = Vector::from_array(taken.faster.to_array());
+                body.set_linvel(body.linvel() + faster, true);
             }
         }
-        self.arrive(|slot| moves.contains_key(&slot), frames);
+        self.loose.strides = strides;
+    }
+
+    /// How the Kinematic body in `slot` goes this tick, and what that does to
+    /// the loose bones on it. One that is placed arrives there at the speed it
+    /// had.
+    fn stride(
+        &mut self,
+        slot: usize,
+        last: Option<Stride>,
+        dt: f64,
+    ) -> Option<(Stride, Option<Taken>)> {
+        let body = self.world.bodies.get_mut(self.body_slots[slot].handle)?;
+        if !body.is_kinematic() {
+            return None;
+        }
+        let vector = |value: Vector| DVec3::from_array(value.to_array());
+        let mut stride = last.unwrap_or_else(|| {
+            let speed = vector(body.velocity_at_point(body.translation()));
+            Stride {
+                slot,
+                speed,
+                asked: speed,
+                placed: false,
+            }
+        });
+        let (from, to) = (*body.position(), *body.next_position());
+        let step = vector(to.translation - from.translation);
+        let asked = if dt > 0.0 { step / dt } else { stride.asked };
+        let far = (step - stride.speed * dt).length() > PLACED_DISTANCE;
+        let turned = quat(&from.rotation).angle_between(quat(&to.rotation)) > PLACED_TURN;
+        let goes_on = stride.placed
+            && dt > 0.0
+            && !turned
+            && ((asked - stride.asked) * dt).length() <= PLACED_DISTANCE;
+        let mut taken = Taken {
+            by: None,
+            speed: stride.speed,
+            faster: DVec3::ZERO,
+        };
+        let placed = (far || turned) && !goes_on;
+        let taken = if placed {
+            let mut home = to;
+            home.translation -= Vector::from_array((stride.speed * dt).to_array());
+            body.set_position(home, true);
+            body.set_next_kinematic_position(to);
+            taken.by = Some(home * from.inverse());
+            Some(taken)
+        } else if far {
+            taken.faster = asked - stride.speed;
+            Some(taken)
+        } else {
+            None
+        };
+        if !placed && dt > 0.0 {
+            stride.speed = asked;
+        }
+        stride.asked = asked;
+        stride.placed = placed;
+        Some((stride, taken))
     }
 
     /// Put bones a save brought back where their objects are, at the speed
     /// they had, and start their Joints from there.
-    fn place(&mut self, wanted: &[LoosePose<'_>], frames: &LooseFrames<'_>) {
+    fn place(&mut self, wanted: &[LoosePose<'_>], frames: &LooseFrames<'_>, dt: f64) {
         let mut placed = HashSet::new();
         for pose in wanted {
             let (Some((linear, angular)), Some(Some(slot))) =
@@ -697,7 +839,7 @@ impl PhysicsState {
         if placed.is_empty() {
             return;
         }
-        self.arrive(|slot| placed.contains(&slot), frames);
+        self.arrive(&placed, frames, dt);
         let mut bodies = std::mem::take(&mut self.loose.bodies);
         for body in bodies.iter_mut().filter(|body| placed.contains(&body.slot)) {
             let owner = self.body_slots[body.slot].owner_index;
@@ -707,43 +849,40 @@ impl PhysicsState {
                 }
                 hold.open = [[f64::INFINITY; 2]; 3];
                 hold.clip = None;
+                hold.turning = None;
             }
         }
         self.loose.bodies = bodies;
     }
 
-    /// Bring what the loose bodies `moved` hang from to its new place at
-    /// once.
-    fn arrive(&mut self, moved: impl Fn(usize) -> bool, frames: &LooseFrames<'_>) {
+    /// Bring what the loose bodies `moved` hang from to its new place in this
+    /// tick, at the speed it had.
+    fn arrive(&mut self, moved: &HashSet<usize>, frames: &LooseFrames<'_>, dt: f64) {
         let holders: HashSet<usize> = self
             .loose
             .bodies
             .iter()
-            .filter(|body| moved(body.slot))
+            .filter(|body| moved.contains(&body.slot))
             .filter_map(|body| self.holder(body, frames.hierarchy))
-            .filter(|&slot| !self.body_slots[slot].loose)
             .collect();
-        for slot in holders {
-            let body = self.world.bodies.get_mut(self.body_slots[slot].handle);
-            if let Some(body) = body.filter(|body| body.is_kinematic()) {
+        for stride in self
+            .loose
+            .strides
+            .iter()
+            .filter(|stride| holders.contains(&stride.slot))
+        {
+            let body = self
+                .world
+                .bodies
+                .get_mut(self.body_slots[stride.slot].handle);
+            if let Some(body) = body {
                 let next = *body.next_position();
-                body.set_position(next, true);
+                let mut home = next;
+                home.translation -= Vector::from_array((stride.speed * dt).to_array());
+                body.set_position(home, true);
                 body.set_next_kinematic_position(next);
             }
         }
-    }
-
-    /// The move a Kinematic body makes this tick when it is too large to be
-    /// one.
-    fn placed_by(&self, slot: usize) -> Option<Pose> {
-        let body = self.world.bodies.get(self.body_slots[slot].handle)?;
-        if !body.is_kinematic() {
-            return None;
-        }
-        let (from, to) = (body.position(), body.next_position());
-        let far = (to.translation - from.translation).length() > PLACED_DISTANCE;
-        let turned = quat(&from.rotation).angle_between(quat(&to.rotation)) > PLACED_TURN;
-        (far || turned).then(|| *to * from.inverse())
     }
 
     /// After a rebuild: bones loose before are loose again, exactly where
@@ -778,6 +917,7 @@ impl PhysicsState {
                         bend: hold.bend,
                         open: hold.open,
                         clip: hold.clip,
+                        turning: hold.turning,
                         ..next
                     },
                     _ => next,
@@ -786,19 +926,31 @@ impl PhysicsState {
                 slot,
                 // Found by the next `sync_loose`, which every tick makes.
                 family: owner,
+                own: old.own,
                 hold,
             });
         }
         bodies.sort_by_key(|body| body.slot);
+        let mut strides: Vec<Stride> = Vec::new();
         for body in &bodies {
             let Some(slot) = self.holder(body, hierarchy) else {
                 continue;
             };
             let row = &self.body_slots[slot];
+            let Some(&old_slot) = previous.component_to_body.get(&row.component_id) else {
+                continue;
+            };
+            let known = strides.iter().any(|stride| stride.slot == slot);
+            let stride = previous
+                .loose
+                .strides
+                .iter()
+                .find(|stride| stride.slot == old_slot && !known);
+            strides.extend(stride.map(|stride| Stride { slot, ..*stride }));
             let Some(old) = previous
-                .component_to_body
-                .get(&row.component_id)
-                .and_then(|&old| previous.world.bodies.get(previous.body_slots[old].handle))
+                .world
+                .bodies
+                .get(previous.body_slots[old_slot].handle)
             else {
                 continue;
             };
@@ -812,6 +964,7 @@ impl PhysicsState {
             }
         }
         self.loose.bodies = bodies;
+        self.loose.strides = strides;
         self.find_families(hierarchy);
     }
 

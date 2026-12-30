@@ -1419,6 +1419,7 @@ Networking,left out,"Players share 1,024 network spawns, so one of them can leav
 Physics,left out,A Joint's Break Force is not measured while the bone it holds is loose through Animator:set_loose,P5B-299,small,open
 Physics,flaw,A loose bone with a Mesh collider that is not convex swings by a rough mass and inertia; Create Ragdoll makes capsules and boxes,P5B-299,small,open
 Physics,left out,A loose bone passes through all of its own character; there is no switch to let an arm rest on the body,P5B-299,small,open
+Animation,left out,"A saved spawn that is spawned again, and a kept object in its next scene, start with no bone loose",P5B-299,small,open
 Animation,left out,Looseness is not sent to other games: a hit arm swings only in the game that calls set_loose,P5B-299,package,open
 Physics,left out,"A Wind Zone has no Lua handle: a script switches or turns its object but cannot change its Strength, Gusts or Falloff, and host.save has nothing of it",P5B-299,small,open
 Physics,left out,"Wind Zones do not move water, Character Controllers, vehicles' own air drag or sound",P5B-299,package,open

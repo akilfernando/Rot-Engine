@@ -4586,7 +4586,8 @@ impl Engine {
                 drop(physics);
                 world.two_bone_ik.commit(solved);
             }
-            if let Some(local) = staged {
+            if let Some(mut local) = staged {
+                world.keep_placed_loose(&mut local);
                 let (next_world, next_rot, next_draw) = world.resolve_staged_transforms(
                     &world.scene,
                     &world.hierarchy,
@@ -5512,6 +5513,7 @@ impl Engine {
                 None,
                 &world.local_transforms,
                 staged_transforms.get_or_insert_with(|| world.local_transforms.as_ref().clone()),
+                dt,
             );
         }
         // Root motion moves its targets after every Animator has posed.
@@ -6685,6 +6687,7 @@ impl Engine {
                             &world.local_transforms,
                             staged_transforms
                                 .get_or_insert_with(|| world.local_transforms.as_ref().clone()),
+                            0.0,
                         );
                     }
                 }
@@ -6719,6 +6722,9 @@ impl Engine {
                 Some,
                 staged_transforms.get_or_insert_with(|| world.local_transforms.as_ref().clone()),
             )?;
+            if let Some((loose, local)) = staged_loose.as_mut().zip(staged_transforms.as_mut()) {
+                loose.started_from_pose(id, &world.scene, &world.local_transforms, local);
+            }
             force_resync = true;
         }
         if !writes.as_ref().is_none_or(|w| w.animator_writes.is_empty()) {
@@ -6740,10 +6746,7 @@ impl Engine {
                 .filter(|_| net_active)
                 .map(|view| &*view.state),
             &mut staged_transforms,
-            (
-                if simulate { dt } else { 0.0 },
-                if dt > 0.0 { dt } else { unscaled_dt },
-            ),
+            if simulate { dt } else { 0.0 },
             &mut anim_warnings,
         );
         // Two Bone IK bends its chains last, over every other writer.
@@ -6758,15 +6761,11 @@ impl Engine {
                     looks: writes.as_ref().map(|writes| &writes.look_at),
                     physics: physics.as_deref(),
                     dt: elapsed,
-                    ease: &|object| {
-                        let states = staged_animator_states
+                    ease: &animators_ease(
+                        staged_animator_states
                             .as_deref()
-                            .unwrap_or(&world.animator_states);
-                        let back = staged_loose
-                            .as_ref()
-                            .map_or(1.0, |loose| loose.ease(object));
-                        animators_ease(states)(object).min(back)
-                    },
+                            .unwrap_or(&world.animator_states),
+                    ),
                 },
                 object_enabled,
                 &mut staged_transforms,

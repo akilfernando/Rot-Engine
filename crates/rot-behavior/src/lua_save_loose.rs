@@ -5,7 +5,7 @@ use serde_json::{Map, Value as Json};
 
 use super::super::*;
 use super::{numbers, three};
-use crate::loose_bones::{Fade, Restored, MAX_STRENGTH};
+use crate::loose_bones::{Ask, Fade, Restored, MAX_STRENGTH};
 
 /// The loose bones on the object at `index` or below it, by object ID, as
 /// the tick began.
@@ -162,6 +162,6 @@ pub(super) fn stage(
             velocity: bone.velocity,
         });
     }
-    writes.loose_restores.push((index, bones));
+    writes.loose.push(Ask::Restore(index, bones));
     warnings
 }

@@ -1104,7 +1104,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
             entry.target = Some(target);
             entry.aim = Some(look.aim);
         }
-        if !loose.is_empty() || !snapshot.loose.is_empty() {
+        if !loose.is_empty() || !snapshot.loose.is_empty() || !writes.loose.is_empty() {
             warnings.extend(loose::stage(&snapshot, &mut writes, index, loose));
         }
         if !scripts.is_empty() {

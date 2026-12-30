@@ -3343,10 +3343,8 @@ pub(super) struct CallbackWrites {
     /// Animators `play_from_pose` starts from the pose last drawn, by
     /// component ID.
     pub(super) animators_from_pose: BTreeMap<String, crate::animator_from_pose::Request>,
-    /// Bones `set_loose` gives to physics or back, in call order.
-    pub(super) loose: Vec<crate::loose_bones::Request>,
-    /// Loose bones a restore puts back at or below an object.
-    pub(super) loose_restores: Vec<(usize, Vec<crate::loose_bones::Restored>)>,
+    /// Bones `set_loose` and restores give to physics or back, in call order.
+    pub(super) loose: Vec<crate::loose_bones::Ask>,
     /// Rigid Bodies and Character Controllers scripts dropped through
     /// one-way platforms, by component ID, with the seconds.
     pub(super) drops: BTreeMap<String, f64>,
@@ -4103,7 +4101,6 @@ impl CurrentCallback {
             || !writes.animators_enabled.is_empty()
             || !writes.animators_from_pose.is_empty()
             || !writes.loose.is_empty()
-            || !writes.loose_restores.is_empty()
             || !writes.drops.is_empty()
             || !writes.tiles.is_empty()
             || !writes.target_groups.is_empty();

@@ -538,6 +538,31 @@ impl TwoBoneIkRuntime {
         chains.chain(hips).chain(looks)
     }
 
+    /// The pose `object` had before the last solve, when `pose` is what that
+    /// solve gave it, and `pose` otherwise.
+    pub(crate) fn unsolved(&self, object: usize, pose: &Transform) -> Transform {
+        let mut pose = pose.clone();
+        let mut take_off = |solved: &Transform, animated: &Transform| {
+            if same_transform(&pose, solved) {
+                pose.clone_from(animated);
+            }
+        };
+        // The last writer first.
+        for (chain, memory) in self.chains.iter().zip(&self.memory).rev() {
+            let bone = chain.bones.iter().position(|&bone| bone == object);
+            if let Some((bone, memory)) = bone.zip(memory.as_ref()) {
+                take_off(&memory.solved[bone], &memory.animated[bone]);
+            }
+        }
+        for ((_, hips), held) in self.hips.iter().zip(&self.lowered) {
+            if let Some(held) = held.as_ref().filter(|_| *hips == object) {
+                take_off(&held.solved, &held.animated);
+            }
+        }
+        self.looks.each_turned(object, &mut take_off);
+        pose
+    }
+
     /// Where each chain on the ground puts its end bone, from its pose with
     /// the last solve taken off, and whether a pose changed. Restores the
     /// hips and those chains' bones in `staged` and lowers the hips.
