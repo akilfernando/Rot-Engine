@@ -360,6 +360,19 @@ mod tests {
                 assert_eq!(lines.added, 1);
             }
         }
+        for file in [None, Some("Assets/kept.lua")] {
+            let history = git.history(&project, file, 10, &never()).unwrap();
+            assert_eq!(history.commits.len(), 2);
+            let details = git.details(&project, &history.commits[0], &never());
+            for file in details.unwrap().files {
+                let subject = super::super::Subject {
+                    old: file.old,
+                    path: file.path,
+                    new: super::super::Now::Commit(file.new),
+                };
+                git.difference(&project, &subject, &never()).unwrap();
+            }
+        }
         assert!(!marker.exists(), "a program of the repository ran");
         assert!(before == picture(&repo), "reading changed the repository");
     }

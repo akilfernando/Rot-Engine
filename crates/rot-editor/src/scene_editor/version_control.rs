@@ -20,6 +20,7 @@ use std::time::Duration;
 mod changes;
 mod compare;
 mod content;
+mod history;
 pub(crate) mod line_diff;
 mod repository;
 mod run;
@@ -27,8 +28,9 @@ mod scene_diff;
 
 pub(crate) use changes::{Change, Object, Row};
 pub(crate) use compare::MAX_TEXT;
-pub(crate) use compare::{subjects, Difference, PictureSide, Subject, Task};
+pub(crate) use compare::{subjects, Difference, Now, PictureSide, Subject, Task};
 pub(crate) use content::Side;
+pub(crate) use history::{CommitFile, Details, History};
 pub(crate) use repository::Busy;
 use repository::Repository;
 pub(crate) use run::Git;

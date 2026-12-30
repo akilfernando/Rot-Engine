@@ -14,8 +14,20 @@ use std::path::Path;
 /// Narrower than this, the difference goes below the list.
 const SIDE_BY_SIDE: f32 = 620.0;
 
+#[path = "version_control_history.rs"]
+mod history;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Tab {
+    #[default]
+    Changes,
+    History,
+}
+
 #[derive(Default)]
 pub(super) struct VersionControlPane {
+    tab: Tab,
+    history: history::HistoryView,
     /// The chosen row, by its path.
     chosen: Option<String>,
     /// Which of the row's files is shown.
@@ -391,6 +403,20 @@ fn words_ui(ui: &mut egui::Ui, words: &SceneDiff) {
     });
 }
 
+/// The list beside the difference, or above it in a narrow pane.
+fn side_panel(name: &str, size: egui::Vec2) -> egui::Panel {
+    let panel = if size.x >= SIDE_BY_SIDE {
+        egui::Panel::left(egui::Id::unique(name))
+            .default_size(size.x * 0.38)
+            .size_range(180.0..=size.x - 240.0)
+    } else {
+        egui::Panel::top(egui::Id::unique((name, "above")))
+            .default_size(size.y * 0.4)
+            .size_range(80.0..=(size.y - 80.0).max(81.0))
+    };
+    panel.resizable(true)
+}
+
 /// Draws only the rows in view, with a scrollbar that stays visible.
 fn rows(
     ui: &mut egui::Ui,
@@ -506,6 +532,25 @@ impl VersionControlPane {
     fn header(&mut self, ui: &mut egui::Ui, status: Option<&Status>, reading: bool) -> bool {
         let mut read = false;
         ui.horizontal_wrapped(|ui| {
+            for (tab, text, tip) in [
+                (
+                    Tab::Changes,
+                    Text::VersionControlChanges,
+                    Text::VersionControlChangesTip,
+                ),
+                (
+                    Tab::History,
+                    Text::VersionControlHistory,
+                    Text::VersionControlHistoryTip,
+                ),
+            ] {
+                let choice = ui
+                    .selectable_value(&mut self.tab, tab, text.plain())
+                    .on_hover_text(tip.plain());
+                #[cfg(test)]
+                self.drawn.insert(text.plain().into(), choice.id);
+                let _ = choice;
+            }
             if let Some(status) = status {
                 ui.strong(&status.branch)
                     .on_hover_text(Text::VersionControlBranchTip.plain());
@@ -586,6 +631,17 @@ impl VersionControlPane {
         } else if let Some(file) = files.first() {
             ui.add(egui::Label::new(egui::RichText::new(file).strong()).truncate());
         }
+        if let Some(file) = files.get(self.part) {
+            let button = ui
+                .small_button(Text::VersionControlFileHistory.plain())
+                .on_hover_text(Text::VersionControlFileHistoryTip.plain());
+            #[cfg(test)]
+            self.drawn.insert("file history".into(), button.id);
+            if button.clicked() {
+                self.history.show_file(Some(file.clone()));
+                self.tab = Tab::History;
+            }
+        }
         self.shown.ui(ui);
     }
 }
@@ -619,6 +675,11 @@ impl ComponentWorkspace {
             ui_kit::empty_state(ui, &line, None);
             return;
         };
+        if pane.tab == Tab::History {
+            let git = self.version_control.git.as_ref();
+            pane.history.ui(ui, git, &project, status.head.as_deref());
+            return;
+        }
         if status.rows.is_empty() {
             ui_kit::empty_state(ui, Text::VersionControlClean.plain(), None);
             return;
@@ -639,17 +700,7 @@ impl ComponentWorkspace {
         );
         pane.shown.poll(ui.ctx());
         let names: Vec<String> = files.into_iter().map(|file| file.path).collect();
-        let size = ui.available_size();
-        let panel = if size.x >= SIDE_BY_SIDE {
-            egui::Panel::left("version_control_list")
-                .default_size(size.x * 0.38)
-                .size_range(180.0..=size.x - 240.0)
-        } else {
-            egui::Panel::top("version_control_list_above")
-                .default_size(size.y * 0.4)
-                .size_range(80.0..=(size.y - 80.0).max(81.0))
-        };
-        panel.resizable(true).show(ui, |ui| {
+        side_panel("version_control_list", ui.available_size()).show(ui, |ui| {
             pane.changes_list(ui, &status);
         });
         egui::CentralPanel::default()

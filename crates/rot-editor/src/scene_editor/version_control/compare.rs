@@ -58,12 +58,22 @@ pub(crate) enum Difference {
     NotHere,
 }
 
+/// What a file is compared with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Now {
+    /// The file in the folder.
+    Folder,
+    /// The file in a commit; `None` when it is not there.
+    Commit(Option<Object>),
+}
+
 /// Which file a difference is of.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Subject {
     /// The file before; `None` when there was none.
     pub old: Option<Object>,
     pub path: String,
+    pub new: Now,
 }
 
 /// What a row stands for, one file after the other: its own, then its
@@ -89,6 +99,7 @@ pub(crate) fn subjects(status: &Status, row: &Row) -> Vec<Subject> {
             Some(Subject {
                 old,
                 path: path.clone(),
+                new: Now::Folder,
             })
         })
         .collect()
@@ -220,7 +231,12 @@ impl Git {
         let limit = limit(&subject.path);
         let repository = self.repository(project, cancelled)?;
         let old = self.content(project, &repository, subject.old.as_ref(), limit, cancelled)?;
-        let new = super::content::present(project, &subject.path, limit);
+        let new = match &subject.new {
+            Now::Folder => super::content::present(project, &subject.path, limit),
+            Now::Commit(new) => {
+                self.content(project, &repository, new.as_ref(), limit, cancelled)?
+            }
+        };
         Ok(difference(&subject.path, &old, &new, limit))
     }
 }

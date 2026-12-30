@@ -134,6 +134,7 @@ impl Fixture {
             .version_control_pane
             .drawn
             .get(name)
+            .or_else(|| self.editor.version_control_pane.history.drawn.get(name))
             .unwrap_or_else(|| panic!("no {name}"));
         let pos = self
             .ctx
@@ -245,4 +246,50 @@ fn the_pane_says_why_it_has_nothing_to_show() {
     std::fs::rename(project.join(".git"), project.join("moved")).unwrap();
     fixture.read_again();
     fixture.until("not in a Git repository");
+}
+
+#[test]
+fn history_lists_the_commits_and_what_each_changed() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    fixture.write("Assets/gate.lua", "return { 2 }\n");
+    fixture.commit_all("Open the gate");
+    fixture.write("Assets/lamp.lua", "return {}\n");
+    fixture.write("Assets/sign.lua", "return {}\n");
+    fixture.commit_all("Light the yard");
+    fixture.write("Assets/gate.lua", "return { 3 }\n");
+    fixture.until("1 changed");
+    fixture.click("History");
+    let all = fixture.until("Light the yard");
+    assert!(
+        all.contains("Start") && all.contains("Open the gate"),
+        "{all}"
+    );
+    fixture.click("Light the yard");
+    let all = fixture.until("lamp.lua");
+    assert!(
+        all.contains("sign.lua") && all.contains("Rot Test"),
+        "{all}"
+    );
+    fixture.click("commit Assets/lamp.lua");
+    fixture.until("+ return {}");
+    // A commit with one file shows it at once.
+    fixture.click("Open the gate");
+    let all = fixture.until("+ return { 2 }");
+    assert!(all.contains("- return { 1 }"), "{all}");
+
+    fixture.click("Changes");
+    fixture.click("Assets/gate.lua");
+    fixture.until("+ return { 3 }");
+    fixture.click("file history");
+    fixture.until("Commits that changed Assets/gate.lua");
+    let all = fixture.until("Open the gate");
+    assert!(!all.contains("Light the yard"), "{all}");
+    fixture.click("whole");
+    fixture.until("Light the yard");
+    // A commit made elsewhere appears when the repository is read again.
+    fixture.commit_all("Widen the gate");
+    fixture.read_again();
+    fixture.until("Widen the gate");
 }
