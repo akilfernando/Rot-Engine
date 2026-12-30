@@ -524,3 +524,6 @@ fn bench_ground_updates() {
         }
     }
 }
+
+#[path = "navigation_update_tests.rs"]
+mod update_tests;

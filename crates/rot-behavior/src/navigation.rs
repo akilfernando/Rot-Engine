@@ -42,6 +42,11 @@ mod spans;
 mod survey;
 pub(crate) use survey::NavSolid;
 
+#[path = "navigation_update.rs"]
+mod update;
+#[cfg(test)]
+pub(crate) use update::{Pace, PACE};
+
 #[path = "navigation_follow.rs"]
 mod follow;
 pub(crate) use areas::{
@@ -50,7 +55,7 @@ pub(crate) use areas::{
 use areas::{AreaBox, AreaCache, REPLAN_PER_TICK};
 #[cfg(test)]
 pub(crate) use follow::take_level_reads;
-use follow::Level;
+use follow::{Level, OnItsWay};
 #[cfg(test)]
 pub(crate) use query::{path_of as query_path_of, PathStatus};
 pub(crate) use query::{path_on, NavPath, NavQueries, Skipped as QuerySkipped, MAX_NEAREST};
@@ -845,6 +850,10 @@ pub(crate) struct NavAgentState {
     pub(crate) lift: f64,
     /// Seconds the agent has made almost no progress on its path.
     pub(crate) stalled: f64,
+    /// The level changed where the agent is, or took its floor away: a new
+    /// route starts only if there still is ground at its feet, not on some
+    /// floor further down.
+    check_floor: bool,
 }
 
 impl NavAgentState {
@@ -1023,6 +1032,11 @@ pub(crate) struct NavRuntime {
     pub(crate) grids: Vec<Arc<NavGrid>>,
     /// The level the grids were made from; `None` until one was baked.
     pub(crate) level: Option<Level>,
+    /// The next ground, while a worker makes it.
+    pub(crate) next_ground: Option<OnItsWay>,
+    /// Whether the last tick changed the ground, areas, obstacles or links,
+    /// for scripts to hear of in the next.
+    pub(crate) changed: bool,
     /// Requests made before physics existed, resolved on the next tick.
     pub(crate) pending: Vec<(String, NavCommand)>,
     pub(crate) moving: usize,
@@ -1211,12 +1225,14 @@ impl NavRuntime {
             NavCommand::Destination(goal) => {
                 state.controller_request = token;
                 let from = tick.position(staged, slot.owner);
-                let route = self
-                    .baked(tick, &slot.agent, object_enabled)
-                    .and_then(|grid| {
-                        let route = grid.route(from, goal)?;
-                        Some((route, from[1] - grid.standing(from)?))
-                    });
+                let grid = self.baked(tick, &slot.agent, object_enabled);
+                state.check_floor &= grid
+                    .as_ref()
+                    .is_none_or(|grid| !grid.holds(from, from[1] - state.lift));
+                let route = grid.filter(|_| !state.check_floor).and_then(|grid| {
+                    let route = grid.route(from, goal)?;
+                    Some((route, from[1] - grid.standing(from)?))
+                });
                 state.destination = Some(goal);
                 match route {
                     Some((route, lift)) => {
@@ -1279,7 +1295,7 @@ impl NavRuntime {
             && self.replan.is_empty()
             && !warn
             && links.is_none()
-            && !self.follows(tick)
+            && !self.has_to_follow(tick)
         {
             return None;
         }
@@ -1294,6 +1310,10 @@ impl NavRuntime {
                 areas::MAX_OBSTACLES,
                 areas::MAX_OBSTACLES
             ));
+        }
+        // Scripts hear of a change in the first tick that runs them.
+        if tick.dt > 0.0 {
+            next.changed = false;
         }
         next.follow(tick, links);
         match reshaped {
@@ -1812,6 +1832,7 @@ mod tests {
             speed: None,
             lift: 0.5,
             stalled: 0.0,
+            check_floor: false,
         };
         let start = [0.0, 0.5, 0.0];
         assert_eq!(agent.remaining(start), 7.0);

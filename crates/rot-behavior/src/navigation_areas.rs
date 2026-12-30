@@ -553,7 +553,7 @@ impl NavRuntime {
                 Arc::new(grid)
             })
             .collect();
-        self.epoch = self.epoch.wrapping_add(1);
+        self.ground_changed();
         for id in moving {
             if !self.replan.contains(&id) {
                 self.replan.push_back(id);

@@ -418,7 +418,7 @@ impl Survey {
     ) {
         let Frame { width, depth, .. } = self.frame;
         let cells = self.frame.cells();
-        for node in 0..self.raw.len() {
+        for (node, stands) in heights.iter_mut().enumerate() {
             let index = if LAYERED && node >= cells {
                 self.columns[node - cells] as usize
             } else {
@@ -429,7 +429,7 @@ impl Survey {
             }
             let here = self.raw[node];
             if here.is_nan() || self.normals[node] < size.flat {
-                heights[node] = f32::NAN;
+                *stands = f32::NAN;
                 continue;
             }
             let (x, z) = ((index % width) as i64, (index / width) as i64);
@@ -446,7 +446,7 @@ impl Survey {
                 };
                 f64::from((there - here).abs()) <= STEP.max(size.slope * distance) + 1e-4
             });
-            heights[node] = if clear { here } else { f32::NAN };
+            *stands = if clear { here } else { f32::NAN };
         }
     }
 }
@@ -691,6 +691,58 @@ impl Survey {
     fn nodes(&self, cell: usize) -> impl Iterator<Item = usize> + '_ {
         spans::chain(&self.below, cell)
     }
+}
+
+/// How many cells a range holds.
+fn count([x0, x1, z0, z1]: Cells) -> usize {
+    (x1 - x0 + 1) * (z1 - z0 + 1)
+}
+
+/// How much work an update is, in nanoseconds on the machine it was
+/// measured on, from the level alone: the same number on every machine.
+pub(super) fn cost(
+    old: Option<&Arc<Survey>>,
+    grids: &[Arc<NavGrid>],
+    solids: &[NavSolid],
+    changes: &[Rect],
+) -> u64 {
+    /// One collider read over one cell.
+    const READ: usize = 60;
+    /// One neighbour looked at to see whether an agent can stand on a cell.
+    const LOOK: usize = 2;
+    /// One cell of a grid copied, compared and given its region.
+    const CELL: usize = 20;
+    let Some(frame) = frame_of(solids) else {
+        return 0;
+    };
+    let cells = frame.cells();
+    let covered = |rects: &mut dyn Iterator<Item = Rect>, grow: usize| -> usize {
+        rects
+            .filter_map(|rect| frame.covered(rect, grow))
+            .map(count)
+            .sum()
+    };
+    let whole = old.is_none_or(|held| held.frame != frame);
+    let mut all = solids.iter().map(NavSolid::rect);
+    let mut reads = covered(&mut all, 0);
+    if !whole {
+        // As many colliders over a changed cell as over any other.
+        let changed = covered(&mut changes.iter().copied(), 0).min(cells);
+        reads = (reads / cells + 2) * changed;
+    }
+    let sizes: usize = grids
+        .iter()
+        .map(|grid| {
+            let size = Size::new(grid.key, frame.cell);
+            let stood = if whole {
+                cells
+            } else {
+                covered(&mut changes.iter().copied(), size.span).min(cells)
+            };
+            stood * size.disc.len() * LOOK + cells * CELL
+        })
+        .sum();
+    (reads * READ + sizes) as u64
 }
 
 #[cfg(test)]

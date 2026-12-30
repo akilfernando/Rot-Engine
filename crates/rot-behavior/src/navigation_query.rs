@@ -120,6 +120,10 @@ pub(crate) struct NavQueries {
     pub(crate) area_states: Arc<super::AreaStates>,
     /// `None` before the first tick.
     read: Option<ReadLevel>,
+    /// Whether the ground was the level's as this tick began; `None` until
+    /// a script asks.
+    up_to_date: Counter<Option<bool>>,
+    asks_up_to_date: Box<dyn Fn() -> bool>,
 }
 
 impl std::fmt::Debug for NavQueries {
@@ -144,6 +148,8 @@ impl NavQueries {
             warned: Rc::default(),
             area_states: Arc::default(),
             read: None,
+            up_to_date: Counter::new(None),
+            asks_up_to_date: Box::new(|| true),
         })
     }
 
@@ -189,7 +195,31 @@ impl NavQueries {
             warned: Rc::clone(&world.nav.warned),
             area_states: Arc::clone(&world.nav.area_states),
             read: Some(read),
+            up_to_date: Counter::new(None),
+            asks_up_to_date: {
+                let physics = world.physics.clone();
+                let on_its_way = world.nav.next_ground.is_some();
+                let level = world.nav.level.clone();
+                Box::new(move || {
+                    let physics = physics.as_ref().map(|physics| physics.borrow());
+                    !on_its_way
+                        && level
+                            .as_ref()
+                            .is_none_or(|level| level.matches(physics.as_deref()))
+                })
+            },
         })
+    }
+
+    /// `host.nav.up_to_date`: whether the ground is that of the level as
+    /// this tick began. Ground nobody asked for yet has nothing to follow.
+    pub(crate) fn up_to_date(&self) -> bool {
+        let known = self
+            .up_to_date
+            .get()
+            .unwrap_or_else(|| (self.asks_up_to_date)());
+        self.up_to_date.set(Some(known));
+        known
     }
 
     /// Whose share the next queries use.

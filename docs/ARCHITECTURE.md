@@ -145,6 +145,11 @@ The editor's Play and the shipped player run the same runtime.
 - **Navigation:** `rot-behavior/src/navigation.rs` bakes a grid of walkable
   ground from fixed colliders on the first path request and moves Nav
   Agents each tick, after script writes and before the transform commit.
+  `navigation_survey.rs` reads the colliders and bakes again only the cells
+  a change reaches; `navigation_update.rs` does so on a worker, and
+  `navigation_follow.rs` puts the result in place at a tick that depends
+  only on the level. See
+  [the decision](decisions/2026-12-30-ground-that-follows-the-level.md).
   `nav_preview.rs` bakes the same grids from the scene as authored for the
   editor's Walkable Ground outline, on a worker owned by
   `scene_editor/nav_overlay.rs`.

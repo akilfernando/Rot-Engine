@@ -1461,6 +1461,8 @@ pub(super) struct Module {
     pub(super) on_save_edited: Option<Function>,
     /// `on_beat(transform, properties, bar, beat, host)`.
     on_beat: Option<Function>,
+    /// `on_nav_changed(transform, properties, host)`.
+    on_nav_changed: Option<Function>,
     /// The script has an `on_predict`, which `lua_predict.rs` loads apart.
     predicts: bool,
     pub(super) host: Table,
@@ -1474,12 +1476,15 @@ pub(super) struct Module {
 
 #[path = "lua_beat.rs"]
 mod beat;
+
 #[path = "lua_breaks.rs"]
 pub(super) mod breaks;
 #[path = "lua_bus_tuning.rs"]
 mod bus_tuning;
 #[path = "lua_input_device.rs"]
 pub(crate) mod input_device;
+#[path = "lua_nav_changed.rs"]
+mod nav_changed;
 #[path = "lua_save_objects.rs"]
 pub(crate) mod save_objects;
 #[path = "lua_script_calls.rs"]
@@ -7341,6 +7346,7 @@ impl Engine {
             let on_load: Option<Function> = module.raw_get("on_load")?;
             let on_save_edited: Option<Function> = module.raw_get("on_save_edited")?;
             let on_beat: Option<Function> = module.raw_get("on_beat")?;
+            let on_nav_changed: Option<Function> = module.raw_get("on_nav_changed")?;
             let predicts = module.raw_get::<Option<Function>>("on_predict")?.is_some();
             let functions = script_calls::offered_functions(&self.lua, module)?;
             if start.is_none()
@@ -7367,6 +7373,7 @@ impl Engine {
                 && on_load.is_none()
                 && on_save_edited.is_none()
                 && on_beat.is_none()
+                && on_nav_changed.is_none()
                 && !predicts
                 && functions.is_none()
             {
@@ -7415,6 +7422,7 @@ impl Engine {
                 on_load,
                 on_save_edited,
                 on_beat,
+                on_nav_changed,
                 predicts,
                 host,
                 props,

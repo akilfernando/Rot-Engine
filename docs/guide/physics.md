@@ -460,8 +460,9 @@ Foliage painting moved to [Paint foliage on terrain](terrain.md#paint-foliage-on
 Agents keep clear of each other: two that meet step round one another,
 and a group sent to one spot gathers round it, each reporting `arrived`
 when its place is taken. Untick **Avoid Other Agents** for one that should
-ignore the rest. Colliders that move during Play
-are not walls to it; give a moving door or crate a
+ignore the rest. The ground follows colliders that
+[move during Play](#change-the-level-during-play). For a door or crate
+that moves all the time, use a
 [Navigation Obstacle](#go-round-a-moving-door-or-crate). Open the
 [navigation sample](../../examples/content/navigation/patrol.scene.json)
 for a patrol around three walls, and see the
@@ -474,8 +475,31 @@ and edges, and a destination outside them is one it will refuse. The
 outline follows your edits: move a wall and it redraws a moment later.
 While editing it uses the scene as you built it, so a script that moves
 obstacles when Play starts is not reflected until you press **Play**; in
-Play the lines show the ground agents have baked once one has asked for a
-path. With several agent sizes, each size gets its own outline.
+Play the lines show the ground agents walk on once one has asked for a
+path, and follow it as it changes. With several agent sizes, each size gets its own outline.
+
+### Change the level during Play
+
+Lower a bridge, open a wall or drop a crate from a script or a Timeline,
+and the ground follows by itself. The object needs a **Collider** and no
+Rigid Body, or a **Static** one. Agents whose way is now blocked, or can be
+shorter, find a new one; an agent that found no way sets off when one
+opens; an agent whose floor is gone stops where it is.
+
+The game does not wait for the new ground. It takes effect a few ticks
+after the change, up to half a second when much of a large level changes,
+and agents use the old ground until then. The number of ticks depends only
+on the level, so a Play Check gives the same result on every computer. A
+script can ask `host.nav.up_to_date()` and hear of a change with
+`on_nav_changed`; see [Ground that changes](../LUA-API.md#ground-that-changes).
+
+A Dynamic or Kinematic body is never ground or a wall. Give it a Navigation
+Obstacle to have agents go round it. Agents do not ride on moving
+platforms. An object moved far out of the level makes the grid larger for
+every agent, and above 102 units a side coarser: switch it off instead.
+
+Open the [Drawbridge](../../examples/content/drawbridge/README.md) sample: a
+walker waits for a bridge to come down and a wall to fall.
 
 ### Walk under roofs and across bridges
 

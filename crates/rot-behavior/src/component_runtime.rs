@@ -5733,6 +5733,24 @@ impl Engine {
                 )?;
             }
         }
+        // The last tick changed the walkable ground.
+        if let (true, Some(modules), Some(callback)) = (
+            simulate && world.nav.changed,
+            modules.as_deref_mut(),
+            callback.as_ref(),
+        ) {
+            had_device_writes |= component_beat::tell_scripts(
+                self,
+                world,
+                &runtime.authoring,
+                modules,
+                callback,
+                next,
+                &mut staged_transforms,
+                Module::hears_nav_changed,
+                |module, pose| module.invoke_nav_changed(self, pose, next),
+            )?;
+        }
         // What `host.save.restore` staged reaches its objects' scripts
         // first, after spawned scripts start.
         let mut had_load_writes = false;

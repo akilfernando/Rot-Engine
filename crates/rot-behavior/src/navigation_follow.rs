@@ -3,9 +3,12 @@
 //!
 //! Physics counts a new version whenever a collider navigation may read
 //! changed. A tick that finds a new version compares the solids themselves,
-//! so a spawn without a fixed collider leaves the ground alone.
+//! so a spawn without a fixed collider leaves the ground alone. A worker
+//! makes the new ground, and it takes the place of the old at a tick that
+//! follows from the level alone (see [`Update`]).
 use super::areas::{near_opened, way_meets};
-use super::survey::{differences, update, NavSolid, NewGrid, NewGround, Rect, Survey};
+use super::survey::{differences, NavSolid, NewGrid, Rect, Survey};
+use super::update::{Before, Update};
 use super::{
     areas, Arc, GridKey, NavAgentSlot, NavGrid, NavLinkSlot, NavRuntime, NavStatus, NavTick,
     PhysicsState, CELL, HEADROOM,
@@ -59,12 +62,26 @@ impl Level {
         }
     }
 
+    /// Whether physics still holds the solids the ground was made from.
+    pub(super) fn matches(&self, physics: Option<&PhysicsState>) -> bool {
+        self.version == version_of(physics)
+            || differences(&self.solids, &solids_of(physics)).is_empty()
+    }
+
     /// The grid of one agent size, with areas and links.
     pub(super) fn grid(&self, key: GridKey, areas: &[areas::AreaBox]) -> Option<NavGrid> {
         let mut grid = self.survey.as_ref()?.grid(key, areas);
         grid.bind_links(&self.links);
         Some(grid)
     }
+}
+
+/// An update of the ground a worker is making.
+#[derive(Clone, Debug)]
+pub(crate) struct OnItsWay {
+    update: Arc<Update>,
+    /// Ticks of the game until it takes the place of the old ground.
+    left: u32,
 }
 
 impl NavTick<'_> {
@@ -113,16 +130,35 @@ impl NavRuntime {
     }
 
     /// Whether the level may have changed since the grids were made.
-    pub(super) fn follows(&self, tick: &NavTick<'_>) -> bool {
+    fn follows(&self, tick: &NavTick<'_>) -> bool {
         self.level
             .as_ref()
             .is_some_and(|level| level.version != version_of(tick.physics))
     }
 
-    /// Bring the grids up to the level as this tick began.
+    /// Whether this tick has something to do for the ground, or scripts to
+    /// tell of it. A tick without time, as when the game is paused, waits.
+    pub(super) fn has_to_follow(&self, tick: &NavTick<'_>) -> bool {
+        tick.dt > 0.0 && (self.next_ground.is_some() || self.changed || self.follows(tick))
+    }
+
+    /// Follow the level as this tick began: put the ground a worker made in
+    /// place when its tick has come, and start on what changed since.
+    /// Changes made while an update is on its way are the next one's.
     pub(super) fn follow(&mut self, tick: &NavTick<'_>, links: Option<Arc<[NavLinkSlot]>>) {
         if let Some(links) = links {
             self.bind(tick, links);
+        }
+        if tick.dt <= 0.0 {
+            return;
+        }
+        if let Some(mut next) = self.next_ground.take() {
+            next.left -= 1;
+            if next.left > 0 {
+                self.next_ground = Some(next);
+                return;
+            }
+            self.land(tick, &next.update);
         }
         if !self.follows(tick) {
             return;
@@ -130,23 +166,32 @@ impl NavRuntime {
         let Some(level) = &mut self.level else {
             return;
         };
-        let solids: Arc<[NavSolid]> = solids_of(tick.physics).into();
+        let version = version_of(tick.physics);
+        let solids = solids_of(tick.physics);
         let changes = differences(&level.solids, &solids);
-        level.version = version_of(tick.physics);
-        level.solids = Arc::clone(&solids);
         if changes.is_empty() {
+            level.version = version;
+            level.solids = solids.into();
             return;
         }
-        let ground = update(
-            level.survey.as_ref(),
-            &self.grids,
-            &solids,
-            &changes,
-            &self.areas,
-            None,
-        )
-        .expect("an update without a cancel flag runs to the end");
-        self.land(tick, &ground, &changes);
+        let before = Before {
+            version,
+            solids: solids.into(),
+            changes,
+            survey: level.survey.clone(),
+            grids: self.grids.clone(),
+            areas: Arc::clone(&self.areas),
+        };
+        self.next_ground = Some(OnItsWay {
+            left: before.ticks(),
+            update: Update::start(before),
+        });
+    }
+
+    /// Say that the grids are not what they were.
+    pub(super) fn ground_changed(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
+        self.changed |= self.level.is_some();
     }
 
     /// Bind other links to every grid. Agents whose route crosses one find
@@ -165,7 +210,7 @@ impl NavRuntime {
             })
             .collect();
         level.links = links;
-        self.epoch = self.epoch.wrapping_add(1);
+        self.ground_changed();
         for slot in tick.agents {
             let Some(state) = self.states.get(&slot.id) else {
                 continue;
@@ -188,31 +233,48 @@ impl NavRuntime {
     }
 
     /// Put new ground in place of the old.
-    fn land(&mut self, tick: &NavTick<'_>, ground: &NewGround, changes: &[Rect]) {
+    fn land(&mut self, tick: &NavTick<'_>, update: &Update) {
         let Some(level) = &mut self.level else {
             return;
         };
+        let (before, ground) = (&*update.before, update.finish());
+        let changes = &before.changes;
         // Where the cells themselves lie elsewhere, every way is concerned.
         let moved = match (&level.survey, &ground.survey) {
             (Some(old), Some(new)) => old.frame != new.frame,
             _ => true,
         };
+        level.version = before.version;
+        level.solids = Arc::clone(&before.solids);
         level.survey.clone_from(&ground.survey);
         // Each size the change concerns, and where ground opened for it.
         let mut concerned: Vec<(GridKey, &[Rect])> = Vec::new();
         let mut grids = Vec::with_capacity(self.grids.len());
-        for (index, held) in self.grids.iter().enumerate() {
+        for held in &self.grids {
             let key = held.key;
-            match ground.grids.get(index) {
-                Some(None) => grids.push(Arc::clone(held)),
+            let Some(survey) = &ground.survey else {
+                concerned.push((key, &[]));
+                continue;
+            };
+            let (mut grid, opened) = match before.place(key).map(|at| &ground.grids[at]) {
+                Some(None) => {
+                    grids.push(Arc::clone(held));
+                    continue;
+                }
                 Some(Some(NewGrid { grid, opened })) => {
                     let mut grid = NavGrid::clone(grid);
-                    grid.bind_links(&level.links);
-                    grids.push(Arc::new(grid));
-                    concerned.push((key, opened));
+                    // Areas and obstacles went on changing meanwhile.
+                    if before.areas != self.areas {
+                        grid.apply_areas(&self.areas);
+                    }
+                    (grid, opened)
                 }
-                None => concerned.push((key, &[])),
-            }
+                // A size first asked for meanwhile.
+                None => (survey.grid(key, &self.areas), changes),
+            };
+            grid.bind_links(&level.links);
+            grids.push(Arc::new(grid));
+            concerned.push((key, opened));
         }
         // Agents that found no ground at all may stand on some now.
         let first = self.grids.is_empty() && ground.survey.is_some();
@@ -220,7 +282,7 @@ impl NavRuntime {
         if concerned.is_empty() && !first {
             return;
         }
-        self.epoch = self.epoch.wrapping_add(1);
+        self.ground_changed();
         for slot in tick.agents {
             if first {
                 if self.waits(slot) {
@@ -284,6 +346,8 @@ impl NavRuntime {
         }
         if state.is_crossing() {
             // It lands first; the request waits until then.
+            let states = Arc::make_mut(&mut self.states);
+            states.get_mut(&slot.id).expect("found above").check_floor = true;
             self.queue(&slot.id);
             return;
         }
@@ -294,6 +358,7 @@ impl NavRuntime {
             state.status = NavStatus::Unreachable;
             state.clear_route();
             state.stalled = 0.0;
+            state.check_floor = true;
             return;
         };
         if state.has_links()
@@ -309,7 +374,7 @@ impl NavGrid {
     /// Whether an agent at `from`, whose ground was last at `underfoot`,
     /// still has ground: within a headroom of that height, under it or
     /// where it would step back onto the ground.
-    fn holds(&self, from: [f64; 3], underfoot: f64) -> bool {
+    pub(super) fn holds(&self, from: [f64; 3], underfoot: f64) -> bool {
         let near = |height: Option<f64>| {
             height.is_some_and(|height| (height - underfoot).abs() < HEADROOM)
         };
