@@ -139,6 +139,7 @@ pub mod camera_confine;
 pub mod camera_fit;
 pub mod sprite;
 pub mod sprite_clip;
+pub mod sprite_rig;
 pub mod sprite_slice;
 pub mod surface_layers;
 pub mod target_group;

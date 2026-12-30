@@ -4954,7 +4954,10 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 instance.uv_transform = packed.compose(instance.uv_transform);
             }
             if alpha_mode == rot_scene::AlphaMode::Blend {
-                let world_pos = skinned_aabb.map_or_else(|| matrix.w_axis.truncate(), |(c, _)| c);
+                // A sprite with a 2D rig sorts by its rectangle, as one
+                // without does, however its bones bend it.
+                let world_pos = (skinned_aabb.filter(|_| object.primitive.is_none()))
+                    .map_or_else(|| matrix.w_axis.truncate(), |(c, _)| c);
                 let depth = transparent_depth(world_pos);
                 blended.push((
                     sprite.map_or(0, |sprite| sprite.sorting_order),
@@ -5466,7 +5469,10 @@ fn object_mesh<'a>(
     meshes: &'a BTreeMap<String, Arc<rot_assets::Mesh>>,
 ) -> Option<&'a Arc<rot_assets::Mesh>> {
     match (&object.mesh, object.primitive) {
-        (Some(id), _) => meshes.get(id),
+        // Only a sprite with a 2D rig has both: it is the Plane until the
+        // rig's mesh is there.
+        (Some(id), Some(primitive)) => meshes.get(id).or_else(|| Some(builtin_mesh(primitive))),
+        (Some(id), None) => meshes.get(id),
         (None, Some(primitive)) => Some(builtin_mesh(primitive)),
         (None, None) => None,
     }

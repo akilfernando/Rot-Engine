@@ -281,6 +281,7 @@ fn animated_frame(cells: &[(u32, u32, u16)], shown: Option<usize>) -> SceneDrawF
             uv_transform: Some(tilemap.animated_uv(0, frame)),
             quad: None,
             sorting_order: 0,
+            flips: None,
         };
         let id = Tilemap::animated_draw_id("ground-tiles", 0, 0);
         Arc::new(rot_scene::sprite::SpriteFrame([(id, draw)].into()))
@@ -396,6 +397,7 @@ fn tilemap_animated_cost_probe() {
                             uv_transform: Some(tilemap.animated_uv(*item, tick % 2)),
                             quad: None,
                             sorting_order: 0,
+                            flips: None,
                         };
                         (id.clone(), draw)
                     });

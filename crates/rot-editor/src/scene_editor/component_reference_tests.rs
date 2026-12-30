@@ -606,6 +606,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("flip_x", &[T::SpriteFlipX]),
             f("flip_y", &[T::SpriteFlipY]),
             f("lit", &[T::SpriteLit]),
+            f("rig", &[T::Rig2d, T::Rig2dEdit, T::Rig2dCreateBones]),
             w("columns", &[T::SpriteColumns], "no frames are cut"),
             w("rows", &[T::SpriteRows], "no frames are cut"),
             f("frame", &[T::SpriteFrame]),

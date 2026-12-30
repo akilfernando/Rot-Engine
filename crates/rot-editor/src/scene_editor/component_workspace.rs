@@ -272,6 +272,8 @@ pub(super) mod physics_material_files;
 #[path = "project_uses.rs"]
 #[cfg_attr(windows, allow(dead_code))]
 pub(super) mod project_uses_scan;
+#[path = "rig2d_files.rs"]
+pub(super) mod rig2d_files;
 #[path = "sprite_atlas_files.rs"]
 pub(super) mod sprite_atlas_files;
 
@@ -763,6 +765,8 @@ pub(super) struct ComponentWorkspace {
     physics_material_files: BTreeMap<String, rot_assets::PhysicsMaterialFile>,
     /// The project's Sprite Atlas files and what they packed.
     sprite_atlases: sprite_atlas_files::SpriteAtlases,
+    /// The Rig 2D window, while it is open.
+    rig2d: Option<Box<rig2d_files::Window>>,
     /// The readable Material Function files, with their digests.
     material_functions: rot_scene::MaterialFunctionLibrary,
     /// Material Function problems already told in the Console.
@@ -1425,6 +1429,7 @@ impl ComponentWorkspace {
             material_function_files,
             physics_material_files,
             sprite_atlases,
+            rig2d: None,
             material_functions,
             material_function_warnings: Default::default(),
             material_resolved,
@@ -7092,6 +7097,7 @@ impl ComponentWorkspace {
         self.show_unpack_prefab(&ctx);
         self.show_prefab_change(&ctx);
         self.show_create_pieces(&ctx);
+        self.show_rig2d(&ctx);
         #[cfg(any(target_os = "linux", windows))]
         self.show_terrain_shape(&ctx);
         self.show_apply_all_overrides(&ctx);

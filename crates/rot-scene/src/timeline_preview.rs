@@ -605,6 +605,7 @@ impl TimelinePreview {
                     uv_transform: Some(sprite.uv_transform_flipped(shown, flip_x, flip_y)),
                     quad: sprite.quad_change(shown, flip_x, flip_y),
                     sorting_order: sprite.sort_key(&Default::default()),
+                    flips: None,
                 },
             );
         }

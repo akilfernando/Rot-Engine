@@ -199,8 +199,14 @@ pub(super) struct Shared {
     lamps: wgpu::RenderPipeline,
     sprites_layout: wgpu::PipelineLayout,
     sprites_shader: wgpu::ShaderModule,
-    /// By target format, samples and whether the mesh has UVs.
-    sprites: HashMap<(wgpu::TextureFormat, u32, bool), wgpu::RenderPipeline>,
+    sprites: HashMap<SpritesKey, wgpu::RenderPipeline>,
+}
+
+/// Target format, samples, whether the mesh has UVs and whether it bends.
+type SpritesKey = (wgpu::TextureFormat, u32, bool, bool);
+
+fn sprites_key((format, samples): (wgpu::TextureFormat, u32), mesh: &GpuMesh) -> SpritesKey {
+    (format, samples, mesh.uvs.is_some(), mesh.skin.is_some())
 }
 
 /// `View` in `lit_sprites.wgsl`.
@@ -314,32 +320,38 @@ impl Shared {
         }
     }
 
-    fn sprites(
-        &self,
-        device: &wgpu::Device,
-        key: (wgpu::TextureFormat, u32, bool),
-    ) -> wgpu::RenderPipeline {
-        let (format, samples, uvs) = key;
+    fn sprites(&self, device: &wgpu::Device, key: SpritesKey) -> wgpu::RenderPipeline {
+        const SKIN: [wgpu::VertexAttribute; 2] =
+            wgpu::vertex_attr_array![4 => Uint16x4, 5 => Float32x4];
+        let (format, samples, uvs, skin) = key;
+        let mut buffers = vec![
+            Some(wgpu::VertexBufferLayout {
+                array_stride: size_of::<Vertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+            }),
+            Some(wgpu::VertexBufferLayout {
+                // A mesh without UVs reads one zero for them all.
+                array_stride: if uvs { size_of::<[f32; 2]>() as u64 } else { 0 },
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![1 => Float32x2],
+            }),
+        ];
+        if skin {
+            buffers.push(Some(wgpu::VertexBufferLayout {
+                array_stride: size_of::<SkinVertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &SKIN,
+            }));
+        }
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Lit sprites"),
             layout: Some(&self.sprites_layout),
             vertex: wgpu::VertexState {
                 module: &self.sprites_shader,
-                entry_point: Some("vs"),
+                entry_point: Some(if skin { "vs_skin" } else { "vs" }),
                 compilation_options: Default::default(),
-                buffers: &[
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: size_of::<Vertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![0 => Float32x3],
-                    }),
-                    Some(wgpu::VertexBufferLayout {
-                        // A mesh without UVs reads one zero for them all.
-                        array_stride: if uvs { size_of::<[f32; 2]>() as u64 } else { 0 },
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![1 => Float32x2],
-                    }),
-                ],
+                buffers: &buffers,
             },
             fragment: Some(wgpu::FragmentState {
                 module: &self.sprites_shader,
@@ -481,13 +493,15 @@ impl View {
         range: Range<u32>,
     ) -> u32 {
         let mesh = r.builtins.group_mesh(group, &r.meshes);
-        let (format, samples) = self.target;
         let shared = r.lights_2d.as_ref().expect("made for the view");
-        pass.set_pipeline(&shared.sprites[&(format, samples, mesh.uvs.is_some())]);
+        pass.set_pipeline(&shared.sprites[&sprites_key(self.target, mesh)]);
         pass.set_bind_group(1, r.materials.bind(&group.binding), &[]);
         pass.set_bind_group(2, &self.bind, &[]);
         pass.set_vertex_buffer(0, mesh.vertices.slice(..));
         pass.set_vertex_buffer(1, mesh.uvs.as_ref().unwrap_or(&r.zero_uv).slice(..));
+        if let Some(skin) = &mesh.skin {
+            pass.set_vertex_buffer(2, skin.slice(..));
+        }
         pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..mesh.count, 0, range);
         mesh.count
@@ -524,7 +538,7 @@ pub(super) fn prepare(
         .unwrap_or_else(|| Shared::new(device, &r.camera_layout, &r.materials.layout));
     for group in groups.iter().filter(|group| group.binding.lit_2d) {
         let mesh = r.builtins.group_mesh(group, &r.meshes);
-        let key = (target.format, target.samples, mesh.uvs.is_some());
+        let key = sprites_key(kind, mesh);
         if !shared.sprites.contains_key(&key) {
             let pipeline = shared.sprites(device, key);
             shared.sprites.insert(key, pipeline);
@@ -629,3 +643,6 @@ mod atlas_probe;
 #[cfg(test)]
 #[path = "lights_2d_probe.rs"]
 mod probe;
+#[cfg(test)]
+#[path = "rig2d_probe.rs"]
+mod rig2d_probe;

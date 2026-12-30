@@ -190,6 +190,7 @@ fn stepped(scene: &ComponentScene, steps: u32) -> rot_scene::SceneDrawFrame {
                 uv_transform: None,
                 quad: None,
                 sorting_order: 0,
+                flips: None,
             });
             draw.uv_transform = Some(uv);
         }

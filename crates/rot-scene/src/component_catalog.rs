@@ -701,7 +701,8 @@ pub fn catalog() -> Value {
         "pixels_per_unit": optional("number", sprite.pixels_per_unit, "0.01..100000 sheet pixels per scene unit for cut frames"),
         "clips": optional("array", json!([]), "Up to 256 {name:1..64 bytes, unique, frames:[frame,...] 1..4096 in play order, fps?:0.1..240 default 12, mode?:loop|ping_pong|once default loop}. Lua play(name) plays one; once holds its last frame."),
         "default_clip": optional("string or null", Value::Null, "A clip name that plays when Play starts, before any animation"),
-        "lit": optional("boolean", sprite.lit, "true: light_2d components light it, and it is black where none reaches. false shows the picture's own colors. light components never change it.")
+        "lit": optional("boolean", sprite.lit, "true: light_2d components light it, and it is black where none reaches. false shows the picture's own colors. light components never change it."),
+        "rig": optional("ID or null", Value::Null, "Mesh asset ID of a .rig2d file: its mesh is drawn in place of the rectangle, bent by the skin component on the same object, whose joints are the rig's bones in order. flip_x and flip_y mirror the bent picture about the object's origin and leave the bones in place. Omit for none.")
     });
     let tilemap = crate::tilemap::Tilemap::default();
     catalog["tilemap"] = json!({
@@ -1167,6 +1168,7 @@ mod tests {
                 }],
                 default_clip: Some("run".into()),
                 lit: true,
+                rig: Some("rig".into()),
                 ..Default::default()
             }),
             Component::ReflectionProbe(crate::ReflectionProbe::default()),

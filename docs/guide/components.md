@@ -653,6 +653,7 @@ Draws a flat picture, or one frame of a sprite sheet, in the object's XY plane, 
 | Flip X | `flip_x` | boolean | Mirror left to right. | `false` |
 | Flip Y | `flip_y` | boolean | Mirror top to bottom. | `false` |
 | Lit | `lit` | boolean | true: light_2d components light it, and it is black where none reaches. false shows the picture's own colors. light components never change it. | `false` |
+| 2D Rig, Edit Rig…, Create Bones | `rig` | ID or null | Mesh asset ID of a .rig2d file: its mesh is drawn in place of the rectangle, bent by the skin component on the same object, whose joints are the rig's bones in order. flip_x and flip_y mirror the bent picture about the object's origin and leave the bones in place. Omit for none. | None |
 | Columns (when no frames are cut) | `columns` | integer | 1..256: the texture is a grid sheet this many cells across | `1` |
 | Rows (when no frames are cut) | `rows` | integer | 1..256 cells down the sheet | `1` |
 | Frame | `frame` | integer | The frame shown from 0: an index into frames, or without frames a cell below columns*rows, counted left to right then top to bottom | `0` |

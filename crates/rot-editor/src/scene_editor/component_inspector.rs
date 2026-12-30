@@ -1728,6 +1728,13 @@ pub(super) fn components(
             }
             Component::SpriteRenderer(sprite) => {
                 component_game_ui::sprite_fields(ui, sprite, assets, sorting_layers);
+                super::component_workspace::rig2d_files::rig_fields(
+                    ui,
+                    sprite,
+                    assets,
+                    scene_objects,
+                    &draft_id,
+                );
                 super::component_workspace::component_light_2d::dark_hint(
                     ui,
                     sprite.lit,

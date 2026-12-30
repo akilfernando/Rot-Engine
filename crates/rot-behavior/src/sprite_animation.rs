@@ -360,6 +360,7 @@ impl SpriteRuntime {
                         .then(|| authored.quad_change(frame, flip_x, flip_y))
                         .flatten(),
                     sorting_order: authored.sort_key(layers),
+                    flips: authored.draw_flips(flip_x, flip_y),
                 };
                 (SpriteRenderer::material_id(id), draw)
             })
@@ -372,6 +373,7 @@ impl SpriteRuntime {
                             uv_transform: Some(tile.frames[tile.shown]),
                             quad: None,
                             sorting_order: tile.sort_key,
+                            flips: None,
                         };
                         (tile.id.clone(), draw)
                     }),
