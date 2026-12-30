@@ -454,3 +454,24 @@ fn gpu_particle_tick_timing() {
         }
     }
 }
+
+/// The editor may let go of a frame at any moment, so also after the game
+/// has emptied its spare frames and before it looks for one.
+#[test]
+fn a_frame_let_go_of_late_is_used_empty() {
+    let system = ParticleSystem {
+        simulate_on_gpu: true,
+        ..moving()
+    };
+    let game = Arc::new(scene(vec![object("Snow", system)]));
+    let hierarchy = ObjectHierarchy::build(&game.objects).unwrap();
+    let mut runtime = ParticleRuntime::new(&game, &hierarchy);
+    let pose = Arc::new(vec![DMat4::IDENTITY]);
+    let shown = runtime.advance(&game, &hierarchy, &pose, 0.1, &[], None, None, &[]);
+    assert!(held(&shown) > 0);
+    runtime.drop_frame();
+    drop(shown);
+    let mut transient = None;
+    let spare = spare_frame(&mut runtime.frames, &mut transient);
+    assert!(spare.gpu.is_empty(), "or the system draws twice");
+}
