@@ -1,6 +1,6 @@
 //! Player graphics quality: the render scale, the quality levels and what a
 //! game view draws with.
-use crate::ShaftLimit;
+use crate::{ReflectionLimit, ShaftLimit};
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// The smallest fraction of the output size the 3D scene may render at.
@@ -169,12 +169,13 @@ impl PlayerQuality {
     /// The level's values before a creator edits them. High draws as the
     /// game did before levels had more than anti-aliasing.
     pub fn defaults(self) -> QualityLevel {
-        let level = |samples, scale: f32, shadow, bias: f32, shafts| QualityLevel {
+        let level = |samples, scale: f32, shadow, bias: f32, effects| QualityLevel {
             anti_aliasing: Some(samples),
             render_scale: Some(RenderScale(scale)),
             shadow_resolution: Some(shadow),
             lod_bias: Some(LodBias(bias)),
-            light_shafts: Some(shafts),
+            light_shafts: Some(effects),
+            screen_reflections: Some(effects),
         };
         match self {
             Self::Default => QualityLevel::default(),
@@ -220,6 +221,13 @@ pub struct QualityLevel {
         deserialize_with = "present"
     )]
     pub light_shafts: Option<ShaftLimit>,
+    /// The most a scene's Screen-Space Reflections take.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub screen_reflections: Option<ReflectionLimit>,
 }
 
 impl QualityLevel {
@@ -235,6 +243,7 @@ impl QualityLevel {
             shadow_resolution: self.shadow_resolution.or(under.shadow_resolution),
             lod_bias: self.lod_bias.or(under.lod_bias),
             light_shafts: self.light_shafts.or(under.light_shafts),
+            screen_reflections: self.screen_reflections.or(under.screen_reflections),
         }
     }
 
@@ -253,6 +262,7 @@ impl QualityLevel {
             shadow_resolution: keep(self.shadow_resolution, defaults.shadow_resolution),
             lod_bias: keep(self.lod_bias, defaults.lod_bias),
             light_shafts: keep(self.light_shafts, defaults.light_shafts),
+            screen_reflections: keep(self.screen_reflections, defaults.screen_reflections),
         }
     }
 }
@@ -330,6 +340,7 @@ impl QualitySettings {
             shadow_resolution: level.shadow_resolution,
             lod_bias: level.lod_bias.unwrap_or_default(),
             light_shafts: level.light_shafts,
+            screen_reflections: level.screen_reflections,
         }
     }
 
@@ -356,6 +367,8 @@ pub struct ResolvedQuality {
     pub lod_bias: LodBias,
     /// The most a scene's Light Shafts take; `None` keeps the scene's own.
     pub light_shafts: Option<ShaftLimit>,
+    /// The same for Screen-Space Reflections.
+    pub screen_reflections: Option<ReflectionLimit>,
 }
 
 #[cfg(test)]

@@ -14,8 +14,8 @@ use eframe::egui;
 use rot_scene::post_effects::{MotionBlurQuality, MotionBlurSettings};
 use rot_scene::{
     AntiAliasing, AutoExposureSettings, BackgroundColor, BloomSettings, ColorGradingSettings,
-    DepthOfFieldSettings, DisplayProfile, Fog, FogMode, PostProcess, SceneError, Sky, SkyImage,
-    SsaoSettings, Tonemapper,
+    DepthOfFieldSettings, DisplayProfile, Fog, FogMode, PostProcess, SceneError,
+    ScreenReflectionSettings, Sky, SkyImage, SsaoSettings, Tonemapper,
 };
 
 use std::sync::Arc;
@@ -423,6 +423,7 @@ struct PostProcessDraft {
     aberration: String,
     motion_strength: String,
     motion_quality: MotionBlurQuality,
+    reflections: ScreenReflectionSettings,
 }
 
 impl PostProcessDraft {
@@ -462,6 +463,7 @@ impl PostProcessDraft {
             aberration: format!("{}", p.chromatic_aberration.strength),
             motion_strength: format!("{}", p.motion_blur.strength),
             motion_quality: p.motion_blur.quality,
+            reflections: p.screen_reflections,
         }
     }
 
@@ -542,6 +544,7 @@ impl PostProcessDraft {
                 strength: parse(&self.motion_strength)?,
                 quality: self.motion_quality,
             },
+            screen_reflections: self.reflections,
         };
         candidate
             .validate()
@@ -665,6 +668,7 @@ fn edit_post_process(ui: &mut egui::Ui, draft: &mut PostProcessDraft) {
         edit_fog_field(ui, Text::ScenePostIntensity, &mut draft.ssao_intensity);
         edit_fog_field(ui, Text::ScenePostBias, &mut draft.ssao_bias);
     }
+    super::component_reflections::edit(ui, &mut draft.reflections);
     if ui
         .checkbox(&mut draft.bloom_enabled, Text::ScenePostBloom.plain())
         .changed()
@@ -1940,6 +1944,44 @@ mod tests {
     }
 
     #[test]
+    fn screen_reflections_set_by_an_app_show_in_the_dialog_and_undo() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        let legacy = rot_scene::Session::new(rot_scene::Scene::demo()).unwrap();
+        let scene = ComponentScene::from_legacy(&legacy).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let mut set = |revision: &str, reflections: serde_json::Value| {
+            let args = json!({"expected_session_token":"scene", "expected_revision":revision,
+                "post_process":{"screen_reflections":reflections}});
+            let answer = editor.ai_command("scene", "scene_display_set", &args);
+            (answer, editor.session.scene().post_process.clone())
+        };
+        let (refused, _) = set("0", json!({"enabled":true, "thickness":0.0}));
+        assert_eq!(refused["error"]["code"], "invalid_arguments", "{refused}");
+        let (changed, post) = set(
+            "0",
+            json!({"enabled":true, "distance":8.0, "quality":"high"}),
+        );
+        assert_eq!(changed["ok"], true, "{changed}");
+        let post = post.unwrap();
+        let expected = ScreenReflectionSettings {
+            enabled: true,
+            distance: 8.0,
+            quality: rot_scene::ReflectionQuality::High,
+            ..Default::default()
+        };
+        assert_eq!(post.screen_reflections, expected);
+        // The dialog holds them and gives the same back.
+        let draft = PostProcessDraft::new(Some(post));
+        assert_eq!(draft.reflections, expected);
+        editor.session.undo(1).unwrap();
+        let post = editor.session.scene().post_process.clone();
+        assert!(!post.unwrap_or_default().screen_reflections.enabled);
+    }
+
+    #[test]
     fn background_edits_preserve_omitted_fields_and_reset_with_shared_undo() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("scene.json");
@@ -2083,7 +2125,7 @@ mod tests {
         assert!(fully_visible(&start, Text::ScenePostVignette).is_none());
         let vignette = component_field::test_field(&ctx, Text::ScenePostVignette).unwrap();
         let mut focused_last = false;
-        for _ in 0..47 {
+        for _ in 0..48 {
             frame(true);
             frame(false);
             let shapes = frame(false);

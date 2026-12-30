@@ -22,6 +22,7 @@ pub enum GpuPass {
     Cluster,
     Lights2d,
     Scene,
+    Reflections,
     Selection,
     Velocity,
     Underwater,
@@ -36,12 +37,13 @@ pub enum GpuPass {
 }
 
 impl GpuPass {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Particles,
         Self::Shadows,
         Self::Cluster,
         Self::Lights2d,
         Self::Scene,
+        Self::Reflections,
         Self::Selection,
         Self::Velocity,
         Self::Underwater,
@@ -63,6 +65,7 @@ impl GpuPass {
             Self::Cluster => "Light Clusters",
             Self::Lights2d => "2D Lights",
             Self::Scene => "Scene Color",
+            Self::Reflections => "Screen Reflections",
             Self::Selection => "Selection Mask",
             Self::Velocity => "Velocity",
             Self::Underwater => "Underwater",
@@ -85,6 +88,7 @@ impl GpuPass {
             Self::Cluster => "light_clusters",
             Self::Lights2d => "lights_2d",
             Self::Scene => "scene_color",
+            Self::Reflections => "screen_reflections",
             Self::Selection => "selection_mask",
             Self::Velocity => "velocity",
             Self::Underwater => "underwater",
@@ -112,6 +116,7 @@ impl GpuPass {
             Pass::Cluster => Self::Cluster,
             Pass::Lights2d => Self::Lights2d,
             Pass::Color => Self::Scene,
+            Pass::Reflections => Self::Reflections,
             Pass::Selection => Self::Selection,
             Pass::Velocity => Self::Velocity,
             Pass::Underwater => Self::Underwater,
@@ -127,10 +132,11 @@ impl GpuPass {
     }
 }
 
-/// More groups than a frame has; a group seen twice apart takes a second row.
-pub const MAX_PASSES: usize = 18;
+/// More groups than a frame has; a group seen twice apart takes a second row,
+/// as the scene does around its mirrors.
+pub const MAX_PASSES: usize = 19;
 /// Queries in each slot's set: a group's first pass takes two, each later
-/// pass of it one. A frame with every effect on uses 49.
+/// pass of it one. A frame with every effect on uses 60.
 const MAX_QUERIES: u32 = 64;
 /// Readbacks a view may have in flight before a frame goes untimed.
 const RING: usize = 3;

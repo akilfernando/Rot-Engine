@@ -489,6 +489,9 @@ pub(super) struct IblGpu {
     pub(super) light: super::light_probes::View,
     /// Static scenery's baked lighting.
     pub(super) static_light: super::static_light::View,
+    /// The view mirrors its own picture, which needs the same table without
+    /// a sky too.
+    pub(super) mirrors: bool,
     baked: Option<BakedResources>,
     sky_render: Option<SkyRenderResources>,
     last_key: Option<IblKey>,
@@ -650,6 +653,7 @@ impl IblGpu {
             ),
             light: super::light_probes::View::new(shared.dummy_local_packets.clone()),
             static_light: super::static_light::View::new(shared.dummy_local_packets.clone()),
+            mirrors: false,
             baked: None,
             sky_render: None,
             last_key: None,
@@ -1042,8 +1046,9 @@ impl IblGpu {
         let (sky, fog) = environment;
         let (fog_color_mode, fog_params, fog_extra) = pack_fog(fog, shading_mode);
         let local_flag = f32::from(u8::from(self.local.enabled));
-        let brdf_upgraded = (sky.is_some() || self.local.enabled || self.light.enabled)
-            && self.ensure_brdf(shared, device, encoder, debugger.as_deref_mut());
+        let brdf_upgraded =
+            (sky.is_some() || self.local.enabled || self.light.enabled || self.mirrors)
+                && self.ensure_brdf(shared, device, encoder, debugger.as_deref_mut());
         let Some(sky) = sky else {
             // Keep cached sky data ready for a later re-enable. The shader
             // gates backdrop, diffuse SH and global specular independently.

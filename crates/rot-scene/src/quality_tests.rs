@@ -41,6 +41,8 @@ fn default_and_high_draw_as_before_levels() {
     // Nor do Default and High lower a scene's Light Shafts.
     assert_eq!(default.light_shafts, None);
     assert_eq!(high.light_shafts, Some(crate::ShaftLimit::High));
+    assert_eq!(default.screen_reflections, None);
+    assert_eq!(high.screen_reflections, Some(crate::ReflectionLimit::High));
     // The samples each level asked for before levels could be edited.
     assert_eq!(PlayerQuality::Default.samples(), None);
     assert_eq!(PlayerQuality::Low.samples(), Some(1));
@@ -68,6 +70,7 @@ fn a_level_switch_changes_each_of_its_values() {
         assert_ne!(a.shadow_resolution, b.shadow_resolution);
         assert_ne!(a.lod_bias, b.lod_bias);
         assert_ne!(a.light_shafts, b.light_shafts);
+        assert_ne!(a.screen_reflections, b.screen_reflections);
     }
     assert_eq!(
         (
@@ -106,7 +109,7 @@ fn edited_levels_keep_only_their_edits_in_the_file() {
         render_scale: RenderScale::new(0.9).unwrap(),
         levels: serde_json::from_value(serde_json::json!({
             "medium": {"anti_aliasing": 4, "shadow_resolution": 256, "lod_bias": 2,
-                "light_shafts": "off"}
+                "light_shafts": "off", "screen_reflections": "low"}
         }))
         .unwrap(),
     };
@@ -115,6 +118,7 @@ fn edited_levels_keep_only_their_edits_in_the_file() {
     assert_eq!(medium.shadow_resolution, Some(256));
     assert_eq!(medium.lod_bias.get(), 2.0);
     assert_eq!(medium.light_shafts, Some(crate::ShaftLimit::Off));
+    assert_eq!(medium.screen_reflections, Some(crate::ReflectionLimit::Low));
     assert_eq!(medium.render_scale.get(), 0.85, "Medium's own scale");
     for refused in [
         r#"{"low":{"anti_aliasing":3}}"#,
@@ -122,6 +126,7 @@ fn edited_levels_keep_only_their_edits_in_the_file() {
         r#"{"low":{"lod_bias":0.1}}"#,
         r#"{"low":{"render_scale":0.2}}"#,
         r#"{"low":{"light_shafts":"ultra"}}"#,
+        r#"{"low":{"screen_reflections":true}}"#,
         r#"{"low":{"render_scale":null}}"#,
         r#"{"ultra":{}}"#,
         r#"{"low":{"textures":1}}"#,

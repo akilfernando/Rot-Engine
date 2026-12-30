@@ -266,6 +266,9 @@ struct PipelineFactory {
     /// only and untested, so each pixel inside the mesh's outline shades
     /// once, with the camera outside the mesh or inside it.
     volume: bool,
+    /// Draws what a surface mirrors, for `screen_reflections`: one sample,
+    /// no depth of its own and nothing blended.
+    mirror: bool,
 }
 
 impl PipelineFactory {
@@ -281,7 +284,9 @@ impl PipelineFactory {
         let stride = |flag, size| if variant.has(flag) { size as u64 } else { 0 };
         self.device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(if alpha_blend {
+                label: Some(if self.mirror {
+                    "Screen Reflections surfaces"
+                } else if alpha_blend {
                     "Rot Engine blended depth-tested instanced meshes"
                 } else {
                     "Rot Engine shared depth-tested instanced meshes"
@@ -337,7 +342,7 @@ impl PipelineFactory {
                     polygon_mode: self.polygon_mode,
                     ..Default::default()
                 },
-                depth_stencil: Some(wgpu::DepthStencilState {
+                depth_stencil: (!self.mirror).then(|| wgpu::DepthStencilState {
                     format: DEPTH,
                     depth_write_enabled: Some(!alpha_blend),
                     depth_compare: Some(if volume {
@@ -381,6 +386,7 @@ pub(super) fn scene_pipeline_format_mode(
         force_no_cull,
         builtin,
         volume: false,
+        mirror: false,
     };
     let module = wgpu::naga::front::wgsl::parse_str(source).ok();
     let eager_entry = if builtin { "vs_white" } else { "vs" };
@@ -429,7 +435,39 @@ pub(super) fn scene_pipeline_lazy(
         force_no_cull: false,
         builtin: true,
         volume,
+        mirror: false,
     };
+    lazy_bank(factory, source, reads_depth)
+}
+
+/// The bank of a pass that writes what surfaces mirror for a scene of
+/// `scene_samples`, whose depth it reads.
+pub(super) fn mirror_bank(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    source: &str,
+    scene_samples: u32,
+    format: wgpu::TextureFormat,
+) -> ScenePipelines {
+    let factory = PipelineFactory {
+        device: device.clone(),
+        layout: layout.clone(),
+        shader: device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Screen Reflections surface shader"),
+            source: wgpu::ShaderSource::Wgsl(with_depth_declaration(source, scene_samples)),
+        }),
+        sample_count: 1,
+        format,
+        polygon_mode: wgpu::PolygonMode::Fill,
+        force_no_cull: false,
+        builtin: true,
+        volume: false,
+        mirror: true,
+    };
+    lazy_bank(factory, source, true)
+}
+
+fn lazy_bank(factory: PipelineFactory, source: &str, reads_depth: bool) -> ScenePipelines {
     let module = wgpu::naga::front::wgsl::parse_str(source).ok();
     ScenePipelines(Arc::new(PipelineBank {
         eager: std::array::from_fn(|_| OnceLock::new()),

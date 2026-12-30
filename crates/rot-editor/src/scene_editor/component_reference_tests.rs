@@ -564,7 +564,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             w("blend_distance", &[T::ReflectionProbeBlend], "Global is off"),
             f("weight", &[T::PostVolumeWeight]),
             f("priority", &[T::CameraPriority]),
-            f("overrides", &[T::ScenePostSsao, T::PostVolumeOverride, T::ScenePostBloom, T::ScenePostTonemapper, T::ScenePostSaturation, T::ScenePostDepthOfField, T::ScenePostAutoExposure, T::ScenePostGrain, T::ScenePostAberration, T::ScenePostMotionBlur]),
+            f("overrides", &[T::ScenePostSsao, T::PostVolumeOverride, T::ScenePostBloom, T::ScenePostTonemapper, T::ScenePostSaturation, T::ScenePostDepthOfField, T::ScenePostAutoExposure, T::ScenePostGrain, T::ScenePostAberration, T::ScenePostMotionBlur, T::ScenePostReflections]),
         ],
     },
     Entry {

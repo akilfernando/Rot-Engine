@@ -931,6 +931,8 @@ pub fn install_with_sample_limit(
             resources.shared.surface_banks.workers = old.shared.surface_banks.workers.clone();
             resources.shared.lod_fades.workers = old.shared.lod_fades.workers.clone();
             resources.shared.shadow_masks.workers = old.shared.shadow_masks.workers.clone();
+            (resources.shared.screen_reflections.surfaces)
+                .keep_workers(&old.shared.screen_reflections.surfaces);
         }
         renderer.callback_resources.insert(resources)
     };
@@ -6087,6 +6089,7 @@ mod game_capture;
 mod render_views;
 mod screen_color;
 mod screen_depth;
+mod screen_reflections;
 pub use camera_presentation::{game_camera_content, render_game_draw_frame};
 mod game_ui_views;
 pub use game_capture::{
@@ -6139,6 +6142,8 @@ struct SharedResources {
     /// Made for the first Lit sprite or tilemap.
     lights_2d: Option<lights_2d::Shared>,
     light_shafts: Option<light_shafts::Shared>,
+    /// Empty until a view mirrors its own picture.
+    screen_reflections: screen_reflections::Shared,
     /// Made the first time a view draws motion vectors.
     velocity: post_velocity::Shared,
     output_format: wgpu::TextureFormat,
@@ -6407,6 +6412,7 @@ impl SharedResources {
             underwater: None,
             lights_2d: None,
             light_shafts: None,
+            screen_reflections: Default::default(),
             velocity: Default::default(),
             output_format: output,
             builtins,
@@ -7510,6 +7516,12 @@ impl SceneCallback {
             )
         })
         .flatten();
+        // Only the built-in look says what its surfaces mirror.
+        let reflection_quality = post
+            .screen_reflections
+            .drawn(self.quality.screen_reflections)
+            .filter(|_| applied_hdr && r.builtin_appearance && effective_mode == ShadingMode::Lit);
+        view.ibl.mirrors = reflection_quality.is_some();
         let depth_read = ssao_active
             || dof_active
             || motion_active
@@ -7794,6 +7806,36 @@ impl SceneCallback {
                 .pending_surface_shader
                 .store(true, std::sync::atomic::Ordering::Release);
         }
+        let mirror_key = (samples, local_variant);
+        let mirrored = reflection_quality.map(|quality| {
+            let (builtins, meshes) = (&r.builtins, &r.meshes);
+            let drawn = r.screen_reflections.surfaces.prepare(
+                (device, &r.pipeline_layouts[usize::from(samples > 1)]),
+                mirror_key,
+                post.screen_reflections.roughness_limit,
+                &self.groups,
+                |group| {
+                    ScenePipelines::warm_key(
+                        builtins.group_mesh(group, meshes),
+                        group.double_sided,
+                        group.alpha_mode,
+                    )
+                },
+                &self.context,
+            );
+            if drawn.pending {
+                self.receipt
+                    .0
+                    .pending_surface_shader
+                    .store(true, std::sync::atomic::Ordering::Release);
+            }
+            screen_reflections::Chosen {
+                look: post.screen_reflections,
+                quality,
+                groups: drawn.groups,
+            }
+        });
+        let mirrors_changed = view.reflections.differs(mirrored.as_ref());
         let fade_lane = (r.builtin_appearance && effective_mode == ShadingMode::Lit).then_some(
             if applied_hdr {
                 lod_fade::Lane::Surface {
@@ -7879,7 +7921,8 @@ impl SceneCallback {
                         || light_bind_changed
                         || sky_bind_changed
                         || shapes_changed
-                        || lights_2d_changed,
+                        || lights_2d_changed
+                        || mirrors_changed,
                     live: self
                         .groups
                         .iter()
@@ -7970,6 +8013,29 @@ impl SceneCallback {
                     },
                 );
         }
+        let mirrors = match mirrored {
+            Some(chosen) => {
+                let projection = Mat4::from_cols_array(&self.camera_projection);
+                view.reflections.prepare(
+                    device,
+                    queue,
+                    &mut r.screen_reflections,
+                    screen_reflections::Request {
+                        chosen,
+                        view: Mat4::from_cols_array(&self.camera_view),
+                        projection: jitter.map_or(projection, |offset| {
+                            post_taa::jittered(projection, offset, size)
+                        }),
+                        size,
+                        samples,
+                    },
+                )
+            }
+            None => {
+                view.reflections.release();
+                false
+            }
+        };
         if flares.is_some() && r.flares.is_none() {
             r.flares = Some(flares::FlareShared::new(device, &r.materials.layout));
         }
@@ -8182,6 +8248,8 @@ impl SceneCallback {
                 });
                 (group.alpha_mode, !group.visible_range.is_empty() && reads)
             }));
+        // A mirror stands between the opaque draws and the blended ones.
+        let split = split || mirrors;
         if split {
             view.lighting
                 .scene_depth_bind(device, &view.ibl, &view.cluster, &target.depth);
@@ -8225,10 +8293,38 @@ impl SceneCallback {
                 break;
             }
             let opaque_pass = !blended_pass;
+            if blended_pass && mirrors {
+                let surfaces = &r.screen_reflections.surfaces;
+                surfaces.record(
+                    encoder,
+                    (&*r, &*view),
+                    mirror_key,
+                    &self.groups,
+                    |index, group| color_ranges.range(index, group),
+                    &mut timer,
+                );
+                view.reflections.run(
+                    device,
+                    encoder,
+                    &r.screen_reflections,
+                    screen_reflections::Scene {
+                        samples: target.samples,
+                        color: target
+                            .color_attachment(self.show_editor_grid, self.background)
+                            .view,
+                        picture: &target.color,
+                        depth: &target.depth,
+                    },
+                    &mut timer,
+                );
+            }
             let mut color = target.color_attachment(self.show_editor_grid, self.background);
             if split && opaque_pass {
-                // Keep the multisampled colour for the blended pass; it resolves.
-                color.resolve_target = None;
+                // Keep the multisampled colour for the blended pass; it
+                // resolves. A mirror reads the opaque picture resolved too.
+                if !mirrors {
+                    color.resolve_target = None;
+                }
                 color.ops.store = wgpu::StoreOp::Store;
             } else if blended_pass {
                 color.ops.load = wgpu::LoadOp::Load;
@@ -8451,6 +8547,18 @@ impl SceneCallback {
                     &selection_ops.ops,
                 );
             }
+        }
+        if let (true, Some(builder), Some((rays, size))) =
+            (mirrors, &mut debugger, view.reflections.rays())
+        {
+            builder.fullscreen(
+                device,
+                encoder,
+                frame_debugger::Pass::Reflections,
+                size,
+                rays,
+                frame_debugger::Preview::Color,
+            );
         }
         let velocity = velocity_plan.and_then(|plan| {
             view.velocity.draw(
