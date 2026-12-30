@@ -16,8 +16,13 @@ Package P5B-302. What was built and why. The choices are the helper's.
   wall somewhere else.
 - **Only agents the change concerns plan again,** 16 a tick. One with no floor
   within 2 units stops; it does not fall, as agents have no gravity.
+- **An agent keeps its height when its place changes,** in every state. Inside
+  a new block it walks out by the nearest ground it could step to, never up.
+- **`up_to_date` is about colliders,** and false while one keeps moving. It is
+  for changes that end; `on_nav_changed` and obstacles are for the others.
 - **Saves hold no ground.** It follows the objects a restore puts back.
-- **Navigation Links** follow their object at once: there is nothing to bake.
+- **Areas, obstacles and links** are put in place as each tick ends, so all of
+  the next one uses them: only colliders have something to bake.
 
 ## Before
 

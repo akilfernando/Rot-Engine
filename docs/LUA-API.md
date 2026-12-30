@@ -2943,7 +2943,7 @@ change nothing, so they are safe to call every tick.
 | `host.nav.nearest(point, max_distance [, options])` | Returns the walkable point nearest `point`, measured in 3D, within `max_distance` (0 to 50), or `nil`. A point over ground within 0.3 units of its height is kept as it is. |
 | `host.nav.reachable(from, to [, options])` | Returns whether an agent at `from` has a path to `to`. It checks the connected ground and links without searching. |
 | `host.nav.sample(center, radius, count [, options])` | Returns a list of at most `count` (5 to 256) points on the ground within `radius` (above 0, at most 100) of `center` that an agent standing at `center` can reach, spread evenly and nearest first. The same arguments on the same ground give the same list; it is empty with no ground within 2 units of `center`. These are the points a [Find Spot](guide/physics.md#give-an-agent-a-behavior-tree) node scores. |
-| `host.nav.up_to_date()` | Returns `false` while the ground does not yet follow a change to the level made before this tick, and `true` otherwise, also before anything asked for ground. A change made in this tick counts from the next. It uses none of the budget below. |
+| `host.nav.up_to_date()` | Returns whether the ground is that of the fixed colliders as this tick began: `false` from the tick after one of them changed until the new ground is used. While a fixed collider moves in every tick it stays `false` for as long as it moves, so do not wait for it there; see [Ground that changes](#ground-that-changes). Areas, obstacles and links do not count, as the next tick always uses them. `true` before anything asked for ground. It uses none of the budget below. |
 
 Points are `{x, y, z}` tables of finite numbers within 1,000,000 of 0.
 `from` is where an agent stands: ground more than 0.3 units above it is not
@@ -2982,26 +2982,49 @@ body, sensors and objects without a collider change nothing.
   change and is blocked, uses a Navigation Link, or can be shorter; at most
   16 agents each tick, in scene order. Others keep walking. An agent that
   reported `"unreachable"` and still has a destination tries again when
-  ground opens. An agent whose floor is gone, with none within 2 units,
-  stops where it is and reports `"unreachable"`; it goes on when the floor
-  is back.
-- A Navigation Link follows its object from the next tick.
+  ground opens.
+- **An agent whose own place changed** keeps its height. When a block comes
+  down on it, it stays at the height it walked at and walks out by the
+  nearest ground it could step to, within 2 units. It is never lifted onto
+  the block. If there is no way to its destination from there, or no such
+  ground, it stops and reports `"unreachable"`. So does an agent whose floor
+  is gone, with none within 2 units of its feet; it goes on when the floor
+  is back. An agent that was not walking then keeps its status until it is
+  next given a destination, and follows the same rules from there. This
+  needs ground that an agent or a script asked for before the change.
+- Only colliders take this time. A Navigation Obstacle, Navigation Area or
+  Navigation Link that was added, moved, switched or removed is used by the
+  next tick, and `on_nav_changed` runs in it.
 - An agent rides a floor that rises or sinks only while it walks: an idle
-  one is not carried.
+  one is not carried. A floor that rises by more than a step (0.3 units, or
+  what the agent's slope limit allows from one cell to the next) between two
+  updates is a block to the agent, not a lift.
+- **A collider that never rests**, such as a door that swings all the time,
+  has the ground always a few ticks behind, and `host.nav.up_to_date()`
+  stays `false`. Give it a [Navigation Obstacle](#navigation-obstacles)
+  instead: its own collider is then no ground and no wall, and agents go
+  round it from the next tick.
 - Saves hold no ground. After `host.save.restore` it follows the objects
   that were put back, as after any other move.
 
 ```lua
+-- Decide again each time the ground changed. This also works while some
+-- collider in the level keeps moving.
+local decide = true
+
 return {
-  on_nav_changed = function(_, _, host)
-    host.log("The ground changed.")
-  end,
+  on_nav_changed = function() decide = true end,
   on_update = function(_, _, _, host)
-    if not host.nav.up_to_date() then return end
-    -- Decide on a way only when the ground is that of the level.
+    if not decide then return end
+    decide = false
+    local open = host.nav.reachable({0, 0, -5}, {0, 0, 5})
+    host.log(open and "The gate is open." or "The gate is shut.")
   end,
 }
 ```
+
+Use `host.nav.up_to_date()` to wait for a change that comes to an end, such
+as a level a script has just put together.
 
 In the [drawbridge sample](../examples/content/drawbridge/README.md) a walker
 waits for a bridge and a wall.

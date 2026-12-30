@@ -1331,25 +1331,7 @@ impl NavRuntime {
             next.changed = false;
         }
         next.follow(tick, links);
-        match reshaped {
-            areas::Change::None => {}
-            areas::Change::Areas(boxes) => {
-                let moving = tick
-                    .agents
-                    .iter()
-                    .filter(|slot| {
-                        self.states
-                            .get(&slot.id)
-                            .is_some_and(|state| state.status == NavStatus::Moving)
-                    })
-                    .map(|slot| slot.id.clone());
-                next.reshape(boxes, moving);
-            }
-            areas::Change::Obstacles { applied, left } => {
-                next.reshape(applied, std::iter::empty());
-                next.queue_after_obstacles(tick.agents, tick.world_matrices, &left);
-            }
-        }
+        next.rearrange(tick, reshaped);
         let pending = std::mem::take(&mut next.pending);
         let mut states = (*next.states).clone();
         if states.len() > tick.agents.len() {

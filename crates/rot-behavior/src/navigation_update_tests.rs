@@ -658,7 +658,7 @@ fn a_link_a_script_moves_binds_where_it_is() {
     game.to(19);
     assert_eq!(status(&game.runtime, "walker"), NavStatus::Unreachable);
     // Links are put on ground that is there: no worker, no wait.
-    assert_eq!(game.to(400), ["22 heard"]);
+    assert_eq!(game.to(400), ["21 heard"]);
     assert_eq!(status(&game.runtime, "walker"), NavStatus::Arrived);
 }
 
@@ -886,13 +886,123 @@ fn up_to_date_is_about_colliders_and_waits_for_them_to_rest() {
     assert_eq!(behind, (11..=rested).collect::<Vec<_>>());
     assert!((61..70).contains(&rested), "{rested}");
     // Scripts still hear each time a cell changed: the wall goes one unit.
-    assert!(heard.len() >= 5 && heard[1] < 20, "{heard:?}");
+    assert!(heard.len() >= 5 && heard[0] < 20, "{heard:?}");
     let (behind, heard) = play(
         r#"put(host, "cart", 4, 0.5, tick * 0.1)
         put(host, "jump", tick * 0.02, 0, 0)"#,
     );
     assert!(behind.is_empty(), "{behind:?}");
     assert!(heard.len() >= 49, "{heard:?}");
+}
+
+/// Only fixed colliders may take effect later. An obstacle, an area or a
+/// link that a script adds, moves, switches or removes on tick 10 is used by
+/// everything on tick 11, which is also when scripts hear of it.
+#[test]
+fn obstacles_areas_and_links_are_used_by_the_next_tick() {
+    let mut scene = level();
+    part(
+        &mut scene,
+        "bare",
+        [0.0, 0.0, -5.0],
+        Component::NavLink(NavLink {
+            start: [0.0, 0.0, 0.0],
+            end: [0.0, 0.0, 0.1],
+            bidirectional: false,
+            arc_height: 0.0,
+        }),
+    );
+    scene.objects.last_mut().unwrap().components.clear();
+    let block = NavObstacle {
+        size: [1.0, 2.0, 4.0],
+        ..NavObstacle::default()
+    };
+    // One of each in the way, and one of each elsewhere.
+    for (id, x) in [("cart", 0.0), ("spare-cart", 40.0)] {
+        part(
+            &mut scene,
+            id,
+            [x, 0.0, 3.0],
+            Component::NavObstacle(block.clone()),
+        );
+    }
+    for (id, x) in [("pit", 0.0), ("spare-pit", 40.0)] {
+        let area = NavArea {
+            size: [1.0, 2.0, 4.0],
+            blocked: true,
+            ..NavArea::default()
+        };
+        part(&mut scene, id, [x, 0.0, -9.0], Component::NavArea(area));
+    }
+    for (id, x) in [("jump", -3.0), ("spare-jump", 40.0)] {
+        let link = NavLink {
+            start: [0.0, 0.0, -1.5],
+            end: [0.0, 0.0, 1.5],
+            bidirectional: true,
+            arc_height: 1.0,
+        };
+        part(&mut scene, id, [x, 0.0, 0.0], Component::NavLink(link));
+    }
+    let mut late = Vec::new();
+    for change in [
+        r#"host.find("bare"):add_component("NavObstacle", {size = {1, 2, 4}})"#,
+        r#"put(host, "spare-cart", 0, 0, -5)"#,
+        r#"host.destroy(host.find("cart"))"#,
+        r#"host.find("cart"):set_enabled(false)"#,
+        r#"host.find("cart"):remove_component("NavObstacle")"#,
+        r#"host.spawn(host.find("spare-pit"), {translation = {0, 0, -5}, rotation = {0, 0, 0}, scale = {1, 1, 1}})"#,
+        r#"put(host, "spare-pit", 0, 0, -5)"#,
+        r#"host.destroy(host.find("pit"))"#,
+        r#"host.find("pit"):component("NavArea"):set_blocked(false)"#,
+        r#"host.spawn(host.find("spare-jump"), {translation = {1, 0, 0}, rotation = {0, 0, 0}, scale = {1, 1, 1}})"#,
+        r#"put(host, "spare-jump", 1, 0, 0)"#,
+        r#"host.destroy(host.find("jump"))"#,
+        r#"host.find("jump"):set_enabled(false)"#,
+    ] {
+        let mut scene = scene.clone();
+        stagehand(
+            &mut scene,
+            &format!(
+                r#"local long = {{}}
+                for index, way in ipairs({{
+                    {{{{-9, 0, -5}}, {{9, 0, -5}}}}, {{{{-4, 0, -8}}, {{4, 0, -8}}}},
+                    {{{{-4, 0, 3}}, {{4, 0, 3}}}}, {{{{1, 0, -2}}, {{1, 0, 2}}}},
+                }}) do
+                    long[index] = string.format("%.2f", host.nav.path(way[1], way[2]).length)
+                end
+                host.log(tick .. " " .. table.concat(long, " "))
+                if tick == 10 then {change} end"#
+            ),
+            r#"host.log(tick .. " heard")"#,
+        );
+        let logs = Game::new(&scene).to(20);
+        let heard: Vec<&str> = logs
+            .iter()
+            .filter_map(|log| log.strip_suffix(" heard"))
+            .collect();
+        let ways: Vec<(&str, &str)> = logs
+            .iter()
+            .filter(|log| !log.ends_with("heard"))
+            .map(|log| log.split_once(' ').unwrap())
+            .collect();
+        let changed: Vec<&str> = ways
+            .windows(2)
+            .filter(|two| two[0].1 != two[1].1)
+            .map(|two| two[1].0)
+            .collect();
+        if (&heard[..], &changed[..]) != (&["11"][..], &["11"][..]) {
+            late.push((
+                change,
+                heard.join(" "),
+                changed.join(" "),
+                ways[0].1.to_owned(),
+            ));
+        }
+    }
+    assert!(
+        late.is_empty(),
+        "(change, heard on, ways changed on) {late:#?}"
+    );
 }
 
 #[path = "navigation_footing_tests.rs"]

@@ -10,6 +10,8 @@ use super::areas::{near_opened, way_meets};
 use super::links::Plan;
 use super::survey::{differences, NavSolid, NewGrid, Rect, Survey};
 use super::update::{Before, Update};
+use crate::component_runtime::ComponentWorld;
+
 use super::{
     areas, Arc, Footing, GridKey, NavAgentSlot, NavGrid, NavLinkSlot, NavRoute, NavRuntime,
     NavStatus, NavTick, Node, PhysicsState, CELL, HEADROOM,
@@ -187,6 +189,52 @@ impl NavRuntime {
             left: before.ticks(),
             update: Update::start(before),
         });
+    }
+
+    /// Bring areas, obstacles and links up to the world as a tick or an
+    /// edit leaves it, so that all of the next tick uses them: only what a
+    /// worker has to bake takes longer.
+    pub(crate) fn settle(world: &mut ComponentWorld) {
+        let ComponentWorld {
+            nav,
+            nav_agents,
+            scene,
+            hierarchy,
+            local_transforms,
+            world_matrices,
+            visual_overrides,
+            ..
+        } = world;
+        if nav.level.is_none() {
+            // Whoever asks first reads it all.
+            return;
+        }
+        let enabled = |owner: usize| {
+            visual_overrides
+                .object_enabled
+                .get(&owner)
+                .copied()
+                .unwrap_or(hierarchy.effectively_enabled[owner])
+        };
+        let tick = NavTick {
+            agents: nav_agents,
+            scene,
+            controller_commands: &[],
+            follow_staged_parents: false,
+            parents: &hierarchy.parents,
+            world_matrices,
+            committed: local_transforms,
+            physics: None,
+            dt: 0.0,
+        };
+        if let Some(links) = nav.moved_links(&tick, &enabled) {
+            nav.bind(&tick, links);
+        }
+        let slots = nav.area_cache.slots(scene);
+        if !slots.is_empty() || !nav.areas.is_empty() {
+            let placed = areas::area_boxes(&slots, &nav.area_states, world_matrices, enabled);
+            nav.rearrange(&tick, areas::change(&nav.areas, placed));
+        }
     }
 
     /// Say that the grids are not what they were.
