@@ -272,6 +272,9 @@ pub(super) mod music_composer;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_music_mcp.rs"]
 pub(super) mod music_mcp;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "own_files.rs"]
+pub(super) mod own_files;
 #[path = "physics_material_files.rs"]
 pub(super) mod physics_material_files;
 #[cfg(any(target_os = "linux", windows))]
@@ -791,6 +794,8 @@ pub(super) struct ComponentWorkspace {
     pieces_dialog: Option<component_pieces::PiecesDialog>,
     #[cfg(any(target_os = "linux", windows))]
     asset_watcher: Option<super::project_assets::ProjectAssets>,
+    #[cfg(any(target_os = "linux", windows))]
+    own_files: own_files::OwnFiles,
     #[cfg(any(target_os = "linux", windows))]
     asset_picker: Option<(PathBuf, std::sync::mpsc::Receiver<Vec<PathBuf>>)>,
     /// A package being written or unpacked off the UI thread: what to tell
@@ -1450,6 +1455,8 @@ impl ComponentWorkspace {
             pieces_dialog: None,
             #[cfg(any(target_os = "linux", windows))]
             asset_watcher: prior.and_then(|prior| prior.asset_watcher.take()),
+            #[cfg(any(target_os = "linux", windows))]
+            own_files: Default::default(),
             #[cfg(any(target_os = "linux", windows))]
             asset_picker: None,
             #[cfg(target_os = "linux")]
@@ -2147,6 +2154,43 @@ impl ComponentWorkspace {
     }
 
     #[cfg(any(target_os = "linux", windows))]
+    fn adopt_assets(&mut self, mut snapshot: super::project_assets::Snapshot) {
+        self.keep_own_files(&mut snapshot);
+        #[cfg(windows)]
+        {
+            self.asset_browser.folder_ids = snapshot.folder_ids;
+        }
+        self.adopt_prefabs(&mut snapshot.prefabs, &mut snapshot.issues);
+        self.adopt_material_files(&mut snapshot.materials, &mut snapshot.issues);
+        self.adopt_animation_clips(&mut snapshot.clips, &mut snapshot.issues);
+        self.asset_browser.set_clips(&snapshot.clips);
+        self.asset_browser.set_labels(snapshot.labels);
+        self.asset_browser.refresh(
+            &snapshot.store,
+            snapshot.folders,
+            &snapshot.issues,
+            &snapshot.prefabs,
+            &snapshot.materials,
+        );
+        self.version_control.request();
+        self.meshes = snapshot.store.mesh_snapshots();
+        self.ground_preview();
+        self.textures = snapshot.store.texture_snapshots();
+        self.shown_textures = Default::default();
+        if self.runtime_asset_revision.is_none()
+            || self.assets.as_ref().is_none_or(|previous| {
+                previous.revision() != snapshot.store.revision()
+                    && !snapshot.store.same_non_script_catalog(previous)
+            })
+        {
+            self.runtime_asset_revision = Some(snapshot.store.revision());
+        }
+        self.assets = Some(snapshot.store);
+        self.validate_animation_preview();
+        self.asset_error = snapshot.warning;
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
     fn poll_assets(&mut self, ctx: &egui::Context) {
         if self.asset_watcher.is_none() && self.asset_error.is_none() {
             match super::project_assets::ProjectAssets::start(
@@ -2163,43 +2207,11 @@ impl ComponentWorkspace {
             .and_then(|watcher| watcher.take_update())
         {
             match update {
-                Ok(mut snapshot) => {
-                    #[cfg(windows)]
-                    {
-                        self.asset_browser.folder_ids = snapshot.folder_ids;
-                    }
-                    self.adopt_prefabs(&mut snapshot.prefabs, &mut snapshot.issues);
-                    self.adopt_material_files(&mut snapshot.materials, &mut snapshot.issues);
-                    self.adopt_animation_clips(&mut snapshot.clips, &mut snapshot.issues);
-                    self.asset_browser.set_clips(&snapshot.clips);
-                    self.asset_browser.set_labels(snapshot.labels);
-                    self.asset_browser.refresh(
-                        &snapshot.store,
-                        snapshot.folders,
-                        &snapshot.issues,
-                        &snapshot.prefabs,
-                        &snapshot.materials,
-                    );
-                    self.version_control.request();
-                    self.meshes = snapshot.store.mesh_snapshots();
-                    self.ground_preview();
-                    self.textures = snapshot.store.texture_snapshots();
-                    self.shown_textures = Default::default();
-                    if self.runtime_asset_revision.is_none()
-                        || self.assets.as_ref().is_none_or(|previous| {
-                            previous.revision() != snapshot.store.revision()
-                                && !snapshot.store.same_non_script_catalog(previous)
-                        })
-                    {
-                        self.runtime_asset_revision = Some(snapshot.store.revision());
-                    }
-                    self.assets = Some(snapshot.store);
-                    self.validate_animation_preview();
-                    self.asset_error = snapshot.warning;
-                }
+                Ok(snapshot) => self.adopt_assets(snapshot),
                 Err(error) => self.asset_error = Some(error),
             }
         }
+        self.ask_for_own_files();
         #[cfg(any(target_os = "linux", windows))]
         self.terrain_preview_frame();
         self.reconcile_prefabs();

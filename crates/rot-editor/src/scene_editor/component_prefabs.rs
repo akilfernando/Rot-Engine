@@ -334,6 +334,8 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn accept_prefab_edit(&mut self, edit: PrefabFileEdit) {
+        #[cfg(any(target_os = "linux", windows))]
+        self.own_files.wrote(&edit.asset);
         self.open_scenes.linked_files_changed = true;
         self.prefab_generation = self.prefab_generation.wrapping_add(1);
         if let Some(bytes) = edit.after {

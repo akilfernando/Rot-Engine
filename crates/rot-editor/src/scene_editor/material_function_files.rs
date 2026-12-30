@@ -86,6 +86,8 @@ impl ComponentWorkspace {
         source: String,
         bytes: Arc<[u8]>,
     ) {
+        #[cfg(any(target_os = "linux", windows))]
+        self.own_files.wrote(&asset);
         let digest = rot_scene::material_function_digest(&bytes);
         if let Ok(loaded) = LoadedMaterialFunction::read(&bytes) {
             self.material_functions.insert(asset.clone(), loaded);
