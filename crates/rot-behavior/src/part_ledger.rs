@@ -103,6 +103,10 @@ pub(crate) type SaveKey = (String, String);
 struct Saved {
     /// By part component ID, then object ID.
     parts: BTreeMap<String, BTreeMap<String, Json>>,
+    /// Of a save by tag: the tag, and the parts it saw. Spawns with the tag
+    /// that it does not hold were gone from them.
+    tag: Option<String>,
+    seen: BTreeSet<String>,
     /// Lists saved or restored later have the last word.
     turn: u64,
 }
@@ -153,6 +157,12 @@ impl PartLedger {
         self.placed.borrow().contains(component)
     }
 
+    /// How many parts and objects of parts are known.
+    #[cfg(test)]
+    pub(crate) fn known(&self) -> [usize; 2] {
+        [self.placed.borrow().len(), self.objects.borrow().len()]
+    }
+
     /// The objects with `tag` that came with parts, also those that a
     /// script has destroyed since.
     pub(crate) fn with_tag(&self, tag: &str) -> Vec<String> {
@@ -181,6 +191,7 @@ impl PartLedger {
     pub(crate) fn remember(
         &self,
         key: SaveKey,
+        tag: Option<String>,
         records: impl Iterator<Item = (String, String, Json)>,
     ) {
         let mut parts = BTreeMap::<String, BTreeMap<String, Json>>::new();
@@ -193,10 +204,33 @@ impl PartLedger {
             .map(|saved| saved.turn + 1)
             .max()
             .unwrap_or(1);
-        if parts.is_empty() {
+        let mut seen: BTreeSet<String> = parts.keys().cloned().collect();
+        if tag.is_some() {
+            seen.extend(self.placed.borrow().iter().cloned());
+        }
+        if seen.is_empty() {
             saved.remove(&key);
         } else {
-            saved.insert(key, Saved { parts, turn });
+            let list = Saved {
+                parts,
+                tag,
+                seen,
+                turn,
+            };
+            saved.insert(key, list);
+        }
+    }
+
+    /// A saved spawn exists again, as `now`: a save of it and one from
+    /// before it are of one object.
+    pub(crate) fn renamed(&self, before: &str, now: &str) {
+        for list in self.saved.borrow_mut().values_mut() {
+            for records in list.parts.values_mut() {
+                if let Some(mut record) = records.remove(before) {
+                    record["spawn"] = Json::String(now.to_owned());
+                    records.insert(now.to_owned(), record);
+                }
+            }
         }
     }
 
@@ -207,10 +241,16 @@ impl PartLedger {
         lists.sort_by_key(|saved| saved.turn);
         let mut records = BTreeMap::new();
         for list in lists {
+            if list.tag.is_some() && list.seen.contains(component) {
+                records.retain(|_, (tag, record): &mut (&Option<String>, &Json)| {
+                    record.get("spawn").is_none() || **tag != list.tag
+                });
+            }
             for (object, record) in list.parts.get(component).into_iter().flatten() {
-                records.insert(object, record);
+                records.insert(object, (&list.tag, record));
             }
         }
-        records.into_values().cloned().collect()
+        let records = records.into_values();
+        records.map(|(_, record)| record.clone()).collect()
     }
 }

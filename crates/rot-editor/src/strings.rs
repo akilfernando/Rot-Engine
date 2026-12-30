@@ -5982,6 +5982,7 @@ editor_text! {
     TargetGroupPlayOnly => "In Play this object moves to its members' weighted centre.",
     // World Part (P5B-297)
     WorldPart => "World Part",
+    WorldPartNetWarning => "Each game of a session loads World Parts by its own camera.",
     WorldPartScene => "Scene File",
     WorldPartSceneTip => "The scene this part brings into the game when the player is near.",
     WorldPartLoad => "Load Distance",

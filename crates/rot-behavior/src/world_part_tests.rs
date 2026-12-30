@@ -1082,3 +1082,6 @@ fn a_script_adds_the_mesh_of_a_part_while_the_part_is_there_and_keeps_it() {
         assert_eq!(game.run.clips().unwrap().len(), usize::from(at_all_times));
     }
 }
+
+#[path = "world_part_fault_tests.rs"]
+mod faults;

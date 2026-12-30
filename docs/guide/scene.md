@@ -1180,6 +1180,15 @@ Play starts with everything near the camera. To start in another part, select
 its object, use **Frame Selected** to move the view to its box, and choose
 **Edit → Play From Scene View**.
 
+The objects of all parts that are in the game, with their components, count
+toward the 100,000 that scripts may spawn. A part that would go over the limit
+is left out and named in the Console.
+
+In a network game, every game brings parts by its own camera. The host does
+not bring the part that another player walks into. Keep the ground that
+synced objects stand on in the scene itself. Split screen counts one camera
+too. See [Networking](networking.md#large-levels).
+
 A part that left starts again as its file when it comes back. To keep what
 the player did there, save those objects with `host.save.objects`: they come
 back as they were saved. See

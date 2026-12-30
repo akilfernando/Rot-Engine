@@ -11,6 +11,7 @@
 use std::collections::BTreeSet;
 
 use super::*;
+use crate::lua_component::save_objects;
 use crate::lua_save::ObjectLoad;
 use crate::part_assets::{HeldAssets, PartContent};
 use crate::part_ledger::PlacedPart;
@@ -72,6 +73,8 @@ pub(crate) struct WorldParts {
     parts: Vec<Part>,
     due: Option<Rc<Due>>,
     held: HeldAssets,
+    /// Parts that were in the game when their World Part left it.
+    lost: Vec<String>,
 }
 
 impl WorldParts {
@@ -99,12 +102,20 @@ pub(super) struct Due {
     /// Parts that went out of reach before they were placed.
     forget: Vec<String>,
     failed: RefCell<Vec<(String, String)>>,
+    /// Of the arrivals, those that the population could not take.
+    refused: RefCell<Refused>,
+    /// What the saves of the arrivals' objects hold for the scripts, and
+    /// what of those saves could not be used.
+    loads: RefCell<Vec<(String, ObjectLoad)>>,
+    notes: RefCell<Vec<String>>,
 }
+
+/// Parts by the ID of their root, and why each was left out.
+pub(super) type Refused = Vec<(String, String)>;
 
 struct Arrival {
     placed: PlacedPart,
     instance: RefCell<Option<RuntimePrefabInstance>>,
-    loads: Vec<ObjectLoad>,
     cooked: Arc<CookedShapes>,
     content: Option<Arc<PartContent>>,
 }
@@ -146,12 +157,46 @@ impl Due {
         }
     }
 
-    /// The population could not take what came: the tick goes on without.
-    pub(super) fn refuse(&self, message: &str) {
-        let refused = self.arrivals.iter();
-        self.failed
-            .borrow_mut()
-            .extend(refused.map(|part| (part.placed.component.clone(), message.to_owned())));
+    /// Put the objects that come as the last saves have them. Called when
+    /// all scripts of the tick have run, as one may restore a save.
+    pub(super) fn put_back(
+        &self,
+        topology: &mut TopologyEdits,
+        session: &ObjectSession,
+        world: &ComponentWorld,
+    ) {
+        for arrival in &self.arrivals {
+            let component = &arrival.placed.component;
+            let records = session.parts.remembered(component);
+            if records.is_empty() {
+                continue;
+            }
+            let root = world_part_root(component);
+            let change = |objects: &mut _| save_objects::put_back(&records, objects);
+            let Some((mut loads, spawns)) = topology.change_part(&root, change) else {
+                continue;
+            };
+            for spawn in spawns {
+                // One that was kept when the part left is still here.
+                if world.object_indices.contains_key(&spawn.id) {
+                    continue;
+                }
+                match spawn.queue(topology, session) {
+                    Ok(load) => {
+                        topology.goes_with_part(&root);
+                        loads.extend(load);
+                    }
+                    Err(problem) => self.notes.borrow_mut().push(problem),
+                }
+            }
+            let loads = loads.into_iter().map(|load| (component.clone(), load));
+            self.loads.borrow_mut().extend(loads);
+        }
+    }
+
+    /// The population could not take these: the tick goes on without.
+    pub(super) fn refuse(&self, refused: Refused) {
+        self.refused.replace(refused);
     }
 
     /// The components of the parts that leave. What is kept of them by ID
@@ -164,6 +209,62 @@ impl Due {
     pub(super) fn cooked(&self) -> impl Iterator<Item = &CookedShapes> {
         self.arrivals.iter().map(|arrival| &*arrival.cooked)
     }
+}
+
+/// Build a population with the World Parts' scenes that `changes` bring.
+/// When it cannot take them all it takes those it can, in their order, and
+/// says why each other one is left out. A fault that is there without any
+/// part is not theirs.
+pub(super) fn with_parts_that_fit<T, E: Clone>(
+    engine: &mut Engine,
+    (topology, enabled): (TopologyEdits, E),
+    mut build: impl FnMut(&mut Engine, (TopologyEdits, E)) -> Result<T, Diagnostic>,
+) -> Result<(T, Refused), Diagnostic> {
+    let roots = topology.part_roots();
+    if roots.is_empty() {
+        return Ok((build(engine, (topology, enabled))?, Refused::new()));
+    }
+    // Each try has the instructions the first one had.
+    let ticks = engine.tick_count.get();
+    let mut attempt = |taken: &[String]| {
+        engine.tick_count.set(ticks);
+        let built = build(engine, (topology.with_parts(taken), enabled.clone()));
+        if built.is_err() {
+            engine.forget_failure(ticks);
+        }
+        built
+    };
+    let failed = |error: Diagnostic| match error.code {
+        DiagnosticCode::Cancelled => Err(error),
+        _ => Ok(error.message),
+    };
+    let mut message = match attempt(&roots) {
+        Ok(built) => return Ok((built, Refused::new())),
+        Err(error) => failed(error)?,
+    };
+    let mut best = attempt(&[])?;
+    let (mut taken, mut refused) = (Vec::new(), Refused::new());
+    // Groups still to try, the next one last. The first is known to fail.
+    let mut waiting = vec![(roots, true)];
+    while let Some((mut group, fails)) = waiting.pop() {
+        if !fails {
+            let trial = [&taken[..], &group[..]].concat();
+            match attempt(&trial) {
+                Ok(built) => {
+                    (best, taken) = (built, trial);
+                    continue;
+                }
+                Err(error) => message = failed(error)?,
+            }
+        }
+        if group.len() == 1 {
+            refused.extend(group.pop().map(|root| (root, message.clone())));
+        } else {
+            let rest = group.split_off(group.len() / 2);
+            waiting.extend([(rest, false), (group, false)]);
+        }
+    }
+    Ok((best, refused))
 }
 
 impl WorldParts {
@@ -186,6 +287,10 @@ impl WorldParts {
                 }
             }
         }
+        let placed = before
+            .into_iter()
+            .filter(|(_, stage)| matches!(stage, Stage::Placed(_)));
+        self.lost.extend(placed.map(|(component, _)| component));
     }
 
     /// What the tick at work changes; `None` when it changes no objects.
@@ -380,13 +485,9 @@ impl ComponentWorld {
         if jobs.len() > 1 {
             begin(jobs.iter().map(|(_, job)| Arc::clone(job)).collect());
         }
-        let session = self.part_session();
         for (component, job) in jobs {
             match job.finish() {
-                Ok(made) => {
-                    let arrival = self.arrival(component, made, session.as_deref());
-                    due.arrivals.push(arrival);
-                }
+                Ok(made) => due.arrivals.push(self.arrival(component, made)),
                 Err(message) => due.failed.get_mut().push((component, message)),
             }
         }
@@ -399,12 +500,7 @@ impl ComponentWorld {
         due
     }
 
-    fn arrival(
-        &self,
-        component: String,
-        made: Prepared,
-        session: Option<&ObjectSession>,
-    ) -> Arrival {
+    fn arrival(&self, component: String, made: Prepared) -> Arrival {
         let mut instance = made.instance;
         // An object that was kept when the part last left is still here, so
         // the part comes without it and what is below it.
@@ -426,15 +522,9 @@ impl ComponentWorld {
         if !here.is_empty() {
             instance.objects.retain(|object| !here.contains(&object.id));
         }
-        let placed = PlacedPart::new(component, &instance.objects);
-        let loads = session.map_or_else(Vec::new, |session| {
-            let records = session.parts.remembered(&placed.component);
-            crate::lua_component::save_objects::put_back(&records, &mut instance.objects)
-        });
         Arrival {
-            placed,
+            placed: PlacedPart::new(component, &instance.objects),
             instance: RefCell::new(Some(instance)),
-            loads,
             cooked: made.cooked,
             content: made.content,
         }
@@ -526,24 +616,44 @@ impl Engine {
         let Some(world) = &mut runtime.component_world else {
             return;
         };
-        let Some(due) = world.parts.due.take() else {
-            return;
-        };
         let session = world.part_session();
-        for component in &due.leaving {
-            world.parts.set(component, Stage::Away);
+        let left = |component: &str, here: &HashMap<String, usize>| {
             if let Some(session) = &session {
-                let here = &world.object_indices;
                 session.parts.left(component, |id| here.contains_key(id));
             }
+        };
+        // Those whose World Part went: with the part or the scene that held
+        // it, or destroyed by a script.
+        let lost = std::mem::take(&mut world.parts.lost);
+        for component in &lost {
+            left(component, &world.object_indices);
+        }
+        let Some(due) = world.parts.due.take() else {
+            if !lost.is_empty() {
+                world.let_go();
+            }
+            return;
+        };
+        for component in &due.leaving {
+            world.parts.set(component, Stage::Away);
+            left(component, &world.object_indices);
         }
         for component in &due.forget {
             world.parts.set(component, Stage::Away);
         }
         let mut failed = due.failed.take();
+        let refused = due.refused.take();
+        let mut loads = due.loads.take();
         for arrival in &due.arrivals {
             let component = &arrival.placed.component;
-            if failed.iter().any(|(id, _)| id == component) {
+            let root = world_part_root(component);
+            let refusal = refused.iter().find(|(id, _)| *id == root);
+            if let Some((_, message)) = refusal {
+                failed.push((component.clone(), message.clone()));
+            }
+            // Its World Part may have gone in this very tick.
+            if refusal.is_some() || world.parts.row(component).is_none() {
+                loads.retain(|(id, _)| id != component);
                 continue;
             }
             let content = arrival.content.clone();
@@ -551,9 +661,11 @@ impl Engine {
             if let Some(session) = &session {
                 session.parts.placed(&arrival.placed);
             }
-            runtime.scene_flow.add_loads(&arrival.loads);
         }
-        if !due.moves_nothing() {
+        let loads: Vec<_> = loads.into_iter().map(|(_, load)| load).collect();
+        runtime.scene_flow.add_loads(&loads);
+        crate::net_spawn::log_warnings(&mut runtime.script_logs, due.notes.take());
+        if !due.moves_nothing() || !lost.is_empty() {
             world.let_go();
         }
         let mut jobs = Vec::new();

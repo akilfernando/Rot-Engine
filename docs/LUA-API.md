@@ -835,7 +835,16 @@ on its object takes the scene away and `true` lets it come again.
   build. The component keeps what it named when the part leaves.
 - **Problems.** A part that cannot be placed is named once in the Console,
   the game goes on without it, and it is tried again after it was out of
-  reach.
+  reach. The other parts of the same tick come all the same.
+- **Limit.** Objects of parts and their components count toward the 100,000
+  spawned rows that `host.spawn` shares. A part that would go over is left
+  out.
+- **Network games.** Each game brings parts by its own active camera, or its
+  own object in **Measure From**. A host does not bring the part a client
+  walks into, so the client's player has no ground in the host's world. A
+  dedicated server measures from its scene's camera, and split screen counts
+  one camera. In a session, keep the ground and walls that synced objects
+  touch in the scene itself.
 
 A part's scene has the limits of `host.load_additive`: no Application script
 and no Net Sync, and the running scene keeps its own sky, lighting and
@@ -1133,8 +1142,9 @@ tick, as `Object.transform` does. An authored object is named by its ID. An
 authored object that is gone (or a destroyed handle in the list) is saved
 as destroyed. An object from `host.spawn` is saved by the prefab or
 template it came from, its parent and its pose, since its ID differs every
-run; its children come back as the prefab has them. A spawned object's
-child, a spawn under another spawned object, and an object from
+run; its children come back as the prefab has them. One spawned under an
+object of a [World Part](#world-parts) belongs to that part. A spawned
+object's child, a spawn under another spawned object, and an object from
 `host.net.spawn` are refused with an error naming the object.
 
 A restore checks the whole save first, then:
@@ -1164,7 +1174,9 @@ restore under the same key has of parts that are away, so a save in one
 corner of the world loses nothing of the others. Objects of a part that is
 away at a restore wait: they get their pose, switch, velocity, broken joints,
 Force Volume values, Look At weight and script tables when the part comes,
-each time it comes. A Look At then starts from its own turn.
+each time it comes. A Look At then starts from its own turn. Saved spawns
+under objects of the part are spawned again with it, unless a later save by
+the same tag, made while the part was there, no longer has them.
 
 A call saves at most 10,000 objects and 4 MiB of JSON; more is an error
 that writes nothing. A save that is not an object list, is damaged, or

@@ -1486,5 +1486,6 @@ Scenes and game flow,left out,"A build still counts the textures of all World Pa
 Scenes and game flow,left out,Net Sync objects and Application scripts in a World Part; light and navigation baked over several parts; one terrain in one piece across parts,P5B-297,package,open
 Scenes and game flow,left out,"An open part is drawn at its own coordinates, not where its World Part object stands; no button fits the box to the scene",P5B-297,small,open
 Scenes and game flow,not verified,"Frame times of the streamed walk come from a debug build on a busy machine with Intel graphics; no optimised build, NVIDIA or Windows run",P5B-297,small,open
+Networking,left out,"World Parts follow one camera in each game: a host or server brings no ground where only a client is, and split screen counts one camera; measure from every player",P5B-297,package,open
 Rendering at scale,left out,"Levels of detail for a whole World Part, so that far parts are seen before they come",P5B-297,package,open
 Physics,flaw,"A Character Controller pushed down hard (4 m/s) sinks 0.05 at the seam of two floor boxes and stops for up to 18 ticks; seen in the large-world sample, with and without parts",P5B-297,small,open

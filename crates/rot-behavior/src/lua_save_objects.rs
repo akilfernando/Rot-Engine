@@ -466,9 +466,13 @@ fn record(
     if let Some(parent) = snapshot.lookup.parents[index] {
         let parent = &snapshot.lookup.scene.objects[parent].id;
         if session.template_index(parent).is_none() {
-            return Err(refuse(format!(
-                "host.save.objects: \"{name}\" was spawned under a spawned object"
-            )));
+            // Below an object of a World Part it comes and goes with that.
+            let Some(part) = session.parts.owner(parent) else {
+                return Err(refuse(format!(
+                    "host.save.objects: \"{name}\" was spawned under a spawned object"
+                )));
+            };
+            record.insert("part".into(), Json::String(part));
         }
         record.insert("parent".into(), Json::String(parent.clone()));
     }
@@ -497,7 +501,13 @@ pub(crate) fn save(lua: &Lua, slot: &str, key: String, what: Value) -> mlua::Res
     // What an earlier save or restore holds of parts that are away stays.
     let ledger = &snapshot.lookup.session.parts;
     let place = (slot.to_owned(), key.clone());
-    records.extend(ledger.away(&place));
+    // One of them that was kept when its part left is among the chosen.
+    let away = ledger.away(&place).into_iter();
+    let chosen_ids: HashSet<&str> = chosen.ids.iter().map(String::as_str).collect();
+    records.extend(away.filter(|record| {
+        let spawn = record.get("spawn").and_then(Json::as_str);
+        spawn.is_none_or(|id| !chosen_ids.contains(id))
+    }));
     if records.len() > MAX_SAVED_OBJECTS {
         return Err(refuse(format!(
             "host.save.objects: {} objects with those of World Parts that are away; a call saves at most {MAX_SAVED_OBJECTS}",
@@ -513,8 +523,8 @@ pub(crate) fn save(lua: &Lua, slot: &str, key: String, what: Value) -> mlua::Res
         OBJECTS_VERSION
     };
     saved.insert("version".into(), Json::from(version));
-    if let Some(tag) = chosen.tag {
-        saved.insert("tag".into(), Json::String(tag));
+    if let Some(tag) = &chosen.tag {
+        saved.insert("tag".into(), Json::String(tag.clone()));
     }
     saved.insert("objects".into(), Json::Array(records));
     let saved = Json::Object(saved);
@@ -529,7 +539,7 @@ pub(crate) fn save(lua: &Lua, slot: &str, key: String, what: Value) -> mlua::Res
     snapshot.scene.update_save(slot, move |data| {
         data.insert(key, saved);
     })?;
-    ledger.remember(place, of_parts.into_iter());
+    ledger.remember(place, chosen.tag, of_parts.into_iter());
     Ok(count)
 }
 
@@ -539,25 +549,169 @@ fn part_records(records: &[Json]) -> Vec<(String, String, Json)> {
         |record: &Json, field: &str| record.get(field).and_then(Json::as_str).map(str::to_owned);
     records
         .iter()
-        .filter_map(|record| Some((text(record, "part")?, text(record, "id")?, record.clone())))
+        .filter_map(|record| {
+            let id = text(record, "id").or_else(|| text(record, "spawn"))?;
+            Some((text(record, "part")?, id, record.clone()))
+        })
         .collect()
+}
+
+/// A saved spawn to make again.
+pub(crate) struct Respawn {
+    /// Its ID when it was saved.
+    pub(crate) id: String,
+    origin: SpawnOrigin,
+    parent: Option<String>,
+    pose: Transform,
+    enabled: bool,
+    velocity: Option<([f32; 3], [f32; 3])>,
+    scripts: Vec<(String, Json)>,
+}
+
+impl Respawn {
+    /// Make its objects, of at most `remaining` rows.
+    fn make(self, session: &ObjectSession, remaining: usize) -> mlua::Result<Made> {
+        let parent = self.parent.as_deref();
+        let refused = |error: String| refuse(format!("host.save.restore: {error}"));
+        let mut objects = match &self.origin {
+            SpawnOrigin::Prefab(asset) => MadeObjects::Prefab(
+                session
+                    .spawn_prefab(asset, self.pose, parent, remaining)
+                    .map_err(refused)?,
+            ),
+            SpawnOrigin::Template(template) => {
+                let index = session.template_index(template).expect("checked template");
+                MadeObjects::Template(
+                    session
+                        .spawn(index, self.pose, parent, remaining)
+                        .map_err(refused)?,
+                )
+            }
+        };
+        let rows = match &mut objects {
+            MadeObjects::Prefab(instance) => &mut instance.objects,
+            MadeObjects::Template(objects) => objects,
+        };
+        rows[0].enabled = self.enabled;
+        let rows = rows.iter().map(|object| 1 + object.components.len()).sum();
+        Ok(Made {
+            saved: self.id,
+            objects,
+            rows,
+            velocity: self.velocity,
+            scripts: self.scripts,
+        })
+    }
+
+    /// Why this game cannot make it, if it cannot.
+    fn missing(&self, session: &ObjectSession) -> Option<String> {
+        let (known, name) = match &self.origin {
+            SpawnOrigin::Prefab(asset) => (session.has_runtime_prefab(asset), &**asset),
+            SpawnOrigin::Template(template) => {
+                (session.template_index(template).is_some(), &**template)
+            }
+        };
+        (!known).then(|| format!("host.save.restore: \"{name}\" is not in this game to spawn"))
+    }
+
+    /// Queue it beside the part it stands in. `Err` says why it cannot be.
+    pub(crate) fn queue(
+        self,
+        topology: &mut TopologyEdits,
+        session: &ObjectSession,
+    ) -> Result<Option<ObjectLoad>, String> {
+        if let Some(problem) = self.missing(session) {
+            return Err(problem);
+        }
+        let made = self.make(session, topology.remaining_queue_rows(false));
+        let made = made.map_err(|error| match error {
+            mlua::Error::RuntimeError(problem) => problem,
+            other => other.to_string(),
+        })?;
+        Ok(made.queue(topology, session, false))
+    }
+}
+
+/// A spawn a restore made and has yet to queue.
+struct Made {
+    /// Its ID when it was saved.
+    saved: String,
+    objects: MadeObjects,
+    rows: usize,
+    velocity: Option<([f32; 3], [f32; 3])>,
+    scripts: Vec<(String, Json)>,
+}
+
+enum MadeObjects {
+    Prefab(rot_scene::component_scene::RuntimePrefabInstance),
+    Template(Vec<rot_scene::component_scene::ObjectNode>),
+}
+
+impl Made {
+    /// Queue it, and return what follows once it exists.
+    fn queue(
+        self,
+        topology: &mut TopologyEdits,
+        session: &ObjectSession,
+        for_others: bool,
+    ) -> Option<ObjectLoad> {
+        let root = match self.objects {
+            MadeObjects::Prefab(instance) => {
+                let root = instance.objects[0].id.clone();
+                topology.spawn_prefab(instance, for_others);
+                root
+            }
+            MadeObjects::Template(objects) => {
+                let root = objects[0].id.clone();
+                topology.spawn(objects, for_others);
+                root
+            }
+        };
+        session.parts.renamed(&self.saved, &root);
+        (self.velocity.is_some() || !self.scripts.is_empty()).then_some(ObjectLoad {
+            object: root,
+            velocity: self.velocity,
+            broken_joints: Vec::new(),
+            scripts: self.scripts,
+        })
+    }
 }
 
 /// Put a World Part's objects as `records` have them before they join the
 /// scene, so nobody sees them otherwise. Returns what follows once they
-/// exist: velocities, broken joints and the scripts' data.
+/// exist (velocities, broken joints and the scripts' data) and the spawns
+/// to make again below them.
 pub(crate) fn put_back(
     records: &[Json],
     objects: &mut Vec<rot_scene::component_scene::ObjectNode>,
-) -> Vec<ObjectLoad> {
+) -> (Vec<ObjectLoad>, Vec<Respawn>) {
     let mut loads = Vec::new();
+    let mut spawns = Vec::new();
     let mut gone = HashSet::new();
     for record in records
         .iter()
         .filter_map(|record| Record::read(record).ok())
     {
-        let Who::Part { id, .. } = record.who else {
-            continue;
+        let id = match record.who {
+            Who::Part { id, .. } => id,
+            Who::Spawn {
+                id, origin, parent, ..
+            } => {
+                let pose = record.pose.filter(|pose| pose.validate().is_ok());
+                if let (Some(pose), Some(enabled)) = (pose, record.enabled) {
+                    spawns.push(Respawn {
+                        id,
+                        origin,
+                        parent,
+                        pose,
+                        enabled,
+                        velocity: record.velocity,
+                        scripts: record.scripts,
+                    });
+                }
+                continue;
+            }
+            Who::Authored(_) => continue,
         };
         let Some(object) = objects.iter_mut().find(|object| object.id == id) else {
             continue;
@@ -616,7 +770,12 @@ pub(crate) fn put_back(
             break;
         }
     }
-    loads
+    // One below an object that has gone, or that was kept, has no place.
+    spawns.retain(|spawn| {
+        let parent = spawn.parent.as_deref();
+        parent.is_some_and(|parent| objects.iter().any(|object| object.id == parent))
+    });
+    (loads, spawns)
 }
 
 /// Who a saved record names.
@@ -631,6 +790,8 @@ enum Who {
         id: String,
         origin: SpawnOrigin,
         parent: Option<String>,
+        /// The World Part whose object is the parent.
+        part: Option<String>,
     },
 }
 
@@ -818,6 +979,7 @@ impl Record {
                     id,
                     origin,
                     parent: text(record, "parent")?,
+                    part,
                 }
             }
             _ => return Err("an entry needs one id or spawn".into()),
@@ -962,12 +1124,6 @@ impl Saved {
     }
 }
 
-/// A spawn a restore made and has yet to queue.
-enum Made {
-    Prefab(rot_scene::component_scene::RuntimePrefabInstance),
-    Template(Vec<rot_scene::component_scene::ObjectNode>),
-}
-
 /// What a restore does to one live object.
 struct Set {
     index: usize,
@@ -1064,30 +1220,43 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
             Who::Authored(id) => warnings.push(format!(
                 "host.save.restore: saved object \"{id}\" is not in this scene"
             )),
-            Who::Spawn { origin, parent, .. } => {
-                let known = match &origin {
-                    SpawnOrigin::Prefab(asset) => session.has_runtime_prefab(asset),
-                    SpawnOrigin::Template(template) => session.template_index(template).is_some(),
-                };
-                let name = match &origin {
-                    SpawnOrigin::Prefab(asset) => asset.to_string(),
-                    SpawnOrigin::Template(template) => template.clone(),
-                };
-                if !known {
-                    warnings.push(format!(
-                        "host.save.restore: \"{name}\" is not in this game to spawn"
-                    ));
+            Who::Spawn {
+                id,
+                origin,
+                parent,
+                part,
+            } => {
+                let lives = parent.as_ref().is_none_or(|id| lookup.ids.contains_key(id));
+                // It waits for the part it stands in.
+                if !lives && part.is_some_and(|part| !session.parts.is_placed(&part)) {
                     continue;
                 }
-                if let Some(parent) = &parent {
-                    if !lookup.ids.contains_key(parent) || destroy.contains(parent) {
+                let spawn = Respawn {
+                    id,
+                    origin,
+                    parent,
+                    pose,
+                    enabled,
+                    velocity,
+                    scripts,
+                };
+                if let Some(problem) = spawn.missing(session) {
+                    warnings.push(problem);
+                    continue;
+                }
+                if let Some(parent) = &spawn.parent {
+                    if !lives || destroy.contains(parent) {
+                        let name = match &spawn.origin {
+                            SpawnOrigin::Prefab(asset) => &**asset,
+                            SpawnOrigin::Template(template) => template,
+                        };
                         warnings.push(format!(
                             "host.save.restore: \"{name}\" has no parent \"{parent}\" to spawn under"
                         ));
                         continue;
                     }
                 }
-                spawns.push((origin, parent, pose, enabled, velocity, scripts));
+                spawns.push(spawn);
             }
         }
     }
@@ -1108,65 +1277,26 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
     let mut topology = snapshot.topology.borrow_mut();
     let (for_others, mut remaining) = snapshot.spawn_room(&topology);
     let mut made = Vec::with_capacity(spawns.len());
-    for (origin, parent, pose, enabled, velocity, scripts) in spawns {
-        let mut objects = match &origin {
-            SpawnOrigin::Prefab(asset) => {
-                let instance = session
-                    .spawn_prefab(asset, pose, parent.as_deref(), remaining)
-                    .map_err(|error| refuse(format!("host.save.restore: {error}")))?;
-                Made::Prefab(instance)
-            }
-            SpawnOrigin::Template(template) => {
-                let index = session.template_index(template).expect("checked template");
-                Made::Template(
-                    session
-                        .spawn(index, pose, parent.as_deref(), remaining)
-                        .map_err(|error| refuse(format!("host.save.restore: {error}")))?,
-                )
-            }
-        };
-        let rows = match &mut objects {
-            Made::Prefab(instance) => {
-                instance.objects[0].enabled = enabled;
-                &instance.objects
-            }
-            Made::Template(objects) => {
-                objects[0].enabled = enabled;
-                &*objects
-            }
-        }
-        .iter()
-        .map(|object| 1 + object.components.len())
-        .sum::<usize>();
-        remaining = remaining.saturating_sub(rows);
-        made.push((objects, velocity, scripts));
+    for spawn in spawns {
+        let spawn = spawn.make(session, remaining)?;
+        remaining = remaining.saturating_sub(spawn.rows);
+        made.push(spawn);
     }
+    // What the save has of parts is what they come back with, by the IDs
+    // its spawns have from now on.
+    let of_parts = held.get("objects").and_then(Json::as_array);
+    session.parts.remember(
+        (slot.to_owned(), key.to_owned()),
+        saved.tag.clone(),
+        part_records(of_parts.map_or(&[], Vec::as_slice)).into_iter(),
+    );
     let mut loads = Vec::new();
     if !made.is_empty() || !destroy.is_empty() {
         for id in &destroy {
             topology.destroy(id);
         }
-        for (objects, velocity, scripts) in made {
-            let root = match objects {
-                Made::Prefab(instance) => {
-                    let root = instance.objects[0].id.clone();
-                    topology.spawn_prefab(instance, for_others);
-                    root
-                }
-                Made::Template(objects) => {
-                    let root = objects[0].id.clone();
-                    topology.spawn(objects, for_others);
-                    root
-                }
-            };
-            if velocity.is_some() || !scripts.is_empty() {
-                loads.push(ObjectLoad {
-                    object: root,
-                    velocity,
-                    broken_joints: Vec::new(),
-                    scripts,
-                });
-            }
+        for spawn in made {
+            loads.extend(spawn.queue(&mut topology, session, for_others));
         }
         topology.attribute(snapshot.active_binding_id());
         snapshot.topology_dirty.set(true);
@@ -1257,11 +1387,6 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
     if !loads.is_empty() {
         snapshot.scene.stage_loads(loads);
     }
-    let of_parts = held.get("objects").and_then(Json::as_array);
-    session.parts.remember(
-        (slot.to_owned(), key.to_owned()),
-        part_records(of_parts.map_or(&[], Vec::as_slice)).into_iter(),
-    );
     drop(snapshot);
     for warning in warnings {
         push_script_log(
