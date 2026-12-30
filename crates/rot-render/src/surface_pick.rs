@@ -34,7 +34,7 @@ pub(super) fn pick<'a>(
             .is_some_and(rot_scene::decal::Decal::is_material_id)
     };
     let decals = (0..draw.scene.objects.len()).any(is_decal);
-    let surface = nearest::<false, false>(draw, meshes, view_projection, ray, |row| {
+    let surface = nearest::<false, false, false>(draw, meshes, view_projection, ray, |row| {
         decals && is_decal(row)
     });
     let canvas = super::world_ui::picked(&draw, view_projection, ray.origin, ray.direction)
@@ -71,7 +71,7 @@ pub(super) fn capture_pick(
     view_projection: Mat4,
     ndc: [f32; 2],
 ) -> Option<(String, Option<SurfacePoint>)> {
-    query::<true, false>(draw, meshes, view_projection, ndc, |_| false)
+    query::<true, false, false>(draw, meshes, view_projection, ndc, |_| false)
 }
 
 pub(super) fn surface_pick(
@@ -81,7 +81,25 @@ pub(super) fn surface_pick(
     ndc: [f32; 2],
     exclude: impl Fn(usize) -> bool,
 ) -> Option<SurfaceHit> {
-    let (object_id, point) = query::<true, true>(draw, meshes, view_projection, ndc, exclude)?;
+    let (object_id, point) =
+        query::<true, true, false>(draw, meshes, view_projection, ndc, exclude)?;
+    Some(SurfaceHit {
+        object_id,
+        surface: point?,
+    })
+}
+
+/// A capture cannot resolve coincident front surfaces by draw order.
+pub(super) fn unique_surface(
+    draw: DrawScene<'_>,
+    meshes: &MeshMap,
+    view_projection: Mat4,
+    ndc: [f32; 2],
+) -> Option<SurfaceHit> {
+    let (object_id, point) =
+        query::<true, true, true>(draw, meshes, view_projection, ndc, |row| {
+            draw.shadow_rows.is_some_and(|rows| !rows.row(row).drawn())
+        })?;
     Some(SurfaceHit {
         object_id,
         surface: point?,
@@ -167,7 +185,7 @@ struct Hit {
     normal: Option<DVec3>,
 }
 
-fn query<const DETAIL: bool, const STRICT: bool>(
+fn query<const DETAIL: bool, const STRICT: bool, const UNIQUE: bool>(
     draw: DrawScene<'_>,
     meshes: &MeshMap,
     view_projection: Mat4,
@@ -175,7 +193,8 @@ fn query<const DETAIL: bool, const STRICT: bool>(
     exclude: impl Fn(usize) -> bool,
 ) -> Option<(String, Option<SurfacePoint>)> {
     let ray = Ray::from_view(view_projection, ndc)?;
-    let (object, hit) = nearest::<DETAIL, STRICT>(draw, meshes, view_projection, ray, exclude)?;
+    let (object, hit) =
+        nearest::<DETAIL, STRICT, UNIQUE>(draw, meshes, view_projection, ray, exclude)?;
     let point = hit.normal.and_then(DVec3::try_normalize).map(|mut normal| {
         if normal.dot(ray.direction) > 0.0 {
             normal = -normal;
@@ -189,7 +208,7 @@ fn query<const DETAIL: bool, const STRICT: bool>(
 }
 
 /// The nearest pickable row the ray reaches, skipping `exclude`d rows.
-fn nearest<'a, const DETAIL: bool, const STRICT: bool>(
+fn nearest<'a, const DETAIL: bool, const STRICT: bool, const UNIQUE: bool>(
     draw: DrawScene<'a>,
     meshes: &MeshMap,
     view_projection: Mat4,
@@ -199,6 +218,9 @@ fn nearest<'a, const DETAIL: bool, const STRICT: bool>(
     let mut lod = mesh_lod::MeshBoundsCache::new();
     let mut bounds = BTreeMap::new();
     let mut winner = None::<(&str, Hit)>;
+    // Keep the two closest distances so near-ties are independent of row order.
+    let mut runner_up = f64::INFINITY;
+    let tolerance = |distance: f64| 1e-6 * distance.max(1.0);
     for (row, (object, matrix)) in draw.instanced_objects_where(|row, object| {
         !exclude(row) && draw.unpickable.is_none_or(|ids| !ids.contains(&object.id))
     }) {
@@ -210,7 +232,13 @@ fn nearest<'a, const DETAIL: bool, const STRICT: bool>(
             .and_then(|id| draw.scene.materials.get(id))
             .is_some_and(|material| material.double_sided);
         let limited = Ray {
-            length: winner.map_or(ray.length, |(_, hit)| hit.distance),
+            length: winner.map_or(ray.length, |(_, hit)| {
+                if UNIQUE {
+                    ray.length.min(hit.distance + tolerance(hit.distance))
+                } else {
+                    hit.distance
+                }
+            }),
             ..ray
         };
         let hit = if let Some(mesh) = geometry.mesh {
@@ -266,11 +294,16 @@ fn nearest<'a, const DETAIL: bool, const STRICT: bool>(
         };
         if let Some(hit) = hit {
             if winner.is_none_or(|(_, current)| hit.distance.total_cmp(&current.distance).is_lt()) {
+                if UNIQUE {
+                    runner_up = winner.map_or(f64::INFINITY, |(_, current)| current.distance);
+                }
                 winner = Some((&object.id, hit));
+            } else if UNIQUE {
+                runner_up = runner_up.min(hit.distance);
             }
         }
     }
-    winner
+    winner.filter(|(_, hit)| !UNIQUE || runner_up > hit.distance + tolerance(hit.distance))
 }
 
 fn inverse(matrix: DMat4) -> Option<DMat4> {

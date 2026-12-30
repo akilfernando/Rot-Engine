@@ -12,6 +12,9 @@ use serde_json::{json, Value};
 use std::sync::{atomic::AtomicBool, mpsc, Arc};
 use std::time::{Duration, Instant};
 
+#[path = "component_game_pick.rs"]
+mod game_pick;
+
 #[path = "component_offscreen_capture.rs"]
 mod offscreen;
 use offscreen::{GameCaptureSource, GameCaptureStamp};
@@ -751,6 +754,10 @@ impl ComponentWorkspace {
                             .extend(metadata);
                         image["capture_id"] = json!(id.to_string());
                         if let Some((u, v)) = coordinates {
+                            if view.player_view && view.runtime_frame.is_some() {
+                                let position = capture_commands::sample_position(&image, u, v)?;
+                                return self.pick_game_capture(view, position, image);
+                            }
                             if let Some(reason) = view.grounding_refusal() {
                                 return Err(fail(reason));
                             }
@@ -821,7 +828,11 @@ impl ComponentWorkspace {
                 "distance":state.distance,"orthographic":state.orthographic
             })
         });
-        let reason = view.grounding_refusal();
+        let game = view.player_view.then(|| self.game_pick_frame(view));
+        let reason = match game {
+            Some(result) => result.err(),
+            None => view.grounding_refusal(),
+        };
         let Value::Object(mut fields) = json!({
             "view":view_name(key),
             "view_revision":self.capture.slot(key).view_revision.to_string(),
@@ -845,6 +856,18 @@ impl ComponentWorkspace {
         }) else {
             unreachable!()
         };
+        if let Some(Ok(frame)) = game {
+            fields.insert(
+                "runtime_run_id".into(),
+                json!(self.runtime.reported_run_id(frame.key, Some(frame))),
+            );
+            fields.insert(
+                "runtime_commit_revision".into(),
+                json!(frame.commit_revision.to_string()),
+            );
+            fields.get_mut("grounding").expect("grounding metadata")["domain"] =
+                json!("game_geometry");
+        }
         let metrics = match key {
             ViewKey::Scene | ViewKey::Scene2 | ViewKey::Scene3 | ViewKey::Scene4 => {
                 self.view.navigation.metrics.as_ref()

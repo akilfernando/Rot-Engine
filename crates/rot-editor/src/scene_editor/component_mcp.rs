@@ -3940,7 +3940,7 @@ mod list_tests;
 
 #[cfg(test)]
 #[path = "prefab_material_mcp_tests.rs"]
-mod prefab_material_tests;
+pub(super) mod prefab_material_tests;
 
 #[cfg(test)]
 mod tests {

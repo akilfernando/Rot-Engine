@@ -6,7 +6,8 @@ use rot_scene::component_scene::{ComponentScene, ComponentSession};
 use rot_scene::OpaqueMaterial;
 use std::fs;
 
-fn guards() -> (tempfile::TempDir, ComponentWorkspace) {
+pub(in crate::scene_editor::component_workspace) fn guards(
+) -> (tempfile::TempDir, ComponentWorkspace) {
     let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
     fs::create_dir_all(&tmp).unwrap();
     let dir = tempfile::Builder::new()

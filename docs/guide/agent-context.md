@@ -24,6 +24,19 @@ returns the scene revision and the Play run and tick when present. The
 `offscreen_game` source shows the game world, Canvas and HUD. Editor
 controls stay outside the image.
 
+To identify one of two matching coats, pause Play with **Game** visible.
+Use `viewport_inspect` for the Game view, then `viewport_capture_start` and
+`viewport_capture_inspect`. When `grounding` reports `available` for
+`game_geometry`, pass that capture ID and the point to `viewport_capture_pick`.
+Measure `u` and `v` from the image's top left as fractions of its width and
+height. A hit gives the authored child and Mesh Renderer IDs for that
+committed frame. Check their material binding before choosing the edit scope.
+
+This tests geometry. It cannot identify individual blended pixels. Inactive
+Game captures, overlays such as HUDs, and ambiguous or runtime-only targets
+can prevent a pick. If the frame changes, capture again. Never substitute a
+similarly named object.
+
 When preparing a scene edit, pass the session and revision from your read
 as edit guards. Include any asset or source guards the operation requires.
 If the creator edits in the meantime, a stale result lets you reread the
