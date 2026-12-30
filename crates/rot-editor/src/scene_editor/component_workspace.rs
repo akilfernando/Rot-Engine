@@ -145,6 +145,8 @@ mod component_shader_values;
 pub(super) mod component_sorting_layers;
 #[path = "component_spot.rs"]
 mod component_spot;
+#[path = "component_text_preview.rs"]
+pub(super) mod component_text_preview;
 
 #[path = "component_hierarchy_branch.rs"]
 mod component_hierarchy_branch;

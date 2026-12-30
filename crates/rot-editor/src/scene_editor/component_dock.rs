@@ -2242,7 +2242,8 @@ impl ComponentWorkspace {
 
     fn inspector_contents(&mut self, ui: &mut egui::Ui, env: PaneEnv) {
         let ctx = ui.ctx().clone();
-        // An inspected Text or Input Field lists the project's Game Fonts.
+        // An inspected Text, Input Field or Dropdown uses the project's Game
+        // Fonts.
         if self
             .inspected_index
             .and_then(|index| self.session.scene().objects.get(index))
@@ -2250,17 +2251,17 @@ impl ComponentWorkspace {
                 object.components.iter().any(|component| {
                     matches!(
                         component.kind,
-                        Component::UiText(_) | Component::UiInputField(_)
+                        Component::UiText(_)
+                            | Component::UiInputField(_)
+                            | Component::UiDropdown(_)
                     )
                 })
             })
         {
-            let paths = self
-                .game_project_fonts()
-                .fonts
-                .paths()
-                .map(str::to_owned)
-                .collect();
+            let fonts = self.game_project_fonts().fonts.clone();
+            let paths = fonts.paths().map(str::to_owned).collect();
+            let direction = self.preview_text_direction();
+            component_text_preview::set_fonts(&ctx, fonts, direction);
             crate::scene_editor::component_workspace::component_game_ui::set_font_choices(
                 &ctx, paths,
             );

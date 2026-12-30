@@ -46,6 +46,15 @@ neighbours it touches, since those are two places where the direction changes.
 **Values in strings** go between first-strong-isolate marks when the string has
 right-to-left letters. Without them `-5` shows as `5-`.
 
-**Not done.** Vertical text, dictionary line breaking, and the editor's own
-text fields, which show such text in egui's order with a right copy below. No
-reader of Arabic or Hebrew has checked the result.
+**In the editor** the Localization page and the Inspector draw such a text on an
+In Game row below its field, by the same layout, or say that no Game Font has
+the letters. The field itself uses the project's fonts but egui's order: egui
+finds the caret by counting glyphs, which a reordered line would break.
+
+**Cost** of 1,000 different short texts on the CPU, debug build, load about 20,
+the middle of 15 rounds: Latin 654 ms before and 668 ms after when new, 1.9 and
+2.3 ms when shown again; Arabic 378 ms before and 1,069 ms after when new, 2.0
+and 8.8 ms when shown again (`a_thousand_short_texts_cost`).
+
+**Not done.** Vertical text and dictionary line breaking. No reader of Arabic or
+Hebrew has checked the result.

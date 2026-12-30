@@ -362,3 +362,74 @@ fn a_text_is_laid_out_once_while_it_is_shown() {
     });
     assert_eq!(cache.lock().unwrap().texts.len(), 1);
 }
+
+/// The cost of 1,000 short texts, by egui alone and through [`lay_out`].
+/// Run by hand: `-- --ignored --nocapture a_thousand_short_texts_cost`.
+#[test]
+#[ignore = "prints timings; run by hand on a quiet machine"]
+fn a_thousand_short_texts_cost() {
+    use std::time::{Duration, Instant};
+    const ROUNDS: usize = 15;
+    // No two texts share a word, as one would then be laid out for both.
+    let texts = |letters: &str| -> Vec<String> {
+        let letters: Vec<char> = letters.chars().collect();
+        let word = |mut number: usize| -> String {
+            (0..5)
+                .map(|_| {
+                    let letter = letters[number % letters.len()];
+                    number = number / letters.len() + 3;
+                    letter
+                })
+                .collect()
+        };
+        (0..1000)
+            .map(|index| format!("{} {} {index}", word(index * 2), word(index * 2 + 1)))
+            .collect()
+    };
+    let latin = texts("abcdefgh");
+    let arabic = texts("سلامبرحن");
+    let runs = [
+        ("Latin, egui alone", &latin, false),
+        ("Latin, lay_out", &latin, true),
+        ("Arabic, egui alone", &arabic, false),
+        ("Arabic, lay_out", &arabic, true),
+    ];
+    let mut times: [[Vec<Duration>; 2]; 4] = Default::default();
+    // The four take turns, so the machine's load falls on them alike.
+    for _ in 0..ROUNDS {
+        for ((_, texts, ours), times) in runs.iter().zip(&mut times) {
+            let ctx = context();
+            let run = || {
+                pass(&ctx, |ctx| {
+                    let start = Instant::now();
+                    for text in *texts {
+                        let job = job(text, f32::INFINITY);
+                        if *ours {
+                            lay_out(ctx, job, TextDirection::Automatic);
+                        } else {
+                            ctx.fonts_mut(|fonts| fonts.layout_job(job));
+                        }
+                    }
+                    start.elapsed()
+                })
+            };
+            // The letters themselves are drawn into the font picture once.
+            run();
+            pass(&ctx, |_| ());
+            pass(&ctx, |_| ());
+            times[0].push(run());
+            times[1].push(run());
+        }
+    }
+    for ((name, ..), [new, again]) in runs.iter().zip(times) {
+        let middle = |mut times: Vec<Duration>| {
+            times.sort_unstable();
+            times[ROUNDS / 2]
+        };
+        println!(
+            "{name}: new {:?}, shown again {:?}",
+            middle(new),
+            middle(again)
+        );
+    }
+}

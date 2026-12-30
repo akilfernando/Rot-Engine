@@ -10,7 +10,7 @@ use rot_scene::game_ui::UiFrame;
 use rot_scene::input::{ActionPrompts, InputDevice, SessionBindings};
 use rot_scene::localization::{
     assets::{AssetChoices, LanguageAssets},
-    direction::{right_to_left, LanguageDirection},
+    direction::{right_to_left, LanguageDirection, TextDirection},
     pseudo,
 };
 use std::collections::BTreeMap;
@@ -59,6 +59,16 @@ impl GameView {
 }
 
 impl ComponentWorkspace {
+    /// Which way a Text starts in the previewed language; by its first letter
+    /// while none is.
+    pub(in crate::scene_editor) fn preview_text_direction(&mut self) -> TextDirection {
+        match self.preview_strings() {
+            Some((_, _, true)) => TextDirection::RightToLeft,
+            Some(_) => TextDirection::LeftToRight,
+            None => TextDirection::Automatic,
+        }
+    }
+
     /// The chosen preview column; `None` is Project Start or Test: Long Text.
     pub(in crate::scene_editor) fn preview_language(&self) -> Option<&str> {
         match &self.game_view.language.choice {

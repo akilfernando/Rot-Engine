@@ -19,7 +19,7 @@ impl Rig {
         Self::in_dir(tempfile::tempdir().unwrap(), build)
     }
 
-    fn in_dir(dir: tempfile::TempDir, build: impl FnOnce(&mut ComponentScene)) -> Self {
+    pub(super) fn in_dir(dir: tempfile::TempDir, build: impl FnOnce(&mut ComponentScene)) -> Self {
         Self::with_size(dir, egui::vec2(1920.0, 1080.0), build)
     }
 
