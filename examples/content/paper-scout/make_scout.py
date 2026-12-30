@@ -335,7 +335,11 @@ def main():
     rig()
     write("Assets/scout.rig2d.rotmeta", {"id": "scout-rig"})
     write("scout.scene.json", {"format": "rot-scene", "format_version": 23, "scene": scene()})
+    # A game keeps its identity when the rest is written again.
+    held = HERE / ".rot-project.json"
+    held = json.loads(held.read_text()) if held.exists() else {}
     write(".rot-project.json", {
+        **{key: held[key] for key in ["game_identity"] if key in held},
         "startup_scene": {"file": "scout.scene.json", "scene_id": "paper-scout"},
         "scenes_in_build": [{"file": "scout.scene.json", "scene_id": "paper-scout"}],
         "player": {"title": "Paper Scout", "product_version": "1.0.0"},
