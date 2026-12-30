@@ -553,7 +553,7 @@ mod tests {
             // Workers write side by side: look and take in one step.
             let take = |left: usize| left.checked_sub(bytes.len());
             (self.1)
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, take)
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, take)
                 .map_err(|_| io::Error::from(io::ErrorKind::StorageFull))?;
             self.0.write(bytes)
         }
