@@ -4,42 +4,26 @@
 use super::{ComponentScene, CreationManifest, DrawDependencies, LoadedClips};
 use crate::{audio::Sounds, MeshMap, ResourceRoot, TextureMap};
 use rot_assets::{Mesh, ResolvedSound, Texture};
-use rot_behavior::part_assets::{PartAssets, PartContent};
+use rot_behavior::part_assets::{AssetFiles, PartAssets, PartContent};
 use rot_behavior::{SoundBeats, SoundDurations};
 use rot_scene::component_scene::{part_only_files, scene_part_key};
 use rot_scene::Clip;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
-/// The assets a scene uses, or those that only World Parts use.
-#[derive(Debug, Default)]
-struct Uses {
-    meshes: BTreeSet<String>,
-    textures: BTreeSet<String>,
-    sounds: BTreeSet<String>,
-    clips: BTreeSet<String>,
+/// Everything `scene` and what is baked in it use.
+pub fn files_used_by(scene: &ComponentScene) -> Result<AssetFiles, String> {
+    let drawn = DrawDependencies::from_components(scene)?;
+    let clips = scene.all_animation_clip_ids().into_iter();
+    Ok(AssetFiles {
+        meshes: drawn.meshes.into_iter().chain(drawn.lod_meshes).collect(),
+        textures: drawn.texture_roles.into_keys().collect(),
+        sounds: scene.sound_asset_references().assets,
+        clips: clips.map(str::to_owned).collect(),
+    })
 }
 
-impl Uses {
-    /// Everything `scene` and what is baked in it use.
-    fn of(scene: &ComponentScene) -> Result<Self, String> {
-        let drawn = DrawDependencies::from_components(scene)?;
-        let clips = scene.all_animation_clip_ids().into_iter();
-        Ok(Self {
-            meshes: drawn.meshes.into_iter().chain(drawn.lod_meshes).collect(),
-            textures: drawn.texture_roles.into_keys().collect(),
-            sounds: scene.sound_asset_references().assets,
-            clips: clips.map(str::to_owned).collect(),
-        })
-    }
-
-    fn is_empty(&self) -> bool {
-        let ids = [&self.meshes, &self.textures, &self.sounds, &self.clips];
-        ids.iter().all(|ids| ids.is_empty())
-    }
-}
-
-/// What is in memory now, so that parts share it.
+/// What is in memory now, so that its users share it.
 struct Shared<T>(Mutex<BTreeMap<String, Weak<T>>>);
 
 impl<T> Default for Shared<T> {
@@ -60,7 +44,7 @@ impl<T> Shared<T> {
             return Ok((id.to_owned(), first));
         }
         let asset = read(id)?;
-        // Another part may have read it meanwhile: both use the first one.
+        // Another may have read it meanwhile: both use the first one.
         let mut held = held();
         let first = held.get(id).and_then(Weak::upgrade).unwrap_or(asset);
         held.insert(id.to_owned(), Arc::downgrade(&first));
@@ -68,16 +52,66 @@ impl<T> Shared<T> {
     }
 }
 
-/// Reads what only World Parts use from a build.
-pub struct PartFiles {
+/// Reads files of a build when they are needed. A file that is in memory is
+/// not read again.
+pub(super) struct FileReader {
     root: ResourceRoot,
     manifest: CreationManifest,
-    /// By scene file.
-    own: BTreeMap<String, Uses>,
     meshes: Shared<Mesh>,
     textures: Shared<Texture>,
     sounds: Shared<ResolvedSound>,
     clips: Shared<Clip>,
+}
+
+impl FileReader {
+    pub(super) fn new(root: ResourceRoot, manifest: CreationManifest) -> Self {
+        Self {
+            root,
+            manifest,
+            meshes: Shared::default(),
+            textures: Shared::default(),
+            sounds: Shared::default(),
+            clips: Shared::default(),
+        }
+    }
+
+    pub(super) fn read(&self, files: &AssetFiles) -> Result<PartContent, String> {
+        let (manifest, root) = (&self.manifest, &self.root);
+        let meshes = files.meshes.iter().map(|id| {
+            self.meshes.get(id, |id| {
+                let mesh = manifest.load_mesh(root, id)?;
+                rot_assets::validate_mesh(&mesh).map_err(|error| format!("mesh {id}: {error}"))?;
+                Ok(mesh)
+            })
+        });
+        let textures = files.textures.iter().map(|id| {
+            self.textures.get(id, |id| {
+                let texture = manifest.load_texture(root, id)?;
+                rot_assets::validate_texture(&texture)
+                    .map_err(|error| format!("texture {id}: {error}"))?;
+                Ok(texture)
+            })
+        });
+        let sounds = files.sounds.iter();
+        let sounds = sounds.map(|id| self.sounds.get(id, |id| manifest.load_sound(root, id)));
+        let clips = files.clips.iter();
+        let clips = clips.map(|id| self.clips.get(id, |id| manifest.load_clip(root, id)));
+        Ok(PartContent {
+            meshes: meshes.collect::<Result<_, String>>()?,
+            clips: clips.collect::<Result<_, String>>()?,
+            host: Some(Arc::new(PartMedia {
+                textures: textures.collect::<Result<_, String>>()?,
+                sounds: sounds.collect::<Result<_, String>>()?,
+            })),
+        })
+    }
+}
+
+/// Reads what only World Parts use from a build.
+pub struct PartFiles {
+    files: FileReader,
+    /// By scene file.
+    own: BTreeMap<String, AssetFiles>,
     /// How long the sounds of all parts are, and their beats. A tick reads
     /// both, so they are known from the start.
     heard: OnceLock<(SoundDurations, SoundBeats)>,
@@ -104,7 +138,7 @@ impl PartMedia {
 }
 
 /// Whether `id` is among the assets `of` that only World Parts use.
-fn owned(parts: Option<&PartFiles>, of: fn(&Uses) -> &BTreeSet<String>, id: &str) -> bool {
+fn owned(parts: Option<&PartFiles>, of: fn(&AssetFiles) -> &BTreeSet<String>, id: &str) -> bool {
     parts.is_some_and(|parts| parts.own.values().any(|own| of(own).contains(id)))
 }
 
@@ -126,7 +160,7 @@ impl CreationManifest {
         for file in &files {
             rest.runtime_prefabs.remove(&scene_part_key(file));
         }
-        let kept = Uses::of(&rest)?;
+        let kept = files_used_by(&rest)?;
         // A picture of an atlas page is laid out with the page.
         let packed = |id: &String| {
             let mut pages = self.atlas_pages.values();
@@ -141,7 +175,7 @@ impl CreationManifest {
             let Some(part) = scene.runtime_prefabs.get(&scene_part_key(&file)) else {
                 continue;
             };
-            let mut uses = Uses::of(part.scene())?;
+            let mut uses = files_used_by(part.scene())?;
             uses.meshes
                 .retain(|id| self.meshes.contains_key(id) && !kept.meshes.contains(id));
             uses.textures.retain(|id| {
@@ -158,17 +192,12 @@ impl CreationManifest {
             });
             own.insert(file, uses);
         }
-        if own.values().all(Uses::is_empty) {
+        if own.values().all(AssetFiles::is_empty) {
             return Ok(None);
         }
         Ok(Some(Arc::new(PartFiles {
-            root: root.clone(),
-            manifest: self.clone(),
+            files: FileReader::new(root.clone(), self.clone()),
             own,
-            meshes: Shared::default(),
-            textures: Shared::default(),
-            sounds: Shared::default(),
-            clips: Shared::default(),
             heard: OnceLock::new(),
         })))
     }
@@ -244,33 +273,6 @@ impl PartAssets for PartFiles {
         let Some(own) = self.own.get(scene) else {
             return Ok(Arc::default());
         };
-        let (manifest, root) = (&self.manifest, &self.root);
-        let meshes = own.meshes.iter().map(|id| {
-            self.meshes.get(id, |id| {
-                let mesh = manifest.load_mesh(root, id)?;
-                rot_assets::validate_mesh(&mesh).map_err(|error| format!("mesh {id}: {error}"))?;
-                Ok(mesh)
-            })
-        });
-        let textures = own.textures.iter().map(|id| {
-            self.textures.get(id, |id| {
-                let texture = manifest.load_texture(root, id)?;
-                rot_assets::validate_texture(&texture)
-                    .map_err(|error| format!("texture {id}: {error}"))?;
-                Ok(texture)
-            })
-        });
-        let sounds = own.sounds.iter();
-        let sounds = sounds.map(|id| self.sounds.get(id, |id| manifest.load_sound(root, id)));
-        let clips = own.clips.iter();
-        let clips = clips.map(|id| self.clips.get(id, |id| manifest.load_clip(root, id)));
-        Ok(Arc::new(PartContent {
-            meshes: meshes.collect::<Result<_, String>>()?,
-            clips: clips.collect::<Result<_, String>>()?,
-            host: Some(Arc::new(PartMedia {
-                textures: textures.collect::<Result<_, String>>()?,
-                sounds: sounds.collect::<Result<_, String>>()?,
-            })),
-        }))
+        self.files.read(own).map(Arc::new)
     }
 }

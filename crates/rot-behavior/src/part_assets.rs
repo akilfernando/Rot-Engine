@@ -7,10 +7,55 @@
 //! rest is the host's: it asks after each tick what to hold with
 //! [`crate::Runtime::world_part_content`].
 use std::any::Any;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
+
 use crate::{Clips, CollisionMeshes};
+
+/// The files a set of assets is in, by asset ID.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AssetFiles {
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub meshes: BTreeSet<String>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub textures: BTreeSet<String>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub sounds: BTreeSet<String>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub clips: BTreeSet<String>,
+}
+
+impl AssetFiles {
+    pub fn is_empty(&self) -> bool {
+        let ids = [&self.meshes, &self.textures, &self.sounds, &self.clips];
+        ids.iter().all(|ids| ids.is_empty())
+    }
+
+    pub fn ids(&self) -> impl Iterator<Item = &String> {
+        let drawn = self.meshes.iter().chain(&self.textures);
+        drawn.chain(&self.sounds).chain(&self.clips)
+    }
+
+    /// Those that `other` does not have.
+    pub fn without(&self, other: &Self) -> Self {
+        Self {
+            meshes: &self.meshes - &other.meshes,
+            textures: &self.textures - &other.textures,
+            sounds: &self.sounds - &other.sounds,
+            clips: &self.clips - &other.clips,
+        }
+    }
+
+    pub fn extend(&mut self, other: &Self) {
+        self.meshes.extend(other.meshes.iter().cloned());
+        self.textures.extend(other.textures.iter().cloned());
+        self.sounds.extend(other.sounds.iter().cloned());
+        self.clips.extend(other.clips.iter().cloned());
+    }
+}
 
 /// What a host read for one part, dropped when the part leaves.
 #[derive(Default)]

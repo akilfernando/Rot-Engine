@@ -18,7 +18,7 @@ use rot_app::creation::{
     NO_AUDIO_VERSION, SCENE_CATALOG_NAME, STARTUP_TARGET_DIRECTORY, STARTUP_TRANSITION_NAME,
     VERSION,
 };
-use rot_assets::{cook_cache::CookCache, AssetKind, AssetStore};
+use rot_assets::{cook_cache::CookCache, AssetStore};
 use rot_scene::component_scene::{ComponentSession, SavedComponentPin};
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(test)]
@@ -273,6 +273,7 @@ impl From<String> for BuildFailure {
 
 use super::script_prefab_assets::ScriptPrefabs;
 mod fonts;
+mod payloads;
 mod placed_prefabs;
 use fonts::{pack_fonts, PACKED_FONTS};
 use placed_prefabs::PlacedPrefabs;

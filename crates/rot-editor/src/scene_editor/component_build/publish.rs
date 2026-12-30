@@ -441,76 +441,30 @@ impl BuildRequest {
                     }
                     return Ok(());
                 }
-                let (extension, map) = if mesh_ids.contains(id) {
-                    let policy = assets.mesh_normal_policy(id).ok_or_else(|| {
-                        rot_assets::AssetError(format!("Mesh {id} needs a valid import."))
-                    })?;
-                    manifest.mesh_normal_policies.insert(id.into(), policy);
-                    (rot_assets::PACKAGED_MESH_EXTENSION, &mut manifest.meshes)
-                } else if let Some(role) = roles.get(id) {
-                    if assets.texture_role(id) != Some(*role) {
-                        return Err(rot_assets::AssetError(format!(
-                            "Texture {id} has the wrong import role."
-                        )));
-                    }
-                    if let Some(settings) = assets
-                        .texture_settings(id)
-                        .map(rot_assets::TextureImportSettings::for_player)
-                        .filter(|settings| !settings.is_default())
-                    {
-                        manifest.texture_settings.insert(id.into(), settings);
-                    }
-                    let extension = if payload.is_cooked_texture() {
-                        rot_assets::cooked_texture::EXTENSION
-                    } else {
-                        assets.texture_package_extension(id).ok_or_else(|| {
-                            rot_assets::AssetError(format!(
-                                "Texture {id} needs a supported extension."
-                            ))
-                        })?
-                    };
-                    (extension, &mut manifest.textures)
-                } else if sound.assets.contains(id) && assets.kind(id) == Some(AssetKind::Sound) {
-                    if let Some(beat) = assets.sound_beat(id) {
-                        manifest.sound_beats.insert(id.into(), beat);
-                    }
-                    (
-                        if matches!(payload, rot_assets::ExportPayload::CookedSound { .. }) {
-                            rot_assets::audio_cook::EXTENSION
-                        } else {
-                            assets.sound_package_extension(id).ok_or_else(|| {
-                                rot_assets::AssetError(format!(
-                                    "Sound {id} needs a supported extension."
-                                ))
-                            })?
-                        },
-                        manifest.sounds.as_mut().expect("sound map"),
-                    )
-                } else {
-                    return Err(rot_assets::AssetError(format!(
-                        "Resource {id} has the wrong type."
-                    )));
-                };
                 let folder = if manifest.language_assets.contains(id) {
                     LANGUAGE_ASSETS_DIRECTORY
                 } else {
                     "assets"
                 };
-                let path = format!("{folder}/{id}.{extension}");
+                let listed = payloads::Listed {
+                    meshes: &mesh_ids,
+                    roles: &roles,
+                    sounds: &sound.assets,
+                };
+                let (path, extension) =
+                    listed.add(&mut manifest, &assets, id, &payload, |extension| {
+                        format!("{folder}/{id}.{extension}")
+                    })?;
                 match &payload {
                     rot_assets::ExportPayload::Bytes(bytes) => {
                         let interpretation = if let Some(role) = roles.get(id) {
                             format!("{extension}:{role:?}")
                         } else {
-                            extension.to_owned()
+                            extension.clone()
                         };
                         cook_dependencies.source("asset", id, &interpretation, bytes);
                     }
                     rot_assets::ExportPayload::CookedSound { pin, streaming, .. } => {
-                        if *streaming {
-                            manifest.streamed_sounds.insert(id.into());
-                        }
-                        manifest.cooked_sounds.insert(id.into(), *pin);
                         let interpretation =
                             format!("{:?}:{}:{:?}", pin.encoding, streaming, pin.source_sha256);
                         cook_dependencies.pin(
@@ -521,12 +475,15 @@ impl BuildRequest {
                         );
                     }
                     rot_assets::ExportPayload::StreamedSound { pin, .. } => {
-                        manifest.streamed_sounds.insert(id.into());
-                        cook_dependencies.pin("streamed sound", id, extension, pin.source_sha256());
+                        cook_dependencies.pin(
+                            "streamed sound",
+                            id,
+                            &extension,
+                            pin.source_sha256(),
+                        );
                     }
                 }
                 files.payload(&stage.join(&path), payload)?;
-                map.insert(id.into(), path);
                 Ok(())
             });
             cancelled()?;
