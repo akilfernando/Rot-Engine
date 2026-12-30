@@ -140,8 +140,8 @@ impl Rig {
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
         editor.adopt_workspace(Workspace::at_for_test(folder.path().join("editor.json")));
         editor.refresh();
-        editor.navigation.camera = Some(VIEW);
-        editor.viewport_aspect = Some(1.5);
+        editor.view.navigation.camera = Some(VIEW);
+        editor.view.aspect = Some(1.5);
         let ctx = egui::Context::default();
         crate::editor_theme::configure(&ctx);
         Self {
@@ -227,7 +227,7 @@ fn the_controller_starts_on_the_surface_under_the_view_and_the_scene_is_unchange
     // The player stands under the view centre, so its own cube would be
     // the first surface if it were not ignored.
     let mut rig = Rig::new(vec![floor(), hero("hero", [3.0, 2.7, -1.0])]);
-    rig.editor.navigation.camera = Some(VIEW);
+    rig.editor.view.navigation.camera = Some(VIEW);
     let saved = rig.saved_bytes();
     rig.editor.command(Action::PlayFromSceneView);
     assert_eq!(rig.editor.error, None);
@@ -287,7 +287,7 @@ fn the_followed_object_moves_restarts_keep_the_start_and_apply_keeps_the_saved_o
     let merged = super::super::component_live::merge_live_into_authored(&saved, &live);
     assert_ne!(merged.transform, saved.transform);
     let warnings = rig.editor.console.count(crate::console::Level::Warning);
-    rig.editor.apply_play_values(merged);
+    rig.editor.apply_play_values(vec![merged]);
     assert_eq!(rig.editor.session.scene().objects[index], saved);
     assert_eq!(
         rig.editor.console.count(crate::console::Level::Warning),
@@ -366,8 +366,8 @@ fn several_controllers_and_no_target_move_the_camera_with_a_warning() {
 #[test]
 fn in_2d_the_player_takes_the_pivot_x_and_y_and_keeps_its_z() {
     let mut rig = Rig::new(vec![hero("hero", [0.0, 0.0, -2.0])]);
-    rig.editor.navigation.flat_view = true;
-    rig.editor.navigation.camera = Some(CameraState {
+    rig.editor.view.navigation.flat_view = true;
+    rig.editor.view.navigation.camera = Some(CameraState {
         target: [5.0, 3.0, 0.0],
         yaw: 0.0,
         pitch: 0.0,
@@ -406,7 +406,7 @@ fn an_armed_recording_or_a_missing_scene_view_refuses() {
     assert!(!rig.editor.runtime.in_play_mode());
 
     rig.editor.runtime.cancel_recording_arm();
-    rig.editor.navigation.camera = None;
+    rig.editor.view.navigation.camera = None;
     assert_eq!(
         rig.editor.play_from_view_refusal(),
         Some(Text::ViewMoveOpenScene)

@@ -64,7 +64,7 @@ impl ComponentWorkspace {
         if !self.can_switch_scenes() || !self.apply() {
             return Err(Text::OpenScenesBusy.plain().into());
         }
-        self.remember_view_camera();
+        self.remember_view_cameras();
         self.leave_document();
         // The numbers of two scenes' revisions must never meet: what is
         // drawn and listed is kept by them.

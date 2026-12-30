@@ -288,19 +288,14 @@ fn install_scene(
             let mut engine =
                 Engine::with_cancellation(execution.limits.clone(), shared.cancel.clone())
                     .map_err(|error| format!("{error:?}"))?;
-            engine.set_play_players(
-                1,
-                shared
-                    .play_players
-                    .load(std::sync::atomic::Ordering::Relaxed),
-            );
+            engine.set_play_players(1, shared.players());
             engine.set_commands_enabled(true);
             engine.set_clips(target.clips);
             engine.set_sound_durations(rot_app::audio::sound_durations(&target.sounds));
             engine.set_sound_beats(rot_app::audio::sound_beats(&target.sounds));
             engine.set_collision_meshes(target.meshes);
             let scene = target.runtime.into_scene();
-            let connected = shared.gamepad_connected.load(Ordering::Relaxed);
+            let connected = shared.gamepad_connected();
             let (result, report) =
                 script_profile::measure(shared, &mut engine, |engine| match &execution.runtime {
                     Some(source) => engine.reset_component_with_session(

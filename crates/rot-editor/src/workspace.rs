@@ -46,6 +46,36 @@ pub(super) struct SceneViewState {
         deserialize_with = "stored_camera::read_views"
     )]
     pub views: Vec<SavedView>,
+    /// Where the second to fourth Scene views were looking, in order. An
+    /// unreadable or invalid camera reads as none.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "stored_camera::write_more",
+        deserialize_with = "stored_camera::read_more"
+    )]
+    pub more_cameras: Vec<Option<rot_render::CameraState>>,
+}
+
+impl SceneViewState {
+    /// The camera remembered for a Scene view, by its number from 0.
+    pub fn camera_of(&self, view: usize) -> Option<rot_render::CameraState> {
+        match view {
+            0 => self.camera,
+            view => *self.more_cameras.get(view - 1)?,
+        }
+    }
+
+    pub fn set_camera(&mut self, view: usize, camera: rot_render::CameraState) {
+        if view == 0 {
+            self.camera = Some(camera);
+        } else {
+            if self.more_cameras.len() < view {
+                self.more_cameras.resize(view, None);
+            }
+            self.more_cameras[view - 1] = Some(camera);
+        }
+    }
 }
 
 /// The most saved views a scene keeps.
@@ -119,6 +149,23 @@ mod stored_camera {
 
     pub fn read<'de, D: Deserializer<'de>>(input: D) -> Result<Option<CameraState>, D::Error> {
         Ok(valid(Value::deserialize(input)?))
+    }
+
+    pub fn write_more<S: Serializer>(
+        cameras: &[Option<CameraState>],
+        out: S,
+    ) -> Result<S::Ok, S::Error> {
+        out.collect_seq(cameras.iter().map(|camera| camera.map(record)))
+    }
+
+    pub fn read_more<'de, D: Deserializer<'de>>(
+        input: D,
+    ) -> Result<Vec<Option<CameraState>>, D::Error> {
+        let Value::Array(entries) = Value::deserialize(input)? else {
+            return Ok(Vec::new());
+        };
+        let more = rot_render::ViewKey::SCENES.len() - 1;
+        Ok(entries.into_iter().take(more).map(valid).collect())
     }
 
     pub fn write_views<S: Serializer>(views: &[SavedView], out: S) -> Result<S::Ok, S::Error> {
@@ -236,6 +283,8 @@ pub(super) enum Action {
     Pause,
     Step,
     PlayFromSceneView,
+    Simulate,
+    ApplyPlayValues,
     MuteGameAudio,
     NextPanel,
     PreviousPanel,
@@ -285,6 +334,8 @@ pub(super) enum Action {
     ToggleScene,
     ToggleGame,
     SplitSceneAndGame,
+    AddSceneView,
+    FourViews,
     ToggleHierarchy,
     ToggleInspector,
     ToggleAssets,
@@ -368,7 +419,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 166 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 170 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -424,6 +475,8 @@ impl Action {
         Self::Pause,
         Self::Step,
         Self::PlayFromSceneView,
+        Self::Simulate,
+        Self::ApplyPlayValues,
         Self::MuteGameAudio,
         Self::NextPanel,
         Self::PreviousPanel,
@@ -473,6 +526,8 @@ impl Action {
         Self::ToggleScene,
         Self::ToggleGame,
         Self::SplitSceneAndGame,
+        Self::AddSceneView,
+        Self::FourViews,
         Self::ToggleHierarchy,
         Self::ToggleInspector,
         Self::ToggleAssets,
@@ -600,6 +655,8 @@ impl Action {
             Self::Pause => Text::LabelPause.plain(),
             Self::Step => Text::LabelStep.plain(),
             Self::PlayFromSceneView => Text::PlayFromSceneView.plain(),
+            Self::Simulate => Text::Simulate.plain(),
+            Self::ApplyPlayValues => Text::ComponentApplyToScene.plain(),
             Self::MuteGameAudio => Text::MuteGameAudio.plain(),
             Self::NextPanel => Text::LabelNextPanel.plain(),
             Self::PreviousPanel => Text::LabelPreviousPanel.plain(),
@@ -649,6 +706,8 @@ impl Action {
             Self::ToggleScene => Text::ScenePane.plain(),
             Self::ToggleGame => Text::GamePane.plain(),
             Self::SplitSceneAndGame => Text::SceneAndGameSideBySide.plain(),
+            Self::AddSceneView => Text::AddSceneView.plain(),
+            Self::FourViews => Text::FourViews.plain(),
             Self::ToggleHierarchy => Text::ComponentHierarchy.plain(),
             Self::ToggleInspector => Text::ComponentInspector.plain(),
             Self::ToggleAssets => Text::ComponentAssets.plain(),
@@ -776,6 +835,8 @@ impl Action {
             Self::Pause => "Pause",
             Self::Step => "Step",
             Self::PlayFromSceneView => "Play from scene view",
+            Self::Simulate => "Simulate",
+            Self::ApplyPlayValues => "Apply play values",
             Self::MuteGameAudio => "Mute game audio",
             Self::NextPanel => "Next panel",
             Self::PreviousPanel => "Previous panel",
@@ -825,6 +886,8 @@ impl Action {
             Self::ToggleScene => "Toggle Scene",
             Self::ToggleGame => "Toggle Game",
             Self::SplitSceneAndGame => "Scene and Game Side by Side",
+            Self::AddSceneView => "Add scene view",
+            Self::FourViews => "Four views",
             Self::ToggleHierarchy => "Toggle Hierarchy",
             Self::ToggleInspector => "Toggle Inspector",
             Self::ToggleAssets => "Toggle Assets",
@@ -1343,9 +1406,13 @@ impl Default for Preferences {
                         Action::GameUi,
                         Action::MuteGameAudio,
                         Action::PlayFromSceneView,
+                        Action::Simulate,
+                        Action::ApplyPlayValues,
                         Action::ToggleScene,
                         Action::ToggleGame,
                         Action::SplitSceneAndGame,
+                        Action::AddSceneView,
+                        Action::FourViews,
                         Action::ToggleHierarchy,
                         Action::ToggleInspector,
                         Action::ToggleAssets,
@@ -2595,6 +2662,7 @@ impl Workspace {
                     Action::FocusRuntime
                         | Action::GroupSelection
                         | Action::Play
+                        | Action::Simulate
                         | Action::Pause
                         | Action::Step
                         | Action::DebugContinue

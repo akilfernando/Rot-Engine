@@ -7,6 +7,7 @@ mod scene_flow;
 use scene_flow::{handle_scene_request, transition_on_press};
 pub(super) use scene_flow::{PlayScenes, SceneVisit};
 mod script_profile;
+mod simulate;
 pub(crate) use script_profile::{PlayProfile, ProfileOperation};
 mod typed_commands;
 
@@ -631,6 +632,8 @@ struct Shared {
     play_players: std::sync::atomic::AtomicU8,
     /// The Connection beside Players: test conditions on Play's network.
     net_conditions: Mutex<Option<rot_app::NetConditions>>,
+    /// The run is Simulate's: no player input and no network.
+    simulate: AtomicBool,
     /// The Audio Mixer pane's Mute and Solo.
     audio_monitor: Mutex<BusMonitor>,
     /// Peaks a headless test plays in place of an audio device.
@@ -691,6 +694,9 @@ struct Shared {
 }
 impl Shared {
     fn pad_slots(&self) -> [bool; rot_scene::input::MAX_GAMEPADS] {
+        if self.simulated() {
+            return Default::default();
+        }
         let bits = self.pad_slots.load(Ordering::Relaxed);
         std::array::from_fn(|slot| bits & (1 << slot) != 0)
     }
@@ -838,6 +844,7 @@ impl Worker {
             audio_muted: AtomicBool::new(false),
             play_players: std::sync::atomic::AtomicU8::new(1),
             net_conditions: Mutex::default(),
+            simulate: AtomicBool::new(false),
             audio_monitor: Mutex::default(),
             #[cfg(test)]
             test_peaks: Mutex::default(),
@@ -1027,6 +1034,11 @@ impl Worker {
         self.shared.play_players.store(players, Ordering::Relaxed);
     }
 
+    /// Simulate or Play, from the next Reset on. Set only between runs.
+    pub fn set_simulate(&self, simulate: bool) {
+        self.shared.simulate.store(simulate, Ordering::Relaxed);
+    }
+
     /// The Connection beside Players: the next Reset's network sends
     /// slowly and unevenly, or as normal with `None`.
     pub fn set_net_conditions(&self, conditions: Option<rot_app::NetConditions>) {
@@ -1167,6 +1179,9 @@ impl Worker {
             return Err(InputError::StaleRun);
         }
         self.shared.input_epoch()?;
+        if self.shared.simulated() {
+            return Err(InputError::Unavailable);
+        }
         if !self.shared.input_enabled.load(Ordering::SeqCst) {
             return Err(InputError::NotPlaying);
         }
@@ -1753,6 +1768,8 @@ struct Execution {
     /// The window requests recorded in a run, for the Game view.
     window_request: Option<(RunKey, rot_scene::window_settings::WindowRequest)>,
     net: rot_app::NetDriver,
+    /// In Simulate, the answers to a script that asked for the network.
+    refused_net: Option<Vec<rot_behavior::net::NetEvent>>,
 }
 impl Execution {
     fn interrupt_recording(&mut self, reason: &'static str) {
@@ -1894,7 +1911,11 @@ impl Execution {
 
     fn publish_net(&mut self) {
         if let Some(runtime) = self.runtime.as_mut() {
-            self.net.apply(runtime.take_net_outbox());
+            let commands = runtime.take_net_outbox();
+            match &mut self.refused_net {
+                Some(answers) => simulate::refuse_net(&commands, answers),
+                None => self.net.apply(commands),
+            }
         }
     }
 
@@ -2262,7 +2283,7 @@ fn prepare_reset_engine(
     }
     let mut engine = match Engine::with_cancellation(limits.clone(), shared.cancel.clone()) {
         Ok(mut engine) => {
-            engine.set_play_players(1, shared.play_players.load(Ordering::Relaxed));
+            engine.set_play_players(1, shared.players());
             // The editor's Play takes typed commands from its Console and MCP.
             engine.set_commands_enabled(true);
             engine
@@ -2439,7 +2460,12 @@ fn finish_reset(
                 .play_scenes
                 .as_ref()
                 .and_then(|scenes| scenes.observation.discovery_name());
-            execution.net = game.as_deref().map(play_net).unwrap_or_default();
+            execution.refused_net = shared.simulated().then(Vec::new);
+            execution.net = game
+                .as_deref()
+                .filter(|_| execution.refused_net.is_none())
+                .map(play_net)
+                .unwrap_or_default();
             let conditions = *shared
                 .net_conditions
                 .lock()
@@ -2564,7 +2590,7 @@ fn process(
                 .take()
                 .filter(|(run, _)| *run == key)
                 .map(|(_, scenes)| scenes);
-            let connected = shared.gamepad_connected.load(Ordering::Relaxed);
+            let connected = shared.gamepad_connected();
             let settings = shared
                 .audio_settings
                 .lock()
@@ -2672,7 +2698,7 @@ fn process(
             }
             let engine = execution.engine.as_mut()?;
             let input_epoch = shared.input_epoch.load(Ordering::SeqCst);
-            runtime.observe_gamepad_connection(shared.gamepad_connected.load(Ordering::Relaxed));
+            runtime.observe_gamepad_connection(shared.gamepad_connected());
             let tick = runtime.tick();
             let (result, captured) = script_profile::measure(shared, engine, |engine| {
                 if source_id.starts_with("Assets/") {
@@ -2913,6 +2939,7 @@ fn process(
             ..
         } => {
             if execution.key != Some(key)
+                || shared.simulated()
                 || execution.visit_number() != visit
                 || execution
                     .runtime
@@ -2934,7 +2961,7 @@ fn process(
                 shared.capture_active.store(false, Ordering::Relaxed);
             }
             let devices = InputDevices {
-                gamepad_connected: shared.gamepad_connected.load(Ordering::Relaxed),
+                gamepad_connected: shared.gamepad_connected(),
                 binding_change: None,
                 mouse_motion: [0.0; 3],
                 game_screen: shared.game_screen(),
@@ -3225,7 +3252,7 @@ fn step(
         AdmittedInput {
             position: slot.keys.mouse_position(),
             devices: InputDevices {
-                gamepad_connected: shared.gamepad_connected.load(Ordering::Relaxed),
+                gamepad_connected: shared.gamepad_connected(),
                 binding_change: slot.keys.take_devices().binding_change,
                 mouse_motion: snapshot.mouse_motion(),
                 game_screen: shared.game_screen(),
@@ -3416,7 +3443,10 @@ fn step_with_admitted(
     }
     let was_playing = execution.playing;
     let runtime = execution.runtime.as_mut()?;
-    runtime.set_net_inbox(execution.net.poll());
+    runtime.set_net_inbox(match &mut execution.refused_net {
+        Some(answers) => std::mem::take(answers),
+        None => execution.net.poll(),
+    });
     let previous_tick = runtime.tick();
     runtime.configure_physics_debug(shared.physics_debug_epoch.load(Ordering::Relaxed));
     let (result, captured) =
@@ -3673,6 +3703,7 @@ fn run(
         saves_cancelled: false,
         window_request: None,
         net: Default::default(),
+        refused_net: None,
     };
     let mut pending: Option<Event> = None;
     let mut net_serviced = Instant::now();
@@ -3801,7 +3832,7 @@ fn run(
                 let current = execution.runtime.as_ref().map(Runtime::input_device);
                 if let Some(device) = device.filter(|device| current != Some(*device)) {
                     let devices = InputDevices {
-                        gamepad_connected: shared.gamepad_connected.load(Ordering::Relaxed),
+                        gamepad_connected: shared.gamepad_connected(),
                         game_screen: shared.game_screen(),
                         safe_area: shared.safe_area(),
                         device: Some(device),
@@ -4868,6 +4899,91 @@ mod tests {
                 .map(|log| log.message)
                 .collect();
             assert_eq!(logs, [expected]);
+        }
+        close(&mut worker);
+    }
+
+    /// The same scene and the same worker: Simulate shows no gamepad, no
+    /// other players and no network, and takes no claim; Play after it does.
+    #[test]
+    fn simulate_hides_the_player_and_the_network_until_the_next_play() {
+        use rot_scene::component_scene::{Component, ComponentInstance, ScriptFile};
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let mut base = Scene::empty("worker-simulate");
+        base.objects = vec![Object::cube("probe", None)];
+        let mut scene =
+            ComponentScene::from_legacy(&rot_scene::Session::new(base).unwrap()).unwrap();
+        scene.objects[0].components.push(ComponentInstance {
+            id: "probe-script".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: BehaviorBinding {
+                    target: rot_scene::BindingTarget::Object("probe".into()),
+                    commands: Default::default(),
+                    state_defaults: Default::default(),
+                    source_id: "probe".into(),
+                    enabled: true,
+                    properties: Default::default(),
+                },
+                source_kind: None,
+                movement: Default::default(),
+            },
+        });
+        scene.script_files.insert("probe".into(), ScriptFile {
+            asset_id: "probe".into(),
+            path: "Assets/Probe.lua".into(),
+            text: format!("local asked return {{on_start=function(_, _, h) h.on('net_status', function(e) h.log(e.status .. ' ' .. tostring(e.error)) end) end, on_update=function(_, _, _, h) if not asked then asked = true h.log('pad ' .. tostring(h.gamepad_connected()) .. ' of ' .. h.net.play_players) h.net.host({port}) end end}}"),
+        });
+        let scene = Arc::new(scene);
+        let (mut worker, pulses) = worker(Limits::default());
+        worker.observe_gamepad(true);
+        worker.observe_pad_slots([true, false, false, false]);
+        worker.set_play_players(3);
+        for (revision, simulate) in [true, false].into_iter().enumerate() {
+            let key = worker.advance(1, revision as u64).unwrap();
+            worker.set_simulate(simulate);
+            worker
+                .try_request(Command::ResetComponent {
+                    physics: Default::default(),
+                    meshes: Default::default(),
+                    key,
+                    scene: scene.clone(),
+                    sounds: Sounds::new(),
+                    clips: Default::default(),
+                })
+                .unwrap();
+            assert!(matches!(wait_event(&worker, &pulses), Event::Reset { .. }));
+            let mut logs: Vec<String> = Vec::new();
+            for _ in 0..3 {
+                worker.try_request(Command::Step { key }).unwrap();
+                assert!(matches!(wait_event(&worker, &pulses), Event::Step { .. }));
+                logs.extend(worker.take_script_logs().into_iter().map(|log| log.message));
+            }
+            let map = worker.current_input_meta(key).unwrap().map_identity;
+            let claim = worker.claim_input(key, map);
+            if simulate {
+                assert_eq!(
+                    logs,
+                    [
+                        "pad false of 1",
+                        &format!(
+                            "offline {}",
+                            crate::strings::Text::SimulateNoNetwork.plain()
+                        ),
+                    ]
+                );
+                assert_eq!(claim, Err(InputError::Unavailable));
+            } else {
+                assert_eq!(logs[0], "pad true of 3");
+                assert!(logs[1].starts_with("hosting"), "{logs:?}");
+                // Paused, so there is nothing to claim yet; not refused as
+                // Simulate refuses it.
+                assert_eq!(claim, Err(InputError::NotPlaying));
+            }
         }
         close(&mut worker);
     }

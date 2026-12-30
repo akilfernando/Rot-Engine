@@ -119,7 +119,7 @@ impl ComponentCapture {
 
     fn slot(&self, key: ViewKey) -> &ViewSlot {
         match key {
-            ViewKey::Scene => &self.scene,
+            ViewKey::Scene | ViewKey::Scene2 | ViewKey::Scene3 | ViewKey::Scene4 => &self.scene,
             ViewKey::Game => &self.game,
             ViewKey::CameraPreview | ViewKey::MaterialPreview | ViewKey::ModelPreview => {
                 unreachable!("previews are not MCP views")
@@ -129,7 +129,7 @@ impl ComponentCapture {
 
     fn update(&mut self, key: ViewKey, view: Option<View>) {
         let slot = match key {
-            ViewKey::Scene => &mut self.scene,
+            ViewKey::Scene | ViewKey::Scene2 | ViewKey::Scene3 | ViewKey::Scene4 => &mut self.scene,
             ViewKey::Game => &mut self.game,
             ViewKey::CameraPreview | ViewKey::MaterialPreview | ViewKey::ModelPreview => {
                 unreachable!("previews are not MCP views")
@@ -145,7 +145,7 @@ impl ComponentCapture {
 
 fn view_name(key: ViewKey) -> &'static str {
     match key {
-        ViewKey::Scene => "scene",
+        ViewKey::Scene | ViewKey::Scene2 | ViewKey::Scene3 | ViewKey::Scene4 => "scene",
         ViewKey::Game => "game",
         ViewKey::CameraPreview | ViewKey::MaterialPreview | ViewKey::ModelPreview => {
             unreachable!("previews are not MCP views")
@@ -266,7 +266,9 @@ impl ComponentWorkspace {
             return;
         }
         self.capture.input_active = ctx.input(|input| input.pointer.any_down());
-        scene = scene.filter(|painted| painted.receipt.view_key() == ViewKey::Scene);
+        // Agents see the Scene view in use.
+        let scene_key = self.scene_key();
+        scene = scene.filter(|painted| painted.receipt.view_key() == scene_key);
         game = game.filter(|painted| painted.receipt.view_key() == ViewKey::Game);
         // eframe cannot take a screenshot of a popped-out window.
         let game_in_own_window = game
@@ -292,7 +294,7 @@ impl ComponentWorkspace {
         if game.is_some() || game_visible && visible_canvas.is_none() {
             self.capture.offscreen_game = None;
         }
-        if scene.is_some() || !self.live_views.contains(&ViewKey::Scene) {
+        if scene.is_some() || !self.live_views.contains(&scene_key) {
             self.capture.camera_pending = false;
         }
         if self
@@ -337,7 +339,7 @@ impl ComponentWorkspace {
             self.check_capture(&request).err()
         };
         let painted = match request.view_key {
-            ViewKey::Scene => scene,
+            ViewKey::Scene | ViewKey::Scene2 | ViewKey::Scene3 | ViewKey::Scene4 => scene,
             ViewKey::Game => game,
             ViewKey::CameraPreview | ViewKey::MaterialPreview | ViewKey::ModelPreview => {
                 unreachable!("previews are not MCP views")
@@ -844,7 +846,9 @@ impl ComponentWorkspace {
             unreachable!()
         };
         let metrics = match key {
-            ViewKey::Scene => self.navigation.metrics.as_ref(),
+            ViewKey::Scene | ViewKey::Scene2 | ViewKey::Scene3 | ViewKey::Scene4 => {
+                self.view.navigation.metrics.as_ref()
+            }
             ViewKey::Game => self.game_view.navigation.metrics.as_ref(),
             ViewKey::CameraPreview | ViewKey::MaterialPreview | ViewKey::ModelPreview => None,
         };
@@ -1179,14 +1183,14 @@ mod tests {
             let center =
                 DVec3::from_array(serde_json::from_value(reference["center"].clone()).unwrap());
             assert!(center.abs_diff_eq(DVec3::new(-0.2, 3.5, 0.0), 1e-6));
-            editor.navigation.camera = Some(rot_render::CameraState {
+            editor.view.navigation.camera = Some(rot_render::CameraState {
                 target: center.as_vec3().to_array(),
                 yaw: 0.6,
                 pitch: 0.3,
                 distance: 6.0,
                 orthographic,
             });
-            editor.navigation.reset = false;
+            editor.view.navigation.reset = false;
             let ctx = egui::Context::default();
             let draw = |editor: &mut ComponentWorkspace, events| {
                 ctx.run_ui(
@@ -1319,14 +1323,14 @@ mod tests {
         else {
             panic!("fixture box must resolve");
         };
-        editor.navigation.camera = Some(rot_render::CameraState {
+        editor.view.navigation.camera = Some(rot_render::CameraState {
             target: world.center.as_vec3().to_array(),
             yaw: 0.54,
             pitch: 0.38,
             distance: 6.0,
             orthographic: true,
         });
-        editor.navigation.reset = false;
+        editor.view.navigation.reset = false;
         let ctx = egui::Context::default();
         let authority = Authority::test_approved();
         let draw = |editor: &mut ComponentWorkspace, events| {
@@ -1504,14 +1508,14 @@ mod tests {
             vec![scene.objects[2].id.clone()],
         );
         let center = (world[0].w_axis.truncate() + world[2].w_axis.truncate()) / 2.;
-        editor.navigation.camera = Some(rot_render::CameraState {
+        editor.view.navigation.camera = Some(rot_render::CameraState {
             target: center.as_vec3().to_array(),
             yaw: 0.4,
             pitch: 0.32,
             distance: 8.,
             orthographic: true,
         });
-        editor.navigation.reset = false;
+        editor.view.navigation.reset = false;
         let ctx = egui::Context::default();
         let authority = Authority::test_approved();
         let frame = |editor: &mut ComponentWorkspace, focused, events| {
@@ -1738,14 +1742,14 @@ mod tests {
         let mut editor =
             ComponentWorkspace::new(path, ComponentSession::new(scene.clone()).unwrap());
         editor.select(Some(owner.clone()));
-        editor.navigation.camera = Some(rot_render::CameraState {
+        editor.view.navigation.camera = Some(rot_render::CameraState {
             target: [0.; 3],
             yaw: 0.4,
             pitch: 0.32,
             distance: 8.,
             orthographic: true,
         });
-        editor.navigation.reset = false;
+        editor.view.navigation.reset = false;
         editor.transform_tool.snap = true;
 
         let ctx = egui::Context::default();

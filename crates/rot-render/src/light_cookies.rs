@@ -28,6 +28,14 @@ pub(super) struct Cookies {
     drawn: Vec<Option<usize>>,
 }
 
+impl Cookies {
+    /// The cookies by row, and the pictures they draw.
+    #[allow(clippy::type_complexity)]
+    pub(super) fn parts(&self) -> ((&[(usize, String)], &[Option<usize>]), &[Arc<Texture>]) {
+        ((&self.rows, &self.drawn), &self.pictures)
+    }
+}
+
 /// A cookie's row, in the lanes `rot_cookie` reads.
 pub(super) fn cookie_row(light: &Light) -> Option<LocalLightGpu> {
     let cookie = light.cookie.as_ref()?;

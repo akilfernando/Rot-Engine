@@ -60,7 +60,7 @@ fn a_click_on_another_scenes_object_edits_that_scene_and_each_keeps_its_own_stat
     editor.select(Some(first.clone()));
     editor.collapsed_objects.insert(first.clone());
     rename_own(&mut editor, "Town square");
-    let camera = editor.navigation.camera;
+    let camera = editor.view.navigation.camera;
     let epoch = editor.document_epoch;
     let revision = editor.session.revision();
 
@@ -83,7 +83,7 @@ fn a_click_on_another_scenes_object_edits_that_scene_and_each_keeps_its_own_stat
     assert_eq!(own_name(&editor.session), "Object of park.scene.json");
     assert!(!editor.session.is_dirty());
     assert!(editor.collapsed_objects.is_empty());
-    assert_eq!(editor.navigation.camera, camera);
+    assert_eq!(editor.view.navigation.camera, camera);
     // What an agent held was for the scene just left.
     assert_ne!(editor.document_epoch, epoch);
     assert!(editor.session.revision() > revision);
