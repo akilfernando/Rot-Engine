@@ -13,8 +13,8 @@ around the object, and they are selected. Press **Ctrl+Z** once to remove
 them all.
 [`examples/rot-yard/Editor/sliding_gate.lua`](../../examples/rot-yard/Editor/sliding_gate.lua)
 puts **Open** and **Close** buttons in the Inspector: open `lift.scene.json`,
-select **Sliding Gate** and click **Open** under its **Sliding Gate Motion**
-Script. [`scene_report.lua`](../../examples/rot-yard/Editor/scene_report.lua)
+select **Sliding Gate** and click **Open** in its **Script** section, whose
+**Source** is **Sliding Gate Motion.lua**. [`scene_report.lua`](../../examples/rot-yard/Editor/scene_report.lua)
 is a tool in a panel; see [Keep a tool open in a panel](#keep-a-tool-open-in-a-panel).
 [`save_kit.lua`](../../examples/rot-yard/Editor/save_kit.lua) writes files:
 select a few objects, choose **Tools → Save Kit…**, enter a name and press
@@ -59,7 +59,8 @@ there. When you save a script from another editor, Rot reads it again
 within about a second of the save, without opening a menu; see
 [Reload when saved](#reload-when-saved). **Tools → Reload Editor Scripts**
 reads every file again and reports in the Console. The palette lists each
-script as **Tools: <name>**.
+script as **Tools: \<name>**, with **…** at the end if the script has
+`arguments`.
 
 Scripts in `Editor/` are not part of your game. A build includes only the
 scripts under `Assets/`.
@@ -79,8 +80,8 @@ return {
 }
 ```
 
-- Write the keys as the Keyboard Shortcuts page does: `Ctrl`, `Alt` and
-  `Shift` joined with `+`, then one key. Ctrl or Alt is required, so
+- Write the keys as the **Shortcuts** page in **Preferences** does: `Ctrl`,
+  `Alt` and `Shift` joined with `+`, then one key. Ctrl or Alt is required, so
   typing and the Scene view's own keys are never taken. Case and order do
   not matter.
 - The key is a letter, a digit, F1 to F20, Space, Enter, Tab, Backspace,
@@ -88,8 +89,8 @@ return {
   `/` `\` `[` `]` and `` ` ``.
 - A built-in shortcut on the same keys wins, and between two scripts the
   file whose name sorts first wins. The other script still runs from
-  **Tools**; the Console says once what holds its keys, and the Keyboard
-  Shortcuts page shows it beside the script. Change a script's keys in its
+  **Tools**; the Console says once what holds its keys, and the
+  **Shortcuts** page shows it beside the script. Change a script's keys in its
   file. Rebinding a built-in command onto a script's keys takes them.
 - Script shortcuts follow the built-in ones: nothing happens while you
   type in a text field, while Preferences are open or while another window
@@ -427,7 +428,7 @@ editor.write_asset("Data/notes.txt", "Made by Build Names\n", { overwrite = true
 Files appear only when the run finishes. The run writes each file beside
 its final place under a hidden temporary name and renames it into place at
 the end, so a crash leaves at most a hidden `.rot-script-*.tmp` file, never
-a half-written one. The **Project** window then lists the new files as it
+a half-written one. The **Assets** pane then lists the new files as it
 lists any file you add; a new `.lua` file becomes a Script asset.
 
 The Console says which files a run wrote, followed by **Undo does not change
@@ -482,14 +483,14 @@ editor.create_material("Materials/Rust.material.json")
 - A move takes the `.rotmeta` file with it, so the asset keeps its id and
   scenes that use it still find it. On Linux and Windows a move is refused
   when a saved project file other than an `Editor/` script names the file
-  by its path, as the Assets pane's **Move** is.
+  by its path, as the Assets pane's **Move to Folder…** is.
 - A copy gets its own `.rotmeta` with new ids, as **Duplicate** does.
 - A delete moves the file and its `.rotmeta` into a new folder under the
-  project's `.rot-trash`, as the Assets pane's **Delete** does.
+  project's `.rot-trash`, as the Assets pane's **Delete…** does.
 - A move or a delete of an asset that the open scene uses while it has
   unsaved changes is refused: save the scene first.
-- `create_material` writes the starter material **Create → Material**
-  writes. The name ends in `.material.json`.
+- `create_material` writes the starter material
+  **Assets → Create → Material…** writes. The name ends in `.material.json`.
 - One run uses a file in one of these calls at most once. Each counts as one
   of the 256 files a run writes; a copy's bytes count toward the 32 MiB.
 
@@ -517,7 +518,7 @@ through a temporary file and a rename, or in several writes.
 - An open panel, the values in a script's fields and its shortcut stay for
   every script that still exists. A field whose type changed takes the new
   default.
-- **Edit → Preferences → General → Reload Editor Scripts When Saved** turns
+- **Edit → Preferences… → General → Reload Editor Scripts When Saved** turns
   this off. **Tools → Reload Editor Scripts** works either way.
 
 ## Run a script from the command line
@@ -535,7 +536,7 @@ rot-editor --run ~/Games/Canopy --script tidy --scene level-2.scene.json \
 - `--script` is a file in `Editor/`, with or without `.lua`, that **Tools**
   lists. A wrong name lists the files there are. No other script is read.
 - `--scene` is a scene file in the project folder. Without it, the script
-  gets the scene **Open Project** opens: the **Startup Scene**, or
+  gets the scene **Open Project…** opens: the **Startup Scene**, or
   `scene.json`.
 - `--arg KEY=VALUE` sets one of the script's `arguments`; the others keep
   their defaults. Three numbers are `1,0,2.5`, a list is JSON such as
@@ -632,9 +633,9 @@ imports, builds, plays or undoes is refused by name.
 
 ## What a run can do
 
-- A run is one step in **Edit → Undo** and in the Undo History, labelled
+- A run is one step in **Edit → Undo** and in **Undo History**, labelled
   with the script's name and **Script**. It is not an AI edit and does not
-  appear in AI Activity.
+  appear under **Recent Activity** in **AI Connection**.
 - If the script raises an error, or an operation fails, the editor undoes
   everything that run changed and puts the message in the Console. The
   scene, its history and the selection are left as they were, so an edit
