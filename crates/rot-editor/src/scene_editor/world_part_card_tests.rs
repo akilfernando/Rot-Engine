@@ -72,7 +72,7 @@ fn frame_selected_fits_the_box_of_a_world_part() {
     });
     rig.frame(vec![]);
     let id = rig.editor.session.scene().objects[0].id.clone();
-    rig.editor.viewport_aspect = Some(1.0);
+    rig.editor.view.aspect = Some(1.0);
     rig.editor.selection = [id.clone()].into();
     let camera = rig.editor.frame_objects(None, None).unwrap();
     assert_eq!(camera.target, [200.0, 3.0, 0.0]);
@@ -81,7 +81,7 @@ fn frame_selected_fits_the_box_of_a_world_part() {
         distance > radius && distance < 4.0 * radius,
         "{distance} for {radius}"
     );
-    assert_eq!(rig.editor.navigation.camera, Some(camera));
+    assert_eq!(rig.editor.view.navigation.camera, Some(camera));
 
     // One that is off has nothing to show.
     let mut off = rig.editor.session.scene().objects[0].clone();

@@ -239,7 +239,7 @@ impl super::ComponentWorkspace {
             })
             .flatten()
             .flatten();
-        let current = self.navigation.camera;
+        let current = self.view.navigation.camera;
         rot_render::component_preview::framed_camera_around(corners, aspect, current, direction)
     }
 

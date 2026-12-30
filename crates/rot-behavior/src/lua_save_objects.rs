@@ -738,7 +738,7 @@ impl SavedLook {
     }
 }
 
-const FIELDS: [&str; 17] = [
+const FIELDS: [&str; 18] = [
     "id",
     "part",
     "destroyed",
