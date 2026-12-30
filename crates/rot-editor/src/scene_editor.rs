@@ -56,6 +56,7 @@ mod component_target_group;
 mod component_two_bone_ik;
 mod component_vehicle;
 mod component_view;
+mod component_wind_zone;
 mod component_workspace;
 mod connection;
 mod display_ui;

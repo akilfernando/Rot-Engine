@@ -232,3 +232,32 @@ fn cost_of_ten_loose_arms() {
         );
     }
 }
+
+#[test]
+fn wind_moves_a_loose_arm_and_no_other_bone() {
+    let run = |blows: bool| {
+        let mut scene = arms(&[("", 0.0)], &running("if tick == 5 then arm(1) end"));
+        for object in &mut scene.objects {
+            for component in &mut object.components {
+                if let Component::RigidBody { wind, .. } = &mut component.kind {
+                    *wind = 1.0;
+                }
+            }
+        }
+        if blows {
+            scene.wind = Some(rot_scene::wind::Wind {
+                direction: 0.0,
+                strength: 1.0,
+                speed: 0.0,
+            });
+        }
+        let mut engine = run_engine();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        steps(&mut engine, &mut runtime, 60);
+        ["spine", "off", "upper", "fore"].map(|id| turn(&runtime, id))
+    };
+    let (calm, blown) = (run(false), run(true));
+    assert_eq!(calm[..2], blown[..2]);
+    let apart = |bone: usize| calm[bone].angle_between(blown[bone]);
+    assert!(apart(2) > 0.1, "{}", apart(2));
+}

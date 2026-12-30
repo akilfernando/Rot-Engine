@@ -1,4 +1,5 @@
 //! `host.wind`: read and change the scene's Wind while the game runs. The
+//! `at` reads it at a point, with the Wind Zones there. The
 //! names and ranges are the scene file's, as in Scene Display and
 //! `scene_display_set`. A change lasts until the scene is left, Reset or
 //! Play stops, and is never saved.
@@ -46,7 +47,7 @@ fn lua_number(value: f32) -> f64 {
 }
 
 pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
-    let wind = lua.create_table_with_capacity(0, 2)?;
+    let wind = lua.create_table_with_capacity(0, 3)?;
     wind.raw_set(
         "get",
         lua.create_function(|lua, ()| {
@@ -55,6 +56,17 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
             table.raw_set("direction", lua_number(now.direction))?;
             table.raw_set("strength", lua_number(now.strength))?;
             table.raw_set("speed", lua_number(now.speed))?;
+            Ok(table)
+        })?,
+    )?;
+    wind.raw_set(
+        "at",
+        lua.create_function(|lua, point: Value| {
+            let point = crate::lua_nav::point(&point, "host.wind.at", "position")?;
+            let table = lua.create_table_with_capacity(3, 0)?;
+            for value in current_callback(lua)?.wind_at(point) {
+                table.raw_push(f64::from(value))?;
+            }
             Ok(table)
         })?,
     )?;

@@ -2159,11 +2159,17 @@ The names and ranges are the scene file's, as in Scene Display and
 | --- | --- |
 | `host.wind.get()` | A table: `direction` (degrees the wind blows toward: 0 is +X, 90 is +Z), `strength` (0 to 1; 0 is calm) and `speed` (sways per second, 0 to 10). It counts a value set earlier in the same callback. A scene without a Wind reads `0`, `0` and `1`. |
 | `host.wind.set(values)` | Stage any of `direction`, `strength` and `speed` from a table such as `{strength = 0.3}`; the others keep their current values. A wrong value refuses the whole call with a named error, such as `host.wind.set: wind.strength must be a number from 0 to 1` or `host.wind.set: unknown value "gust"; use direction, strength or speed`. |
+| `host.wind.at(position)` | The wind at a world point as `{x, y, z}`: a direction times a strength, as Dynamic bodies and particles feel it this tick. It is the scene's Wind, which swells and sinks between nothing and its full strength, and every enabled [Wind Zone](guide/physics.md#blow-with-a-wind-zone) there, where the zones were when the callback pass began. `position` is three finite numbers. |
+
+A body or particle whose **Wind** is 1 speeds up by 10 units a second each
+second in wind of strength 1. To switch a Wind Zone, switch its object with
+`set_enabled`; to aim it, turn the object.
 
 A change commits when the callback pass succeeds and is drawn from the next
-frame. It lasts until the scene is left, Reset, or Play stops, and is never
-written to the scene file. The sway follows game time, so it pauses with
-the game and repeats exactly in a replay.
+frame, and bodies and particles feel it from the next tick. It lasts until
+the scene is left, Reset, or Play stops, and is never written to the scene
+file. The sway follows game time, so it pauses with the game and repeats
+exactly in a replay.
 
 ### Shader Values
 

@@ -464,6 +464,11 @@ impl SceneFlow {
         self.wind = crate::lua_wind::WindState::new(scene);
     }
 
+    /// The Wind that blows now: a script's, or the scene's own.
+    pub(super) fn wind_now(&self) -> rot_scene::wind::Wind {
+        self.wind.now()
+    }
+
     /// Follow Inspector changes to the scene's post-processing, and give
     /// the frame what scripts set over it at the current game time.
     pub(super) fn publish_post(&mut self, frame: &mut rot_scene::SceneDrawFrame) {
@@ -617,6 +622,7 @@ impl SceneFlow {
             net: self.net.view(),
             post: Rc::clone(&self.post),
             wind: self.wind.now(),
+            wind_time: self.time() as f32,
             shader: self.session.shader.clone(),
             debug: self.debug.view(time),
             kept: self.kept.clone(),
@@ -980,6 +986,8 @@ pub(super) struct SceneCallback {
     post: Rc<crate::lua_post::PostState>,
     /// The Wind when the callback began.
     wind: rot_scene::wind::Wind,
+    /// The moment this tick's bodies, particles and plants read the wind at.
+    pub(super) wind_time: f32,
     /// The Shader Values when the callback began.
     shader: crate::lua_shader::ShaderState,
     /// `None` while debug drawing is off.

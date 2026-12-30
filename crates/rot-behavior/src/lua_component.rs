@@ -2667,6 +2667,7 @@ pub(super) struct ObjectLookup {
     tags: HashMap<String, Vec<usize>>,
     parents: Vec<Option<usize>>,
     children: Vec<Vec<usize>>,
+    wind_zones: std::cell::OnceCell<rot_scene::wind_zone::WindZones>,
     /// Measured Paths for `Path` handles, by component ID.
     path_caches: RefCell<HashMap<String, Arc<rot_scene::path::PathCache>>>,
     raw_protections: Protections,
@@ -3143,6 +3144,7 @@ impl ObjectLookup {
             tags,
             parents: hierarchy.parents.clone(),
             children,
+            wind_zones: Default::default(),
             path_caches: RefCell::default(),
             raw_protections: protections,
             protected,
@@ -3680,6 +3682,20 @@ impl CallbackSnapshot {
             .borrow_mut()
             .object_enabled
             .insert(index, enabled);
+    }
+
+    /// The wind at a world point: the scene's and that of the zones there.
+    pub(super) fn wind_at(&self, point: [f64; 3]) -> [f32; 3] {
+        let lookup = &self.lookup;
+        let zones = lookup
+            .wind_zones
+            .get_or_init(|| rot_scene::wind_zone::WindZones::of(&lookup.scene));
+        let shown = |index| {
+            crate::wind_air::shown(&lookup.parents, index, |index| self.object_enabled(index))
+        };
+        let placed = zones.placed(&lookup.scene, shown, &self.world_matrices);
+        rot_scene::wind_zone::WindField::over(self.scene.wind_now(), &placed, self.scene.wind_time)
+            .at(point.map(|axis| axis as f32))
     }
 
     fn object_enabled(&self, index: usize) -> bool {

@@ -355,6 +355,7 @@ pub fn component_type(component: &Component) -> &'static str {
         Component::PostProcessVolume(_) => "post_process_volume",
         Component::CameraArea(_) => "camera_area",
         Component::ForceVolume(_) => "force_volume",
+        Component::WindZone(_) => "wind_zone",
         Component::Breakable(_) => "breakable",
         Component::AnimationPlayer(_) => "animation_player",
         Component::Path(_) => "path",

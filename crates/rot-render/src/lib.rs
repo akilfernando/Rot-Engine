@@ -2030,6 +2030,8 @@ struct DrawScene<'a> {
     lod_memory: Option<&'a lod_memory::View>,
     /// The wind Foliage with a Wind Response sways in.
     wind: rot_scene::wind::Wind,
+    /// Wind Zones where the frame places them.
+    wind_zones: &'a [rot_scene::wind_zone::ZoneAt],
     /// The post-processing to draw: the scene's, or what a running game set.
     post_process: Option<&'a rot_scene::PostProcess>,
     /// Post Process Volumes; each view resolves them over `post_process`
@@ -2099,6 +2101,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             lod_place: Default::default(),
             lod_memory: None,
             wind: scene.wind.unwrap_or_default(),
+            wind_zones: &[],
             post_process: scene.post_process.as_ref(),
             post_volumes: &[],
             flares: &[],
@@ -2161,6 +2164,7 @@ impl<'a> DrawScene<'a> {
             shader_values: frame.shader_values().map(Arc::as_ref),
             lod_bias: 1.0,
             wind: frame.wind(),
+            wind_zones: prepared.map_or(&[], rot_scene::HierarchyDraw::wind_zones),
             post_process: frame.post_process(),
             post_volumes: prepared.map_or(&[], rot_scene::HierarchyDraw::post_volumes),
             flares: prepared.map_or(&[], rot_scene::HierarchyDraw::flares),
@@ -3949,6 +3953,7 @@ fn render_draw_scene_to(
     let world_ui = navigation.world_ui.clone();
     let atlases = navigation.atlases.clone();
     let draw = DrawScene {
+        shader_time: material_shader::view_time(navigation.shader_time, draw.shader_time),
         motion_vectors: post_velocity::wanted(post, navigation),
         world_ui: world_ui.as_ref(),
         atlases: atlases.as_deref(),
@@ -4333,7 +4338,7 @@ fn build_draw_groups<const CAPTURE: bool>(
             shadow_enabled,
             draw.lod_bias,
         );
-        view.wind_strength = draw.wind.strength;
+        view.wind_strength = draw.wind.strength + foliage_wind::most_lean(draw.wind_zones);
         let selections = draw.foliage_selections(meshes, &view);
         build_draw_groups_for_rows::<CAPTURE>(
             draw,
@@ -4438,8 +4443,15 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     let mut lod_tracker = draw.lod_memory.map(lod_memory::View::tracker);
     type JointBoundsCache<'a> = BTreeMap<&'a str, Option<Vec<Option<(Vec3, Vec3)>>>>;
     let mut mesh_joint_bounds: JointBoundsCache<'_> = BTreeMap::new();
-    let mut shape_rows: Vec<Mat4> = Vec::new();
     let mut culled_objects = 0usize;
+    // Wind Zones have rows before the shapes', in a view with plants to lean.
+    let mut zones = match draw.foliage.iter().any(|row| row.wind_response > 0.0) {
+        true => {
+            foliage_wind::Zones::new(draw.wind_zones, draw.shader_time, draw.skin_matrices.len())
+        }
+        false => Default::default(),
+    };
+    let mut shape_rows = std::mem::take(&mut zones.rows);
     let first_foliage = draw.first_foliage();
     // Baked lighting draws only with its texture loaded.
     let baked_texels = draw.static_rows.and_then(|rows| {
@@ -4815,7 +4827,8 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                     let (center, mut extents) =
                         frustum::world_aabb(matrix, local_bounds.0, local_bounds.1);
                     if let Some(response) = sway {
-                        let lean = foliage_wind::reach(draw.wind, response, 2.0 * extents.y);
+                        let lean =
+                            foliage_wind::reach(draw.wind, &zones, response, 2.0 * extents.y);
                         extents += Vec3::new(lean, 0.0, lean);
                     }
                     (center, extents + Vec3::splat(vertex_pad))
@@ -4926,7 +4939,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 is_selected,
             );
             if let (Some(response), Some((center, extents))) = (sway, local_bounds) {
-                instance.color = foliage_wind::tag(response, center.y - extents.y);
+                instance.color = foliage_wind::tag(response, center.y - extents.y, &zones);
             }
             if let Some(share) = share {
                 instance.normal[0][3] = share.lane();

@@ -92,6 +92,7 @@ pub mod game_variables;
 pub mod lens_flare;
 pub mod light_2d;
 mod light_shafts;
+pub mod wind_zone;
 pub use light_shafts::*;
 pub mod look_at;
 pub mod physics_material;

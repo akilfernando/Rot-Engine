@@ -367,6 +367,7 @@ fn kinematic_bodies_and_character_controllers_follow() {
                 lock_translation: [false; 3],
                 lock_rotation: [false; 3],
                 ccd: false,
+                wind: 0.0,
             },
         ),
     ]);
@@ -582,6 +583,7 @@ fn ball_scene(rate: u32, interpolate: bool, with_crate: bool) -> ComponentScene 
                 lock_translation: [false; 3],
                 lock_rotation: [false; 3],
                 ccd: false,
+                wind: 0.0,
             },
         )
     };

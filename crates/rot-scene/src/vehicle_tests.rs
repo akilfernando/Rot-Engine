@@ -36,6 +36,7 @@ fn body(body_type: RigidBodyType) -> Component {
         lock_translation: [false; 3],
         lock_rotation: [false; 3],
         ccd: false,
+        wind: 0.0,
     }
 }
 

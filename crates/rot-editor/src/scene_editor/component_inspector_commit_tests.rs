@@ -3152,6 +3152,7 @@ fn vehicle_rig() -> Rig {
                     lock_translation: [false; 3],
                     lock_rotation: [false; 3],
                     ccd: false,
+                    wind: 0.0,
                 },
             },
             ComponentInstance {
@@ -3370,6 +3371,9 @@ mod breakable;
 
 #[path = "force_volume_tests.rs"]
 mod force_volume;
+
+#[path = "wind_zone_tests.rs"]
+mod wind_zone;
 
 #[path = "light_layers_tests.rs"]
 mod light_layers;

@@ -52,3 +52,53 @@ turns over 600 ticks. Unoptimised test build, load average 11.
 | None loose | 3.42 ms a tick | 7.35 ms |
 | Ten loose, weight 1 | 4.16 ms | 9.00 ms |
 | Ten pulled, weight 0.5 | 4.55 ms | 9.82 ms |
+
+## Wind with a place
+
+A **Wind Zone** component, and one function, `WindField::at`, for the wind at a
+point and a moment.
+
+- **One function, no state.** The wind is worked out from the scene's Wind, the
+  zones where they are, and the game's clock. Play, the Scene view's preview
+  and a replay ask the same question, so they get the same answer. Turbulence
+  that needs a texture or a seed was left out.
+- **The shaders repeat it.** Plants lean in the vertex stage, so six shaders
+  have the same sum in WGSL. A test compares their text and a GPU probe
+  compares one of them with the CPU at 12,288 points: the most they differ is
+  0.000014.
+- **No new binding.** Zones ride at the end of the matrices every view already
+  uploads, two each, and a plant's instance tag says where they start. Without
+  zones nothing is uploaded, the tag is what it was and the shader returns the
+  expression it had, so those pixels stay the same bit for bit.
+- **Plants lean, they do not swing.** A zone's wind at the plant's foot leans
+  it at once, times Wind Response and height, at most a metre for each metre.
+  The scene's own sway keeps its phase for each plant.
+- **The scene's Wind for bodies and particles** swells and sinks as it does
+  for plants, in waves 8 units apart that travel downwind. Each plant has its
+  own phase, so a body follows the breeze as a whole and no one plant.
+- **Push is an acceleration.** Wind 1 in wind of strength 1 is 10 units a
+  second each second, for a crate and a leaf alike; the amount says how much
+  sail a thing has. The push does not lessen as a thing nears the wind's
+  speed; its own damping or Drag settles it.
+- **Amounts are 0 and not written.** Scenes from before keep their bytes and
+  no body or particle asks for the wind.
+- **Scripts switch the zone's object** and read the wind with
+  `host.wind.at(position)`. A `WindZone` handle, with its saves, can follow.
+- **One tick, one moment.** Bodies, particles, plants and `host.wind.at` read
+  the clock as the tick began. A Wind a script sets is drawn that tick and
+  pushes from the next.
+
+## Cost of wind
+
+`foliage_zone_cost_timing`, 20,000 swaying cubes in one group with zones over
+all of them. Intel Iris Xe (RPL-P), Mesa 26.3.2, 1920 × 1080 without
+antialiasing, unoptimised test build, load average 6.
+
+| Wind Zones | All GPU passes, median | Frame until the GPU is idle |
+| --- | --- | --- |
+| None | 8.1 ms | 58 ms |
+| One | 8.5 ms | 60 ms |
+| Eight | 13.5 ms | 66 ms |
+
+Each vertex adds up every zone. A field with many zones could have them added
+up once for each plant instead.

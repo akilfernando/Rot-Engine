@@ -373,6 +373,7 @@ pub(super) fn scene_packet(
     let post = view_post.as_ref().or(draw.post_process);
     let screen_color = crate::post_volumes::screen_color(&draw, navigation, view);
     let draw = DrawScene {
+        shader_time: material_shader::view_time(navigation.shader_time, draw.shader_time),
         motion_vectors: crate::post_velocity::wanted(post, navigation),
         lod_bias: navigation.quality.lod_bias.get(),
         world_ui: navigation.world_ui.as_ref(),

@@ -90,6 +90,7 @@ impl Keep {
             | Component::NetSync(_)
             | Component::LookAt(_)
             | Component::ForceVolume(_)
+            | Component::WindZone(_)
             | Component::Breakable(_)
             | Component::TargetGroup(_)
             | Component::MeshRenderer { .. }

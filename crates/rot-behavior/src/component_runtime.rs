@@ -145,6 +145,8 @@ pub(crate) struct ComponentWorld {
     pub(crate) two_bone_ik: TwoBoneIkRuntime,
     /// Bones scripts gave to physics.
     pub(crate) loose: Arc<super::loose_bones::LooseBones>,
+    /// Where the scene's Wind Zones are.
+    pub(crate) air: super::wind_air::Air,
     pub(crate) audio_emitters: Option<Arc<BTreeMap<String, usize>>>,
     audio_requests: Option<audio::CueRequests>,
     spare_local: ScratchPool<Transform>,
@@ -513,6 +515,7 @@ impl ComponentWorld {
         logs: &mut Vec<crate::ScriptLog>,
         dt: f64,
         time: f64,
+        wind: rot_scene::wind::Wind,
         commands: &[particles::Command],
         sprite_commands: &[sprite_animation::Command],
         hit_listeners: &[usize],
@@ -528,6 +531,9 @@ impl ComponentWorld {
         let collide = |from: glam::Vec3, to: glam::Vec3| {
             particles::particle_contact(physics.as_ref()?, from, to)
         };
+        let zones = frame.hierarchy().map_or(&[][..], |draw| draw.wind_zones());
+        let field = (self.particles.feels_wind(&self.scene, &self.hierarchy))
+            .then(|| rot_scene::wind_zone::WindField::over(wind, zones, time as f32));
         frame.set_particles(self.particles.advance(
             &self.scene,
             &self.hierarchy,
@@ -535,6 +541,7 @@ impl ComponentWorld {
             dt,
             commands,
             physics.is_some().then_some(&collide),
+            field.as_ref(),
             hit_listeners,
         ));
         if let Some(message) = self.particles.take_warning() {
@@ -2472,6 +2479,7 @@ impl Engine {
                     | Component::LightProbeVolume(_)
                     | Component::Water(_)
                     | Component::ForceVolume(_)
+                    | Component::WindZone(_)
                     | Component::Decal(_) => {}
                     Component::Light2d(_) => {
                         if next_overrides.lights_2d.remove(&updated.id).is_some() {
@@ -3048,6 +3056,7 @@ impl Engine {
             &mut runtime.script_logs,
             0.0,
             runtime.scene_flow.time(),
+            runtime.scene_flow.wind_now(),
             &[],
             &[],
             &[],
@@ -3606,6 +3615,7 @@ impl Engine {
                 &mut runtime.script_logs,
                 0.0,
                 runtime.scene_flow.time(),
+                runtime.scene_flow.wind_now(),
                 particle_commands,
                 writes
                     .as_ref()
@@ -4530,6 +4540,7 @@ impl Engine {
                 predict: Default::default(),
                 two_bone_ik,
                 loose: Default::default(),
+                air: Default::default(),
                 audio_emitters,
                 audio_requests,
                 spare_local: ScratchPool::default(),
@@ -4712,6 +4723,7 @@ impl Engine {
                 &mut runtime.script_logs,
                 0.0,
                 runtime.scene_flow.time(),
+                runtime.scene_flow.wind_now(),
                 reset_writes
                     .as_ref()
                     .map_or(&[], |writes| writes.particles.as_slice()),
@@ -4942,6 +4954,7 @@ impl Engine {
                 &mut runtime.script_logs,
                 dt,
                 runtime.scene_flow.time(),
+                runtime.scene_flow.wind_now(),
                 &[],
                 &[],
                 &[],
@@ -5031,6 +5044,17 @@ impl Engine {
                     &world_mut.world_rotations,
                     dt,
                 );
+                if physics.feels_wind() {
+                    let wind = runtime.scene_flow.wind_now();
+                    let field = world_mut.air.field(
+                        &world_mut.scene,
+                        &world_mut.hierarchy.parents,
+                        &world_mut.visual_overrides,
+                        &world_mut.world_matrices,
+                        (wind, water_time),
+                    );
+                    physics.apply_wind(&field);
+                }
                 physics.update_vehicles(dt);
                 physics.step(dt);
                 let mut staged_local: Option<Vec<Transform>> = None;
@@ -5106,6 +5130,7 @@ impl Engine {
                 &mut runtime.script_logs,
                 dt,
                 runtime.scene_flow.time(),
+                runtime.scene_flow.wind_now(),
                 &[],
                 &[],
                 &[],
@@ -7269,6 +7294,17 @@ impl Engine {
                         &world_mut.world_rotations,
                         dt,
                     );
+                    if physics.feels_wind() {
+                        let wind = runtime.scene_flow.wind_now();
+                        let field = world_mut.air.field(
+                            &world_mut.scene,
+                            &world_mut.hierarchy.parents,
+                            &world_mut.visual_overrides,
+                            &world_mut.world_matrices,
+                            (wind, water_time),
+                        );
+                        physics.apply_wind(&field);
+                    }
                     physics.update_vehicles(dt);
                     physics.step(dt);
                     let moved = physics.write_back_transforms(
@@ -7390,6 +7426,7 @@ impl Engine {
             &mut particle_logs,
             elapsed,
             runtime.scene_flow.time(),
+            runtime.scene_flow.wind_now(),
             writes
                 .as_ref()
                 .map_or(&[], |writes| writes.particles.as_slice()),

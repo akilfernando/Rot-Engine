@@ -214,6 +214,8 @@ struct PhysicsBodySlot {
     /// An Animator's bone that physics has for now. See `physics_loose.rs`.
     loose: bool,
     mass: f64,
+    /// How much the wind pushes it. See `physics_wind.rs`.
+    wind: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -427,6 +429,7 @@ struct BodyAuthoring {
     lock_translation: [bool; 3],
     lock_rotation: [bool; 3],
     ccd: bool,
+    wind: f32,
 }
 
 struct JointAuthoring {
@@ -674,6 +677,7 @@ impl PhysicsState {
                         lock_translation,
                         lock_rotation,
                         ccd,
+                        wind,
                     } => {
                         let slot_idx = authored_bodies.len();
                         owner_to_body[owner_index] = Some(slot_idx);
@@ -688,6 +692,7 @@ impl PhysicsState {
                             lock_translation: *lock_translation,
                             lock_rotation: *lock_rotation,
                             ccd: *ccd,
+                            wind: *wind,
                         });
                     }
                     Component::Joint {
@@ -894,6 +899,7 @@ impl PhysicsState {
                 driven: false,
                 loose: false,
                 mass: f64::from(authored.mass),
+                wind: authored.wind,
             });
         }
 
@@ -2618,6 +2624,8 @@ mod ui;
 pub(crate) mod vehicle;
 #[path = "physics_water.rs"]
 mod water;
+#[path = "physics_wind.rs"]
+mod wind;
 pub(crate) use net::BodyVelocity;
 
 #[cfg(test)]
@@ -2753,6 +2761,7 @@ pub(crate) mod tests {
                 lock_translation: [false; 3],
                 lock_rotation: [false; 3],
                 ccd: false,
+                wind: 0.0,
             },
         }
     }
@@ -3054,6 +3063,7 @@ pub(crate) mod tests {
                     lock_translation: [false, true, false],
                     lock_rotation: [true, true, true],
                     ccd: false,
+                    wind: 0.0,
                 },
             }),
         ));
@@ -3074,6 +3084,7 @@ pub(crate) mod tests {
                     lock_translation: [false; 3],
                     lock_rotation: [false; 3],
                     ccd: false,
+                    wind: 0.0,
                 },
             }),
         ));
@@ -3094,6 +3105,7 @@ pub(crate) mod tests {
                     lock_translation: [false; 3],
                     lock_rotation: [false; 3],
                     ccd: true,
+                    wind: 0.0,
                 },
             }),
         ));

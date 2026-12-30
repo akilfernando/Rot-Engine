@@ -1073,6 +1073,8 @@ pub struct HierarchyDraw {
     flares: Vec<crate::lens_flare::DrawFlare>,
     /// Waters a camera can be under.
     waters: Vec<crate::water_volume::DrawWater>,
+    /// Wind Zones where this frame places them, in scene order.
+    wind_zones: Vec<crate::wind_zone::ZoneAt>,
     lights_2d: Vec<crate::light_2d::DrawLight2d>,
     /// Cameras whose Post-processing is not Scene, sorted by ID.
     camera_looks: Option<Arc<[crate::camera_post::CameraLook]>>,
@@ -1164,6 +1166,7 @@ impl HierarchyDraw {
             post_volumes: Vec::new(),
             flares: Vec::new(),
             waters: Vec::new(),
+            wind_zones: Vec::new(),
             lights_2d: Vec::new(),
             camera_looks: None,
             camera_culling: None,
@@ -1197,6 +1200,11 @@ impl HierarchyDraw {
     /// The Lens Flares that show something, in Hierarchy order.
     pub fn flares(&self) -> &[crate::lens_flare::DrawFlare] {
         &self.flares
+    }
+
+    /// The enabled Wind Zones, where they are now.
+    pub fn wind_zones(&self) -> &[crate::wind_zone::ZoneAt] {
+        &self.wind_zones
     }
 
     /// Waters with Underwater on, in Hierarchy order.
@@ -1294,6 +1302,7 @@ impl HierarchyDraw {
             post_volumes: Vec::new(),
             flares: Vec::new(),
             waters: Vec::new(),
+            wind_zones: Vec::new(),
             lights_2d: Vec::new(),
             camera_looks: None,
             camera_culling: None,
@@ -1330,6 +1339,7 @@ impl HierarchyDraw {
             post_volumes: Vec::new(),
             flares: Vec::new(),
             waters: Vec::new(),
+            wind_zones: Vec::new(),
             lights_2d: Vec::new(),
             camera_looks: None,
             camera_culling: None,
@@ -1762,6 +1772,10 @@ impl ComponentDrawPlan {
                         world[owner],
                     ));
                 }
+                Component::WindZone(zone) => draw.wind_zones.push(crate::wind_zone::ZoneAt {
+                    zone: zone.clone(),
+                    world: world[owner],
+                }),
                 Component::LensFlare(_) => {
                     let flare = crate::lens_flare::DrawFlare::resolve(
                         &scene.objects[owner],
@@ -1883,6 +1897,7 @@ impl ComponentDrawPlan {
                             | Component::LightProbe(_)
                             | Component::LightProbeVolume(_)
                             | Component::PostProcessVolume(_)
+                            | Component::WindZone(_)
                             | Component::Water(crate::water::Water {
                                 underwater: true,
                                 ..
@@ -2264,6 +2279,7 @@ impl ComponentDrawPlan {
                     | Component::Light2d(_)
                     | Component::CameraArea(_)
                     | Component::ForceVolume(_)
+                    | Component::WindZone(_)
                     | Component::Breakable(_)
                     | Component::Path(_)
                     | Component::PathMesh(_)

@@ -99,6 +99,7 @@ fn addable_components() -> impl Iterator<Item = Component> {
         A::PostProcessVolume,
         A::CameraArea,
         A::ForceVolume,
+        A::WindZone,
         A::Breakable,
         A::Path,
         A::PathMesh,

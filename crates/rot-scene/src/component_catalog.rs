@@ -61,6 +61,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "ui_toggle",
     "vehicle",
     "water",
+    "wind_zone",
 ];
 const PARTICLE_SHAPES: &[&str] = &["cone", "sphere", "box"];
 pub const COLLIDER_SHAPES: &[&str] = &["box", "sphere", "capsule", "mesh", "polygon"];
@@ -237,6 +238,22 @@ fn force_volume_entry() -> Value {
         "force_is_acceleration": optional("boolean", volume.force_is_acceleration, "true: the same push for every mass, as wind or lift. false: force over mass, so heavy bodies move less."),
         "falloff": optional("number", volume.falloff, "0..1. The push and drag fade from full at the middle of the box to 1 - falloff at its faces; 0 is even throughout."),
         "drag": optional("number", volume.drag, "0..1000 per second. Slows a body in proportion to its speed, as Rigid Body linear damping does; it never reverses a body in a step. Lua ForceVolume:set_drag(d).")
+    })
+}
+
+/// The Wind Zone. Kept apart so the catalog's other entries stay as they
+/// were.
+fn wind_zone_entry() -> Value {
+    let zone = crate::wind_zone::WindZone::default();
+    json!({
+        "shape": optional("enum", zone.shape, "scene (everywhere), box or sphere, at the object's position, turning and scaling with it. Adds to the scene's wind for foliage with a wind_response, particle_system with wind and Dynamic rigid_body with wind. Overlapping zones add. Lua host.wind.at(position) reads the sum."),
+        "size": optional("number[3]", zone.size, "Box width, height and depth, each above 0 and at most 10000."),
+        "radius": optional("number", zone.radius, "Of the sphere, above 0 and at most 10000."),
+        "outward": optional("boolean", zone.outward, "false: along the object's forward, -Z. true: away from its middle."),
+        "strength": optional("number", zone.strength, "0..10, as the scene's wind strength: 1 leans a plant a metre for each metre of its height, the most zones lean one, and speeds a body or particle with wind 1 up by 10 units per second squared."),
+        "gusts": optional("number", zone.gusts, "0..1: how much of the strength is gone between two gusts. 0 is steady."),
+        "speed": optional("number", zone.speed, "0..10 gusts per second. Gusts travel with the wind, 8 units apart."),
+        "falloff": optional("number", zone.falloff, "0..1. The wind fades from full at the middle to 1 - falloff at the edge; the whole scene has no edge.")
     })
 }
 
@@ -628,7 +645,8 @@ pub fn catalog() -> Value {
             "gravity_scale": optional("number", 1, "-100..100"),
             "lock_translation": optional("boolean[3]", [false; 3], flags),
             "lock_rotation": optional("boolean[3]", [false; 3], flags),
-            "ccd": optional("boolean", false, "true enables continuous collision detection")
+            "ccd": optional("boolean", false, "true enables continuous collision detection"),
+            "wind": optional("number", 0, "0..100: how much the scene's wind and wind_zone push a Dynamic body. At 1, wind of strength 1 speeds it up by 10 units per second squared, whatever its mass")
         },
         "joint": {
             "kind": optional("enum", "fixed", "fixed, hinge, slider, ball or spring"),
@@ -819,6 +837,7 @@ pub fn catalog() -> Value {
         "start_color": optional("RGBA", particle.start_color, "Each channel 0..1"),
         "gravity_modifier": optional("number", particle.gravity_modifier, "-100..100, multiplied by scene gravity"),
         "force": optional("number[3]", particle.force, "A steady acceleration [x,y,z] on every particle, each -1000..1000 units per second squared, in the simulation space: it turns with the object for local, world axes for world. Wind and lift; with drag particles settle to a drift of force divided by drag"),
+        "wind": optional("number", particle.wind, "0..100: how much the scene's wind and wind_zone push the particles. At 1, wind of strength 1 speeds them up by 10 units per second squared; with drag they settle to a drift"),
         "drag": optional("number", particle.drag, "0..100 per second: how fast particles lose speed. 0 keeps their speed for life; with gravity they approach a fall speed of gravity divided by drag"),
         "simulation_space": optional("enum", particle.simulation_space, "local or world"),
         "emission_rate": optional("number", particle.emission_rate, "0..1000000 particles per second"),
@@ -946,6 +965,7 @@ pub fn catalog() -> Value {
     catalog["post_process_volume"] = post_process_volume_entry();
     catalog["camera_area"] = camera_area_entry();
     catalog["force_volume"] = force_volume_entry();
+    catalog["wind_zone"] = wind_zone_entry();
     catalog["lens_flare"] = lens_flare_entry();
     catalog["light_2d"] = light_2d_entry();
     catalog["breakable"] = breakable_entry();
@@ -1067,6 +1087,7 @@ mod tests {
             Component::PostProcessVolume(_) => "post_process_volume",
             Component::CameraArea(_) => "camera_area",
             Component::ForceVolume(_) => "force_volume",
+            Component::WindZone(_) => "wind_zone",
             Component::Breakable(_) => "breakable",
             Component::AnimationPlayer(_) => "animation_player",
             Component::Path(_) => "path",
@@ -1452,6 +1473,16 @@ mod tests {
                 falloff: 0.5,
                 drag: 2.0,
             }),
+            Component::WindZone(crate::wind_zone::WindZone {
+                shape: crate::wind_zone::WindShape::Sphere,
+                size: [1.0, 2.0, 3.0],
+                radius: 5.0,
+                outward: true,
+                strength: 2.0,
+                gusts: 0.5,
+                speed: 2.0,
+                falloff: 0.25,
+            }),
             Component::Path(crate::path::Path {
                 smooth: false,
                 closed: true,
@@ -1665,6 +1696,7 @@ mod tests {
                 lock_translation: [true; 3],
                 lock_rotation: [true; 3],
                 ccd: true,
+                wind: 0.5,
             },
             Component::Script {
                 binding: BehaviorBinding {
