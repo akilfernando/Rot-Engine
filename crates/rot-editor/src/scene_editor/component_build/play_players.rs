@@ -16,6 +16,7 @@ const STAMP: &str = "stamp";
 pub(in crate::scene_editor) struct PlayCook {
     request: BuildRequest,
     stamp: String,
+    root: PathBuf,
     folder: PathBuf,
 }
 
@@ -70,8 +71,15 @@ impl PlayCook {
         Ok(Self {
             request,
             stamp,
+            root: project.root().to_owned(),
             folder: project.root().join(FOLDER),
         })
+    }
+
+    /// Cook into another folder of the project than Play's own.
+    pub(in crate::scene_editor) fn into_folder(mut self, folder: &str) -> Self {
+        self.folder = self.root.join(folder);
+        self
     }
 
     /// Cook into the folder, or keep the one there when its stamp matches.

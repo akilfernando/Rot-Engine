@@ -11,6 +11,7 @@ use rot_scene::input::{ActionFrame, ActionMap};
 use rot_support::strict_json;
 
 mod packaged_play_check;
+mod render;
 mod server;
 
 const HELP: &str = "Rot Engine Player — run packaged v23 creations
@@ -86,6 +87,8 @@ struct Options {
     net_stall: Option<f32>,
     net_loss: Option<f32>,
     net_reorder: Option<f32>,
+    /// `--render-sequence` and what goes with it.
+    render: render::RenderOptions,
 }
 
 impl Options {
@@ -246,6 +249,7 @@ fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>,
                     _ => unreachable!(),
                 }
             }
+            _ if options.render.take(&arg, &mut args)? => {}
             _ => return Err(format!("Unknown option {arg:?}. See --help.")),
         }
     }
@@ -257,6 +261,23 @@ fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>,
         }
         _ => return Err("Use --play-player and --play-players together.".into()),
     };
+    if options.render.check()?
+        && (options.headless
+            || options.server
+            || options.development
+            || options.play_check
+            || options.play.is_some()
+            || options.net_conditions().is_some()
+            || options.frames.is_some()
+            || options.input_frames.is_some()
+            || options.commands.is_some()
+            || options.hud_activations.is_some())
+    {
+        return Err(
+            "--render-sequence plays by itself, with no window; use it without --headless, --server, --development, --play-check, --play-player, --frames or input files."
+                .into(),
+        );
+    }
     if options.play_check
         && (options.headless
             || options.development
@@ -626,7 +647,8 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         manifest.player.title = Some(format!("{title} - {suffix}"));
     }
     // A server, like a headless run, has no window.
-    let windowless = options.headless || options.server;
+    let rendering = options.render.check()?;
+    let windowless = options.headless || options.server || rendering;
     let player_icon = if windowless {
         None
     } else {
@@ -677,7 +699,12 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
             .map(Path::to_path_buf);
         app.set_log_path(path.map(|path| path.display().to_string()));
     }
-    let saved_window = if let Some(game_name) = identity.save_name.as_deref() {
+    let saved_window = if rendering {
+        // A rendered sequence starts without the player's saves and settings,
+        // and keeps what the game saves in memory.
+        app.record(options.render.shows_ui());
+        None
+    } else if let Some(game_name) = identity.save_name.as_deref() {
         let store = rot_support::platform::dirs::data_dir()
             .ok_or_else(|| {
                 "No absolute per-user application data directory is available.".to_owned()
@@ -762,7 +789,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         app.set_start_transition(root, route);
     }
     // A headless run stays offline unless it is a player of editor Play.
-    let networked = !options.headless || options.play.is_some() || options.server;
+    let networked = !windowless || options.play.is_some() || options.server;
     if networked {
         // Unassigned Play sessions still support direct connections.
         app.enable_network(identity.discovery);
@@ -790,6 +817,10 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
                 .unwrap_or(server::DEFAULT_ADDRESS),
             options.port.unwrap_or(server::DEFAULT_PORT),
         );
+    }
+    if rendering {
+        app.route_script_logs_to_stderr();
+        return render::execute(app, tick_duration, manifest, options.render);
     }
     if options.headless {
         app.route_script_logs_to_stderr();
@@ -1052,7 +1083,8 @@ fn main() {
     }
     let result = match parse() {
         Ok(None) => {
-            println!("{HELP}");
+            let help = format!("{}  -h, --help ", render::HELP);
+            println!("{}", HELP.replace("  -h, --help ", &help));
             return;
         }
         Ok(Some(options)) if options.play_check => {

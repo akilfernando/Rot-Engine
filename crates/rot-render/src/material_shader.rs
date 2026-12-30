@@ -1297,7 +1297,10 @@ impl SurfaceBanks {
         let slot = match worker {
             Ok(worker) => {
                 self.workers.track(worker);
-                Slot::Pending(cell)
+                match cell.get() {
+                    Some(bank) => Slot::Ready(bank.clone()),
+                    None => Slot::Pending(cell),
+                }
             }
             // No thread to spare: compile here, as before.
             Err(_) => Slot::Ready(compile(device, layout, target, source, &warm)),

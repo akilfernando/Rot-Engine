@@ -429,6 +429,7 @@ pub(super) fn scene_packet(
         receipt: FrameReceipt(Arc::new(FrameEvidence {
             view_key: navigation.view_key,
             view_content_epoch: navigation.view_content_epoch,
+            picture: navigation.picture,
             ..Default::default()
         })),
         groups,

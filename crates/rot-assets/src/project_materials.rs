@@ -230,7 +230,7 @@ pub fn verify_project_material(
     validate_material_source_path(source)?;
     validate_id(id)?;
     let root = fs::canonicalize(project_root)?;
-    let _lock = super::super::lock(&root)?;
+    let _lock = super::super::lock_soon(&root)?;
     let path = confined_path(&root, source, false)?;
     verify_material_bytes(&path, &sidecar_path(&path), &metadata(id.into()), expected)
 }
@@ -263,7 +263,7 @@ pub fn publish_project_material(
     validate_material_source_path(source)?;
     validate_id(id)?;
     let root = fs::canonicalize(project_root)?;
-    let _lock = super::super::lock(&root)?;
+    let _lock = super::super::lock_soon(&root)?;
     let path = confined_path(&root, source, before.is_none())?;
     let sidecar = sidecar_path(&path);
     let parent = path.parent().expect("validated project directory");

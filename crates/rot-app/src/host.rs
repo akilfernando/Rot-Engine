@@ -1,3 +1,5 @@
+#[path = "host_offscreen.rs"]
+pub(crate) mod offscreen;
 #[path = "host_window.rs"]
 mod window;
 #[path = "host_window_mode.rs"]
@@ -244,7 +246,7 @@ fn run_host<A: Application>(
             profiler_note: None,
             adapter: Some(adapter),
             runtime, metrics, defer_scene_renderer, screen_color: Default::default(), render: Some(render.clone()), options, last_frame: Instant::now(), error: None,
-            ui_frames: 0, exit_error: host_error,
+            ui_frames: 0, receipt: None, exit_error: host_error,
         }))
     })).map_err(|e| format!("application desktop/Vulkan initialization failed: {e}; verify your desktop session and Vulkan driver"))?;
     let error = exit_error
@@ -270,6 +272,8 @@ struct Host<A: Application> {
     render: Option<eframe::egui_wgpu::RenderState>,
     error: Option<String>,
     ui_frames: u64,
+    /// What became of the latest draw, for a host that waits for it.
+    receipt: Option<rot_render::FrameReceipt>,
     exit_error: Arc<Mutex<Option<String>>>,
     navigation: rot_render::NavigationOptions,
     /// The Development Build's Profiler; `None` while it is off.
@@ -907,7 +911,8 @@ impl<A: Application> Host<A> {
                 // The player's quality choice, else the project's level.
                 self.navigation.quality = self.runtime.app().quality()
                     .unwrap_or_else(|| self.options.player_window.resolved_quality());
-                self.navigation.motion_blur = motion_blur_draws(&self.runtime);
+                self.navigation.motion_blur = self.navigation.picture.is_none()
+                    && motion_blur_draws(&self.runtime);
                 let mut surface = {
                     let app = self.runtime.app();
                     let selected = app.selected();
@@ -1100,6 +1105,7 @@ impl<A: Application> Host<A> {
                     (viewport, split)
                 };
                 game_pointer_region = !split || viewport.player_content.is_some();
+                self.receipt = Some(viewport.receipt.clone());
                 if self.metrics.is_none() && viewport.receipt.scene_callback_queued() {
                     // Eframe prepares queued callbacks after this UI pass. Use
                     // the current committed scene, including start transitions.
@@ -1641,6 +1647,7 @@ mod tests {
             render: None,
             error: None,
             ui_frames: 0,
+            receipt: None,
             exit_error: Arc::new(Mutex::new(None)),
         }
     }
@@ -2097,6 +2104,7 @@ mod tests {
                 render: None,
                 error: None,
                 ui_frames: 0,
+                receipt: None,
                 exit_error: Arc::new(Mutex::new(None)),
             };
             host.runtime.set_running(true);
@@ -2335,6 +2343,7 @@ mod tests {
             render: None,
             error: None,
             ui_frames: 0,
+            receipt: None,
             exit_error: Arc::new(Mutex::new(None)),
         };
         host.runtime.set_running(true);
@@ -2750,6 +2759,7 @@ mod tests {
             render: None,
             error: None,
             ui_frames: 0,
+            receipt: None,
             exit_error: Arc::new(Mutex::new(None)),
         };
         let ctx = egui::Context::default();
@@ -2957,6 +2967,7 @@ mod tests {
             render: None,
             error: None,
             ui_frames: 0,
+            receipt: None,
             exit_error: Arc::new(Mutex::new(None)),
         };
         // One name box across the middle of a 200 by 200 screen.

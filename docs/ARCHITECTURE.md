@@ -126,6 +126,13 @@ The editor's Play and the shipped player run the same runtime.
   scene with no script rebuilds its population without Lua modules.
   `rot-scene/src/timeline_preview.rs` evaluates authored poses, visibility
   and shot changes for the docked Timeline, Game and MCP without ticking Play.
+- **Render Sequence:** `rot-player/src/render_sequence.rs` plays a game off
+  screen from a Timeline's start to its end. `rot-app/src/sequence.rs` holds
+  the exact times, `rot-app/src/host_offscreen.rs` draws and reads back,
+  `rot-render/src/accumulate.rs` averages samples, and
+  `rot-assets/src/picture_sequence.rs` writes PNG and WAV files. The window in
+  `scene_editor/component_render_sequence.rs` starts the player and reads its
+  progress lines. See [the decision](decisions/2026-12-30-render-sequence.md).
 - **Navigation:** `rot-behavior/src/navigation.rs` bakes a grid of walkable
   ground from fixed colliders on the first path request and moves Nav
   Agents each tick, after script writes and before the transform commit.

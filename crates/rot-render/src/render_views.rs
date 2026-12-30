@@ -114,6 +114,8 @@ pub(super) struct ViewResources {
     pub(super) lighting: LightingGpu,
     pub(super) shadows: shadow_gpu::ShadowGpu,
     pub(super) post: post_gpu::PostGpu,
+    /// While the view draws pictures of several samples.
+    pub(super) samples: Option<crate::accumulate::Accumulator>,
     /// Motion vectors while motion blur or TAA runs; empty otherwise.
     pub(super) velocity: crate::post_velocity::View,
     pub(super) particles: Option<particles::ParticleGpu>,
@@ -215,6 +217,7 @@ impl ViewResources {
             lighting,
             shadows,
             post,
+            samples: None,
             velocity: Default::default(),
             particles: None,
             world_ui: Default::default(),

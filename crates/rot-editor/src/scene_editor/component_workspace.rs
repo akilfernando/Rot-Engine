@@ -259,6 +259,9 @@ mod component_model_shapes;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_project_uses.rs"]
 pub(super) mod component_project_uses;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_render_sequence.rs"]
+pub(super) mod component_render_sequence;
 #[path = "component_sound_audition.rs"]
 pub(super) mod component_sound_audition;
 #[path = "component_sound_beat.rs"]
@@ -1004,6 +1007,8 @@ pub(super) struct ComponentWorkspace {
     sound_cue: Option<component_sound::Draft>,
     sound_audition: component_sound_audition::SoundAudition,
     music_composer: music_composer::Composer,
+    #[cfg(any(target_os = "linux", windows))]
+    render_sequence: component_render_sequence::RenderWindow,
     sensor_binding: Option<component_sensor::Draft>,
     display_draft: Option<component_display::Draft>,
     /// The missing sky panorama already reported, with the loaded texture count.
@@ -1548,6 +1553,8 @@ impl ComponentWorkspace {
             sound_cue: None,
             sound_audition: Default::default(),
             music_composer: Default::default(),
+            #[cfg(any(target_os = "linux", windows))]
+            render_sequence: Default::default(),
             sensor_binding: None,
             display_draft: None,
             sky_panorama_warned: None,
@@ -2145,6 +2152,8 @@ impl ComponentWorkspace {
         self.runtime.poll(ctx);
         self.poll_play_recording();
         self.poll_music_composer(ctx);
+        #[cfg(any(target_os = "linux", windows))]
+        self.poll_render_sequence(ctx);
         if self.runtime.in_play_mode() {
             self.particle_preview.clear();
             self.sprite_preview.clear();
@@ -4471,6 +4480,11 @@ impl ComponentWorkspace {
             }
             Action::MusicComposer => {
                 self.open_music_composer();
+                return Handled::Done;
+            }
+            Action::RenderSequence => {
+                #[cfg(any(target_os = "linux", windows))]
+                self.open_render_sequence();
                 return Handled::Done;
             }
             Action::PlayChecks | Action::RunAllPlayChecks => {
@@ -6927,6 +6941,7 @@ impl ComponentWorkspace {
                             | Action::Preferences
                             | Action::KeyboardShortcuts
                             | Action::MusicComposer
+                            | Action::RenderSequence
                             | Action::ProjectSettings
                             | Action::InputActions
                             | Action::AuthoringGuides
@@ -7135,6 +7150,8 @@ impl ComponentWorkspace {
         self.show_rig2d(&ctx);
         #[cfg(any(target_os = "linux", windows))]
         self.show_terrain_shape(&ctx);
+        #[cfg(any(target_os = "linux", windows))]
+        self.show_render_sequence(&ctx);
         self.show_apply_all_overrides(&ctx);
         self.show_lua_completion(&ctx);
         self.open_requested_prefab_stage(&ctx);

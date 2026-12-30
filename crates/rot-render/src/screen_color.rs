@@ -1637,15 +1637,15 @@ impl ScreenColorCache {
             return self.ready.front_mut();
         }
         if self.pending.is_none() {
-            let ctx = ctx.clone();
-            let render = render.clone();
+            let repaint = ctx.clone();
+            let compiler = render.clone();
             let work = source.clone();
             let (send, receive) = std::sync::mpsc::sync_channel(1);
             match thread::Builder::new()
                 .name("rot-screen-color".into())
                 .spawn(move || {
-                    let _ = send.send(prepare_screen_color(&render, &work));
-                    ctx.request_repaint();
+                    let _ = send.send(prepare_screen_color(&compiler, &work));
+                    repaint.request_repaint();
                 }) {
                 Ok(worker) => {
                     self.workers.track(worker);
@@ -1654,6 +1654,10 @@ impl ScreenColorCache {
                         result: receive,
                         retired: false,
                     });
+                    // A held clock waited for it, so it is ready now.
+                    if rot_scene::presentation_clock::is_held() {
+                        return self.prepare(render, ctx, source);
+                    }
                 }
                 Err(error) => {
                     self.remember(

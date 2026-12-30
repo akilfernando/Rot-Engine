@@ -207,6 +207,13 @@ fn solid_1x1(
     tex.create_view(&Default::default())
 }
 
+impl PostGpuShared {
+    /// White ambient occlusion and black bloom: neither changes a picture.
+    pub fn neutral(&self) -> (&wgpu::TextureView, &wgpu::TextureView) {
+        (&self.neutral_ao_view, &self.neutral_bloom_view)
+    }
+}
+
 impl PostGpu {
     pub fn shared(device: &wgpu::Device, queue: &wgpu::Queue) -> PostGpuShared {
         let linear_sampler = device.create_sampler(&wgpu::SamplerDescriptor {

@@ -16,7 +16,14 @@ impl GpuWorkers {
     /// Register a worker once its thread has started. Its task must be able
     /// to finish without the host polling it. Close any input queue before
     /// releasing the last group owner.
+    ///
+    /// While the presentation clock is held, this waits for the worker: a
+    /// run that draws every picture for a file shows no stand-in shader.
     pub fn track(&self, worker: JoinHandle<()>) {
+        if rot_scene::presentation_clock::is_held() {
+            let _ = worker.join();
+            return;
+        }
         let finished = {
             let mut jobs = self.0.lock().unwrap_or_else(|error| error.into_inner());
             let finished = jobs

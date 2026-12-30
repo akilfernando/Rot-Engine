@@ -245,6 +245,7 @@ pub(super) enum Action {
     ClearPlaySaveData,
     ProjectSettings,
     MusicComposer,
+    RenderSequence,
     Preferences,
     ImportAsset,
     ExportPackage,
@@ -367,7 +368,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 165 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 166 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -432,6 +433,7 @@ impl Action {
         Self::ClearPlaySaveData,
         Self::ProjectSettings,
         Self::MusicComposer,
+        Self::RenderSequence,
         Self::Preferences,
         Self::ImportAsset,
         Self::ExportPackage,
@@ -607,6 +609,7 @@ impl Action {
             Self::ClearPlaySaveData => Text::ClearPlaySaveData.plain(),
             Self::ProjectSettings => Text::LabelProjectSettings.plain(),
             Self::MusicComposer => Text::LabelMusicComposer.plain(),
+            Self::RenderSequence => Text::LabelRenderSequence.plain(),
             Self::Preferences => Text::LabelPreferences.plain(),
             Self::ImportAsset => Text::LabelImportAsset.plain(),
             Self::ExportPackage => Text::LabelExportPackage.plain(),
@@ -782,6 +785,7 @@ impl Action {
             Self::ClearPlaySaveData => "Clear Play save data",
             Self::ProjectSettings => "Project settings",
             Self::MusicComposer => "Music Composer",
+            Self::RenderSequence => "Render Sequence",
             Self::Preferences => "Preferences",
             Self::ImportAsset => "Import asset",
             Self::ExportPackage => "Export asset package",
@@ -1313,6 +1317,7 @@ impl Default for Preferences {
                         Action::ClearPlaySaveData,
                         Action::ProjectSettings,
                         Action::MusicComposer,
+                        Action::RenderSequence,
                         Action::ImportAsset,
                         Action::ExportPackage,
                         Action::ImportPackage,
