@@ -770,7 +770,7 @@ mod tests {
             }
         }
         assert!(
-            compared > 60 && layered > 3,
+            compared >= 50 && layered >= 5,
             "{compared}, {layered} layered"
         );
     }

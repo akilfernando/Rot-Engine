@@ -48,6 +48,8 @@ pub(crate) use areas::{
     apply_commands as apply_area_commands, area_boxes, AreaCommand, AreaStates, NavAreaSlot,
 };
 use areas::{AreaBox, AreaCache, REPLAN_PER_TICK};
+#[cfg(test)]
+pub(crate) use follow::take_level_reads;
 use follow::Level;
 #[cfg(test)]
 pub(crate) use query::{path_of as query_path_of, PathStatus};
@@ -1353,6 +1355,14 @@ impl NavRuntime {
             let Some(state) = states.get_mut(&id) else {
                 continue;
             };
+            // What a script asked for in the middle of a crossing is newer.
+            if state
+                .linked
+                .as_ref()
+                .is_some_and(|route| route.queued.is_some())
+            {
+                continue;
+            }
             let Some(goal) = state
                 .destination
                 .filter(|_| matches!(state.status, NavStatus::Moving | NavStatus::Unreachable))

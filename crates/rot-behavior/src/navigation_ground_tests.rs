@@ -1,10 +1,13 @@
 //! Walkable ground that follows the level during Play.
 use std::time::Instant;
 
-use rot_scene::component_scene::ComponentScene;
+use rot_scene::component_scene::{Component, ComponentScene, Geometry, ObjectNode};
+use rot_scene::{ColliderShape, RigidBodyType};
+use std::sync::Arc;
 
 use super::{agent, last_log, level};
-use crate::physics::tests::{base_scene, box_object};
+use crate::navigation::NavGrid;
+use crate::physics::tests::{base_scene, box_object, rb_component};
 use crate::{Engine, Limits, Runtime};
 
 /// A script that runs `body` on every tick with `tick` counting from 1, and
@@ -88,6 +91,263 @@ fn a_wall_a_script_puts_across_the_way_is_gone_round() {
     assert!((last[0]).hypot(last[2] - 5.0) < 0.2, "{last:?}");
 }
 
+/// The ground of every agent size in a running scene.
+fn ground(runtime: &Runtime) -> Vec<Arc<NavGrid>> {
+    let world = runtime.component_world.as_ref().unwrap();
+    world.nav.grids.clone()
+}
+
+/// Everything a script can move: a wall, a ball, a capsule, a mesh, a gate
+/// that hangs on a Static Rigid Body, and that body.
+fn movables() -> ComponentScene {
+    let mut scene = level();
+    let mut shaped = |id: &str, at: [f32; 3], shape: ColliderShape| {
+        let mut object = box_object(id, at, [0.5; 3], None);
+        if matches!(shape, ColliderShape::Mesh { .. }) {
+            let Component::MeshRenderer { geometry, .. } = &mut object.components[0].kind else {
+                unreachable!("a box has a mesh");
+            };
+            *geometry = Geometry::Primitive {
+                shape: rot_scene::Primitive::TriangularPrism,
+            };
+        }
+        let Component::Collider { shape: held, .. } = &mut object.components[1].kind else {
+            unreachable!("a box has a collider");
+        };
+        *held = shape;
+        scene.objects.push(object);
+    };
+    shaped(
+        "ball",
+        [-7.0, 0.0, -7.0],
+        ColliderShape::Sphere { radius: 0.8 },
+    );
+    shaped(
+        "post",
+        [-7.0, 0.5, 6.0],
+        ColliderShape::Capsule {
+            radius: 0.4,
+            height: 2.0,
+        },
+    );
+    shaped(
+        "mound",
+        [7.0, 0.0, -7.0],
+        ColliderShape::Mesh { convex: false },
+    );
+    scene.objects.push(box_object(
+        "frame",
+        [-3.0, 1.0, 7.0],
+        [0.3, 1.0, 0.3],
+        Some(rb_component("frame-rb", RigidBodyType::Static)),
+    ));
+    let mut gate = box_object("gate", [1.2, 0.0, 0.0], [0.9, 1.0, 0.1], None);
+    gate.parent = Some("frame".into());
+    scene.objects.push(gate);
+    scene
+}
+
+/// An object that asks for ground on every tick and runs `body` on the
+/// tenth.
+fn director(scene: &mut ComponentScene, body: &str) -> ObjectNode {
+    let mut object = agent(
+        scene,
+        "director",
+        [0.0, 30.0, 0.0],
+        &format!(
+            "return {{ on_update = function(_, _, _, host)
+                host.nav.reachable({{-9, 0, -9}}, {{9, 0, 9}})
+                host.nav.reachable({{-9, 0, -9}}, {{9, 0, 9}}, {{radius = 0.8}})
+                if host.frame() == 10 then {body} end
+            end }}"
+        ),
+    );
+    object.components.drain(..3);
+    object
+}
+
+/// A collider a script moved, turned, resized or switched off leaves the
+/// ground the level has when it is made that way.
+#[test]
+fn moved_turned_and_scaled_colliders_give_the_ground_of_a_level_made_that_way() {
+    type Edit = fn(&mut ObjectNode);
+    let cases: [(&str, &str, Edit); 11] = [
+        ("wall", "pose.translation[3] = 3", |wall| {
+            wall.transform.translation[2] = 3.0;
+        }),
+        ("wall", "pose.rotation[2] = 0.7", |wall| {
+            wall.transform.rotation[1] = 0.7;
+        }),
+        ("wall", "pose.scale = {0.5, 0.1, 3}", |wall| {
+            wall.transform.scale = [0.5, 0.1, 3.0];
+        }),
+        ("ball", "pose.scale = {2, 2, 2}", |ball| {
+            ball.transform.scale = [2.0; 3];
+        }),
+        ("post", "pose.scale = {2, 2, 2}", |post| {
+            post.transform.scale = [2.0; 3];
+        }),
+        ("mound", "pose.scale = {3, 1, 2}", |mound| {
+            mound.transform.scale = [3.0, 1.0, 2.0];
+        }),
+        ("gate", "pose.translation[3] = -2", |gate| {
+            gate.transform.translation[2] = -2.0;
+        }),
+        ("gate", "pose.scale = {2, 1, 4}", |gate| {
+            gate.transform.scale = [2.0, 1.0, 4.0];
+        }),
+        ("frame", "pose.rotation[2] = 1.1", |frame| {
+            frame.transform.rotation[1] = 1.1;
+        }),
+        ("frame", "pose.scale = {2, 1, 2}", |frame| {
+            frame.transform.scale = [2.0, 1.0, 2.0];
+        }),
+        // Past the floor, so the grid's own bounds change.
+        ("wall", "pose.translation[1] = 9", |wall| {
+            wall.transform.translation[0] = 9.0;
+        }),
+    ];
+    let still = |scene: &ComponentScene, ticks: usize| {
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(scene, 0).unwrap();
+        for _ in 0..ticks {
+            engine.step(&mut runtime).unwrap();
+        }
+        ground(&runtime)
+    };
+    for (id, script, edit) in cases {
+        let name = format!("{id}: {script}");
+        let mut moved = movables();
+        let body = format!(
+            "local object = host.find('{id}')
+            local pose = object.transform
+            {script}
+            object:set_transform(pose)"
+        );
+        let object = director(&mut moved, &body);
+        moved.objects.push(object);
+        let before = still(&moved, 9);
+        let after = still(&moved, 60);
+
+        let mut made = movables();
+        let object = director(&mut made, "");
+        made.objects.push(object);
+        edit(
+            made.objects
+                .iter_mut()
+                .find(|object| object.id == id)
+                .unwrap(),
+        );
+        let whole = still(&made, 2);
+        assert_eq!([before.len(), after.len(), whole.len()], [2; 3], "{name}");
+        for size in 0..2 {
+            assert!(!before[size].same_ground(&whole[size]), "{name}: no change");
+            assert!(after[size].same_ground(&whole[size]), "{name}");
+        }
+    }
+}
+
+/// A script that switches the wall off opens the ground, and one that
+/// switches it on closes it again.
+#[test]
+fn a_collider_switched_off_is_no_wall() {
+    let run = |body: &str, ticks: usize| {
+        let mut scene = level();
+        let object = director(&mut scene, body);
+        scene.objects.push(object);
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        for _ in 0..ticks {
+            engine.step(&mut runtime).unwrap();
+        }
+        ground(&runtime)
+    };
+    let closed = run("", 5);
+    let open = run("host.find('wall'):set_enabled(false)", 60);
+    // The top of the wall, and the floor it stood on.
+    assert_eq!(closed[0].ground(0.0, 0.0), Some(3.0));
+    assert_eq!(open[0].ground(0.0, 0.0), Some(0.0));
+    let again = run(
+        "host.find('wall'):set_enabled(false) end
+        if host.frame() == 40 then host.find('wall'):set_enabled(true)",
+        90,
+    );
+    assert!(again[0].same_ground(&closed[0]));
+}
+
+/// A spawn, a removal and a move of things that are no fixed colliders, a
+/// lamp and a Dynamic crate, leave the very same grids in place.
+#[test]
+fn what_is_no_fixed_collider_leaves_the_grids_alone() {
+    let mut scene = level();
+    let mut lamp = box_object("lamp", [3.0, 2.0, -6.0], [0.3; 3], None);
+    lamp.components.truncate(1);
+    scene.objects.push(lamp);
+    scene.objects.push(box_object(
+        "crate",
+        [-3.0, 2.0, -6.0],
+        [0.3; 3],
+        Some(rb_component("crate-rb", RigidBodyType::Dynamic)),
+    ));
+    let object = director(
+        &mut scene,
+        r#"for _, id in ipairs({"lamp", "crate"}) do
+                host.spawn(host.find(id), {
+                    translation = {-6, 1, 6}, rotation = {0, 0, 0}, scale = {1, 1, 1} })
+            end
+            local pose = host.find("lamp").transform
+            pose.translation[1] = 5
+            host.find("lamp"):set_transform(pose)
+        end
+        if host.frame() == 40 then host.destroy(host.find("crate"))"#,
+    );
+    scene.objects.push(object);
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    for _ in 0..5 {
+        engine.step(&mut runtime).unwrap();
+    }
+    let before = ground(&runtime);
+    let objects = runtime.scene().objects.len();
+    for _ in 5..80 {
+        engine.step(&mut runtime).unwrap();
+        assert_eq!(runtime.script_logs().len(), 0, "{}", last_log(&runtime));
+    }
+    assert_eq!(runtime.scene().objects.len(), objects + 1);
+    let after = ground(&runtime);
+    assert_eq!(before.len(), 2);
+    for (before, after) in before.iter().zip(&after) {
+        assert!(Arc::ptr_eq(before, after), "the ground was made again");
+    }
+}
+
+/// While nothing moves but agents and bodies, no tick looks at the level's
+/// colliders again, so the paths and their cost are what they were.
+#[test]
+fn a_level_where_nothing_moves_is_read_once() {
+    let mut scene = with_walker(
+        r#"if nav.status ~= "moving" then
+            nav:set_destination({0, 0, host.self.transform.translation[3] < 0 and 5 or -5})
+        end"#,
+    );
+    scene.objects.push(box_object(
+        "crate",
+        [-8.0, 4.0, -6.0],
+        [0.3; 3],
+        Some(rb_component("crate-rb", RigidBodyType::Dynamic)),
+    ));
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    let before = ground(&runtime);
+    crate::navigation::take_level_reads();
+    for _ in 0..400 {
+        engine.step(&mut runtime).unwrap();
+    }
+    assert_eq!(crate::navigation::take_level_reads(), 0);
+    assert!(Arc::ptr_eq(&before[0], &ground(&runtime)[0]));
+}
+
 fn milliseconds(work: impl FnOnce()) -> f64 {
     let start = Instant::now();
     work();
@@ -147,7 +407,7 @@ fn bench_ground_updates() {
                     end }",
                 );
                 for part in &mut object.components {
-                    if let rot_scene::component_scene::Component::NavAgent(nav) = &mut part.kind {
+                    if let Component::NavAgent(nav) = &mut part.kind {
                         nav.radius = 0.3 + index as f32 * 0.1;
                     }
                 }

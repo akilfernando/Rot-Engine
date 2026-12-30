@@ -25,6 +25,24 @@ pub(crate) struct Level {
     pub(super) links: Arc<[NavLinkSlot]>,
 }
 
+#[cfg(test)]
+thread_local! {
+    static LEVEL_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How often the level's colliders were read since the last call.
+#[cfg(test)]
+pub(crate) fn take_level_reads() -> usize {
+    LEVEL_READS.with(|reads| reads.replace(0))
+}
+
+/// Every collider navigation reads, as physics holds them.
+fn solids_of(physics: Option<&PhysicsState>) -> Vec<NavSolid> {
+    #[cfg(test)]
+    LEVEL_READS.with(|reads| reads.set(reads.get() + 1));
+    physics.map_or_else(Vec::new, PhysicsState::nav_solids)
+}
+
 fn version_of(physics: Option<&PhysicsState>) -> u64 {
     physics.map_or(0, PhysicsState::nav_version)
 }
@@ -32,7 +50,7 @@ fn version_of(physics: Option<&PhysicsState>) -> u64 {
 impl Level {
     /// The level as physics holds it.
     pub(super) fn read(physics: Option<&PhysicsState>, links: Vec<NavLinkSlot>) -> Self {
-        let solids = physics.map_or_else(Vec::new, PhysicsState::nav_solids);
+        let solids = solids_of(physics);
         Self {
             version: version_of(physics),
             survey: Survey::of(&solids, None).map(Arc::new),
@@ -112,10 +130,7 @@ impl NavRuntime {
         let Some(level) = &mut self.level else {
             return;
         };
-        let solids: Arc<[NavSolid]> = tick
-            .physics
-            .map_or_else(Vec::new, PhysicsState::nav_solids)
-            .into();
+        let solids: Arc<[NavSolid]> = solids_of(tick.physics).into();
         let changes = differences(&level.solids, &solids);
         level.version = version_of(tick.physics);
         level.solids = Arc::clone(&solids);
@@ -177,6 +192,11 @@ impl NavRuntime {
         let Some(level) = &mut self.level else {
             return;
         };
+        // Where the cells themselves lie elsewhere, every way is concerned.
+        let moved = match (&level.survey, &ground.survey) {
+            (Some(old), Some(new)) => old.frame != new.frame,
+            _ => true,
+        };
         level.survey.clone_from(&ground.survey);
         // Each size the change concerns, and where ground opened for it.
         let mut concerned: Vec<(GridKey, &[Rect])> = Vec::new();
@@ -210,7 +230,7 @@ impl NavRuntime {
             }
             let key = GridKey::new(&slot.agent);
             if let Some(&(_, opened)) = concerned.iter().find(|(size, _)| *size == key) {
-                self.concern(tick, slot, changes, opened);
+                self.concern(tick, slot, (!moved).then_some(changes), opened);
             }
         }
     }
@@ -223,14 +243,15 @@ impl NavRuntime {
     }
 
     /// Decide what new ground means for one agent. Its way changed when it
-    /// passes over a change and is blocked there, crosses a link, or can be
-    /// shorter where ground opened: the agent finds its route again. An
-    /// agent whose own floor is gone stops. The rest keep walking.
+    /// passes over one of `changes` and is blocked there, crosses a link, or
+    /// can be shorter where ground opened: the agent finds its route again.
+    /// An agent whose own floor is gone stops. The rest keep walking. With
+    /// no `changes` they may be anywhere.
     fn concern(
         &mut self,
         tick: &NavTick<'_>,
         slot: &NavAgentSlot,
-        changes: &[Rect],
+        changes: Option<&[Rect]>,
         opened: &[Rect],
     ) {
         if self.waits(slot) {
@@ -258,21 +279,23 @@ impl NavRuntime {
                 .map(|[low, high]| [low.map(|low| low - reach), high.map(|high| high + reach)])
                 .collect()
         };
-        if !way_meets(from, &ahead, &near(changes)) {
+        if changes.is_some_and(|changes| !way_meets(from, &ahead, &near(changes))) {
             return;
         }
-        if !state.is_crossing() {
-            let underfoot = from[1] - state.lift;
-            if !grid.is_some_and(|grid| grid.holds(from, underfoot)) {
-                let states = Arc::make_mut(&mut self.states);
-                let state = states.get_mut(&slot.id).expect("found above");
-                state.status = NavStatus::Unreachable;
-                state.clear_route();
-                state.stalled = 0.0;
-                return;
-            }
+        if state.is_crossing() {
+            // It lands first; the request waits until then.
+            self.queue(&slot.id);
+            return;
         }
-        let grid = grid.expect("an agent stands on it");
+        let stands = grid.filter(|grid| grid.holds(from, from[1] - state.lift));
+        let Some(grid) = stands else {
+            let states = Arc::make_mut(&mut self.states);
+            let state = states.get_mut(&slot.id).expect("found above");
+            state.status = NavStatus::Unreachable;
+            state.clear_route();
+            state.stalled = 0.0;
+            return;
+        };
         if state.has_links()
             || !grid.passes(from, &ahead)
             || near_opened(from, state, &near(opened))

@@ -692,3 +692,7 @@ impl Survey {
         spans::chain(&self.below, cell)
     }
 }
+
+#[cfg(test)]
+#[path = "navigation_survey_tests.rs"]
+mod tests;
