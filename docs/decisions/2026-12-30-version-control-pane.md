@@ -32,8 +32,8 @@ by those entries, no more and no fewer. The new index is on disk before.
 file and the commit. **Moves** show by asset ID, equal content or case only.
 
 **Discard** copies each file to `discarded/` in the recovery folder and reads
-it back. Under the index lock present files are set aside, then new ones
-placed; any failure puts all back. When `.gitattributes` files are among them,
+it back, and staged text the copy lacks, whatever `status` says. Under the index
+lock files are set aside, then new ones placed; any failure puts all back. When `.gitattributes` files are among them,
 Git gets a folder with these as they will be: `--attr-source` needs Git 2.41.
 
 **Cost**, 5,000 files, 1,000 commits, load 18: pane 562 ms, a frame 2.7 ms.

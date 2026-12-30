@@ -627,10 +627,15 @@ project and checks the copy. If a step fails, the project is as it was. Rot
 does not replace links, or a folder that still has other files in it.
 **Discarded Files** lists the copies. **Put Back** returns the files of one,
 and removes the files that the discard brought back, unless you changed them
-since. **Open Folder** shows the copies. Unsaved scenes and text that was only
-staged are in the folders `unsaved` and `staged` beside the files. Rot never
-deletes these copies; delete them from the folder when you no longer need
-them.
+since. **Open Folder** shows the copies. Unsaved scenes and staged text that the
+folder's file did not have are in the folders `unsaved` and `staged` beside the
+files. Rot never deletes these copies; delete them from the folder when you no
+longer need them.
+
+The copies belong to the place of the project. After you move or rename it, the
+list is empty, and **Open Folder** shows the copies of all projects: look for
+the old name. A copy whose list is damaged is counted above the others; its
+files are still in the folder.
 
 If the computer stops while files are replaced, use **Put Back**. A folder
 named `.rot-discard-…` can be left in the project. It can hold a file that

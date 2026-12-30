@@ -30,8 +30,15 @@ pub(super) struct Question {
 /// The kept copies, read off the window's thread, with what is drawn of
 /// each.
 pub(super) enum KeptList {
-    Reading(Task<Vec<Entry>>),
-    Read(Arc<Vec<Entry>>),
+    Reading(Task<Listed>),
+    Read(Arc<Listed>),
+}
+
+#[derive(Default)]
+pub(super) struct Listed {
+    entries: Vec<Entry>,
+    /// Copies whose list cannot be read.
+    unread: usize,
 }
 
 pub(super) struct Entry {
@@ -271,8 +278,11 @@ impl ComponentWorkspace {
         match self.discarded_folder() {
             Ok(folder) => {
                 let task = Task::start("discarded-files", ctx, move |_| {
-                    let all = version_control::kept_list(&folder);
-                    all.into_iter().map(Entry::new).collect()
+                    let (all, unread) = version_control::kept_list(&folder);
+                    Listed {
+                        entries: all.into_iter().map(Entry::new).collect(),
+                        unread,
+                    }
                 });
                 let list = Dialog::Kept(KeptList::Reading(task));
                 self.version_control_pane.working.ask(list);
@@ -306,15 +316,21 @@ impl ComponentWorkspace {
                 wrapped(ui, Text::VersionControlKeptReading.plain());
                 return;
             };
-            if all.is_empty() {
+            if all.unread > 0 {
+                let text = Text::VersionControlKeptUnread.plain();
+                ui_kit::status_warning(ui, &text.replace("{count}", &all.unread.to_string()));
+            } else if all.entries.is_empty() {
                 wrapped(ui, Text::VersionControlKeptNone.plain());
+                wrapped(ui, Text::VersionControlKeptMoved.plain());
+            }
+            if all.entries.is_empty() {
                 return;
             }
             egui::ScrollArea::vertical()
                 .id_salt("version_control_kept_list")
                 .max_height(320.0)
                 .show(ui, |ui| {
-                    for (index, entry) in all.iter().enumerate() {
+                    for (index, entry) in all.entries.iter().enumerate() {
                         ui.separator();
                         ui.horizontal(|ui| {
                             ui.label(&entry.line);
@@ -352,11 +368,10 @@ impl ComponentWorkspace {
         match shown.answer {
             Some(Answer::Close) => {}
             Some(_) => {
-                // The folder is there once something was discarded.
                 let opened = self.discarded_folder().and_then(|folder| {
-                    std::fs::create_dir_all(&folder)
-                        .and_then(|()| crate::platform::build::open_folder(&folder))
-                        .map_err(|error| error.to_string())
+                    let folder = version_control::kept_to_open(&folder)
+                        .ok_or_else(|| Text::VersionControlKeptNowhere.plain().to_owned())?;
+                    crate::platform::build::open_folder(folder).map_err(|error| error.to_string())
                 });
                 if let Err(error) = opened {
                     self.version_control_pane.working.outcome = Some(Err(error));

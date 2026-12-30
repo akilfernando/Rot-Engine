@@ -41,7 +41,9 @@ pub(crate) use content::Side;
 pub(crate) use discard::Discard;
 pub(crate) use history::{CommitFile, Details, History};
 pub(crate) use hooks::Hooks;
-pub(crate) use kept::{list as kept_list, project_folder as kept_folder, restore, Gate, Kept};
+pub(crate) use kept::{
+    list as kept_list, project_folder as kept_folder, restore, to_open as kept_to_open, Gate, Kept,
+};
 pub(crate) use repository::Busy;
 use repository::Repository;
 pub(crate) use run::{Git, LONGEST_STOP};

@@ -96,7 +96,7 @@ fn changed_new_and_deleted_files_go_back_and_their_copies_open() {
         "return 'new'\n"
     );
     let store = repo.root.path().join("recovery/game");
-    assert_eq!(kept::list(&store), std::slice::from_ref(&kept));
+    assert_eq!(kept::list(&store).0, std::slice::from_ref(&kept));
 
     // Back again, after another change to one of them.
     repo.write("Assets/a.lua", "return 5\n");
@@ -108,7 +108,7 @@ fn changed_new_and_deleted_files_go_back_and_their_copies_open() {
         fs::read_to_string(replaced.file("Assets/a.lua")).unwrap(),
         "return 5\n"
     );
-    assert_eq!(kept::list(&store), [replaced, kept.clone()]);
+    assert_eq!(kept::list(&store).0, [replaced, kept.clone()]);
     // A second time there is nothing to do.
     assert_eq!(restore(&repo, &kept, 1_798_000_200).unwrap(), None);
 }
@@ -167,7 +167,7 @@ fn what_cannot_go_back_changes_nothing() {
         assert_eq!(discard(&repo, files), Err(expected));
         assert_eq!(picture(&repo), before);
         // No half copy stays either.
-        assert!(kept::list(&store).is_empty());
+        assert!(kept::list(&store).0.is_empty());
         assert_eq!(fs::read_dir(&store).map_or(0, Iterator::count), 0);
     };
     refused(
@@ -319,7 +319,7 @@ fn a_step_that_fails_puts_every_file_back() {
     );
     assert_eq!(result, Err(Failure::HeadMoved));
     assert_eq!(fs::read_to_string(&target).unwrap(), "return 'later'\n");
-    let kept = kept::list(&store);
+    let kept = kept::list(&store).0;
     assert_eq!(kept.len(), 1);
     assert_eq!(
         fs::read_to_string(kept[0].file("Assets/a.lua")).unwrap(),
@@ -544,7 +544,7 @@ fn putting_a_copy_back_takes_the_files_that_returned_away_again() {
     restore(&repo, &second, 1_798_000_200).unwrap().unwrap();
     assert_eq!(read(&repo, "Assets/a.lua"), "return 1\n");
     assert!(!repo.project.join("Assets/Doors/a.lua").exists());
-    assert_eq!(kept::list(&store).len(), 3);
+    assert_eq!(kept::list(&store).0.len(), 3);
 }
 
 #[test]
@@ -583,7 +583,7 @@ fn a_stop_before_the_exchange_and_files_that_changed_kind_end_it() {
     let result = kept::replace(&repo.project, &store, items, &note, || Ok(()), |()| Ok(()));
     assert!(matches!(result, Err(Failure::Failed(_))), "{result:?}");
     assert_eq!(read(&repo, "Assets/a.lua"), "return 2\n");
-    assert!(kept::list(&store).is_empty());
+    assert!(kept::list(&store).0.is_empty());
     // It was listed as changed and is deleted by now.
     let mut request = wanted(&["Assets/a.lua"]);
     request.listed = Some(Arc::new(repo.git.status(&repo.project, &never()).unwrap()));
@@ -631,7 +631,7 @@ fn the_copy_of_staged_text_outlives_a_failure_at_the_end() {
     );
     assert_eq!(result, Err(Failure::HeadMoved));
     assert_eq!(read(&repo, "Assets/a.lua"), "return 1\n");
-    let kept = kept::list(&store);
+    let kept = kept::list(&store).0;
     let copy = kept[0].folder.join(kept::STAGED).join("Assets/a.lua");
     assert_eq!(fs::read_to_string(copy).unwrap(), "staged");
 }
@@ -881,4 +881,97 @@ fn a_merge_that_begins_just_before_the_lock_stops_a_discard() {
     assert_eq!(result, Err(Failure::Busy(super::super::Busy::Merge)));
     assert_eq!(picture(&repo), before);
     assert!(!git.join("index.lock").exists());
+}
+
+fn staged_copy(kept: &Kept, path: &str) -> Option<String> {
+    let listed = kept.staged.iter().any(|staged| staged == path);
+    let file = kept.folder.join(kept::STAGED).join(path);
+    assert_eq!(listed, file.exists(), "{path}");
+    listed.then(|| fs::read_to_string(file).unwrap())
+}
+
+/// Git leaves out what a sparse checkout does not put in the folder, and
+/// says of its files only that they are staged.
+#[test]
+fn staged_text_outside_a_sparse_checkout_is_kept() {
+    let Some(repo) = Repo::new() else { return };
+    repo.write("Other/old.lua", "return 1\n");
+    repo.run(&["add", "-A"]);
+    repo.run(&["commit", "-q", "-m", "more"]);
+    repo.write("Other/old.lua", "return 'staged'\n");
+    repo.write("Other/new.lua", "return 'staged'\n");
+    repo.run(&["add", "-A"]);
+    repo.run(&["sparse-checkout", "set", "--cone", "game/Assets"]);
+    for file in ["Other/old.lua", "Other/new.lua"] {
+        // Some versions of Git leave them in the folder.
+        let _ = fs::remove_file(repo.project.join(file));
+        let kept = discard(&repo, &[file]).unwrap().expect("a copy");
+        assert!(kept.files.is_empty());
+        assert_eq!(
+            staged_copy(&kept, file).as_deref(),
+            Some("return 'staged'\n")
+        );
+    }
+    assert!(repo.staged().is_empty());
+}
+
+/// Git can be told not to look at a file, and then does not say that the
+/// folder has another text than the staged one.
+#[test]
+fn staged_text_of_a_file_git_does_not_look_at_is_kept() {
+    for flag in ["--assume-unchanged", "--skip-worktree"] {
+        let Some(repo) = Repo::new() else { return };
+        repo.write("Assets/a.lua", "return 2\n");
+        repo.write("Assets/b.lua", "return 2\n");
+        repo.run(&["add", "-A"]);
+        repo.run(&["update-index", flag, "game/Assets/a.lua"]);
+        repo.write("Assets/a.lua", "return 3\n");
+        let kept = discard(&repo, &["Assets/a.lua", "Assets/b.lua"]);
+        let kept = kept.unwrap().unwrap();
+        assert_eq!(
+            fs::read_to_string(kept.file("Assets/a.lua")).unwrap(),
+            "return 3\n"
+        );
+        assert_eq!(
+            staged_copy(&kept, "Assets/a.lua").as_deref(),
+            Some("return 2\n"),
+            "{flag}"
+        );
+        // The copy of the folder's file is the staged text.
+        assert_eq!(staged_copy(&kept, "Assets/b.lua"), None);
+        assert_eq!(read(&repo, "Assets/a.lua"), "return 1\n");
+    }
+}
+
+/// A project's copies are found by its place: after a move the list is empty
+/// and says so, and Open Folder leads to where they are.
+#[test]
+fn copies_are_not_hidden_when_they_cannot_be_listed() {
+    let Some(repo) = Repo::new() else { return };
+    let root = repo.root.path().join("recovery");
+    let store = kept::project_folder(&root, &repo.project).unwrap();
+    assert_eq!(kept::to_open(&store), None);
+    repo.write("Assets/a.lua", "return 2\n");
+    let request = wanted(&["Assets/a.lua"]);
+    let (stop, gate) = (Arc::new(never()), Gate::default());
+    let kept = repo
+        .git
+        .discard(&repo.project, &store, &request, &stop, &gate);
+    let kept = kept.unwrap().unwrap();
+    assert_eq!(kept::list(&store), (vec![kept.clone()], 0));
+    assert_eq!(kept::to_open(&store), Some(store.as_path()));
+
+    let moved = repo.top.join("moved");
+    fs::rename(&repo.project, &moved).unwrap();
+    let other = kept::project_folder(&root, &moved).unwrap();
+    assert_eq!(kept::list(&other), (Vec::new(), 0));
+    assert_eq!(kept::to_open(&other), store.parent());
+    assert!(!other.exists());
+
+    fs::write(kept.folder.join("discarded.json"), "{").unwrap();
+    assert_eq!(kept::list(&store), (Vec::new(), 1));
+    assert_eq!(
+        fs::read_to_string(kept.file("Assets/a.lua")).unwrap(),
+        "return 2\n"
+    );
 }

@@ -1,7 +1,7 @@
 //! Replaces files of a project without ever losing one: each is copied to a
 //! folder outside the project and the copy is read back before anything is
 //! touched, and a step that fails puts everything back as it was (P5B-304).
-use super::content::{inside, inside_past, Names};
+use super::content::{inside, inside_past, LargeFile, Names};
 use super::Failure;
 use crate::strings::Text;
 use serde::{Deserialize, Serialize};
@@ -14,6 +14,8 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed, Ordering::SeqCs
 
 const MANIFEST: &str = "discarded.json";
 const FILES: &str = "files";
+/// A file that is being written.
+const NEXT: &str = "next";
 /// Scenes as they were in the editor, not saved.
 pub(crate) const UNSAVED: &str = "unsaved";
 /// What was staged and is in no file any more.
@@ -99,16 +101,29 @@ pub(crate) fn project_folder(root: &Path, project: &Path) -> std::io::Result<Pat
     Ok(root.join("discarded").join(format!("{name}-{}", &id[..12])))
 }
 
-/// Every kept copy of a project, the newest first. A folder without a
-/// readable list is passed over and stays where it is.
-pub(crate) fn list(folder: &Path) -> Vec<Kept> {
-    let mut all: Vec<Kept> = fs::read_dir(folder)
+/// Every kept copy of a project, the newest first, and how many have no
+/// readable list. Those stay where they are.
+pub(crate) fn list(folder: &Path) -> (Vec<Kept>, usize) {
+    let mut all = Vec::new();
+    let mut unread = 0;
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        match read(&entry.path()) {
+            Some(kept) => all.push(kept),
+            None => unread += usize::from(entry.path().is_dir()),
+        }
+    }
+    all.sort_by(|a, b| (b.time, &b.folder).cmp(&(a.time, &a.folder)));
+    (all, unread)
+}
+
+/// What Open Folder shows: the project's copies, or those of all projects
+/// when it has none, as they are under its old name after a move. `None`
+/// when nothing was ever discarded; no empty folder is made to look at.
+pub(crate) fn to_open(folder: &Path) -> Option<&Path> {
+    [Some(folder), folder.parent()]
         .into_iter()
         .flatten()
-        .filter_map(|entry| read(&entry.ok()?.path()))
-        .collect();
-    all.sort_by(|a, b| (b.time, &b.folder).cmp(&(a.time, &a.folder)));
-    all
+        .find(|folder| folder.is_dir())
 }
 
 fn read(folder: &Path) -> Option<Kept> {
@@ -386,7 +401,8 @@ pub(super) struct Note<'a> {
     pub branch: &'a str,
     /// Unsaved scenes, by file name, with their text.
     pub unsaved: &'a [(String, Vec<u8>)],
-    /// Files with a staged content of their own; `write_staged` writes it.
+    /// Files whose staged content the last commit does not have;
+    /// `write_staged` writes it. The folder's own text is not kept twice.
     pub staged: &'a [String],
     pub write_staged: &'a dyn Fn(&str, File) -> Result<(), Failure>,
     /// Ends the work as long as no file was exchanged.
@@ -531,15 +547,32 @@ pub(super) fn replace<T>(
         }
         unsaved.push(name.clone());
     }
+    let mut staged = Vec::new();
+    let copied: HashMap<&str, &str> = files
+        .iter()
+        .map(|file| (&file.path[..], &file.sha256[..]))
+        .collect();
     for name in note.staged {
+        go_on()?;
         let copy =
             inside(&folder.join(STAGED), name).ok_or_else(|| Failure::Unsafe(name.clone()))?;
         let error = |error| failed(name, error);
-        fs::create_dir_all(copy.parent().expect("a folder")).map_err(error)?;
-        let file = File::create(&copy).map_err(error)?;
+        let next = folder.join(NEXT);
+        let file = File::create(&next).map_err(error)?;
         // Git checks what it reads against the name it is stored under.
         (note.write_staged)(name, file.try_clone().map_err(error)?)?;
+        // Not what Git says of the two, but the bytes that were copied.
+        if let Some(copied) = copied.get(&name[..]) {
+            if is_text_of(&next, copied).map_err(error)? {
+                continue;
+            }
+        }
         file.sync_all().map_err(error)?;
+        drop(file);
+        fs::create_dir_all(copy.parent().expect("a folder")).map_err(error)?;
+        fs::rename(&next, &copy).map_err(error)?;
+        sync_folder(copy.parent().expect("a folder"));
+        staged.push(name.clone());
     }
     let mut kept = Kept {
         format_version: 1,
@@ -547,7 +580,7 @@ pub(super) fn replace<T>(
         branch: note.branch.to_owned(),
         files,
         unsaved,
-        staged: note.staged.to_vec(),
+        staged,
         returned: Vec::new(),
         created: Vec::new(),
         removed: Vec::new(),
@@ -585,7 +618,7 @@ pub(super) fn replace<T>(
     }
     go_on()?;
     let write_list = |kept: &Kept| -> std::io::Result<()> {
-        let next = folder.join("next");
+        let next = folder.join(NEXT);
         let mut file = File::create(&next)?;
         file.write_all(&serde_json::to_vec_pretty(kept)?)?;
         file.sync_all()?;
@@ -685,6 +718,21 @@ pub(super) fn replace<T>(
         let _ = write_list(&kept);
     }
     Ok(Some(kept))
+}
+
+/// Whether the staged text in `staged` is the file with this hash, itself or
+/// as the note Git LFS stages for it.
+fn is_text_of(staged: &Path, sha256: &str) -> std::io::Result<bool> {
+    let (own, size) = hash_file(staged)?;
+    if own == sha256 {
+        return Ok(true);
+    }
+    let note = if size > 1024 {
+        None
+    } else {
+        LargeFile::read(&fs::read(staged)?)
+    };
+    Ok(note.is_some_and(|note| note.sha256 == sha256))
 }
 
 /// The new file is as open to others as the one it replaces, and a program

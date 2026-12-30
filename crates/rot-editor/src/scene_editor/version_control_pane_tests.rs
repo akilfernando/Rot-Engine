@@ -592,7 +592,7 @@ fn a_discard_opens_the_scene_again_and_its_copies_open_too() {
     fixture.rename_object("Next Gate");
     assert!(fixture.editor.save());
 
-    let kept = crate::scene_editor::version_control::kept_list(&store);
+    let kept = crate::scene_editor::version_control::kept_list(&store).0;
     assert_eq!(kept.len(), 1);
     let opened = |path: PathBuf| {
         let session = ComponentSession::open(path).unwrap();
@@ -623,7 +623,7 @@ fn a_discard_opens_the_scene_again_and_its_copies_open_too() {
     assert_eq!(name(&fixture.editor), "Saved Gate");
     assert!(fixture.project().join("Assets/new.lua").exists());
     // What it replaced is kept as well.
-    let kept = crate::scene_editor::version_control::kept_list(&store);
+    let kept = crate::scene_editor::version_control::kept_list(&store).0;
     assert_eq!(kept.len(), 2);
     let replaced = kept.iter().find(|kept| kept.files.len() == 1).unwrap();
     assert_eq!(opened(replaced.file("yard.scene.json")), "Unsaved Again");
@@ -671,7 +671,7 @@ fn the_other_open_scenes_are_read_again_too() {
     assert_eq!(other.document.session.scene().objects[0].name, "Gate Door");
     // The scene being edited is the same one, untouched.
     assert_eq!(fixture.editor.active_file(), "yard.scene.json");
-    let kept = crate::scene_editor::version_control::kept_list(&store);
+    let kept = crate::scene_editor::version_control::kept_list(&store).0;
     assert_eq!(kept[0].unsaved, ["city.scene.json"]);
 }
 
@@ -931,7 +931,7 @@ fn an_edit_made_while_the_question_was_open_is_not_dropped() {
     }
     let dirty = fixture.editor.session.is_dirty();
     let reopens = fixture.editor.version_control_reopens();
-    let kept = crate::scene_editor::version_control::kept_list(&store);
+    let kept = crate::scene_editor::version_control::kept_list(&store).0;
     let copied = kept.iter().any(|kept| !kept.unsaved.is_empty());
     // The scene editor opens the project again without asking or saving.
     assert!(
