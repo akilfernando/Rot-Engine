@@ -70,6 +70,12 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-298](briefs/P5B-298.md) | Scene view: several views at once, and physics without a player | Play | in progress — Opus helper, 2026-12-30 |
 | [P5B-299](briefs/P5B-299.md) | Physics: partly loose ragdolls, and wind with a place | Play | in progress — Opus helper, 2026-12-30 |
 | [P5B-300](briefs/P5B-300.md) | Cinematics: save a timeline as pictures and sound | Play | in progress — Opus helper, 2026-12-30 |
+| [P5B-302](briefs/P5B-302.md) | Navigation: walkable ground that follows the level in Play | Play | ready |
+| [P5B-303](briefs/P5B-303.md) | Post-processing: screen-space reflections | Rendering | ready |
+| [P5B-304](briefs/P5B-304.md) | Editor shell: history, differences and commits | Editor | in progress — Opus helper, 2026-12-30 |
+| [P5B-305](briefs/P5B-305.md) | Hierarchy: folders that are not objects | Editor | ready |
+| [P5B-306](briefs/P5B-306.md) | Particles: very many, on the graphics processor | Rendering | ready |
+| [P5B-307](briefs/P5B-307.md) | Assets: load on demand by address | Play | ready |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 

@@ -15,7 +15,7 @@ Editor shell,Maximize one panel and restore it,Maximize (Shift+Space),Immersive 
 Editor shell,Get unsaved work back after a crash,,Auto Save and package restore,common,done,Recovery copies; guide getting-started.md
 Editor shell,See which files are changed or new in source control,Version Control window,Revision Control status icons,common,done,Git status in Assets and scene list (P5B-112)
 Editor shell,"Use the editor on Windows, macOS and Linux",Windows macOS and Linux editor,Windows macOS and Linux editor,common,partial,Linux walkthrough done; Windows from a source build only; no macOS
-Editor shell,"Commit, revert, diff and view history from the editor",Version Control window,Submit Content and History,advanced,none,follow-ups P5B-112
+Editor shell,"Commit, revert, diff and view history from the editor",Version Control window,Submit Content and History,advanced,none,P5B-304 planned
 Editor shell,Lock files so teammates cannot edit them at once,Lock (Unity Version Control),Check Out (Perforce),advanced,none,follow-ups P5B-112
 Editor shell,Use the editor in another language,Editor language,Editor Language,advanced,none,
 Hierarchy,See every object in the scene as a tree,Hierarchy window,Outliner,common,done,
@@ -38,7 +38,7 @@ Hierarchy,Expand or collapse a whole branch at once,Alt-click foldout,,common,do
 Hierarchy,See objects created while the game runs,Hierarchy in Play Mode,Outliner during PIE,common,done,Play lists spawned and loaded objects as read-only Runtime rows; search and Inspector reach them (P5B-226)
 Hierarchy,Keep very large hierarchies responsive,,,advanced,partial,Rows are virtualized; large production scenes are listed as missing
 Hierarchy,Edit several scenes loaded side by side,Multi-Scene editing,Levels window (sublevels),advanced,done,One scene is active and a click edits another; Save All Scenes and Undo for each (P5B-290)
-Hierarchy,Organize objects in folders that are not objects,,Outliner folders,advanced,none,
+Hierarchy,Organize objects in folders that are not objects,,Outliner folders,advanced,none,P5B-305 planned
 Hierarchy,Sort the list alphabetically,Alphabetical sorting,Outliner column sort,advanced,done,A Hierarchy Order menu lists siblings by name with numbers in order; display only (P5B-260)
 Inspector,See and edit the selected object's components,Inspector,Details panel,common,done,
 Inspector,Rename an object and set its tags and layer,Inspector header,Details (Tags),common,done,
@@ -118,7 +118,7 @@ Assets and import,Duplicate or delete an asset,Duplicate and Delete,Duplicate an
 Assets and import,Find where an asset is used,Find References In Scene,Reference Viewer,common,done,"Find Uses lists saved scenes, prefabs, materials and settings; Delete warns with it (P5B-142)"
 Assets and import,Share a folder of assets with another project,Export Package,Migrate,common,partial,Linux only; assets used from outside the folder are left out
 Assets and import,Get ready-made assets from a store,Asset Store,Fab,common,none,
-Assets and import,Load assets on demand at runtime by address,Addressables,Asset Manager,advanced,none,Assets reach scripts only through Script properties
+Assets and import,Load assets on demand at runtime by address,Addressables,Asset Manager,advanced,none,P5B-307 planned
 Assets and import,Import a second UV set for lightmaps or detail,UV2 and Generate Lightmap UVs,Lightmap UV channel,advanced,none,
 Assets and import,Apply one set of import settings to many files,Presets,Bulk Edit via Property Matrix,advanced,done,Select several textures or sounds and set shared import settings as one Undo; no named presets (P5B-271)
 Assets and import,Tag assets with labels to group and filter them,Asset Labels,Collections,advanced,done,Labels in the Inspector; search label:name or use the Label filter (P5B-271)
@@ -211,7 +211,7 @@ Post-processing,Give one camera its own post-processing,Camera Volume Mask,Camer
 Post-processing,Change post-processing from script,Volume weight and profile,Set Post Process Settings,common,done,"host.post.get and set, numbers blending over game time; not the table's texture (P5B-139)"
 Post-processing,Add chromatic aberration,Chromatic Aberration,Chromatic Aberration,common,done,"Chromatic Aberration 0 to 1, zero at the centre (P5B-139)"
 Post-processing,Add film grain,Film Grain,Film Grain,common,done,"Film Grain and Grain Size, moving on the game clock (P5B-139)"
-Post-processing,Add screen-space reflections,Screen Space Reflection,Screen Space Reflections,advanced,none,
+Post-processing,Add screen-space reflections,Screen Space Reflection,Screen Space Reflections,advanced,none,P5B-303 planned
 Post-processing,Add lens flares from bright lights,Lens Flare (SRP),Lens Flares,advanced,done,Lens Flare component: presets and up to 16 elements; fades behind walls; not in Legacy SDR (P5B-284)
 Rendering at scale,Draw many copies of a mesh cheaply,GPU Instancing,Instanced Static Mesh,common,done,Automatic instancing
 Rendering at scale,Skip objects outside the camera's view,Frustum culling,Frustum culling,common,done,frustum.rs
@@ -421,7 +421,7 @@ Particles and effects,Draw a trail behind a moving object,Trail Renderer,,common
 Particles and effects,Draw a line or beam between points,Line Renderer,Beam emitter,common,done,"Line Renderer: 2 to 256 points, set from Lua; no texture or end caps (P5B-163)"
 Particles and effects,Project a decal onto surfaces,Decal Projector,Decal Actor,common,done,guide/look.md Project a decal
 Particles and effects,Render particles as meshes,Mesh render mode,Mesh Renderer,advanced,done,Render As Mesh with Tumble; lit and casting shadows; 20000 live per scene; no LODs (P5B-284)
-Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,GPU Compute Sim,advanced,none,
+Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,GPU Compute Sim,advanced,none,P5B-306 planned
 "Terrain, foliage, water",Create a flat terrain with a collider,3D Object > Terrain,Landscape Mode: Create,common,done,guide/physics.md Add a terrain; P5B-103
 "Terrain, foliage, water",Make a terrain from a heightmap image,Import Raw,Landscape: Import from File,common,done,Create Terrain asset action and MCP terrain_create
 "Terrain, foliage, water",Raise and lower the ground with a brush,Raise or Lower Terrain,Sculpt tool,common,done,terrain_sculpt.rs; one Undo step per stroke
