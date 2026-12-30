@@ -8,7 +8,7 @@
 //! that fails: a script, a body or a third game may have moved a parent
 //! since. The object then takes the first of three places that stands: the
 //! newest pose, where it was, or where the scene has it.
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use glam::EulerRot;
@@ -26,19 +26,26 @@ use super::{
 /// How much of a script error the Console shows: it may quote the message.
 const MAX_FAULT_CHARS: usize = 400;
 
-/// A warning about what a peer sent, told once for each peer and kind.
+/// What a warning is about; it is told once.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum About {
+    /// A peer, and the kind of thing it sent.
+    Peer(u32, &'static str),
+    /// A script of this game, and the event it failed on.
+    Script(String, String),
+}
+
+/// A warning about what a peer sent.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PeerWarning {
-    pub(crate) peer: u32,
-    pub(crate) kind: &'static str,
+    pub(crate) about: About,
     pub(crate) text: String,
 }
 
 impl PeerWarning {
     pub(crate) fn pose(peer: u32, object: &str) -> Self {
         Self {
-            peer,
-            kind: "pose",
+            about: About::Peer(peer, "pose"),
             text: format!("Left out a pose of peer {peer}: {object} cannot be there"),
         }
     }
@@ -46,26 +53,24 @@ impl PeerWarning {
     /// An object this game has back, still where another game left it.
     fn put_back(object: &str) -> Self {
         Self {
-            peer: 0,
-            kind: "pose",
+            about: About::Peer(0, "pose"),
             text: format!("Moved {object} back: it could not stay where another game left it"),
         }
     }
 
     /// A fault in this game's own script, so it says which and why.
-    pub(crate) fn fault(peer: u32, kind: &'static str, name: &str, why: &str) -> Self {
+    /// `event` is told once for each script, `name` is what the peer sent.
+    pub(crate) fn fault(peer: u32, about: (&str, String), name: &str, why: &str) -> Self {
         let why: String = why.chars().take(MAX_FAULT_CHARS).collect();
         Self {
-            peer,
-            kind,
+            about: About::Script(about.0.to_owned(), about.1),
             text: format!("A script failed on {name} from peer {peer}: {why}"),
         }
     }
 
     pub(crate) fn spawn(peer: u32, asset: &str, why: &str) -> Self {
         Self {
-            peer,
-            kind: "spawn",
+            about: About::Peer(peer, "spawn"),
             text: format!("Left out a spawn of peer {peer}, prefab {asset:?}: {why}"),
         }
     }
@@ -157,17 +162,6 @@ impl NetSyncRuntime {
         if below.all_stand(&owners, &locals) {
             return none;
         }
-        let mut warnings = Vec::new();
-        let mut left = self.left_behind(tick, local, rings);
-        below.settle(&owners, &mut locals, &mut left);
-        left.retain(|placed| placed.used > 0);
-        let mut moved = Vec::new();
-        for placed in left {
-            let id = &tick.scene.objects[placed.index].id;
-            rings.insert(self.index[id], Ring::default());
-            warnings.push(PeerWarning::put_back(id));
-            moved.push((placed.index, placed.instead[0]));
-        }
         let shown = |object: &str| {
             let mut events = tick.view.events.iter();
             events
@@ -182,19 +176,48 @@ impl NetSyncRuntime {
                 Ring::default()
             }
         };
-        let mut placed: Vec<Placed> = arrived
+        let mut arrived: Vec<(usize, Placed)> = arrived
             .iter()
             .map(|&(slot, index)| {
                 let last = before(slot).newest();
-                Placed::new(index, vec![last.unwrap_or(place(&local[index]))])
+                let instead = vec![last.unwrap_or(place(&local[index]))];
+                (slot, Placed::new(index, instead))
             })
             .collect();
-        // What fails whatever is left out is for the tick to find.
-        below.settle(&owners, &mut locals, &mut placed);
-        for (&(slot, _), placed) in arrived.iter().zip(&placed) {
+        // Objects have to do with each other only below the same root.
+        let mut left = self.left_behind(tick, local, rings);
+        let mut roots = BTreeMap::<usize, (BTreeSet<usize>, Vec<_>, Vec<_>)>::new();
+        for owner in owners {
+            roots.entry(below.root(owner)).or_default().0.insert(owner);
+        }
+        for (_, placed) in &mut arrived {
+            if let Some((_, here, _)) = roots.get_mut(&below.root(placed.index)) {
+                here.push(placed);
+            }
+        }
+        for placed in &mut left {
+            if let Some((_, _, left)) = roots.get_mut(&below.root(placed.index)) {
+                left.push(placed);
+            }
+        }
+        for (owners, mut here, mut left) in roots.into_values() {
+            // What fails whatever is left out is for the tick to find.
+            if !below.all_stand(&owners, &locals) {
+                below.settle_with(&owners, &mut locals, &mut here, &mut left);
+            }
+        }
+        let mut warnings = Vec::new();
+        let mut moved = Vec::new();
+        for placed in left.iter().filter(|placed| placed.used > 0) {
+            let id = &tick.scene.objects[placed.index].id;
+            rings.insert(self.index[id], Ring::default());
+            warnings.push(PeerWarning::put_back(id));
+            moved.push((placed.index, placed.instead[0]));
+        }
+        for (slot, placed) in &arrived {
             if placed.used > 0 {
-                let id = &self.slots[slot].id;
-                let refused = rings.insert(slot, before(slot)).expect("arrived");
+                let id = &self.slots[*slot].id;
+                let refused = rings.insert(*slot, before(*slot)).expect("arrived");
                 warnings.push(PeerWarning::pose(refused.from, id));
             }
         }

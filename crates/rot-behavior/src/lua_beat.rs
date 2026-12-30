@@ -1,6 +1,7 @@
 //! The beat clock for scripts: `host.audio.beat` and its neighbours, the
 //! `{on = "beat"}` option sounds take, and the `on_beat` callback.
 use super::*;
+use crate::net_share::Limit;
 use mlua::Integer;
 use rot_scene::{
     audio_beat::{BeatUnit, BEATS_IN_BAR_RANGE, TEMPO_RANGE},
@@ -51,11 +52,13 @@ impl SoundOptions {
 fn change(lua: &Lua, request: ClockRequest) -> mlua::Result<()> {
     let snapshot = current_callback(lua)?;
     let mut writes = snapshot.writes.borrow_mut();
-    if writes.audio.len() >= crate::MAX_AUDIO_REQUESTS_PER_STEP {
+    if snapshot.shares.used(Limit::Sounds, writes.audio.len()) >= crate::MAX_AUDIO_REQUESTS_PER_STEP
+    {
         return Err(mlua::Error::runtime(
             "too many AudioSource commands in this tick",
         ));
     }
+    snapshot.shares.note(Limit::Sounds, 1);
     writes.audio.push(AudioCommand {
         source_id: String::new(),
         action: SourceAction::Clock(request),

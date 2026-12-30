@@ -28,9 +28,8 @@
 use rot_behavior::net::{
     check_anim, check_name, check_net_value, check_object_id, check_payload, check_spawn,
     check_sync, check_value_key, parse_net_object_id, AnimPose, AnimValue, NetCommand, NetEvent,
-    NetQuality, NetStatus, SyncPose, MAX_EVENTS_PER_TICK, MAX_PEERS, MAX_SPAWNED,
+    NetQuality, NetStatus, SyncPose, MAX_EVENTS_PER_TICK, MAX_PEERS, MAX_SENT_VALUES, MAX_SPAWNED,
     MAX_SPAWN_EVENTS_PER_TICK, MAX_SYNC_EVENTS_PER_TICK, MAX_TRACKED_SPAWNED,
-    MAX_VALUES_PER_OBJECT,
 };
 use rot_scene::Transform;
 use serde::{Deserialize, Serialize};
@@ -284,6 +283,16 @@ struct Spawned {
     /// The peer in the object's ID.
     spawner: u32,
     controller: u32,
+}
+
+/// A shared value in the host's table.
+#[derive(Debug)]
+struct Shared {
+    data: Json,
+    /// The peer that set it last.
+    from: u32,
+    /// The one whose part of the table it is in.
+    added: u32,
 }
 
 /// One Animator in an `Anim` frame.
@@ -644,8 +653,8 @@ struct Hosting {
     /// The controller before an object's last handoff. Its frames already
     /// on the wire are ignored rather than taken as forged.
     handed_from: BTreeMap<String, u32>,
-    /// Shared values by object and key, with the peer that set each.
-    values: BTreeMap<String, BTreeMap<String, (Json, u32)>>,
+    /// Shared values by object and key.
+    values: BTreeMap<String, BTreeMap<String, Shared>>,
     /// Objects not sent to everyone, which a game that joins starts without.
     limited: BTreeSet<String>,
     /// Objects the host decides about, whose controllers' poses are ignored.
@@ -741,8 +750,15 @@ impl Hosting {
         }
     }
 
-    /// Sets or removes a value; false past the keys an object may hold.
-    fn store_value(&mut self, object: &str, key: &str, data: &Json, from: u32) -> bool {
+    /// Sets or removes a value, and tells whether there was room for it. It
+    /// is an error for a player to add more keys than its scripts can.
+    fn store_value(
+        &mut self,
+        object: &str,
+        key: &str,
+        data: &Json,
+        from: u32,
+    ) -> Result<bool, Closed> {
         if data.is_null() {
             if let Some(keys) = self.values.get_mut(object) {
                 keys.remove(key);
@@ -750,14 +766,31 @@ impl Hosting {
                     self.values.remove(object);
                 }
             }
-            return true;
+            return Ok(true);
         }
         let keys = self.values.entry(object.to_owned()).or_default();
-        if keys.len() >= MAX_VALUES_PER_OBJECT && !keys.contains_key(key) {
-            return false;
+        if let Some(value) = keys.get_mut(key) {
+            (value.data, value.from) = (data.clone(), from);
+            return Ok(true);
         }
-        keys.insert(key.to_owned(), (data.clone(), from));
-        true
+        let added = |part: &dyn Fn(u32) -> bool| {
+            let mut full = keys.values().filter(|value| part(value.added));
+            full.nth(MAX_SENT_VALUES - 1).is_some()
+        };
+        if added(&|by| by == from) {
+            return Err(Closed::Bad);
+        }
+        // The players, also those who have left, share their part.
+        if from != HOST_ID && added(&|by| by != HOST_ID) {
+            return Ok(false);
+        }
+        let value = Shared {
+            data: data.clone(),
+            from,
+            added: from,
+        };
+        keys.insert(key.to_owned(), value);
+        Ok(true)
     }
 
     /// A removed spawned object takes its values and who sees it with it.
@@ -1781,7 +1814,10 @@ impl NetDriver {
             }),
             Role::Host(_) if self.load.loading() => {}
             Role::Host(host) => {
-                if host.store_value(&id, &key, &data, HOST_ID) {
+                if host
+                    .store_value(&id, &key, &data, HOST_ID)
+                    .is_ok_and(|kept| kept)
+                {
                     let wire = Wire::Value {
                         from: Some(HOST_ID),
                         id,
@@ -2038,11 +2074,11 @@ fn scene_greeting(host: &Hosting) -> Vec<Wire> {
             });
         let sent = |(object, _): &(&String, _)| !host.limited.contains(*object);
         let values = host.values.iter().filter(sent).flat_map(|(object, keys)| {
-            keys.iter().map(|(key, (data, from))| Wire::Value {
-                from: Some(*from),
+            keys.iter().map(|(key, value)| Wire::Value {
+                from: Some(value.from),
                 id: object.clone(),
                 key: key.clone(),
-                data: data.clone(),
+                data: value.data.clone(),
             })
         });
         spawns.chain(handed).chain(values).collect()
@@ -2121,14 +2157,24 @@ impl NetDriver {
                     ..
                 } => {
                     let pose = pose(values);
-                    // Only with its own ID, a prefab the scene has, and
-                    // room in the table.
+                    // Only with its own ID and a prefab the scene has.
                     check_spawn(from, &object, &asset, &pose).map_err(|_| Closed::Bad)?;
-                    if !self.prefabs.contains(&asset)
-                        || host.spawned.contains_key(&object)
-                        || host.spawned.len() >= MAX_SPAWNED
-                    {
+                    if !self.prefabs.contains(&asset) || host.spawned.contains_key(&object) {
                         return Err(Closed::Bad);
+                    }
+                    // The players share their part of the table. One that
+                    // another has filled is no fault of this one, whose
+                    // object goes again.
+                    let theirs = host.spawned.values();
+                    if theirs.filter(|other| other.spawner != HOST_ID).count() >= MAX_SPAWNED {
+                        let gone = Wire::Despawn {
+                            from: Some(HOST_ID),
+                            object,
+                        };
+                        if let Some(conn) = host.conn(from) {
+                            conn.queue(&frame(&gone).expect("small frame"))?;
+                        }
+                        continue;
                     }
                     let wire = spawn_wire(Some(from), object.clone(), asset.clone(), &pose);
                     host.spawned.insert(
@@ -2180,8 +2226,19 @@ impl NetDriver {
                         Claim::Stale => continue,
                         Claim::Forged => return Err(Closed::Bad),
                     }
-                    if !host.store_value(&id, &key, &data, from) {
-                        return Err(Closed::Bad);
+                    if !host.store_value(&id, &key, &data, from)? {
+                        // Others left no room: that is no fault of this
+                        // player, whose game drops the value again.
+                        let gone = Wire::Value {
+                            from: Some(HOST_ID),
+                            id,
+                            key,
+                            data: Json::Null,
+                        };
+                        if let Some(conn) = host.conn(from) {
+                            conn.queue(&frame(&gone).expect("small frame"))?;
+                        }
+                        continue;
                     }
                     let wire = Wire::Value {
                         from: Some(from),
@@ -2646,3 +2703,6 @@ mod misuse_tests;
 #[cfg(test)]
 #[path = "net_search_tests.rs"]
 mod search_tests;
+#[cfg(test)]
+#[path = "net_share_tests.rs"]
+mod share_tests;

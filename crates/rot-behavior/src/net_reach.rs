@@ -284,7 +284,7 @@ impl Below {
         &self,
         owners: &BTreeSet<usize>,
         locals: &mut Locals<'_>,
-        placed: &mut [Placed],
+        placed: &mut [&mut Placed],
     ) {
         let rows: HashMap<usize, usize> = placed
             .iter()
@@ -333,19 +333,85 @@ impl Below {
         }
     }
 
+    /// The topmost object above `index`, or itself.
+    pub(crate) fn root(&self, mut index: usize) -> usize {
+        while let Some(parent) = self.hierarchy.parents[index] {
+            index = parent;
+        }
+        index
+    }
+
+    /// [`Self::settle`] for `placed`, first with the objects of `left` moved
+    /// out of the way: those that let more of `placed` be, and no others.
+    pub(crate) fn settle_with(
+        &self,
+        owners: &BTreeSet<usize>,
+        locals: &mut Locals<'_>,
+        placed: &mut [&mut Placed],
+        left: &mut [&mut Placed],
+    ) {
+        let goals = |locals: &Locals<'_>, all: &[&mut Placed]| -> Vec<Option<Place>> {
+            let goal = |placed: &&mut Placed| locals.goals.get(&placed.index).copied();
+            all.iter().map(goal).collect()
+        };
+        let refused = |all: &[&mut Placed]| all.iter().filter(|placed| placed.used > 0).count();
+        let (were, left_were) = (goals(locals, placed), goals(locals, left));
+        self.settle(owners, locals, left);
+        let mut helped = false;
+        if refused(left) > 0 {
+            self.settle(owners, locals, placed);
+            let with = (refused(placed), goals(locals, placed));
+            let used: Vec<usize> = placed.iter().map(|placed| placed.used).collect();
+            let moved = goals(locals, left);
+            // And without.
+            back(locals, placed, &were);
+            back(locals, left, &left_were);
+            placed.iter_mut().for_each(|placed| placed.used = 0);
+            self.settle(owners, locals, placed);
+            helped = with.0 < refused(placed);
+            if helped {
+                back(locals, placed, &with.1);
+                back(locals, left, &moved);
+                for (placed, used) in placed.iter_mut().zip(used) {
+                    placed.used = used;
+                }
+            }
+        } else {
+            self.settle(owners, locals, placed);
+        }
+        // Each that need not have moved stays.
+        let stand: Vec<usize> = owners
+            .iter()
+            .copied()
+            .filter(|&owner| self.stands(owner, locals))
+            .collect();
+        for (left, was) in left.iter_mut().zip(left_were) {
+            if left.used == 0 {
+                continue;
+            }
+            let moved = locals.goals.get(&left.index).copied();
+            locals.back_to(left.index, was);
+            if !helped || stand.iter().all(|&owner| self.stands(owner, locals)) {
+                left.used = 0;
+            } else {
+                locals.back_to(left.index, moved);
+            }
+        }
+    }
+
     /// Moves the one object of `path` that lets `owner` stand by itself, to
     /// the best place that does.
     fn move_one(
         &self,
         owner: usize,
         locals: &mut Locals<'_>,
-        placed: &mut [Placed],
+        placed: &mut [&mut Placed],
         path: &[usize],
     ) -> bool {
         let steps = path.iter().map(|&row| placed[row].instead.len()).max();
         for step in 0..steps.unwrap_or(0) {
             for &row in path {
-                let placed = &mut placed[row];
+                let placed = &mut *placed[row];
                 let Some(&place) = placed.instead.get(step).filter(|_| step >= placed.used) else {
                     continue;
                 };
@@ -381,7 +447,8 @@ pub(crate) fn resolve_settled<T, E>(
     }
     let below = below();
     let mut locals = Locals::new(local);
-    below.settle(&below.all(), &mut locals, &mut placed);
+    let mut all: Vec<&mut Placed> = placed.iter_mut().collect();
+    below.settle(&below.all(), &mut locals, &mut all);
     let goals = locals.goals;
     for (index, goal) in goals {
         put(&mut local[index], goal);
@@ -407,20 +474,27 @@ pub(crate) fn resolve_settled<T, E>(
     }
 }
 
+/// Puts `all` back to where they were going.
+fn back(locals: &mut Locals<'_>, all: &[&mut Placed], goals: &[Option<Place>]) {
+    for (placed, goal) in all.iter().zip(goals) {
+        locals.back_to(placed.index, *goal);
+    }
+}
+
 /// Moves the objects of `path` that are least far along to their next place.
 /// `false` when none has one left.
-fn move_all(locals: &mut Locals<'_>, placed: &mut [Placed], path: &[usize]) -> bool {
+fn move_all(locals: &mut Locals<'_>, placed: &mut [&mut Placed], path: &[usize]) -> bool {
     let left = |placed: &Placed| placed.used < placed.instead.len();
     let Some(least) = path
         .iter()
-        .filter(|&&row| left(&placed[row]))
+        .filter(|&&row| left(placed[row]))
         .map(|&row| placed[row].used)
         .min()
     else {
         return false;
     };
     for &row in path {
-        let placed = &mut placed[row];
+        let placed = &mut *placed[row];
         if placed.used == least && left(placed) {
             locals.put(placed.index, placed.instead[least]);
             placed.used += 1;

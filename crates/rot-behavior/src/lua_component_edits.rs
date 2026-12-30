@@ -228,7 +228,7 @@ pub(super) fn add_component(
     let refuse = |message: String| mlua::Error::runtime(format!("add_component: {message}"));
     let mut topology = snapshot.topology.borrow_mut();
     require_object(&snapshot, &topology, object, "add_component")?;
-    if topology.changes.is_full() {
+    if topology.changes.is_full(&snapshot.shares) {
         if topology.changes.warn_limit() {
             let slot = snapshot.active_slot();
             snapshot.push_host_log(ScriptLog {
@@ -244,7 +244,7 @@ pub(super) fn add_component(
         }
         return Ok(Value::Nil);
     }
-    if topology.remaining_queue_rows() <= snapshot.lookup.runtime_rows() {
+    if topology.remaining_queue_rows(false) <= snapshot.lookup.runtime_rows()[0] {
         return Err(refuse(format!(
             "scripts can hold at most {MAX_RUNTIME_ROWS} spawned objects and added components"
         )));

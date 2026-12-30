@@ -176,6 +176,11 @@ impl Game {
         });
     }
 
+    /// Events for the next tick, after what the driver brings.
+    pub(super) fn hear(&mut self, events: Vec<NetEvent>) {
+        self.orders.extend(events);
+    }
+
     pub(super) fn step(&mut self) {
         self.step_with(&ActionFrame::default());
     }

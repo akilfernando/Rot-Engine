@@ -37,7 +37,7 @@ mod relevance;
 #[path = "net_stand.rs"]
 mod stand;
 pub(crate) use relevance::{NetHidden, RelevanceTick};
-pub(crate) use stand::PeerWarning;
+pub(crate) use stand::{About, PeerWarning};
 
 /// Received poses kept per object.
 const RING: usize = 8;

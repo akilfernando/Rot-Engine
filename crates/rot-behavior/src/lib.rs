@@ -167,6 +167,7 @@ mod look_at;
 pub mod nav_preview;
 mod navigation;
 mod net_reach;
+mod net_share;
 mod net_spawn;
 mod net_sync;
 mod net_value;

@@ -5,6 +5,7 @@
 //! host keeps the session's table and gives it to games that join. A set
 //! is staged like every `host.net` call: the setter reads it at once, and
 //! a failed tick sends nothing. Outside a session values stay in this game.
+use crate::net_share::Limit;
 use mlua::{Lua, Value};
 use rot_scene::component_scene::Component;
 use serde_json::{Number, Value as Json};
@@ -12,8 +13,8 @@ use serde_json::{Number, Value as Json};
 use crate::lua_component::{current_callback, live_object_id};
 use crate::lua_json::to_lua;
 use crate::net::{
-    check_value_key, same_net_value, NetCommand, MAX_COMMANDS_PER_TICK, MAX_VALUES_PER_OBJECT,
-    MAX_VALUE_NUMBERS, MAX_VALUE_SETS_PER_TICK, MAX_VALUE_TEXT_BYTES,
+    check_value_key, same_net_value, NetCommand, FOR_OTHERS, MAX_COMMANDS_PER_TICK,
+    MAX_VALUES_PER_OBJECT, MAX_VALUE_NUMBERS, MAX_VALUE_SETS_PER_TICK, MAX_VALUE_TEXT_BYTES,
 };
 
 /// The ID of an object with Net Sync, or an error naming `call`.
@@ -129,12 +130,23 @@ pub(super) fn set_value(
         )));
     }
     let committed = state.values.get(&object);
-    snapshot.scene.net_commands(|commands| {
+    let shares = &snapshot.shares;
+    // Keys that other games set do not count, nor do those this game set
+    // for their messages: a player cannot use up the rest.
+    let for_others = !shares.work().is_own();
+    let setter = if for_others { FOR_OTHERS } else { state.me() };
+    snapshot.scene.net_writes(|writes| {
+        let commands = &mut writes.commands;
         // This tick's sets of the object, in order, over the committed ones.
         let mut keys: Vec<&str> = committed
-            .map(|keys| keys.keys().map(String::as_str).collect())
-            .unwrap_or_default();
-        let mut current = committed.and_then(|keys| keys.get(&key));
+            .into_iter()
+            .flatten()
+            .filter(|(_, (_, by))| *by == setter)
+            .map(|(key, _)| key.as_str())
+            .collect();
+        let mut current = committed
+            .and_then(|keys| keys.get(&key))
+            .map(|(value, _)| value);
         let mut staged = None;
         let mut sets = 0;
         for (at, command) in commands.iter().enumerate() {
@@ -154,7 +166,15 @@ pub(super) fn set_value(
                 Some(index) if queued_value.is_null() => {
                     keys.swap_remove(index);
                 }
-                None if !queued_value.is_null() => keys.push(queued_key),
+                None if !queued_value.is_null()
+                    && writes
+                        .for_others
+                        .iter()
+                        .any(|(set, key)| *set == object && key == queued_key)
+                        == for_others =>
+                {
+                    keys.push(queued_key);
+                }
                 _ => {}
             }
             if *queued_key == key {
@@ -178,19 +198,27 @@ pub(super) fn set_value(
                 unreachable!("staged index names a Value");
             };
             *queued = value;
+            writes.note_value(object, key, for_others);
             return Ok(());
         }
-        if sets >= MAX_VALUE_SETS_PER_TICK {
+        if shares.used(Limit::ValueSets, sets) >= MAX_VALUE_SETS_PER_TICK {
             return Err(mlua::Error::runtime(format!(
                 "{CALL} sets at most {MAX_VALUE_SETS_PER_TICK} values a tick"
             )));
         }
-        if commands.len() >= MAX_COMMANDS_PER_TICK {
+        if shares.used(Limit::NetCalls, commands.len()) >= MAX_COMMANDS_PER_TICK {
             return Err(mlua::Error::runtime(
                 "host.net accepts at most 256 calls per tick",
             ));
         }
-        commands.push(NetCommand::Value { object, key, value });
+        shares.note(Limit::NetCalls, 1);
+        shares.note(Limit::ValueSets, 1);
+        commands.push(NetCommand::Value {
+            object: object.clone(),
+            key: key.clone(),
+            value,
+        });
+        writes.note_value(object, key, for_others);
         Ok(())
     })
 }

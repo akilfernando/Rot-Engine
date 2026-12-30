@@ -9,7 +9,8 @@ use super::session_tests::{read, script};
 use super::*;
 use rot_behavior::net::{net_object_id, AnimValue, Shown};
 use rot_behavior::net_predict::{InputValue, Plain, PredictInput, PredictState};
-use rot_scene::component_scene::{ComponentScene, RuntimePrefab};
+use rot_scene::component_scene::{Component, ComponentScene, RuntimePrefab};
+use rot_scene::PropertyValue;
 use serde_json::json;
 
 const STEPS: usize = 3_000;
@@ -20,9 +21,67 @@ const WALK: &str = r#"return { on_predict = function(state, input, dt, host)
   state.grounded = moved.grounded
 end }"#;
 
+/// Hears everything and answers it, as games do: with messages, spawns,
+/// values, waits, sounds of its own kind and queries. The game's own turn
+/// each tick does a little of the same. `TRUSTS` is a built game whose
+/// author did not think of what may come.
+const TALK: &str = r#"
+local shots, turn, came = {}, 0, 0
+local function pose()
+  return {translation = {3 * #shots, 90, 0}, rotation = {0, 0, 0}, scale = {1, 1, 1}}
+end
+local function answer(h, p, e)
+  if TRUSTS and type(e.data) == "table" then local _ = e.data[1].x end
+  h.net.send("reply", turn)
+  h.raycast({0, 50, 0}, {0, 1, 0}, 5)
+  h.emit("answered")
+  if h.net.owner(h.self) == h.net.id() then h.net.set_value(h.self, "k" .. turn % 9, turn) end
+  if #shots < (TRUSTS and 40 or 20) then shots[#shots + 1] = h.net.spawn(p.thing, pose()) end
+  if TRUSTS or turn % 50 == 0 then
+    h.start_coroutine(function()
+      h.wait(TRUSTS and 5 or 0.1)
+      if TRUSTS and e.data == true then error("nobody thought of this") end
+      h.net.send("later", 1)
+    end)
+  end
+end
+return {
+  on_start = function(_, p, h)
+    h.on("answered", function() end)
+    h.on("net:any", function(e, h)
+      if TRUSTS then for _ = 1, 200000 do end end
+      answer(h, p, e)
+    end)
+    h.on("net_value", function(e, h)
+      if TRUSTS then local _ = "is " .. e.value end
+      if e.object.id ~= h.self.id then answer(h, p, {data = e.value}) end
+    end)
+    h.on("net_peer_joined", function(e, h) came = came + 1 h.net.send_to(h.self, "hello", e.peer) end)
+    h.on("net_peer_left", function(e, h) came = came - 1 if TRUSTS then e.peer() end end)
+    h.on("net_peer_left", function(e, h) h.log("gone " .. e.peer) end)
+  end,
+  on_net_message = function(_, p, m, h)
+    if m.name ~= "hello" then answer(h, p, m) end
+  end,
+  on_update = function(_, p, _, h)
+    turn = turn + 1
+    for _ = 1, 20000 do end
+    h.net.send("mine", turn)
+    h.emit("answered")
+    h.raycast({0, 50, 0}, {0, 1, 0}, 5)
+    if h.net.owner(h.self) == h.net.id() then h.net.set_value(h.self, "turn", turn) end
+    if turn % 100 == 0 then
+      if mine then h.destroy(mine) end
+      mine = h.net.spawn(p.thing, pose())
+      h.start_coroutine(function() h.wait_frames(5) end)
+    end
+    if #shots > 20 and not TRUSTS then h.destroy(table.remove(shots, 1)) end
+  end,
+}"#;
+
 /// The objects a changed game may be given, and those it may name.
-const OBJECTS: [&str; 10] = [
-    "cart", "crate", "truck", "tube", "ball", "puppet", "bob", "hero", "actor", "near",
+const OBJECTS: [&str; 11] = [
+    "cart", "crate", "truck", "tube", "ball", "puppet", "bob", "hero", "actor", "near", "talker",
 ];
 
 struct Random(u64);
@@ -135,7 +194,7 @@ fn thing(shape: Json) -> Json {
 /// Parents, uneven scales, each collider shape that needs no asset, bodies
 /// on a joint, a Character Controller, three kinds of camera and an
 /// Animator with Root Motion.
-fn everything() -> ComponentScene {
+fn everything(trusts: bool) -> ComponentScene {
     let round = json!({"type": "sphere", "radius": 0.5});
     let tube = json!({"type": "capsule", "radius": 0.3, "height": 1.5});
     let wedge = json!({"type": "polygon", "points": [[0, 0], [1, 0], [0, 1]], "depth": 0.5});
@@ -208,6 +267,7 @@ fn everything() -> ComponentScene {
         node("head", Some("actor"), 1.0, ONE, &[cube()]),
         node("near", None, 0.0, ONE, &[near]),
         node("pet", Some("near"), 9.0, ONE, &[cube()]),
+        node("talker", None, 5.0, ONE, &[sync()]),
         node("floor", None, 0.0, [1000.0, 1.0, 10.0], &[]),
         node("middle", None, 0.0, ONE, &[group, lamp]),
         node("eye", None, 0.0, ONE, &[orbit]),
@@ -218,6 +278,15 @@ fn everything() -> ComponentScene {
     let action = serde_json::from_value(action).unwrap();
     scene.actions.insert("move_x".into(), action);
     script(&mut scene, "hero", "walk", WALK);
+    let talk = TALK.replace("TRUSTS", &trusts.to_string());
+    script(&mut scene, "talker", "talk", &talk);
+    let talker = scene.objects.iter_mut().find(|node| node.id == "talker");
+    let talk = talker.unwrap().components.last_mut().unwrap();
+    let Component::Script { binding, .. } = &mut talk.kind else {
+        unreachable!("a script was just added");
+    };
+    let shot = PropertyValue::PrefabRef(Some("shot".into()));
+    binding.properties.insert("thing".into(), shot);
     let ball = node("shot", None, 0.0, ONE, &[sync(), body(1.0), thing(round)]);
     let stack = vec![
         node("stack", None, 0.0, ONE, &[sync()]),
@@ -358,13 +427,20 @@ fn send(random: &mut Random, step: usize, hosts: bool, spawned: &mut u64) -> Net
     }
 }
 
-fn search(seed: u64, hosts: bool) {
-    let mut scene = everything();
+/// As a `built` game its scripts trust what they hear, and many messages
+/// come at once: more than they can answer in a tick. In the editor either
+/// stops Play to show it, so there they are careful and are not flooded.
+fn search(seed: u64, hosts: bool, built: bool) {
+    let mut scene = everything(built);
+    let mut engine = super::misuse_tests::engine();
+    engine.set_play_on_after_peer_faults(built);
     let mut duel = if hosts {
-        Duel::join(&scene)
+        Duel::join_on(engine, &scene)
     } else {
-        Duel::host(&scene, &OBJECTS)
+        Duel::host_on(engine, &scene, &OBJECTS)
     };
+    // Somebody else, who comes and goes.
+    let mut guest = None::<NetDriver>;
     scene.objects.clear();
     let mut random = Random(seed);
     let mut spawned = 0;
@@ -374,12 +450,30 @@ fn search(seed: u64, hosts: bool) {
         sent: Vec::new(),
     };
     let mut heard = BTreeMap::<&str, usize>::new();
-    for step in 0..STEPS {
+    // The floods make these ticks long ones.
+    for step in 0..if built { STEPS * 2 / 3 } else { STEPS } {
         place.step = step;
         place.sent = (0..random.below(3))
             .map(|_| send(&mut random, step, hosts, &mut spawned))
             .collect();
         duel.send(place.sent.clone());
+        if built && step % 200 == 100 {
+            let any = |payload: Json| NetCommand::Send {
+                to: None,
+                name: "any".into(),
+                payload,
+            };
+            duel.send((0..300).map(|_| any(random.json())).collect());
+        }
+        if step % 150 == 20 {
+            guest = match guest.take() {
+                Some(_) => None,
+                None => Some(super::message_tests::join(duel.port)),
+            };
+        }
+        if let Some(guest) = &mut guest {
+            guest.poll();
+        }
         // The host's own game goes on: it moves things and hands them out.
         if !hosts && random.below(8) == 0 {
             let id = random.of(&OBJECTS);
@@ -410,10 +504,19 @@ fn search(seed: u64, hosts: bool) {
                 NetEvent::Owner { .. } => "owner",
                 NetEvent::Show(_) => "show",
                 NetEvent::Hide { .. } => "hide",
+                NetEvent::Message { .. } => "message",
+                NetEvent::PeerJoined(_) => "joined",
+                NetEvent::PeerLeft(_) => "left",
                 _ => continue,
             };
             *heard.entry(kind).or_default() += 1;
         }
+    }
+    drop(guest.take());
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while duel.honest.runtime.net_stats().peers > 1 {
+        assert!(Instant::now() < deadline, "the guest never left");
+        duel.run(1);
     }
     println!("heard {heard:?}; the Console says {:#?}", duel.console);
     let kinds: &[&str] = if hosts {
@@ -428,6 +531,7 @@ fn search(seed: u64, hosts: bool) {
         "despawn",
         "value",
         "object message",
+        "message",
     ];
     for kind in both.iter().chain(kinds) {
         assert!(
@@ -435,7 +539,16 @@ fn search(seed: u64, hosts: bool) {
             "{kind} was hardly heard: {heard:?}"
         );
     }
-    assert_eq!(duel.honest.runtime.net_stats().peers, 1);
+    let left = heard.get("left").copied().unwrap_or(0);
+    assert!(left > 5, "nobody came and went: {heard:?}");
+    // The script heard of each, whatever failed before it.
+    assert_eq!(duel.told("gone "), left);
+    let faults = duel.told("A script failed");
+    if built {
+        assert!(faults > 3, "{:#?}", duel.console);
+    } else {
+        assert_eq!(faults, 0, "{:#?}", duel.console);
+    }
     // The Console was not flooded, and nothing is stuck for good.
     assert!(duel.console.len() < 200, "{} lines", duel.console.len());
     if hosts {
@@ -478,12 +591,22 @@ fn search(seed: u64, hosts: bool) {
 
 #[test]
 fn whatever_a_changed_player_sends_the_host_plays_on() {
-    search(0x5EED_0296, false);
+    search(0x5EED_0296, false, false);
 }
 
 #[test]
 fn whatever_a_changed_host_sends_the_player_plays_on() {
-    search(0x5EED_0296, true);
+    search(0x5EED_0296, true, false);
+}
+
+#[test]
+fn whatever_a_changed_player_sends_a_built_host_plays_on() {
+    search(0x5EED_0296, false, true);
+}
+
+#[test]
+fn whatever_a_changed_host_sends_a_built_player_plays_on() {
+    search(0x5EED_0296, true, true);
 }
 
 /// What a game that hears only honest updates sends and ends up with, as
@@ -495,7 +618,10 @@ fn the_digest_of_an_honest_session() {
     use std::hash::{DefaultHasher, Hash, Hasher};
     for id in [1, 2] {
         let mut engine = super::misuse_tests::engine();
-        let mut runtime = engine.reset_component(&everything(), 0).unwrap();
+        let mut scene = everything(false);
+        // Without the script that answers, as in the builds before it.
+        scene.objects.retain(|node| node.id != "talker");
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
         let other = 3 - id;
         let status = if id == 1 {
             NetStatus::Hosting

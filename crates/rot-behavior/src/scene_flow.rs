@@ -1068,13 +1068,19 @@ impl SceneCallback {
         &self.net
     }
 
-    pub(super) fn stage_net(&self, command: crate::net::NetCommand) -> mlua::Result<()> {
+    pub(super) fn stage_net(
+        &self,
+        command: crate::net::NetCommand,
+        shares: &crate::net_share::Shares,
+    ) -> mlua::Result<()> {
+        use crate::net_share::Limit;
         let commands = &mut self.writes.borrow_mut().net.commands;
-        if commands.len() >= crate::net::MAX_COMMANDS_PER_TICK {
+        if shares.used(Limit::NetCalls, commands.len()) >= crate::net::MAX_COMMANDS_PER_TICK {
             return Err(mlua::Error::runtime(
                 "host.net accepts at most 256 calls per tick",
             ));
         }
+        shares.note(Limit::NetCalls, 1);
         commands.push(command);
         Ok(())
     }
@@ -1086,6 +1092,11 @@ impl SceneCallback {
         read: impl FnOnce(&mut Vec<crate::net::NetCommand>) -> T,
     ) -> T {
         read(&mut self.writes.borrow_mut().net.commands)
+    }
+
+    /// The same with whose share each staged value is.
+    pub(super) fn net_writes<T>(&self, read: impl FnOnce(&mut crate::net::NetWrites) -> T) -> T {
+        read(&mut self.writes.borrow_mut().net)
     }
 
     pub(super) fn physics_settings(&self) -> &PhysicsSettings {

@@ -6,6 +6,7 @@
 //! budget. A query for an agent size with no ground yet bakes it the way an
 //! agent's first request does; a tick that commits hands the new grid to
 //! the agents' cache, so later ticks and agents of that size reuse it.
+use crate::net_share::Work;
 use std::cell::{Cell as Counter, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -106,7 +107,9 @@ pub(crate) struct NavQueries {
     baked: RefCell<Vec<Arc<NavGrid>>>,
     /// Sizes whose ground was baked and found empty during this pass.
     empty: RefCell<Vec<GridKey>>,
-    work: Counter<usize>,
+    /// By the kind of work the scripts do, so that none uses up another's.
+    work: [Counter<usize>; Work::KINDS],
+    kind: Counter<usize>,
     epoch: u64,
     pub(crate) warned: Rc<RefCell<BTreeSet<String>>>,
     /// Scripts' committed changes to Navigation Areas, for the NavArea handle.
@@ -118,7 +121,7 @@ impl std::fmt::Debug for NavQueries {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("NavQueries")
-            .field("work", &self.work.get())
+            .field("work", &self.work)
             .finish_non_exhaustive()
     }
 }
@@ -130,7 +133,8 @@ impl NavQueries {
             grids: RefCell::default(),
             baked: RefCell::default(),
             empty: RefCell::default(),
-            work: Counter::new(0),
+            work: Default::default(),
+            kind: Counter::new(0),
             epoch: 0,
             warned: Rc::default(),
             area_states: Arc::default(),
@@ -182,7 +186,8 @@ impl NavQueries {
             grids: RefCell::new(world.nav.grids.clone()),
             baked: RefCell::default(),
             empty: RefCell::default(),
-            work: Counter::new(0),
+            work: Default::default(),
+            kind: Counter::new(0),
             epoch: world.nav.epoch,
             warned: Rc::clone(&world.nav.warned),
             area_states: Arc::clone(&world.nav.area_states),
@@ -191,15 +196,21 @@ impl NavQueries {
     }
 
     /// Work left in this tick's budget.
+    /// Whose share the next queries use.
+    pub(crate) fn work_for(&self, work: Work) {
+        self.kind.set(work.kind());
+    }
+
     pub(super) fn left(&self) -> Result<usize, Skipped> {
-        match TICK_BUDGET.saturating_sub(self.work.get()) {
+        match TICK_BUDGET.saturating_sub(self.work[self.kind.get()].get()) {
             0 => Err(Skipped::Budget),
             left => Ok(left),
         }
     }
 
     pub(super) fn charge(&self, cells: usize) {
-        self.work.set(self.work.get().saturating_add(cells));
+        let work = &self.work[self.kind.get()];
+        work.set(work.get().saturating_add(cells));
     }
 
     /// The ground for an agent of this size, baking it when no agent or
@@ -289,7 +300,7 @@ impl NavQueries {
 
     #[cfg(test)]
     pub(crate) fn work(&self) -> usize {
-        self.work.get()
+        self.work.iter().map(Counter::get).sum()
     }
 }
 

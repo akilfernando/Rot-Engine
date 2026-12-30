@@ -22,6 +22,9 @@ local ops = {
     pose.translation = {e.x, 0, 0}
     object:set_transform(pose)
   end,
+  push = function(h, e)
+    h.find(e.id):component("RigidBody"):set_velocity({e.x, 0, 0})
+  end,
   show = function(h, e) h.net.set_visible(h.find(e.id), e.peer, e.on) end,
 }
 return {
@@ -131,7 +134,7 @@ fn until(what: &str, duel: &mut Duel, other: &mut NetDriver, done: impl Fn(&Duel
 
 /// An honest game and the driver of a changed one, in a session.
 pub(super) struct Duel {
-    port: u16,
+    pub(super) port: u16,
     pub(super) honest: Game,
     pub(super) changed: NetDriver,
     /// The changed game's tick, which its updates carry.
@@ -146,7 +149,7 @@ impl Duel {
         Self::host_on(engine(), scene, objects)
     }
 
-    fn host_on(engine: Engine, scene: &ComponentScene, objects: &[&str]) -> Self {
+    pub(super) fn host_on(engine: Engine, scene: &ComponentScene, objects: &[&str]) -> Self {
         let (mut honest, port) = hosting_on(engine, scene, NetDriver::default());
         let mut changed = super::message_tests::join(port);
         meet(&mut honest, &mut changed);
@@ -167,6 +170,10 @@ impl Duel {
 
     /// The honest game joins one whose host is changed.
     pub(super) fn join(scene: &ComponentScene) -> Self {
+        Self::join_on(engine(), scene)
+    }
+
+    pub(super) fn join_on(engine: Engine, scene: &ComponentScene) -> Self {
         let mut changed = NetDriver::default();
         changed.apply(vec![NetCommand::Host {
             address: "127.0.0.1".into(),
@@ -176,7 +183,7 @@ impl Duel {
         let port = changed.local_port().unwrap();
         let prefabs = scene.runtime_prefabs.keys().cloned().collect();
         changed.apply(vec![NetCommand::Prefabs(Arc::new(prefabs))]);
-        let mut honest = Game::on(engine(), scene, super::message_tests::join(port));
+        let mut honest = Game::on(engine, scene, super::message_tests::join(port));
         meet(&mut honest, &mut changed);
         Self {
             port,
@@ -631,6 +638,57 @@ fn a_pose_that_comes_as_another_object_goes_finds_its_own() {
     assert_eq!([1, 2, 3].map(x), [None, Some(0.0), Some(6.0)]);
 }
 
+/// It rests where its object is, not where it flew: a push from there
+/// moves the object at once.
+#[test]
+fn a_body_that_left_the_world_can_be_pushed_back_in() {
+    let body = json!({"type": "rigid_body", "body_type": "dynamic", "gravity_scale": 0.0});
+    let scene = scene(vec![node("ball", None, 1.0, ONE, &[sync(), ball(), body])]);
+    let mut duel = Duel::host(&scene, &["ball"]);
+    let fast = SyncPose {
+        velocity: Some(([10_000.0, 0.0, 0.0], [0.0; 3])),
+        ..at("ball", 9_990.0)
+    };
+    duel.poses(&[fast]);
+    duel.run(10);
+    duel.send(vec![NetCommand::Leave]);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while duel.told("ball: stopped at the end of the world") == 0 {
+        assert!(Instant::now() < deadline, "it never left");
+        duel.run(1);
+    }
+    duel.run(60);
+    let left = duel.x("ball");
+    duel.honest
+        .order(json!({"op": "push", "id": "ball", "x": -60.0}));
+    duel.run(12);
+    let moved = left - duel.x("ball");
+    assert!((5.0..15.0).contains(&moved), "it moved {moved} from {left}");
+}
+
+/// Other games may move the members of a Target Group. Where their middle
+/// would take what is on the group out of the world, it stays.
+#[test]
+fn a_target_group_follows_its_members_only_where_all_of_it_can_be() {
+    let group = json!({"type": "target_group", "members": [{"object": "cart"}]});
+    let scene = scene(vec![
+        node("cart", None, 1.0, ONE, &[sync()]),
+        node("middle", None, 0.0, ONE, &[group]),
+        node("post", Some("middle"), 5.0, ONE, &[cube()]),
+    ]);
+    let mut duel = Duel::host(&scene, &["cart"]);
+    duel.poses(&[at("cart", 50.0)]);
+    duel.run(20);
+    assert_eq!(duel.x("middle"), 50.0);
+    duel.poses(&[at("cart", 9_998.0)]);
+    duel.run(20);
+    assert_eq!(duel.x("cart"), 9_998.0);
+    assert!(duel.x("middle") < 9_995.0, "{}", duel.x("middle"));
+    duel.poses(&[at("cart", 60.0)]);
+    duel.run(20);
+    assert_eq!(duel.x("middle"), 60.0);
+}
+
 #[test]
 fn a_body_handed_back_at_full_speed_stays_in_the_world() {
     let body = json!({"type": "rigid_body", "body_type": "dynamic"});
@@ -702,20 +760,22 @@ fn trips() -> Vec<(&'static str, NetCommand)> {
 fn a_built_game_plays_on_when_its_script_trips_over_a_message() {
     let mut duel = tripping(true);
     for (name, command) in trips() {
-        // Many times over, and the Console hears of each kind once.
+        // Many times over, and the Console hears of each handler once.
         for _ in 0..5 {
             duel.send(vec![command.clone()]);
         }
         let deadline = Instant::now() + Duration::from_secs(60);
-        while duel.console.is_empty() || name == "hello" && duel.told("on hello") == 0 {
+        while duel.told(&format!("on {name}")) == 0 {
             assert!(Instant::now() < deadline, "{name} was never told");
             duel.run(1);
         }
         duel.run(20);
     }
-    assert_eq!(duel.told("A script failed on net:trip from peer 2"), 1);
-    assert_eq!(duel.told("A script failed on hello from peer 2"), 1);
-    assert_eq!(duel.told("A script failed"), 2);
+    for (name, _) in trips() {
+        let line = format!("A script failed on {name} from peer 2");
+        assert_eq!(duel.told(&line), 1, "{:?}", duel.console);
+    }
+    assert_eq!(duel.told("A script failed"), 4);
     let object = |at: usize| duel.honest.runtime.object_translation("hero").unwrap()[at];
     assert!(object(1) > 0.05, "its own scripts ran on");
     // The session goes on too.

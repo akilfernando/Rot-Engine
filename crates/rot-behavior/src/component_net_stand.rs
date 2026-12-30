@@ -193,48 +193,121 @@ impl ComponentWorld {
 /// Faults in the game's own scripts while they handle what other games did.
 /// In the editor one ends the tick, and Play stops to show it. In a built
 /// game a player could end everybody's that way, so it is logged instead.
-pub(super) struct PeerFaults {
-    /// The tick's instructions before the first message.
+/// Such code has instructions apart, so that the game's own code has as many
+/// as it would have had without.
+#[derive(Default)]
+pub(crate) struct PeerFaults {
+    /// The tick's instructions before the messages, and before one event
+    /// among them that does not share theirs.
     before: u64,
+    aside: Option<u64>,
+    /// What coroutines that messages started have used this tick, and the
+    /// tick's own while one of them runs.
+    waits: u64,
+    own: u64,
     pub(super) warnings: Vec<PeerWarning>,
 }
 
 impl PeerFaults {
-    pub(super) fn new(engine: &Engine) -> Self {
-        Self {
-            before: engine.tick_count.get(),
-            warnings: Vec::new(),
-        }
+    /// Before the first of some messages.
+    pub(super) fn begin(&mut self, engine: &Engine) {
+        self.before = engine.tick_count.get();
     }
 
     /// Whether `fault` is the tick's.
-    pub(super) fn stop(&self, engine: &Engine, fault: &Diagnostic) -> bool {
+    pub(crate) fn stop(&self, engine: &Engine, fault: &Diagnostic) -> bool {
         !engine.plays_on_after_peer_faults() || fault.code == DiagnosticCode::Cancelled
     }
 
-    /// Logs a fault of `peer`'s doing. `false` when the tick has no more
-    /// instructions for messages.
-    pub(super) fn tell(
+    /// Logs a fault of `peer`'s doing, once for each script and event in
+    /// `about`. `false` when the tick has no more instructions for messages.
+    pub(crate) fn tell(
         &mut self,
         engine: &Engine,
         peer: u32,
-        kind: &'static str,
+        about: (&str, String),
         name: &str,
         fault: &Diagnostic,
     ) -> bool {
         self.warnings
-            .push(PeerWarning::fault(peer, kind, name, &fault.message));
+            .push(PeerWarning::fault(peer, about, name, &fault.message));
         let ticks = engine.tick_count.get();
         engine.forget_failure(ticks);
+        engine.binding_count.set(0);
         ticks < engine.limits.tick_instructions
     }
 
-    /// After the last message: the game's own callbacks have the
-    /// instructions they would have had without any.
+    /// After the last of them, before anything else runs.
     pub(super) fn finish(&self, engine: &Engine) {
         if engine.plays_on_after_peer_faults() {
             engine.tick_count.set(self.before);
         }
+    }
+
+    /// Before a coroutine that a message started goes on. `false` when they
+    /// have used up what they have this tick.
+    pub(crate) fn wait_begins(&mut self, engine: &Engine) -> bool {
+        if engine.plays_on_after_peer_faults() {
+            if self.waits >= engine.limits.tick_instructions {
+                return false;
+            }
+            self.own = engine.tick_count.replace(self.waits);
+        }
+        true
+    }
+
+    pub(crate) fn wait_ends(&mut self, engine: &Engine) {
+        if engine.plays_on_after_peer_faults() {
+            self.waits = engine.tick_count.replace(self.own);
+        }
+    }
+}
+
+/// Tells the listeners in `modules` what other games did.
+pub(super) struct Teller<'a> {
+    pub(super) engine: &'a Engine,
+    pub(super) faults: &'a mut PeerFaults,
+    pub(super) modules: &'a mut Modules,
+    pub(super) attempt: u64,
+}
+
+impl crate::lua_net::Telling for Teller<'_> {
+    fn begin(&mut self, name: &str, shares: bool) {
+        let engine = self.engine;
+        engine.binding_count.set(0);
+        component_ui::mark_event_attempt(self.modules, name, self.attempt);
+        self.faults.aside = (!shares && engine.plays_on_after_peer_faults())
+            .then(|| engine.tick_count.replace(self.faults.before));
+    }
+
+    fn end(&mut self) {
+        if let Some(ticks) = self.faults.aside.take() {
+            self.engine.tick_count.set(ticks);
+        }
+    }
+
+    fn failed(
+        &mut self,
+        peer: u32,
+        name: &str,
+        slot: usize,
+        error: mlua::Error,
+    ) -> mlua::Result<bool> {
+        let engine = self.engine;
+        let fault = engine.error(error.clone(), Phase::Update, DiagnosticCode::Runtime);
+        if self.faults.stop(engine, &fault) {
+            return Err(error);
+        }
+        let source = &self.modules.lookup.slots[slot].source_id;
+        let left = self
+            .faults
+            .tell(engine, peer, (source, name.to_owned()), name, &fault);
+        if self.faults.aside.is_some() {
+            // Each listener of these has what it needs.
+            engine.tick_count.set(self.faults.before);
+            return Ok(true);
+        }
+        Ok(left)
     }
 }
 

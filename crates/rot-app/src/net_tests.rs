@@ -771,38 +771,38 @@ fn a_peer_with_a_forged_or_unknown_spawn_is_dropped() {
     }
 }
 
+/// The players share 1,024. Past it a spawn is taken back, and its player
+/// stays: another one may have filled the table.
 #[test]
 fn the_host_table_holds_at_most_1024_client_spawns() {
-    let (mut h, port) = host();
+    let (mut h, mut a, mut b, _) = session();
     h.apply(vec![prefabs()]);
-    let mut raw = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    pump([&mut h], |[h]| has(h, &NetEvent::PeerJoined(2)));
-    let frames: Vec<u8> = (1..=MAX_SPAWNED as u64 + 1)
-        .flat_map(|n| {
-            let wire = spawn_wire(None, format!("rot-net-2-{n}"), "ball".into(), &at(0.0));
-            frame(&wire).unwrap()
-        })
-        .collect();
-    // Written beside the polls, so a full socket buffer cannot stall it.
-    let writer = std::thread::spawn(move || {
-        raw.write_all(&frames).unwrap();
-        raw
-    });
     let mut seen = Vec::new();
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !has(&seen, &NetEvent::PeerLeft(2)) {
-        assert!(Instant::now() < deadline, "{}", seen.len());
-        let events = h.poll();
-        assert!(spawning(&events).len() <= MAX_SPAWN_EVENTS_PER_TICK);
-        seen.extend(events);
-        std::thread::sleep(Duration::from_millis(1));
+    for first in (1..=MAX_SPAWNED).step_by(64) {
+        let spawns = (first..first + 64).map(|n| spawn(&format!("rot-net-2-{n}"), 0.0));
+        a.apply(spawns.collect());
+        let [hs, _, _] = pump([&mut h, &mut a, &mut b], |[h, _, _]| {
+            spawning(h).len() == 64
+        });
+        seen.extend(hs);
     }
-    let spawns = seen
-        .iter()
-        .filter(|e| matches!(e, NetEvent::Spawn { .. }))
-        .count();
-    assert_eq!(spawns, MAX_SPAWNED);
-    drop(writer.join().unwrap());
+    assert_eq!(spawning(&seen).len(), MAX_SPAWNED);
+    b.apply(vec![spawn("rot-net-3-1", 0.0)]);
+    a.apply(vec![spawn("rot-net-2-1025", 0.0)]);
+    let [hs, _, _] = pump([&mut h, &mut a, &mut b], |[_, a, b]| {
+        has(a, &despawned(1, "rot-net-2-1025")) && has(b, &despawned(1, "rot-net-3-1"))
+    });
+    assert_eq!(hs, []);
+    // The host has room of its own, and a player again once one is gone.
+    h.apply(vec![spawn("rot-net-1-1", 0.0)]);
+    a.apply(vec![despawn("rot-net-2-1")]);
+    pump([&mut h, &mut a, &mut b], |[h, a, _]| {
+        has(h, &despawned(2, "rot-net-2-1")) && has(a, &spawned(1, "rot-net-1-1", 0.0))
+    });
+    b.apply(vec![spawn("rot-net-3-2", 0.0)]);
+    pump([&mut h, &mut a, &mut b], |[h, _, _]| {
+        has(h, &spawned(3, "rot-net-3-2", 0.0))
+    });
 }
 
 #[test]
@@ -1094,7 +1094,7 @@ fn a_peer_with_bad_values_is_dropped() {
         let [hs] = pump([&mut h], |[h]| has(h, &NetEvent::PeerLeft(id)));
         assert!(values(&hs).is_empty(), "peer {id}: {hs:?}");
     }
-    // A malformed object ID, and a 17th key on one object.
+    // A malformed object ID, and one key too many on one object.
     let mut raw = TcpStream::connect(("127.0.0.1", port)).unwrap();
     pump([&mut h], |[h]| has(h, &NetEvent::PeerJoined(10)));
     raw.write_all(&raw_value("bad id", "k", json!(1))).unwrap();
@@ -1103,12 +1103,60 @@ fn a_peer_with_bad_values_is_dropped() {
     pump([&mut h], |[h]| has(h, &NetEvent::PeerJoined(11)));
     let wire = spawn_wire(None, "rot-net-11-1".into(), "ball".into(), &at(0.0));
     let mut bytes = frame(&wire).unwrap();
-    for key in 0..=MAX_VALUES_PER_OBJECT {
+    for key in 0..=MAX_SENT_VALUES {
         bytes.extend(raw_value("rot-net-11-1", &key.to_string(), json!(key)));
     }
     raw.write_all(&bytes).unwrap();
     let [hs] = pump([&mut h], |[h]| has(h, &NetEvent::PeerLeft(11)));
-    assert_eq!(values(&hs).len(), MAX_VALUES_PER_OBJECT);
+    assert_eq!(values(&hs).len(), MAX_SENT_VALUES);
+}
+
+/// The players share 32 values on an object, also with those who left. One
+/// past that is taken back from its player, who stays, and the host keeps
+/// room of its own.
+#[test]
+fn values_other_players_added_leave_the_host_room_and_drop_nobody() {
+    let (mut h, mut a, mut b, port) = session();
+    hand(&mut h, &mut a, &mut b, "cube", 2);
+    let keys = |first: &str| -> Vec<NetCommand> {
+        let key = |n: usize| set("cube", &format!("{first}{n}"), json!(n));
+        (0..MAX_SENT_VALUES).map(key).collect()
+    };
+    a.apply(keys("a"));
+    let full = valued(2, "cube", "a31", json!(31));
+    pump([&mut h, &mut a, &mut b], |[h, _, b]| {
+        has(h, &full) && has(b, &full)
+    });
+    drop(a);
+    let mut c = join(port);
+    pump([&mut h, &mut b, &mut c], |[h, _, c]| {
+        has(h, &NetEvent::PeerLeft(2)) && has(c, &full)
+    });
+    hand(&mut h, &mut b, &mut c, "cube", 3);
+    // A key that is there can be changed.
+    b.apply(vec![
+        set("cube", "b", json!(1)),
+        set("cube", "a0", json!("b")),
+    ]);
+    let changed = valued(3, "cube", "a0", json!("b"));
+    let [hs, _, cs] = pump([&mut h, &mut b, &mut c], |[h, b, c]| {
+        has(h, &changed) && has(c, &changed) && has(b, &valued(1, "cube", "b", Json::Null))
+    });
+    assert_eq!((hs, cs), (vec![changed.clone()], vec![changed]));
+    hand(&mut h, &mut b, &mut c, "cube", 1);
+    h.apply(keys("h"));
+    let own = valued(1, "cube", "h31", json!(31));
+    pump([&mut h, &mut b, &mut c], |[_, b, c]| {
+        has(b, &own) && has(c, &own)
+    });
+    // One less of theirs, and a player may add one again.
+    h.apply(vec![set("cube", "a1", Json::Null)]);
+    hand(&mut h, &mut b, &mut c, "cube", 4);
+    c.apply(vec![set("cube", "c", json!(2))]);
+    let added = valued(4, "cube", "c", json!(2));
+    pump([&mut h, &mut b, &mut c], |[h, b, _]| {
+        has(h, &added) && has(b, &added)
+    });
 }
 
 #[test]

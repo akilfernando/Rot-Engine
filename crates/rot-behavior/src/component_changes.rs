@@ -2,6 +2,7 @@
 //! spawns and destroys and applied by the same rebuild. In one tick the
 //! destroyed objects go first, then spawned ones arrive, then these changes
 //! apply in the order the scripts made them.
+use crate::net_share::{Limit, Shares};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use rot_scene::component_scene::{Component, ComponentInstance, ComponentScene};
@@ -39,8 +40,9 @@ impl ComponentChanges {
         self.objects.values().map(|change| change.added.len()).sum()
     }
 
-    pub(super) fn is_full(&self) -> bool {
-        self.adds >= MAX_ADDS_PER_TICK
+    /// Whether the work at hand has added its share of components.
+    pub(super) fn is_full(&self, shares: &Shares) -> bool {
+        shares.used(Limit::Adds, self.adds) >= MAX_ADDS_PER_TICK
     }
 
     /// True the first time the limit is met in a tick.

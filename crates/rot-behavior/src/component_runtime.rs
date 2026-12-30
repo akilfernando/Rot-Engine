@@ -980,7 +980,7 @@ pub(crate) mod component_input_device;
 #[path = "component_net_messages.rs"]
 mod component_net_messages;
 #[path = "component_net_stand.rs"]
-mod component_net_stand;
+pub(crate) mod component_net_stand;
 #[path = "component_object_loads.rs"]
 mod component_object_loads;
 #[path = "component_particle_hits.rs"]
@@ -5594,26 +5594,21 @@ impl Engine {
                 .dispatch_binding_change(change)
                 .map_err(|error| self.error(error, Phase::Update, DiagnosticCode::Runtime))?;
         }
-        let mut peer_faults = component_net_stand::PeerFaults::new(self);
+        let mut peer_faults = component_net_stand::PeerFaults::default();
         if let (true, Some(modules), Some(callback)) =
             (advance, modules.as_deref_mut(), callback.as_ref())
         {
+            peer_faults.begin(self);
+            let mut teller = component_net_stand::Teller {
+                engine: self,
+                faults: &mut peer_faults,
+                modules,
+                attempt: next,
+            };
             callback
-                .dispatch_net(
-                    |name| {
-                        self.binding_count.set(0);
-                        component_ui::mark_event_attempt(modules, name, next);
-                    },
-                    |peer, name, error| {
-                        let fault =
-                            self.error(error.clone(), Phase::Update, DiagnosticCode::Runtime);
-                        if peer_faults.stop(self, &fault) {
-                            return Err(error);
-                        }
-                        Ok(peer_faults.tell(self, peer, "message", name, &fault))
-                    },
-                )
+                .dispatch_net(&mut teller)
                 .map_err(|error| self.error(error, Phase::Update, DiagnosticCode::Runtime))?;
+            peer_faults.finish(self);
         }
         // The player picked up the other device.
         let mut had_device_writes = false;
@@ -5706,7 +5701,6 @@ impl Engine {
                     &mut peer_faults,
                 )?;
             }
-            peer_faults.finish(self);
         }
         had_net_message_writes |= had_load_writes | had_command_writes | had_device_writes;
         if let (Some(event), Some(modules), Some(callback)) =
@@ -6182,6 +6176,7 @@ impl Engine {
                 &mut resumed,
                 &modules_ref.lookup.slots,
                 &runtime.authoring,
+                &mut peer_faults,
             );
             for index in resumed {
                 if let Some(module) = &mut modules_ref.instances[index] {
@@ -7514,8 +7509,9 @@ impl Engine {
         runtime.script_logs.append(&mut particle_logs);
         runtime.script_logs.append(&mut path_logs);
         if !(net_warnings.is_empty() && peer_warnings.is_empty()) {
-            let mut warnings = runtime.scene_flow.net.new_peer_warnings(peer_warnings);
-            warnings.extend(runtime.scene_flow.net.new_warnings(&net_warnings));
+            let now = next as f64 * self.limits.fixed_dt;
+            let mut warnings = runtime.scene_flow.net.new_peer_warnings(peer_warnings, now);
+            warnings.extend(runtime.scene_flow.net.new_warnings(&net_warnings, now));
             crate::net_spawn::log_warnings(&mut runtime.script_logs, warnings);
         }
         if let Some(warning) = nav_warning {

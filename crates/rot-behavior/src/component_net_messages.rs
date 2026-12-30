@@ -3,6 +3,7 @@
 use super::component_net_stand::PeerFaults;
 use super::*;
 use crate::net::NetEvent;
+use crate::net_share::Work;
 
 /// Calls `on_net_message` on each active script of each message's object.
 /// Returns whether a callback moved its object, and how many messages
@@ -20,6 +21,7 @@ pub(super) fn dispatch(
     transforms: &mut Option<Vec<Transform>>,
     faults: &mut PeerFaults,
 ) -> Result<(bool, u64), Diagnostic> {
+    faults.begin(engine);
     let mut dropped = 0;
     let mut had_transform_writes = false;
     // Each object's scripts that listen, found once a tick that has messages.
@@ -85,6 +87,7 @@ pub(super) fn dispatch(
                 transforms.as_deref().unwrap_or(&world.local_transforms)[slot.owner_index].clone();
             let result = {
                 let snapshot = callback.snapshot();
+                let _work = snapshot.work_for(Work::Message(*from), Some(name));
                 let _slot_guard = lua_component::push_slot_override(&snapshot, index);
                 module.invoke_net_message(engine, &before, (*from, object, name, payload), attempt)
             };
@@ -109,7 +112,13 @@ pub(super) fn dispatch(
                         slot.owner_index,
                         None,
                     );
-                    if faults.tell(engine, *from, "object message", name, &error) {
+                    if faults.tell(
+                        engine,
+                        *from,
+                        (&binding.source_id, "on_net_message".into()),
+                        name,
+                        &error,
+                    ) {
                         continue;
                     }
                     break 'messages;
@@ -128,5 +137,6 @@ pub(super) fn dispatch(
             }
         }
     }
+    faults.finish(engine);
     Ok((had_transform_writes, dropped))
 }
