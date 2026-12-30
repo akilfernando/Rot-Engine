@@ -80,6 +80,8 @@ fn read_motion_files(store: &AssetStore) -> (Vec<AnimationClipFile>, Vec<Project
 }
 
 pub(super) struct Snapshot {
+    /// When the prefab, material and clip files began to be read.
+    pub(super) read_at: Instant,
     pub(super) store: AssetStore,
     pub(super) issues: Vec<ProjectFileIssue>,
     pub(super) warning: Option<String>,
@@ -307,6 +309,8 @@ pub(super) struct MaterialRollback {
 
 enum Job {
     Refresh,
+    /// Read every file and tell of them even when nothing changed.
+    ReadAgain,
     #[cfg(any(target_os = "linux", windows))]
     ImportFiles(ImportBatch),
     #[cfg(target_os = "linux")]
@@ -388,6 +392,10 @@ impl ProjectAssets {
 
     pub(super) fn refresh(&self) -> Result<(), String> {
         self.submit(Job::Refresh)
+    }
+
+    pub(super) fn read_again(&self) -> Result<(), String> {
+        self.submit(Job::ReadAgain)
     }
 
     #[cfg(any(target_os = "linux", windows))]
@@ -712,6 +720,7 @@ fn run(
     let mut store = AssetStore::open(&root).map_err(|err| err.to_string())?;
     let mut paths = BTreeSet::new();
     let mut delivered = None;
+    let mut read_at = Instant::now();
     let mut labels = AssetLabels::default();
     let mut delivered_labels = AssetLabels::default();
     #[cfg(windows)]
@@ -729,6 +738,7 @@ fn run(
             let labels = Arc::new(store.read_project_labels());
             let warning = Some(format!("Couldn't watch Assets: {error}"));
             send(Ok(Snapshot {
+                read_at,
                 store,
                 issues,
                 warning,
@@ -789,6 +799,10 @@ fn run(
         match queued.try_recv() {
             Ok(Job::Refresh) => {
                 paths.insert(PathBuf::from("Assets"));
+            }
+            Ok(Job::ReadAgain) => {
+                paths.insert(PathBuf::from("Assets"));
+                delivered = None;
             }
             Ok(Job::ImportFiles(batch)) => {
                 let copying = || attached() && !batch.cancel.load(Ordering::Acquire);
@@ -1087,6 +1101,7 @@ fn run(
         ) = if !paths.is_empty() || delivered.is_none() || write_succeeded {
             let mut issues =
                 store.reconcile_project_files_with_reimport(&paths, reimport.as_deref(), active);
+            read_at = Instant::now();
             let (prefabs, prefab_issues) = store.read_project_prefabs();
             issues.extend(prefab_issues);
             let (clips, clip_issues) = read_motion_files(&store);
@@ -1185,6 +1200,7 @@ fn run(
             )
         {
             send(Ok(Snapshot {
+                read_at,
                 store: store.project_snapshot(),
                 issues: issues.clone(),
                 warning: warning.clone(),

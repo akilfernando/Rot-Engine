@@ -10,12 +10,14 @@ use rot_scene::game_ui::UiFrame;
 use rot_scene::input::{ActionPrompts, InputDevice, SessionBindings};
 use rot_scene::localization::{
     assets::{AssetChoices, LanguageAssets},
+    direction::{right_to_left, LanguageDirection, TextDirection},
     pseudo,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-type Strings = (Arc<BTreeMap<String, String>>, Arc<str>);
+/// A language's strings, its name, and whether it reads from right to left.
+type Strings = (Arc<BTreeMap<String, String>>, Arc<str>, bool);
 
 /// What the Language menu shows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -41,6 +43,8 @@ struct PreviewTable {
     /// What Test: Long Text lengthens; `None` for a table with no columns.
     base: Option<String>,
     strings: Option<Strings>,
+    /// Which way the project says its languages read.
+    directions: BTreeMap<String, LanguageDirection>,
     /// The project's pictures and sounds by language, when it has any.
     assets: Option<Arc<LanguageAssets>>,
     /// What the chosen language uses from `assets`.
@@ -55,6 +59,16 @@ impl GameView {
 }
 
 impl ComponentWorkspace {
+    /// Which way a Text starts in the previewed language; by its first letter
+    /// while none is.
+    pub(in crate::scene_editor) fn preview_text_direction(&mut self) -> TextDirection {
+        match self.preview_strings() {
+            Some((_, _, true)) => TextDirection::RightToLeft,
+            Some(_) => TextDirection::LeftToRight,
+            None => TextDirection::Automatic,
+        }
+    }
+
     /// The chosen preview column; `None` is Project Start or Test: Long Text.
     pub(in crate::scene_editor) fn preview_language(&self) -> Option<&str> {
         match &self.game_view.language.choice {
@@ -120,6 +134,7 @@ impl ComponentWorkspace {
                 fallback,
                 base,
                 strings: None,
+                directions: settings.directions,
                 assets,
                 choices: None,
             });
@@ -142,16 +157,22 @@ impl ComponentWorkspace {
         self.preview_table();
         let preview = &mut self.game_view.language;
         let table = preview.table.as_mut()?;
+        let directions = &table.directions;
         if table.strings.is_none() {
             table.strings = match &preview.choice {
                 PreviewChoice::ProjectStart => None,
                 PreviewChoice::Language(choice) => Some((
                     table.table.shown_strings(choice, table.fallback.as_deref()),
                     Arc::from(choice.as_str()),
+                    right_to_left(directions, choice),
                 )),
                 PreviewChoice::LongText => table.base.as_deref().map(|base| {
                     let own = table.table.shown_strings(base, None);
-                    (Arc::new(pseudo::lengthen_all(&own)), Arc::from(base))
+                    (
+                        Arc::new(pseudo::lengthen_all(&own)),
+                        Arc::from(base),
+                        right_to_left(directions, base),
+                    )
                 }),
             };
         }
@@ -181,8 +202,8 @@ impl ComponentWorkspace {
     /// a Text with no values.
     pub(in crate::scene_editor) fn preview_frame(&mut self, frame: &mut SceneDrawFrame) {
         if frame.ui().is_some() || frame.ui_world().is_some() {
-            if let Some((strings, language)) = self.preview_strings() {
-                frame.set_ui_strings((&strings, &language));
+            if let Some((strings, language, right_to_left)) = self.preview_strings() {
+                frame.set_ui_strings((&strings, &language, right_to_left));
             }
         }
         frame.set_language_assets(self.preview_assets().as_ref());
@@ -200,10 +221,10 @@ impl ComponentWorkspace {
         let Some((revision, Ok(mut frame))) = self.game_view.preview.take_if(shown) else {
             return;
         };
-        let (strings, language) = self
+        let (strings, language, right_to_left) = self
             .preview_strings()
-            .unwrap_or_else(|| (Arc::default(), Arc::from("")));
-        frame.set_ui_strings((&strings, &language));
+            .unwrap_or_else(|| (Arc::default(), Arc::from(""), false));
+        frame.set_ui_strings((&strings, &language, right_to_left));
         if let Some(prompts) = self.frame_prompts(&frame) {
             frame.set_ui_prompts(&prompts);
         }

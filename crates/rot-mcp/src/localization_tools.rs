@@ -143,10 +143,10 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
 pub(super) fn player_profile_schema() -> Value {
     let language = json!({"type":"string","minLength":1,"maxLength":MAX_LANGUAGE_BYTES});
     let mut schema = object_schema(
-        json!({"default_language":language,"fallback_language":language,"fonts":{"type":"array","maxItems":rot_scene::localization::MAX_FONTS,"items":{"type":"string","minLength":1,"maxLength":512}}}),
+        json!({"default_language":language,"fallback_language":language,"fonts":{"type":"array","maxItems":rot_scene::localization::MAX_FONTS,"items":{"type":"string","minLength":1,"maxLength":512}},"directions":{"type":"object","maxProperties":rot_scene::localization::MAX_LANGUAGES,"additionalProperties":{"enum":["automatic","left_to_right","right_to_left"]}}}),
         vec![],
     );
-    schema["description"] = json!("Language columns of strings.csv. default_language starts when no system language matches (omit for the first column); fallback_language fills keys the shown language lacks; fonts lists project font files (.ttf, .otf, .ttc) for game text in order.");
+    schema["description"] = json!("Language columns of strings.csv. default_language starts when no system language matches (omit for the first column); fallback_language fills keys the shown language lacks; fonts lists project font files (.ttf, .otf, .ttc) for game text in order; directions says which way a column reads when its tag (ar, he, fa) does not.");
     schema
 }
 

@@ -56,6 +56,7 @@ fn frame() -> UiFrame {
         strings: Default::default(),
         language: "en".into(),
         prompts: Default::default(),
+        direction: Default::default(),
     }
 }
 

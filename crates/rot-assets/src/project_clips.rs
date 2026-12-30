@@ -1,9 +1,10 @@
 //! Project-local Animation Clip files (`.anim.json`), Timeline files
 //! (`.timeline.json`), Material Function files (`.matfn.json`), Physics
 //! Material files (`.physmat.json`) and Sprite Atlas files (`.atlas`) with
-//! their stable sidecar IDs. `rot-scene` reads the content itself.
+//! their stable sidecar IDs, and the writing of 2D rig files (`.rig2d`). `rot-scene` reads the content itself.
 use super::*;
 use crate::atlas::{MAX_SPRITE_ATLAS_BYTES, SPRITE_ATLAS_EXTENSION};
+use crate::rig2d::{MAX_RIG2D_BYTES, RIG2D_EXTENSION};
 use std::sync::Arc;
 
 pub const MAX_ANIMATION_CLIP_BYTES: usize = 4 * 1024 * 1024;
@@ -56,6 +57,14 @@ const SPRITE_ATLAS: Kind = Kind {
     prefix: "atlas",
     label: "Sprite Atlas file",
     max_bytes: MAX_SPRITE_ATLAS_BYTES,
+};
+
+/// A 2D rig, unlike the others, imports as a mesh.
+const RIG2D: Kind = Kind {
+    extension: RIG2D_EXTENSION,
+    prefix: "rig2d",
+    label: "2D rig file",
+    max_bytes: MAX_RIG2D_BYTES,
 };
 
 /// A clip or Timeline file's ID, path and bytes as read from `Assets/`.
@@ -333,6 +342,29 @@ pub fn publish_project_sprite_atlas(
     publish_motion_file(&SPRITE_ATLAS, project_root, source, id, before, after)
 }
 
+/// Write, replace or remove a 2D rig file and its sidecar, guarded as
+/// [`publish_project_animation_clip`] is. It imports as a mesh with this ID.
+pub fn publish_project_rig2d(
+    project_root: &Path,
+    source: &str,
+    id: &str,
+    before: Option<&[u8]>,
+    after: Option<&[u8]>,
+) -> Result<(), AssetError> {
+    publish_motion_file(&RIG2D, project_root, source, id, before, after)
+}
+
+/// Read a project's 2D rig file: the rig and the bytes it came from.
+pub fn read_project_rig2d(
+    project_root: &Path,
+    source: &str,
+) -> Result<(crate::rig2d::Rig2d, Vec<u8>), AssetError> {
+    validate_source_path(source, &RIG2D)?;
+    let root = fs::canonicalize(project_root)?;
+    let bytes = read_bounded(&confined_path(&root, source, false)?, MAX_RIG2D_BYTES)?;
+    Ok((crate::rig2d::Rig2d::read_json(&bytes)?, bytes))
+}
+
 fn publish_motion_file(
     kind: &Kind,
     project_root: &Path,
@@ -351,11 +383,18 @@ fn publish_motion_file(
     let path = confined_path(&root, source, before.is_none())?;
     let sidecar = sidecar_path(&path);
     let parent = path.parent().expect("validated project directory");
-    let entry = metadata(id.into());
+    let mesh = kind.extension == RIG2D_EXTENSION;
+    let entry = if mesh {
+        Importer::Asset(AssetKind::Mesh).metadata(id.into())
+    } else {
+        metadata(id.into())
+    };
     if let Some(expected) = before {
-        if !is_only_import(existing_metadata(&sidecar)?.as_deref(), &entry)
-            || read_bounded(&path, kind.max_bytes)? != expected
-        {
+        let held = existing_metadata(&sidecar)?;
+        // A mesh's import settings are the creator's to change.
+        let own = is_only_import(held.as_deref(), &entry)
+            || (mesh && matches!(held.as_deref(), Some([only]) if only.id == id));
+        if !own || read_bounded(&path, kind.max_bytes)? != expected {
             return Err(error(format!(
                 "The {} or its sidecar changed. Reload it first.",
                 kind.label

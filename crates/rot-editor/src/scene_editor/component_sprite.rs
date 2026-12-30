@@ -23,7 +23,7 @@ const PIVOTS: [(Text, [f32; 2]); 9] = [
     (Text::SpritePivotBottomRight, [1.0, 0.0]),
 ];
 
-fn number<N: component_field::FieldNumber>(
+pub(in crate::scene_editor) fn number<N: component_field::FieldNumber>(
     ui: &mut egui::Ui,
     label: Text,
     value: &mut N,
@@ -40,7 +40,12 @@ fn number<N: component_field::FieldNumber>(
     before != *value
 }
 
-fn button(ui: &mut egui::Ui, label: Text, enabled: bool, hint: Text) -> bool {
+pub(in crate::scene_editor) fn button(
+    ui: &mut egui::Ui,
+    label: Text,
+    enabled: bool,
+    hint: Text,
+) -> bool {
     let response = ui
         .add_enabled(enabled, egui::Button::new(label.plain()))
         .on_hover_text(hint.plain())

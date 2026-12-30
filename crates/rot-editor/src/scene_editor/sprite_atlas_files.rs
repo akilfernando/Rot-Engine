@@ -299,6 +299,10 @@ impl SpriteAtlases {
         self.built.reports.get(source)
     }
 
+    pub(in crate::scene_editor) fn file(&self, id: &str) -> Option<&SpriteAtlasFile> {
+        self.files.get(id)
+    }
+
     /// Whether a change is still being packed.
     pub(in crate::scene_editor) fn busy(&self) -> bool {
         self.job.is_some()
@@ -383,6 +387,8 @@ impl ComponentWorkspace {
         source: String,
         bytes: Arc<[u8]>,
     ) {
+        #[cfg(any(target_os = "linux", windows))]
+        self.own_files.wrote(&asset);
         let file = SpriteAtlasFile {
             id: asset.clone(),
             source,

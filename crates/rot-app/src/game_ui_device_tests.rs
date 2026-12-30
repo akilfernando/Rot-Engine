@@ -32,6 +32,7 @@ fn screen() -> UiFrame {
         }),
         scroll: None,
         clip: None,
+        mirrored: false,
     };
     UiFrame {
         plan: Arc::new(UiDrawPlan {
@@ -41,6 +42,7 @@ fn screen() -> UiFrame {
                 order: 0,
                 reference_height: 200.0,
                 rows: vec![row],
+                mirror: false,
             }],
             has_buttons: true,
         }),
@@ -48,6 +50,7 @@ fn screen() -> UiFrame {
         strings: Arc::default(),
         language: Arc::default(),
         prompts: Arc::default(),
+        direction: Default::default(),
     }
 }
 

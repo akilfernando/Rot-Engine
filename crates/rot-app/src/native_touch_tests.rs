@@ -85,6 +85,7 @@ pub(crate) fn top_control(slider: Option<UiSlider>) -> UiFrame {
         }),
         scroll: None,
         clip: None,
+        mirrored: false,
     };
     UiFrame {
         plan: Arc::new(UiDrawPlan {
@@ -94,6 +95,7 @@ pub(crate) fn top_control(slider: Option<UiSlider>) -> UiFrame {
                 order: 0,
                 reference_height: 200.0,
                 rows: vec![row],
+                mirror: false,
             }],
             has_buttons: true,
         }),
@@ -101,6 +103,7 @@ pub(crate) fn top_control(slider: Option<UiSlider>) -> UiFrame {
         strings: Arc::default(),
         language: Arc::default(),
         prompts: Arc::default(),
+        direction: Default::default(),
     }
 }
 

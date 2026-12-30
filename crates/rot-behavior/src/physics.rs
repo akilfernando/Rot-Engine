@@ -2370,6 +2370,9 @@ impl PhysicsState {
         }
     }
 
+    /// `lost`, when given, takes the bodies that left the world, which stay
+    /// where they were; without it one is an error.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn write_back_transforms(
         &self,
         hierarchy: &ObjectHierarchy,
@@ -2378,6 +2381,7 @@ impl PhysicsState {
         committed: &[Transform],
         staged: &mut Option<Vec<Transform>>,
         clone_committed: impl FnOnce(&[Transform]) -> Vec<Transform>,
+        mut lost: Option<&mut Vec<usize>>,
     ) -> Result<bool, Diagnostic> {
         let mut clone_fn = Some(clone_committed);
         let mut changed = false;
@@ -2400,6 +2404,10 @@ impl PhysicsState {
             let world_q =
                 DQuat::from_xyzw(body_rot.x, body_rot.y, body_rot.z, body_rot.w).normalize();
             if !world_tr.is_finite() || !world_q.is_finite() {
+                if let Some(lost) = lost.as_deref_mut() {
+                    lost.push(owner);
+                    continue;
+                }
                 return Err(Diagnostic::plain(
                     DiagnosticCode::InvalidOutput,
                     Phase::Commit,
@@ -2436,6 +2444,12 @@ impl PhysicsState {
                 rotation: [rx as f32, ry as f32, rz as f32],
                 scale: current_pose.scale,
             };
+            if let Some(lost) = lost.as_deref_mut() {
+                if next_pose.validate().is_err() {
+                    lost.push(owner);
+                    continue;
+                }
+            }
             if let Some(posed) = posed.as_mut() {
                 let (matrix, rotation) = parent_frame.unwrap_or((DMat4::IDENTITY, DQuat::IDENTITY));
                 posed[owner] = Some((

@@ -334,6 +334,8 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn accept_prefab_edit(&mut self, edit: PrefabFileEdit) {
+        #[cfg(any(target_os = "linux", windows))]
+        self.own_files.wrote(&edit.asset);
         self.open_scenes.linked_files_changed = true;
         self.prefab_generation = self.prefab_generation.wrapping_add(1);
         if let Some(bytes) = edit.after {
@@ -360,6 +362,7 @@ impl ComponentWorkspace {
         let mut material_published = None;
         let mut localization_published = false;
         let mut terrain_published = false;
+        let mut rig_published = false;
         let mut clip_published = None;
         let clip_files = &self.animation_clip_files;
         let mut timeline_published = None;
@@ -518,6 +521,26 @@ impl ComponentWorkspace {
                         terrain_published = true;
                         Ok(())
                     }
+                    ProjectFileEdit::SpriteRig {
+                        asset,
+                        path,
+                        before,
+                        after,
+                    } => {
+                        let source = assets
+                            .and_then(|assets| assets.asset_info(asset))
+                            .map_or(path.as_str(), |info| &info.source);
+                        rot_assets::publish_project_rig2d(
+                            root,
+                            source,
+                            asset,
+                            before.as_deref(),
+                            after.as_deref(),
+                        )
+                        .map_err(|error| invalid(error.to_string()))?;
+                        rig_published = true;
+                        Ok(())
+                    }
                     ProjectFileEdit::AnimationClip {
                         asset,
                         path,
@@ -652,6 +675,9 @@ impl ComponentWorkspace {
         }
         if terrain_published {
             self.reimport_terrain_history();
+        }
+        if rig_published {
+            self.reimport_rig2d();
         }
         if let Some((asset, path, bytes)) = clip_published {
             self.accept_animation_clip_bytes(asset, path, bytes);

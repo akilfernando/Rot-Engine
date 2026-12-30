@@ -101,6 +101,7 @@ fn each_row_names_the_nearest_scrolling_or_clipping_row_above_it() {
         strings: Arc::default(),
         language: Arc::default(),
         prompts: Arc::default(),
+        direction: Default::default(),
     };
     assert!(frame.clip_parents(&plan.layers[0]).is_none());
     // A script turning the window's Clip Children off frees its rows but

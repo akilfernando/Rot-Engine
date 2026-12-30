@@ -7,6 +7,7 @@ use super::{ComponentWorkspace, LocalizationSettings as Page};
 use crate::scene_editor::combo_focus::ComboFocus;
 use crate::{scene_editor::component_field, strings::Text, ui_kit};
 use eframe::egui;
+use rot_scene::localization::direction::{reads_right_to_left, LanguageDirection};
 
 impl ComponentWorkspace {
     /// Read the Player profile again the next time the page draws. Undo and
@@ -96,6 +97,7 @@ pub(super) fn show(
             &languages,
             &mut next.fallback_language,
         );
+        directions(ui, &languages, &mut next.directions);
         fonts(ui, &page.font_files, &problems, &mut next.fonts);
     });
     if next == player.localization {
@@ -165,6 +167,78 @@ fn language_row(
     if missing {
         ui_kit::status_warning(ui, Text::LocalizationLanguageMissing.plain());
     }
+}
+
+/// Which way each language reads, under a heading that starts closed: a
+/// language's tag says it, so this is for a column with another name.
+fn directions(
+    ui: &mut egui::Ui,
+    languages: &[String],
+    set: &mut std::collections::BTreeMap<String, LanguageDirection>,
+) {
+    if languages.is_empty() {
+        return;
+    }
+    let side = |right| {
+        if right {
+            Text::LocalizationRightToLeft.plain()
+        } else {
+            Text::LocalizationLeftToRight.plain()
+        }
+    };
+    let heading = egui::CollapsingHeader::new(Text::LocalizationDirections.plain())
+        .id_salt("localization-directions")
+        .show(ui, |ui| {
+            for language in languages {
+                let automatic = Text::LocalizationDirectionAuto
+                    .plain()
+                    .replace("{direction}", side(reads_right_to_left(language)));
+                let name = |choice| match choice {
+                    LanguageDirection::Automatic => automatic.as_str(),
+                    LanguageDirection::LeftToRight => side(false),
+                    LanguageDirection::RightToLeft => side(true),
+                };
+                let current = set.get(language).copied().unwrap_or_default();
+                let mut chosen = None;
+                ui_kit::property_row_with_label(ui, language, |ui, label_id| {
+                    let id = format!("localization-direction-{language}");
+                    let focus = ComboFocus::capture(ui, &id);
+                    let combo = egui::ComboBox::from_id_salt(&id)
+                        .selected_text(name(current))
+                        .width(ui.available_width())
+                        .show_ui(ui, |ui| {
+                            for choice in [
+                                LanguageDirection::Automatic,
+                                LanguageDirection::LeftToRight,
+                                LanguageDirection::RightToLeft,
+                            ] {
+                                let row = ui.selectable_label(current == choice, name(choice));
+                                if row.clicked() {
+                                    chosen = Some(choice);
+                                    ui.close();
+                                }
+                            }
+                        });
+                    focus.restore(ui, &combo.response, chosen.is_some());
+                    combo
+                        .response
+                        .labelled_by(label_id)
+                        .on_hover_text(Text::LocalizationDirectionsHint.plain());
+                });
+                match chosen {
+                    Some(LanguageDirection::Automatic) => {
+                        set.remove(language);
+                    }
+                    Some(choice) => {
+                        set.insert(language.clone(), choice);
+                    }
+                    None => {}
+                }
+            }
+        });
+    heading
+        .header_response
+        .on_hover_text(Text::LocalizationDirectionsHint.plain());
 }
 
 /// Font files under the project's Assets folder, by project-relative path.
@@ -239,7 +313,8 @@ fn fonts(ui: &mut egui::Ui, files: &[String], problems: &[String], list: &mut Ve
                     change = Some((index, Some(index - 1)));
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.label(path.as_str()).labelled_by(label);
+                    ui.add(egui::Label::new(path.as_str()).truncate())
+                        .labelled_by(label);
                 });
             });
         });

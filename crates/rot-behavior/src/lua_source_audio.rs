@@ -1,5 +1,6 @@
 use super::beat::SoundOptions;
 use super::*;
+use crate::net_share::Limit;
 use rot_scene::component_audio::{
     AudioCommand, AudioSource, BeatRequest, SourceAction, MAX_DOPPLER, MAX_FADE_SECONDS,
 };
@@ -34,11 +35,14 @@ impl AudioSourceHandle {
         let snapshot = current_callback(lua)?;
         self.source(&snapshot)?;
         let mut writes = snapshot.writes.borrow_mut();
-        if writes.audio.len() >= crate::MAX_AUDIO_REQUESTS_PER_STEP {
+        if snapshot.shares.used(Limit::Sounds, writes.audio.len())
+            >= crate::MAX_AUDIO_REQUESTS_PER_STEP
+        {
             return Err(mlua::Error::runtime(
                 "too many AudioSource commands in this tick",
             ));
         }
+        snapshot.shares.note(Limit::Sounds, 1);
         writes.audio.push(AudioCommand {
             source_id: self.id.clone(),
             action,
@@ -243,7 +247,8 @@ pub(super) fn crossfade(
         let snapshot = current_callback(lua)?;
         from.source(&snapshot)?;
         to.source(&snapshot)?;
-        if snapshot.writes.borrow().audio.len() + 2 > crate::MAX_AUDIO_REQUESTS_PER_STEP {
+        let staged = snapshot.writes.borrow().audio.len();
+        if snapshot.shares.used(Limit::Sounds, staged) + 2 > crate::MAX_AUDIO_REQUESTS_PER_STEP {
             return Err(mlua::Error::runtime(
                 "too many AudioSource commands in this tick",
             ));

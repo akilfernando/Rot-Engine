@@ -261,6 +261,9 @@ pub struct UiWorldEntry {
     /// What is on it: one layer, as a Canvas on screen has.
     pub plan: Arc<UiDrawPlan>,
     pub fit: Option<Arc<UiFitPlan>>,
+    /// `plan` both ways, when the canvas is mirrored for a language that
+    /// reads from right to left.
+    pub mirror: Option<Arc<super::mirror::UiMirror>>,
 }
 
 /// Every enabled Canvas in the world, built with the draw plan.
@@ -287,6 +290,7 @@ impl UiWorldPlan {
                     sort_order: canvas.sort_order,
                     settings,
                     fit: UiFitPlan::new(scene, &plan),
+                    mirror: super::mirror::UiMirror::new(&plan),
                     plan,
                 })
             })
@@ -320,6 +324,7 @@ impl UiWorldPlan {
             overrides: Arc::clone(overrides),
             strings: Arc::default(),
             language: Arc::default(),
+            right_to_left: false,
             prompts: Arc::default(),
             blocker: None,
         })
@@ -335,6 +340,8 @@ pub struct UiWorldFrame {
     pub overrides: Arc<BTreeMap<String, UiOverride>>,
     pub strings: Arc<BTreeMap<String, String>>,
     pub language: Arc<str>,
+    /// The language reads from right to left.
+    pub right_to_left: bool,
     pub prompts: Arc<crate::input::ActionPrompts>,
     /// The colliders near a canvas the pointer may reach; none outside Play.
     pub blocker: Option<Arc<dyn UiRayBlocker>>,
@@ -370,12 +377,21 @@ impl UiWorldFrame {
 
     /// What is on one canvas, as a frame of its own that fills it.
     pub fn ui(&self, canvas: usize) -> UiFrame {
+        let entry = &self.plan.canvases[canvas];
+        let plan = entry
+            .mirror
+            .as_ref()
+            .map_or(&entry.plan, |mirror| mirror.plan(self.right_to_left));
         UiFrame {
-            plan: Arc::clone(&self.plan.canvases[canvas].plan),
+            plan: Arc::clone(plan),
             overrides: Arc::clone(&self.overrides),
             strings: Arc::clone(&self.strings),
             language: Arc::clone(&self.language),
             prompts: Arc::clone(&self.prompts),
+            direction: super::mirror::UiDirection {
+                right_to_left: self.right_to_left,
+                mirror: entry.mirror.clone(),
+            },
         }
     }
 

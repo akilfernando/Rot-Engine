@@ -272,11 +272,17 @@ impl Fields {
                             UiAlignX::Left => Text::UiLeft,
                             UiAlignX::Center => Text::UiCenter,
                             UiAlignX::Right => Text::UiRight,
+                            UiAlignX::Start => Text::UiLanguageStart,
                         }
                         .plain()
                         .to_owned()
                     },
-                    [UiAlignX::Left, UiAlignX::Center, UiAlignX::Right],
+                    [
+                        UiAlignX::Left,
+                        UiAlignX::Center,
+                        UiAlignX::Right,
+                        UiAlignX::Start,
+                    ],
                 );
                 vertical.combo(
                     ui,

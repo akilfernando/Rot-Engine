@@ -101,10 +101,10 @@ fn the_stopped_game_view_shows_the_chosen_language_and_project_start_the_authore
     assert_eq!(stopped(&mut editor), french);
     // The strings the Game view gives its own Canvas, which Edit Canvas
     // also draws.
-    let (strings, language) = editor.preview_strings().unwrap();
+    let (strings, language, right_to_left) = editor.preview_strings().unwrap();
     let mut canvas = authored.clone();
-    canvas.strings = strings;
-    canvas.language = language;
+    assert!(!right_to_left);
+    canvas.show_language(&strings, &language, right_to_left);
     assert_eq!(texts(&canvas, &SHOWN), french);
     assert_eq!(&*canvas.language, "fr");
 

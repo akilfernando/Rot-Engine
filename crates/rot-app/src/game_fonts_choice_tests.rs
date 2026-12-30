@@ -120,6 +120,7 @@ fn paint_texts(fonts: &[&str]) -> (Vec<egui::FontFamily>, crate::game_ui::GameUi
             button: None,
             scroll: None,
             clip: None,
+            mirrored: false,
         })
         .collect();
     let frame = UiFrame {
@@ -130,6 +131,7 @@ fn paint_texts(fonts: &[&str]) -> (Vec<egui::FontFamily>, crate::game_ui::GameUi
                 order: 0,
                 reference_height: 200.0,
                 rows,
+                mirror: false,
             }],
             has_buttons: false,
         }),
@@ -137,6 +139,7 @@ fn paint_texts(fonts: &[&str]) -> (Vec<egui::FontFamily>, crate::game_ui::GameUi
         strings: Default::default(),
         language: Default::default(),
         prompts: Arc::default(),
+        direction: Default::default(),
     };
     let ctx = egui::Context::default();
     let mut painter = crate::game_ui::GameUiPainter::default();

@@ -1,5 +1,6 @@
 //! Bounded Linux application host: application-owned behavior, shared Vulkan rendering.
 pub mod audio;
+pub mod bidi_text;
 pub mod creation;
 pub use rot_render::{
     game_ui_views, player_view_projection, transform_camera_output_projection,
@@ -23,6 +24,8 @@ mod game_ui_device;
 mod game_ui_dropdown_paint;
 mod game_ui_follow;
 pub use game_ui_follow::{follow_on, game_ui_camera};
+#[cfg(test)]
+mod game_ui_direction_tests;
 mod game_ui_navigation;
 mod game_ui_sliced;
 mod game_ui_text;

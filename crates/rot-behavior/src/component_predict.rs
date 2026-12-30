@@ -11,17 +11,16 @@
 //! differ, the playing game goes on from the host's (`predict_net.rs`). A
 //! run that repeats a tick, or that starts from what another game had a part
 //! in, never ends the tick: it is left out and the Console says so.
-use std::cell::OnceCell;
 use std::collections::VecDeque;
 
 use super::*;
 use crate::lua_predict::{ActionList, Moved, Ran, StepWorld};
 use crate::net::{NetCommand, NetEvent, NetState, NetStatus};
 use crate::net_predict::{PredictInput, PredictState, MAX_INPUT_TICKS};
+use crate::net_reach::Reach;
 use crate::net_sync::{interval_ticks, net_sync_of};
 use crate::physics::predict::Asker;
 use crate::predict_net::{bits, Answer, Glide, Outside, Own, Place, Record, Stream, MESSAGE_TICKS};
-use crate::predict_reach::{Below, Reach};
 
 /// Instructions one correction may take in all. Past it the object waits
 /// where it got to for the next answer.
@@ -79,6 +78,12 @@ impl PredictRuntime {
         self.slots
             .get(object)
             .is_some_and(|slot| slot.own.is_some())
+    }
+
+    /// Objects in whose state another game had a part.
+    pub(crate) fn shared(&self) -> impl Iterator<Item = &str> {
+        let shared = self.slots.iter().filter(|(_, slot)| slot.shared);
+        shared.map(|(object, _)| object.as_str())
     }
 
     /// Corrections in the last second; `None` while this game plays nothing
@@ -174,7 +179,7 @@ struct Step<'a> {
     world: Rc<StepWorld>,
     /// What a place is checked against, for a state another game had a part
     /// in.
-    reach: Option<Reach<'a>>,
+    reach: Option<Reach>,
 }
 
 impl Step<'_> {
@@ -187,7 +192,7 @@ impl Step<'_> {
     fn check(&self, state: &PredictState) -> Result<(), String> {
         self.reach
             .as_ref()
-            .map_or(Ok(()), |reach| reach.check(state))
+            .map_or(Ok(()), |reach| reach.check_place(place_of(state)))
     }
 
     /// A run whose error, or limit, is only told, and so is a place that
@@ -288,7 +293,6 @@ impl Engine {
         stage.moved = callback.flush_pending_transforms(&world.local_transforms, staged);
         let actions = Rc::new(ActionList::new(pass.actions));
         let input = Arc::new(PredictInput::of(pass.input));
-        let below = OnceCell::new();
         for (owner, index) in runners {
             let slot = &world.scripts[index];
             let sync = net_sync_of(&world.scene, owner);
@@ -325,9 +329,7 @@ impl Engine {
                     shared: false,
                 });
             kept.shared |= matches!(role, Role::Remote(_) | Role::Plays);
-            let reach = kept
-                .shared
-                .then(|| Reach::new(below.get_or_init(|| Below::new(world)), local, owner));
+            let reach = kept.shared.then(|| Reach::new(world.below(), local, owner));
             let step = Step {
                 engine: self,
                 source_id: &binding.source_id,

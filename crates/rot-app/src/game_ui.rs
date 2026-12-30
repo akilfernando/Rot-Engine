@@ -1,10 +1,12 @@
 //! Layout and paint of Canvas objects, below the legacy HUD.
-use crate::{GameUiNavigation, TextureMap};
+use crate::{bidi_text, GameUiNavigation, TextureMap};
 use eframe::egui;
-use egui::{pos2, vec2, Align, Color32, FontId, Galley, Painter, Pos2, Rect, TextureHandle};
+use egui::text::LayoutJob;
+use egui::{pos2, vec2, Align, Color32, FontId, Painter, Pos2, Rect, TextureHandle};
 use rot_scene::game_ui::{
     UiAlignY, UiElement, UiFillDirection, UiFrame, UiImage, UiImageDrawAs, UiRect, UiRow, UiText,
 };
+use rot_scene::localization::direction::TextDirection;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
@@ -128,7 +130,7 @@ impl GameUiPainter {
         cache.begin(&ui.plan);
         let fitted = ui.fit(fit, [screen.width(), screen.height()], &mut |request| {
             let faces = self.faces(ctx, request.id, request.style, request.rich, &default);
-            cache.size(ctx, &request, &faces, || {
+            cache.size(ctx, &request, &faces, ui.text_direction(), || {
                 let runs = request
                     .rich
                     .then(|| self.runs(request.id, request.text))
@@ -137,6 +139,7 @@ impl GameUiPainter {
                     .wrap
                     .map_or(f32::INFINITY, |wrap| wrap * request.scale);
                 crate::game_ui_text::layout_job(
+                    ui.direction.right_to_left,
                     request.style,
                     request.text,
                     runs.as_deref(),
@@ -413,6 +416,7 @@ impl GameUiPainter {
                                 runs.as_deref(),
                                 &faces,
                                 (color, tint),
+                                (ui.direction.right_to_left, ui.text_direction()),
                             );
                         }
                         UiElement::Image { id, value } => {
@@ -550,29 +554,34 @@ impl GameUiPainter {
                 let inner = rect.shrink2(vec2(6.0 * scale, 0.0));
                 let family = self.font_family(painter.ctx(), &button.id, &field.font, &family);
                 let font = FontId::new(field.font_size * scale, family);
-                let galley = painter.layout_no_wrap(shown.to_owned(), font, rgba(color));
-                let size = galley.size();
+                let job = LayoutJob::simple(shown.to_owned(), font, rgba(color), f32::INFINITY);
+                let laid = bidi_text::lay_out_line(painter.ctx(), job);
+                let size = laid.galley.size();
                 let caret = 2.0 * scale;
                 let room = inner.width() - caret;
-                let x_of = |at: usize| {
-                    let cursor =
-                        egui::text::CCursor::new(crate::game_ui_navigation::char_index(text, at));
-                    galley.pos_from_cursor(cursor).center().x
+                let x_of = |at| laid.caret_x(at);
+                // A right-to-left language, or text, starts at the right.
+                let slack = if ui.direction.right_to_left || laid.is_right_to_left() {
+                    (room - size.x).max(0.0)
+                } else {
+                    0.0
                 };
                 let scroll = match typing {
                     // While typed in, the view moves only as far as it must
                     // to keep the caret in sight, and no further than the end.
                     Some((navigation, (selection, _))) if !empty => {
-                        let at = x_of(selection.caret);
+                        let at = x_of(selection.place());
                         let scroll = navigation.field_scroll(&button.owner);
                         let scroll = scroll.max(at - room).min(at);
                         scroll.min(size.x - room).max(0.0)
                     }
                     Some(_) => 0.0,
-                    // Otherwise a text too long for the box shows its end.
+                    // Otherwise a text too long for the box shows its end,
+                    // which is its left for one that starts at the right.
+                    None if laid.is_right_to_left() => 0.0,
                     None => (size.x - room).max(0.0),
                 };
-                let left = inner.left() - scroll;
+                let left = inner.left() + slack - scroll;
                 let origin = egui::pos2(left, inner.center().y - size.y * 0.5);
                 let clipped = painter.with_clip_rect(inner.intersect(painter.clip_rect()));
                 let height = field.font_size * scale;
@@ -584,8 +593,12 @@ impl GameUiPainter {
                 };
                 if let Some((_, (selection, _))) = typing.filter(|_| !empty) {
                     let range = selection.range();
-                    if !range.is_empty() {
-                        let (from, to) = (x_of(range.start), x_of(range.end));
+                    let parts = if range.is_empty() {
+                        Vec::new()
+                    } else {
+                        laid.selected(range)
+                    };
+                    for [from, to] in parts {
                         clipped.rect_filled(
                             line(left + from, to - from),
                             0.0,
@@ -593,10 +606,16 @@ impl GameUiPainter {
                         );
                     }
                 }
-                clipped.galley(origin, Arc::clone(&galley), rgba(color));
+                clipped.galley(origin, Arc::clone(&laid.galley), rgba(color));
                 if let Some((selection, true)) = typing.map(|(_, caret)| caret) {
                     // Before the placeholder, else at the caret.
-                    let at = if empty { 0.0 } else { x_of(selection.caret) };
+                    let at = if !empty {
+                        x_of(selection.place())
+                    } else if slack > 0.0 {
+                        size.x
+                    } else {
+                        0.0
+                    };
                     clipped.rect_filled(
                         line(left + at, caret),
                         0.0,
@@ -609,7 +628,7 @@ impl GameUiPainter {
                     navigation.place_field(
                         &button.owner,
                         crate::game_ui_navigation::FieldView {
-                            galley,
+                            laid,
                             origin,
                             scroll,
                         },
@@ -850,7 +869,7 @@ pub(crate) fn scroll_view(
     let limit = scroll.limit(length.max(0.0) / scale);
     let moved = position.clamp(0.0, limit) * scale;
     let shift = if scroll.horizontal {
-        vec2(-moved, 0.0)
+        vec2(if scroll.mirrored { moved } else { -moved }, 0.0)
     } else {
         vec2(0.0, -moved)
     };
@@ -872,9 +891,14 @@ pub(crate) fn scroll_bar(
     }
     let thick = 4.0 * scale;
     let (length, moved, padding) = if scroll.horizontal {
-        (viewport.width(), -shift.x, scroll.padding[3] * scale)
+        (viewport.width(), shift.x.abs(), scroll.padding[3] * scale)
     } else {
-        (viewport.height(), -shift.y, scroll.padding[2] * scale)
+        let trailing = if scroll.mirrored { 0 } else { 2 };
+        (
+            viewport.height(),
+            -shift.y,
+            scroll.padding[trailing] * scale,
+        )
     };
     let thumb = (length * length / (length + limit * scale)).max(thick * 2.0);
     let start = (length - thumb) * moved / (limit * scale);
@@ -887,12 +911,26 @@ pub(crate) fn scroll_bar(
     };
     let bar = if scroll.horizontal {
         Rect::from_min_size(
-            pos2(viewport.left() + start, viewport.bottom() + across),
+            pos2(
+                if scroll.mirrored {
+                    viewport.right() - start - thumb
+                } else {
+                    viewport.left() + start
+                },
+                viewport.bottom() + across,
+            ),
             vec2(thumb, thick),
         )
     } else {
         Rect::from_min_size(
-            pos2(viewport.right() + across, viewport.top() + start),
+            pos2(
+                if scroll.mirrored {
+                    viewport.left() - across - thick
+                } else {
+                    viewport.right() + across
+                },
+                viewport.top() + start,
+            ),
             vec2(thick, thumb),
         )
     };
@@ -1116,6 +1154,7 @@ fn paint_text(
     runs: Option<&[rot_scene::game_ui::rich::UiRun]>,
     faces: &crate::game_ui_text::Faces,
     (color, tint): ([f32; 4], [f32; 4]),
+    (right_to_left, direction): (bool, TextDirection),
 ) {
     let plain = rgba(multiply_color(color, tint));
     let hidden = match runs {
@@ -1136,9 +1175,19 @@ fn paint_text(
     } else {
         f32::INFINITY
     };
-    let job = crate::game_ui_text::layout_job(style, text, runs, faces, scale, width, color, tint);
+    let job = crate::game_ui_text::layout_job(
+        right_to_left,
+        style,
+        text,
+        runs,
+        faces,
+        scale,
+        width,
+        color,
+        tint,
+    );
     let align = job.halign;
-    let galley: Arc<Galley> = painter.layout_job(job);
+    let galley = bidi_text::lay_out(painter.ctx(), job, direction).galley;
     let offset = |free, align| match align {
         Align::Min => 0.0,
         Align::Center => free * 0.5,
@@ -1511,6 +1560,7 @@ mod tests {
                     )),
                     elements: vec![element],
                     button: None,
+                    mirrored: false,
                 }
             })
             .collect();
@@ -1523,12 +1573,14 @@ mod tests {
                     order: 0,
                     reference_height: 1080.0,
                     rows,
+                    mirror: false,
                 }],
             }),
             overrides: Arc::default(),
             strings: Arc::default(),
             language: Arc::default(),
             prompts: Arc::default(),
+            direction: Default::default(),
         };
         let textures = TextureMap::from([(
             "pixel".into(),
@@ -1648,13 +1700,16 @@ mod tests {
                         button: None,
                         scroll: None,
                         clip: None,
+                        mirrored: false,
                     }],
+                    mirror: false,
                 }],
             }),
             overrides: Arc::default(),
             strings: Arc::default(),
             language: Arc::default(),
             prompts: Arc::default(),
+            direction: Default::default(),
         };
         let screen = rect([0.0, 0.0], [200.0, 100.0]);
         let ctx = egui::Context::default();
@@ -1782,6 +1837,7 @@ mod tests {
             horizontal,
             padding: [padding; 4],
             content,
+            mirrored: false,
         };
         // A column padded by 10: a 100-high viewport over 300 of content.
         let column = scroll(false, 10.0, 300.0);
@@ -1847,6 +1903,7 @@ mod tests {
             strings: Arc::default(),
             language: Arc::default(),
             prompts: Arc::default(),
+            direction: Default::default(),
         };
         // The Game content starts at 100, 50 in points; two pixels a point.
         let screen = rect([100.0, 50.0], [740.0, 410.0]);

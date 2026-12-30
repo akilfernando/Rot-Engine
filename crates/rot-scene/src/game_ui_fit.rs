@@ -162,8 +162,18 @@ impl UiFrame {
                     continue;
                 };
                 let own_size = current.size();
+                // A Layout Group places a mirrored row as authored first.
+                let placed = |rect: UiRect| {
+                    if row.mirrored {
+                        rect.mirrored()
+                    } else {
+                        rect
+                    }
+                };
                 let tentative = match group {
-                    Some((parent, group)) => group.place(offsets[parent], &sized(own_size)).0,
+                    Some((parent, group)) => {
+                        placed(group.place(offsets[parent], &sized(own_size)).0)
+                    }
                     None => current.clone(),
                 };
                 let width = {
@@ -207,8 +217,9 @@ impl UiFrame {
                                 size[axis] = value;
                             }
                         }
-                        let (mut rect, next) = group.place(offsets[parent], &sized(size));
+                        let (rect, next) = group.place(offsets[parent], &sized(size));
                         offsets[parent] = next;
+                        let mut rect = placed(rect);
                         rect.clip_children = current.clip_children;
                         rect
                     }
@@ -274,6 +285,7 @@ impl UiFrame {
             strings: Arc::clone(&self.strings),
             language: Arc::clone(&self.language),
             prompts: Arc::clone(&self.prompts),
+            direction: self.direction.clone(),
         }
     }
 }

@@ -310,6 +310,68 @@ fonts. A file that is not a usable font is named on the page and left out,
 and Build refuses it. Check a font's license before you ship it. No font is
 bundled, so the sample's Japanese column shows boxes until you add one.
 
+## Show Arabic, Hebrew and other right-to-left languages
+
+Open the [right-to-left sample](../../examples/content/right-to-left/README.md)
+for a menu in English, Arabic and Hebrew.
+
+1. Add a column named with the language's tag, such as `ar`, `he`, `fa` or
+   `ur`, and type or paste its translations.
+2. Add a font with its letters under **Game Fonts**. The built-in font has
+   none of them.
+3. Select the **Canvas** and turn on **Mirror for Right-to-Left** to turn the
+   whole menu round in such a language.
+
+Letters join, words run from the right, and Latin names and numbers between
+them run from the left, by the Unicode Bidirectional Algorithm. Long text
+wraps in reading order. A word stays joined where a Rich Text colour, size or
+slant changes inside it.
+
+Which way a language reads comes from its tag. For a column whose name is
+not a tag, such as `Arabic`, or to overrule it, open **Language Directions**
+on the Localization page and choose **Left to Right** or **Right to Left**.
+While no language is shown, each paragraph starts on the side of its first
+letter.
+
+A Text keeps its **Horizontal** alignment. Choose **Language Start** to
+start its lines at the left, or at the right in a right-to-left language.
+
+**Mirror for Right-to-Left** is off until you turn it on for a Canvas. While
+the shown language reads from right to left:
+
+- anchors, positions and each **Layout Group** change sides, so a row starts at
+  the right and scrolls to the left, and a column's scroll bar is on the left;
+- a Text's **Left** and **Right**, a Slider's direction and an Image's fill
+  direction change sides;
+- pictures, the check mark of a Toggle and the order of children stay as they
+  are, and so does an object a script places with `set_screen_position`;
+- a script reads and writes the authored positions, and the Canvas shows them
+  mirrored. **Edit Canvas** shows the authored layout.
+
+An Input Field and a Dropdown start at the right in a right-to-left
+language, on any Canvas. In a line of mixed text:
+
+- Left and Right move the caret one character that way on the screen.
+- Home goes to where the line starts and End to where it ends, which for a
+  right-to-left line are its right and its left.
+- Backspace and Delete take the character before and after the caret in
+  reading order. Ctrl+Left and Ctrl+Right move a word toward the line's start
+  or end, whichever is on that side.
+- A selection is a stretch of the text in reading order, so it can show as
+  more than one box.
+
+Values in a string, such as `{name}` or `{count, number}`, and prompts
+such as `{action:jump}` keep their own order. For this the text from
+`host.locale.format` holds two invisible characters around each value when
+the string has right-to-left letters.
+
+The table and the Inspector show such text as the game draws it on an
+**In Game** row under its field, once it is entered. They say so when no Game
+Font has the letters.
+
+No reader of these languages has checked the result. Have one look at your
+game before you ship it.
+
 ## Work with an AI app
 
 An AI app can read and edit the table with two commands in `rot_tools`, in
@@ -328,7 +390,7 @@ the same Undo history as your own edits:
   that inspect returned, so an edit made in the editor meanwhile is not
   overwritten. An empty text clears the translation.
 
-The default language, fallback language and font list are set through
+The default language, fallback language, font list and language directions are set through
 `project_player_edit` in its `localization` object. See
 [Work with an AI app](ai.md) for connecting an app.
 
@@ -341,9 +403,17 @@ The default language, fallback language and font list are set through
   and text a script writes stay as they are.
 - Windows reports no system languages, so a Windows game starts in the
   default language. macOS reads the same variables as Linux and was not run.
-- Right-to-left text and shaping are not supported. Numbers use Western
-  digits and `-` in every language, and a duration uses `:`. Dates use the
-  Gregorian calendar.
+- Text is not written from top to bottom, and Thai, Lao, Khmer and Burmese,
+  which need a dictionary to find where words end, wrap at a space or, when
+  a line has none, inside a word.
+- The field you type in on the Localization page or in the Inspector can show
+  a mixed line in another order; its **In Game** row is right. The first
+  letters typed into an empty Inspector field show as boxes until entered.
+- Text drawn with the older HUD, debug text and names in the editor's own
+  lists are not put in right-to-left order. The editor's lists show boxes for
+  these letters.
+- Numbers use Western digits and `-` in every language, and a duration uses
+  `:`. Dates use the Gregorian calendar.
 - A region has no rules of its own, except Portugal's: `en-GB` writes dates
   as `en` does, month first.
 - On Windows, `"local"` uses the computer's offset from UTC now for every

@@ -43,6 +43,7 @@ fn frame(panel: f32, child: f32) -> UiFrame {
         }),
         scroll: None,
         clip: None,
+        mirrored: false,
     };
     UiFrame {
         plan: Arc::new(UiDrawPlan {
@@ -56,6 +57,7 @@ fn frame(panel: f32, child: f32) -> UiFrame {
                     row("child-rect", Some(0), [-20.0, 20.0], child, true, false),
                     row("play-rect", Some(0), [-60.0, -20.0], 1.0, true, true),
                 ],
+                mirror: false,
             }],
             has_buttons: true,
         }),
@@ -63,6 +65,7 @@ fn frame(panel: f32, child: f32) -> UiFrame {
         strings: Arc::default(),
         language: Arc::default(),
         prompts: Arc::default(),
+        direction: Default::default(),
     }
 }
 

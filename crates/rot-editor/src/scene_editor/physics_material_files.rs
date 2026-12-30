@@ -181,6 +181,8 @@ impl ComponentWorkspace {
         source: String,
         bytes: Arc<[u8]>,
     ) -> bool {
+        #[cfg(any(target_os = "linux", windows))]
+        self.own_files.wrote(&asset);
         let read = PhysicsMaterial::read_json(&bytes).ok();
         self.physics_material_files.insert(
             asset.clone(),

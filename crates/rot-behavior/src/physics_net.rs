@@ -5,8 +5,9 @@
 //! Dynamic again in place, with the controller's last velocity.
 //!
 //! The scene's Rigid Body is never changed; only the Rapier body's type.
+use glam::{DMat4, DQuat};
 use rapier3d_f64::dynamics::RigidBodyType as SimulatedType;
-use rapier3d_f64::math::Vector;
+use rapier3d_f64::math::{Pose, Rotation, Vector};
 use rot_scene::RigidBodyType;
 
 use super::PhysicsState;
@@ -94,6 +95,29 @@ impl PhysicsState {
             .collect();
         for owner in owners {
             self.set_driven(owner, false, None);
+        }
+    }
+
+    /// Puts the bodies on `owners` back to where their objects are, at rest.
+    pub(crate) fn halt(&mut self, owners: &[usize], matrices: &[DMat4], rotations: &[DQuat]) {
+        for slot in &self.body_slots {
+            if !owners.contains(&slot.owner_index) {
+                continue;
+            }
+            let Some(body) = self.world.bodies.get_mut(slot.handle) else {
+                continue;
+            };
+            let place = matrices[slot.owner_index].w_axis;
+            let turn = rotations[slot.owner_index].normalize();
+            body.set_position(
+                Pose::from_parts(
+                    Vector::new(place.x, place.y, place.z),
+                    Rotation::from_xyzw(turn.x, turn.y, turn.z, turn.w),
+                ),
+                true,
+            );
+            body.set_linvel(Vector::ZERO, true);
+            body.set_angvel(Vector::ZERO, true);
         }
     }
 
@@ -215,6 +239,7 @@ mod tests {
                     &self.world.local_transforms,
                     &mut staged,
                     |committed| committed.to_vec(),
+                    None,
                 )
                 .unwrap();
             let Some(staged) = staged else {
@@ -298,6 +323,38 @@ mod tests {
             "{before:?} {after:?}"
         );
         assert!(after[1] < before[1], "gravity acts again: {after:?}");
+    }
+
+    /// A body out of the world is reported rather than written back, and is
+    /// put where its object still is, at rest.
+    #[test]
+    fn a_body_out_of_the_world_is_put_back_at_rest() {
+        let mut game = Driven::new();
+        let ball = game.index("ball");
+        let slot = game.physics.owner_to_body[ball].unwrap();
+        let handle = game.physics.body_slots[slot].handle;
+        let body = &mut game.physics.world.bodies[handle];
+        body.set_translation(super::Vector::new(0.0, 20_000.0, 0.0), true);
+        body.set_linvel(super::Vector::new(0.0, 300.0, 0.0), true);
+        game.physics.step(1.0 / 60.0);
+        let mut lost = Vec::new();
+        let world = &game.world;
+        let moved = game.physics.write_back_transforms(
+            &world.hierarchy,
+            &world.world_matrices,
+            &world.world_rotations,
+            &world.local_transforms,
+            &mut None,
+            |committed| committed.to_vec(),
+            Some(&mut lost),
+        );
+        assert!(moved.is_ok());
+        assert_eq!(lost, [ball]);
+        game.physics
+            .halt(&lost, &world.world_matrices, &world.world_rotations);
+        assert_eq!(game.translation("ball"), [-3.0, 0.5, 0.0]);
+        let still = Some(([0.0; 3], [0.0; 3]));
+        assert_eq!(game.physics.simulated_velocity(ball), still);
     }
 
     #[test]

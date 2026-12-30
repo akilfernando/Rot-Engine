@@ -164,6 +164,7 @@ fn sprite_sheet_order_probe() {
                 uv_transform: Some(authored.uv_transform_flipped(cell, true, false)),
                 quad: None,
                 sorting_order: 0,
+                flips: None,
             },
         );
         runtime.set_sprites(Some(Arc::new(SpriteFrame(sprites.0.clone()))));
@@ -233,6 +234,7 @@ fn sprite_frame_pivot_probe() {
         uv_transform: Some(cut.uv_transform(1)),
         quad: cut.quad_change(1, false, false),
         sorting_order: 0,
+        flips: None,
     };
     assert!(draw.quad.is_some());
     let table = SpriteFrame([(SpriteRenderer::material_id("cut-sprite"), draw)].into());

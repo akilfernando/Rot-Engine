@@ -51,10 +51,10 @@ mod draw_frame;
 pub use draw_frame::{
     chase_sample, draw_matrix, raise_camera_priorities, ActiveCamera, CameraBlend,
     CameraLensOverride, ChaseCameraSample, ComponentDrawPlan, ConfineAim, HierarchyDraw,
-    LightRuntimeOverride, MeshLodRows, MeshLods, MeshRuntimeOverride, PlannedChaseCamera,
-    PlannedConfine, PlannedFollow2d, PlannedLookAt, RuntimeVisualOverrides, SceneDrawFrame,
-    DEFAULT_CLIP, FAR_CLIP, LIGHT_RANGE, MAX_SCRIPT_MATERIAL_COPIES, NEAR_CLIP, ORTHOGRAPHIC_SIZE,
-    SPOT_ANGLE,
+    LightRuntimeOverride, MeshLodRows, MeshLods, MeshRuntimeOverride, PlacedPart,
+    PlannedChaseCamera, PlannedConfine, PlannedFollow2d, PlannedLookAt, RuntimeVisualOverrides,
+    SceneDrawFrame, DEFAULT_CLIP, FAR_CLIP, LIGHT_RANGE, MAX_SCRIPT_MATERIAL_COPIES, NEAR_CLIP,
+    ORTHOGRAPHIC_SIZE, SPOT_ANGLE,
 };
 mod hierarchy;
 pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformRequest};
@@ -141,6 +141,7 @@ pub mod camera_confine;
 pub mod camera_fit;
 pub mod sprite;
 pub mod sprite_clip;
+pub mod sprite_rig;
 pub mod sprite_slice;
 pub mod surface_layers;
 pub mod target_group;

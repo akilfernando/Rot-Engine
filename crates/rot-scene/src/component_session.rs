@@ -308,6 +308,15 @@ pub enum ProjectFileEdit {
         before: Arc<[u8]>,
         after: Arc<[u8]>,
     },
+    /// A 2D rig file's whole bytes before and after; `None` when the file is
+    /// absent, so Undo of a rig's first Apply removes it. The bones of the
+    /// sprites that use it change in the same step.
+    SpriteRig {
+        asset: String,
+        path: String,
+        before: Option<Arc<[u8]>>,
+        after: Option<Arc<[u8]>>,
+    },
     /// One edit of a Sprite Atlas file: its whole bytes before and after.
     SpriteAtlas {
         asset: String,
@@ -330,7 +339,9 @@ impl ProjectFileEdit {
             | Self::MaterialFunction { before, after, .. }
             | Self::PhysicsMaterial { before, after, .. }
             | Self::SpriteAtlas { before, after, .. } => std::mem::swap(before, after),
-            Self::TimelineFile { before, after, .. } => std::mem::swap(before, after),
+            Self::TimelineFile { before, after, .. } | Self::SpriteRig { before, after, .. } => {
+                std::mem::swap(before, after)
+            }
         }
         self
     }
@@ -1038,6 +1049,36 @@ impl ComponentSession {
                 cleared.then_some(SceneChange::Replace { index, object })
             })
             .collect();
+        let next =
+            self.commit_with_project(changes, None, no_prefab_publisher, Some(edit), publish)?;
+        self.label_edit(expected, label);
+        Ok(next)
+    }
+
+    /// Replace and add objects and write a project file in one Undo step, as
+    /// applying a 2D rig does. Refused while a prefab is open.
+    pub fn put_objects_with_project_file(
+        &mut self,
+        expected: u64,
+        objects: Vec<ObjectNode>,
+        label: &str,
+        edit: ProjectFileEdit,
+        publish: impl FnOnce() -> Result<(), SceneError>,
+    ) -> Result<u64, SceneError> {
+        self.check_revision(expected)?;
+        let mut end = self.scene.objects.len();
+        let mut changes = Vec::with_capacity(objects.len());
+        for object in objects {
+            let held = (self.scene.objects.iter()).position(|held| held.id == object.id);
+            match held {
+                Some(index) if self.scene.objects[index] == object => {}
+                Some(index) => changes.push(SceneChange::Replace { index, object }),
+                None => {
+                    changes.push(SceneChange::Insert { index: end, object });
+                    end += 1;
+                }
+            }
+        }
         let next =
             self.commit_with_project(changes, None, no_prefab_publisher, Some(edit), publish)?;
         self.label_edit(expected, label);
@@ -2020,6 +2061,20 @@ impl ComponentSession {
             .into_iter()
             .map(|(index, object)| SceneChange::Replace { index, object })
             .collect();
+        // So do rigged sprites whose bones go, onto the bones that stay.
+        for (index, slot, skin) in crate::sprite_rig::without_removed_bones(&self.scene, &remove) {
+            let held = changes.iter_mut().find_map(|change| match change {
+                SceneChange::Replace { index: at, object } if *at == index => Some(object),
+                _ => None,
+            });
+            if let Some(object) = held {
+                object.components[slot].kind = skin;
+            } else {
+                let mut object = self.scene.objects[index].clone();
+                object.components[slot].kind = skin;
+                changes.push(SceneChange::Replace { index, object });
+            }
+        }
         let held = self.release_removed_parts(&remove, &mut changes, everywhere)?;
         // One ordered batch: each survivor moves once, here and on Undo.
         changes.push(SceneChange::RemoveObjects(

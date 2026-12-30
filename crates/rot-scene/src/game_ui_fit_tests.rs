@@ -50,7 +50,7 @@ fn scene(objects: Vec<ObjectNode>) -> ComponentScene {
     scene
 }
 
-const SCREEN: [f32; 2] = [2000.0, 1000.0];
+pub(crate) const SCREEN: [f32; 2] = [2000.0, 1000.0];
 
 /// The Text on object `owner`, and whether that component is enabled.
 fn text_mut<'a>(scene: &'a mut ComponentScene, owner: &str) -> (&'a mut UiText, &'a mut bool) {
@@ -109,6 +109,7 @@ fn build(scene: &ComponentScene) -> Built {
             strings: Arc::default(),
             language: Arc::default(),
             prompts: Arc::default(),
+            direction: Default::default(),
         },
         fit,
     }

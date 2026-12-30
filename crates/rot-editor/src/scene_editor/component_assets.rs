@@ -1004,7 +1004,7 @@ impl Browser {
                     "Texture"
                 } else {
                     match Path::new(source).extension()?.to_str()? {
-                        "obj" | "terrain" => "Mesh",
+                        "obj" | "terrain" | "rig2d" => "Mesh",
                         "wav" | "ogg" | "mp3" | "flac" => "Sound",
                         "lua" => Text::ComponentScript.plain(),
                         "vscript" => Text::AssetVisualScript.plain(),

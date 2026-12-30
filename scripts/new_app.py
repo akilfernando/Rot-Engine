@@ -90,6 +90,10 @@ TEST_INPUTS = (
         "quads_concave.fbx", "quads_concave.glb", "textured_cube.fbx", "textured_cube.glb",
     )),
     "crates/rot-render/fixtures/sdr/night-market.scene.json",
+    # The right-to-left text tests' cut-down fonts and their licence.
+    *(f"crates/rot-app/test-data/{name}" for name in (
+        "NotoSansArabic-Subset.ttf", "NotoSansHebrew-Subset.ttf", "OFL-Noto.txt", "README.txt",
+    )),
     "docs/VISUAL-SCRIPT.md",
     "docs/guide/visual-scripts.md",
     "examples/content/button-counter/Assets/Counter.vscript",

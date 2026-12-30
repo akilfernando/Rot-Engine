@@ -10,9 +10,9 @@ use std::sync::mpsc;
 
 /// File types the importer reads.
 #[cfg(any(target_os = "linux", windows))]
-const IMPORTABLE: [&str; 15] = [
-    "glb", "gltf", "fbx", "obj", "terrain", "png", "jpg", "jpeg", "tga", "hdr", "wav", "ogg",
-    "mp3", "flac", "lua",
+const IMPORTABLE: [&str; 16] = [
+    "glb", "gltf", "fbx", "obj", "terrain", "rig2d", "png", "jpg", "jpeg", "tga", "hdr", "wav",
+    "ogg", "mp3", "flac", "lua",
 ];
 
 pub(super) fn asset_glyph(kind: &str) -> &'static str {

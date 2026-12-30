@@ -38,7 +38,9 @@ fn frame() -> UiFrame {
                     }),
                     scroll: None,
                     clip: None,
+                    mirrored: false,
                 }],
+                mirror: false,
             }],
             has_buttons: true,
         }),
@@ -46,6 +48,7 @@ fn frame() -> UiFrame {
         strings: Arc::default(),
         language: Arc::default(),
         prompts: Arc::default(),
+        direction: Default::default(),
     }
 }
 

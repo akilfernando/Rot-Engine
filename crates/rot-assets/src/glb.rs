@@ -3984,12 +3984,14 @@ pub(super) fn decode_accepted(
             .nodes
             .values()
             .any(|node| node.camera.is_some() || node.light.is_some());
-    if !has_mesh && !has_rig_content {
+    decoder.animations()?;
+    // A file of clips alone moves the objects its nodes are bound to, as the
+    // bones of a 2D rig.
+    if !has_mesh && !has_rig_content && decoder.model.info.clips.is_empty() {
         return Err(error(
-            "GLB requires a reachable mesh, supported camera, or supported punctual light",
+            "GLB requires a reachable mesh, animation, supported camera, or supported punctual light",
         ));
     }
-    decoder.animations()?;
     let fbx_warnings = decoder.doc.asset.fbx_warnings(source);
     decoder.model.info.warnings.extend(fbx_warnings);
     if decoder.doc.scenes.len() > 1 {
@@ -4511,6 +4513,50 @@ mod tests {
         let gen_mesh = model_mesh(&generated);
         assert!(gen_mesh.has_complete_tangents());
         assert_ne!(gen_mesh.tangents.as_deref(), Some(&tangents[..]));
+    }
+
+    #[test]
+    fn glb_of_bones_and_a_clip_alone_imports_and_bones_alone_do_not() {
+        let mut bin = Vec::new();
+        // Two times, then two turns.
+        for value in [0.0_f32, 1., 0., 0., 0., 1., 0., 0., 1., 0.] {
+            bin.extend_from_slice(&value.to_le_bytes());
+        }
+        let mut doc = serde_json::json!({
+            "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+            "nodes": [{"name": "Hips", "children": [1]}, {"name": "Arm"}],
+            "buffers": [{"byteLength": bin.len()}],
+            "bufferViews": [{"buffer": 0, "byteLength": 8},
+                {"buffer": 0, "byteOffset": 8, "byteLength": 32}],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 2, "type": "SCALAR",
+                 "min": [0.0], "max": [1.0]},
+                {"bufferView": 1, "componentType": 5126, "count": 2, "type": "VEC4"}],
+            "animations": [{"name": "Wave",
+                "channels": [{"sampler": 0, "target": {"node": 1, "path": "rotation"}}],
+                "samplers": [{"input": 0, "output": 1}]}],
+        });
+        let glb = |doc: &serde_json::Value| {
+            let mut json = serde_json::to_vec(doc).unwrap();
+            json.resize(json.len().next_multiple_of(4), b' ');
+            let mut glb = b"glTF".to_vec();
+            let total = 28 + json.len() + bin.len();
+            for part in [2, total, json.len()] {
+                glb.extend_from_slice(&(part as u32).to_le_bytes());
+            }
+            glb.extend_from_slice(b"JSON");
+            glb.extend_from_slice(&json);
+            glb.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+            glb.extend_from_slice(b"BIN\0");
+            glb.extend_from_slice(&bin);
+            glb
+        };
+        let model = decode("bones", "bones.glb", &glb(&doc)).unwrap();
+        assert_eq!(model.info.clips["Wave"].targets[0].node, "Hips/Arm");
+        assert!(model.resources.is_empty());
+        doc.as_object_mut().unwrap().remove("animations");
+        let refused = decode("bones", "bones.glb", &glb(&doc)).unwrap_err();
+        assert!(refused.to_string().contains("requires a reachable mesh"));
     }
 
     #[test]

@@ -1,0 +1,1166 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "paper-scout",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            10.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_orthographic",
+              "vertical_size": 8.0,
+              "aspect_ratio": 1.7777778,
+              "clip": {
+                "near": 0.1,
+                "far": 100.0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "scout",
+        "name": "Scout",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.45,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "scout-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "scout-scout",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              3.333333333333333,
+              4.0
+            ],
+            "sorting_order": 1,
+            "rig": "scout-rig"
+          },
+          {
+            "id": "scout-skin",
+            "enabled": true,
+            "type": "skin",
+            "joints": [
+              "scout-hips",
+              "scout-chest",
+              "scout-head",
+              "scout-far-arm",
+              "scout-far-forearm",
+              "scout-near-arm",
+              "scout-near-forearm",
+              "scout-far-thigh",
+              "scout-far-shin",
+              "scout-near-thigh",
+              "scout-near-shin"
+            ],
+            "inverse_bind_matrices": [
+              [
+                6.123233995736766e-17,
+                -1.0,
+                0,
+                0,
+                1.0,
+                6.123233995736766e-17,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0.5416666666666666,
+                3.316751747690748e-17,
+                0,
+                1
+              ],
+              [
+                6.123233995736766e-17,
+                -1.0,
+                0,
+                0,
+                1.0,
+                6.123233995736766e-17,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0.16666666666666666,
+                1.020538999289461e-17,
+                0,
+                1
+              ],
+              [
+                0.045407660918650006,
+                -0.9989685402102996,
+                0,
+                0,
+                0.9989685402102996,
+                0.045407660918650006,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                -0.6243553376314372,
+                -0.028379788074156254,
+                0,
+                1
+              ],
+              [
+                -0.8637789008984336,
+                0.503871025524086,
+                0,
+                0,
+                -0.503871025524086,
+                -0.8637789008984336,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                -0.04198925212700724,
+                0.5068702578188723,
+                0,
+                1
+              ],
+              [
+                -0.8944271909999159,
+                0.4472135954999581,
+                0,
+                0,
+                -0.4472135954999581,
+                -0.8944271909999159,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                -0.6521864934374385,
+                0.4658474953124563,
+                0,
+                1
+              ],
+              [
+                0.8637789008984335,
+                0.5038710255240861,
+                0,
+                0,
+                -0.5038710255240861,
+                0.8637789008984335,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                -0.04198925212700719,
+                -0.5068702578188724,
+                0,
+                1
+              ],
+              [
+                0.9015230574682735,
+                0.43273106758477126,
+                0,
+                0,
+                -0.43273106758477126,
+                0.9015230574682735,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                -0.6596143703809535,
+                -0.4552691440214781,
+                0,
+                1
+              ],
+              [
+                -0.3589790793088689,
+                0.9333456062030596,
+                0,
+                0,
+                -0.9333456062030596,
+                -0.3589790793088689,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                -0.619238911807799,
+                -0.01495746163786943,
+                0,
+                1
+              ],
+              [
+                -0.18428853505018544,
+                0.9828721869343219,
+                0,
+                0,
+                -0.9828721869343219,
+                -0.18428853505018544,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                -1.182518099905356,
+                0.2022054759578421,
+                0,
+                1
+              ],
+              [
+                0.358979079308869,
+                0.9333456062030595,
+                0,
+                0,
+                -0.9333456062030595,
+                0.358979079308869,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                -0.619238911807799,
+                0.014957461637869512,
+                0,
+                1
+              ],
+              [
+                0.18428853505018536,
+                0.9828721869343219,
+                0,
+                0,
+                -0.9828721869343219,
+                0.18428853505018536,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                -1.182518099905356,
+                -0.20220547595784222,
+                0,
+                1
+              ]
+            ]
+          },
+          {
+            "id": "scout-animator",
+            "enabled": true,
+            "type": "animator",
+            "binding": {
+              "clip": "glb-clip-4dd26186bd6b6b8c3de6233af9bbbd516c3aa0c656c520e3c616489f5d13376b",
+              "looping": true,
+              "targets": {
+                "Hips": "scout-hips",
+                "Hips/Chest": "scout-chest",
+                "Hips/Chest/Head": "scout-head",
+                "Hips/Chest/Far Arm": "scout-far-arm",
+                "Hips/Chest/Far Arm/Far Forearm": "scout-far-forearm",
+                "Hips/Chest/Near Arm": "scout-near-arm",
+                "Hips/Chest/Near Arm/Near Forearm": "scout-near-forearm",
+                "Hips/Far Thigh": "scout-far-thigh",
+                "Hips/Far Thigh/Far Shin": "scout-far-shin",
+                "Hips/Near Thigh": "scout-near-thigh",
+                "Hips/Near Thigh/Near Shin": "scout-near-shin"
+              }
+            },
+            "state_machine": {
+              "entry_state": "Idle",
+              "parameters": {
+                "walking": {
+                  "type": "bool",
+                  "default": false
+                }
+              },
+              "states": [
+                {
+                  "name": "Idle",
+                  "clip": "glb-clip-4dd26186bd6b6b8c3de6233af9bbbd516c3aa0c656c520e3c616489f5d13376b",
+                  "looping": true
+                },
+                {
+                  "name": "Walk",
+                  "clip": "glb-clip-7c24956a02b87479c22e4c0b75afc666881d90261e94dfb523174bb1f1ecd005",
+                  "looping": true
+                }
+              ],
+              "transitions": [
+                {
+                  "from": "Idle",
+                  "to": "Walk",
+                  "duration": 0.18,
+                  "has_exit_time": false,
+                  "exit_time": 1.0,
+                  "conditions": [
+                    {
+                      "op": "is_true",
+                      "parameter": "walking"
+                    }
+                  ]
+                },
+                {
+                  "from": "Walk",
+                  "to": "Idle",
+                  "duration": 0.18,
+                  "has_exit_time": false,
+                  "exit_time": 1.0,
+                  "conditions": [
+                    {
+                      "op": "is_false",
+                      "parameter": "walking"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "scout-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "scout",
+              "source_id": "scout-walk-lua",
+              "enabled": true,
+              "properties": {}
+            }
+          }
+        ]
+      },
+      {
+        "id": "scout-hips",
+        "name": "Hips",
+        "enabled": true,
+        "parent": "scout",
+        "transform": {
+          "translation": [
+            0.0,
+            -0.5416666666666666,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            1.5707963267948966
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "scout-chest",
+        "name": "Chest",
+        "enabled": true,
+        "parent": "scout-hips",
+        "transform": {
+          "translation": [
+            0.375,
+            2.296212748401287e-17,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "scout-head",
+        "name": "Head",
+        "enabled": true,
+        "parent": "scout-chest",
+        "transform": {
+          "translation": [
+            0.7916666666666666,
+            4.84756024662494e-17,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            -0.04542327942157698
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "scout-far-arm",
+        "name": "Far Arm",
+        "enabled": true,
+        "parent": "scout-chest",
+        "transform": {
+          "translation": [
+            0.5833333333333333,
+            0.2916666666666667,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            2.098870775221256
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "scout-far-forearm",
+        "name": "Far Forearm",
+        "enabled": true,
+        "parent": "scout-far-arm",
+        "transform": {
+          "translation": [
+            0.5788518328937419,
+            5.551115123125783e-17,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            -0.06442683942555316
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "scout-near-arm",
+        "name": "Near Arm",
+        "enabled": true,
+        "parent": "scout-chest",
+        "transform": {
+          "translation": [
+            0.5833333333333333,
+            -0.2916666666666666,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            -2.0988707752212563
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "scout-near-forearm",
+        "name": "Near Forearm",
+        "enabled": true,
+        "parent": "scout-near-arm",
+        "transform": {
+          "translation": [
+            0.5788518328937419,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.08055447326918985
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "scout-far-thigh",
+        "name": "Far Thigh",
+        "enabled": true,
+        "parent": "scout-hips",
+        "transform": {
+          "translation": [
+            -0.041666666666666644,
+            0.20833333333333331,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            2.774418819771574
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "scout-far-shin",
+        "name": "Far Shin",
+        "enabled": true,
+        "parent": "scout-far-thigh",
+        "transform": {
+          "translation": [
+            0.5803495115493383,
+            -5.551115123125783e-17,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.1818258838225244
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "scout-near-thigh",
+        "name": "Near Thigh",
+        "enabled": true,
+        "parent": "scout-hips",
+        "transform": {
+          "translation": [
+            -0.041666666666666616,
+            -0.20833333333333331,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            -2.774418819771574
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "scout-near-shin",
+        "name": "Near Shin",
+        "enabled": true,
+        "parent": "scout-near-thigh",
+        "transform": {
+          "translation": [
+            0.5803495115493382,
+            -2.7755575615628914e-17,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            -0.1818258838225244
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "scout-lantern",
+        "name": "Lantern",
+        "enabled": true,
+        "parent": "scout-near-forearm",
+        "transform": {
+          "translation": [
+            0.5777260259942519,
+            -0.12,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.8663989956358089
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "scout-lantern-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "scout-lantern",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              0.6,
+              0.6
+            ],
+            "sorting_order": 3
+          }
+        ]
+      },
+      {
+        "id": "ground-0",
+        "name": "Ground 1",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -7.5,
+            -3.25,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-0-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "scout-ground",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.5,
+              1.5
+            ],
+            "sorting_order": 0
+          }
+        ]
+      },
+      {
+        "id": "ground-1",
+        "name": "Ground 2",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -6.0,
+            -3.25,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-1-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "scout-ground",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.5,
+              1.5
+            ],
+            "sorting_order": 0
+          }
+        ]
+      },
+      {
+        "id": "ground-2",
+        "name": "Ground 3",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -4.5,
+            -3.25,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-2-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "scout-ground",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.5,
+              1.5
+            ],
+            "sorting_order": 0
+          }
+        ]
+      },
+      {
+        "id": "ground-3",
+        "name": "Ground 4",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.0,
+            -3.25,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-3-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "scout-ground",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.5,
+              1.5
+            ],
+            "sorting_order": 0
+          }
+        ]
+      },
+      {
+        "id": "ground-4",
+        "name": "Ground 5",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.5,
+            -3.25,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-4-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "scout-ground",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.5,
+              1.5
+            ],
+            "sorting_order": 0
+          }
+        ]
+      },
+      {
+        "id": "ground-5",
+        "name": "Ground 6",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -3.25,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-5-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "scout-ground",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.5,
+              1.5
+            ],
+            "sorting_order": 0
+          }
+        ]
+      },
+      {
+        "id": "ground-6",
+        "name": "Ground 7",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.5,
+            -3.25,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-6-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "scout-ground",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.5,
+              1.5
+            ],
+            "sorting_order": 0
+          }
+        ]
+      },
+      {
+        "id": "ground-7",
+        "name": "Ground 8",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.0,
+            -3.25,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-7-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "scout-ground",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.5,
+              1.5
+            ],
+            "sorting_order": 0
+          }
+        ]
+      },
+      {
+        "id": "ground-8",
+        "name": "Ground 9",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.5,
+            -3.25,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-8-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "scout-ground",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.5,
+              1.5
+            ],
+            "sorting_order": 0
+          }
+        ]
+      },
+      {
+        "id": "ground-9",
+        "name": "Ground 10",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            6.0,
+            -3.25,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-9-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "scout-ground",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.5,
+              1.5
+            ],
+            "sorting_order": 0
+          }
+        ]
+      },
+      {
+        "id": "ground-10",
+        "name": "Ground 11",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            7.5,
+            -3.25,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-10-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "scout-ground",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.5,
+              1.5
+            ],
+            "sorting_order": 0
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.72,
+      0.84,
+      0.9
+    ],
+    "gameplay_camera": "camera-camera"
+  }
+}

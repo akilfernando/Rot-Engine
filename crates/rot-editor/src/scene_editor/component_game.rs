@@ -814,9 +814,10 @@ impl ComponentWorkspace {
             self.frame_debugger.unavailable();
         }
         let mut canvas = draw.and_then(SceneDrawFrame::ui).cloned();
-        if let (Some(canvas), Some((strings, language))) = (canvas.as_mut(), preview_strings) {
-            canvas.strings = strings;
-            canvas.language = language;
+        if let (Some(canvas), Some((strings, language, right_to_left))) =
+            (canvas.as_mut(), preview_strings)
+        {
+            canvas.show_language(&strings, &language, right_to_left);
         }
         if let Some(canvas) = canvas.as_mut().filter(|_| frame.is_none()) {
             canvas.prompts = self.preview_prompts(canvas);
@@ -837,6 +838,11 @@ impl ComponentWorkspace {
             None => (None, None, None),
         };
         canvas = world_canvas.or(canvas);
+        // A mirrored Canvas is edited as authored: a drag to the right moves
+        // a control to the right.
+        if let Some(canvas) = canvas.as_mut().filter(|_| designing) {
+            canvas.show_authored_layout();
+        }
         #[cfg(any(unix, windows))]
         if !draws_world && canvas.is_some() && ui.clip_rect().intersect(output).is_positive() {
             self.game_view.canvas_capture_layout =

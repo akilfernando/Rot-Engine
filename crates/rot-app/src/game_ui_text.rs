@@ -7,6 +7,7 @@ use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Align, Color32, FontFamily, FontId};
 use rot_scene::game_ui::rich::UiRun;
 use rot_scene::game_ui::{UiAlignX, UiText};
+use rot_scene::localization::direction::TextDirection;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Weak};
@@ -20,8 +21,11 @@ pub(crate) struct Faces {
     pub italic: Option<FontFamily>,
 }
 
-pub(crate) fn halign(style: &UiText) -> Align {
+/// Where a Text's lines go. Start is the side the shown language starts on.
+pub(crate) fn halign(style: &UiText, right_to_left: bool) -> Align {
     match style.align_x {
+        UiAlignX::Start if right_to_left => Align::Max,
+        UiAlignX::Start => Align::Min,
         UiAlignX::Left => Align::Min,
         UiAlignX::Center => Align::Center,
         UiAlignX::Right => Align::Max,
@@ -34,6 +38,7 @@ pub(crate) fn halign(style: &UiText) -> Align {
 /// and colour, times `tint`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn layout_job(
+    right_to_left: bool,
     style: &UiText,
     text: &str,
     runs: Option<&[UiRun]>,
@@ -46,7 +51,7 @@ pub(crate) fn layout_job(
     let Some(runs) = runs else {
         let font = FontId::new(style.font_size * scale, faces.regular.clone());
         let mut job = LayoutJob::simple(text.to_owned(), font, Color32::PLACEHOLDER, width);
-        job.halign = halign(style);
+        job.halign = halign(style, right_to_left);
         return job;
     };
     let mut job = LayoutJob {
@@ -55,7 +60,7 @@ pub(crate) fn layout_job(
             ..Default::default()
         },
         break_on_newline: true,
-        halign: halign(style),
+        halign: halign(style, right_to_left),
         ..Default::default()
     };
     for run in runs {
@@ -98,13 +103,18 @@ pub(crate) struct FitCache {
 
 /// What a measurement depends on: the shown text, its tags, size, faces,
 /// wrap width and the Canvas scale. A language change shows as the text.
-fn measure_key(request: &rot_scene::game_ui::fit::UiMeasure<'_>, faces: &Faces) -> u64 {
+fn measure_key(
+    request: &rot_scene::game_ui::fit::UiMeasure<'_>,
+    faces: &Faces,
+    direction: TextDirection,
+) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     request.text.hash(&mut hasher);
     request.rich.hash(&mut hasher);
     request.style.font_size.to_bits().hash(&mut hasher);
     request.wrap.map(f32::to_bits).hash(&mut hasher);
     request.scale.to_bits().hash(&mut hasher);
+    direction.hash(&mut hasher);
     for face in [
         Some(&faces.regular),
         faces.bold.as_ref(),
@@ -138,9 +148,10 @@ impl FitCache {
         ctx: &egui::Context,
         request: &rot_scene::game_ui::fit::UiMeasure<'_>,
         faces: &Faces,
+        direction: TextDirection,
         job: impl FnOnce() -> LayoutJob,
     ) -> [f32; 2] {
-        let key = measure_key(request, faces);
+        let key = measure_key(request, faces, direction);
         if let Some((known, size, used)) = self.sizes.get_mut(request.id) {
             if *known == key {
                 *used = self.pass;
@@ -148,7 +159,7 @@ impl FitCache {
             }
         }
         self.measured += 1;
-        let galley = ctx.fonts_mut(|fonts| fonts.layout_job(job()));
+        let galley = crate::bidi_text::lay_out(ctx, job(), direction).galley;
         let scale = request.scale.max(f32::MIN_POSITIVE);
         let size = [galley.size().x / scale, galley.size().y / scale];
         self.sizes

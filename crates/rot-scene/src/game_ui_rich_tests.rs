@@ -164,6 +164,7 @@ fn a_formatted_value_is_drawn_as_typed_never_read_as_tags() {
         )])),
         language: Arc::from("en"),
         prompts: Arc::default(),
+        direction: Default::default(),
     };
     let text = UiText {
         key: "hello".into(),

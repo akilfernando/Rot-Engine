@@ -9,6 +9,8 @@ use std::sync::Arc;
 pub mod fit;
 #[path = "game_ui_follow.rs"]
 pub mod follow;
+#[path = "game_ui_mirror.rs"]
+pub mod mirror;
 #[path = "game_ui_on_screen.rs"]
 mod on_screen;
 #[path = "game_ui_safe_area.rs"]
@@ -38,6 +40,11 @@ pub struct UiCanvas {
     /// bars. A canvas in the world does not use it.
     #[serde(skip_serializing_if = "is_false")]
     pub safe_area: bool,
+    /// While the shown language reads from right to left, left and right
+    /// change places in its anchors, layouts and text alignment. Pictures
+    /// are never turned round.
+    #[serde(skip_serializing_if = "is_false")]
+    pub mirror_right_to_left: bool,
 }
 
 impl Default for UiCanvas {
@@ -47,6 +54,7 @@ impl Default for UiCanvas {
             reference_height: 1080.0,
             world: None,
             safe_area: false,
+            mirror_right_to_left: false,
         }
     }
 }
@@ -334,6 +342,9 @@ pub enum UiAlignX {
     #[default]
     Center,
     Right,
+    /// The side the shown language starts on: left, or right for one that
+    /// reads from right to left.
+    Start,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1331,6 +1342,10 @@ pub struct UiScroll {
     pub padding: [f32; 4],
     /// How long the children run along the direction, in reference units.
     pub content: f32,
+    /// Mirrored for a right-to-left language: a row's first child is at the
+    /// right and scrolling shows what is further left; a column's bar is on
+    /// the left.
+    pub mirrored: bool,
 }
 
 impl UiScroll {
@@ -1360,6 +1375,8 @@ pub struct UiRow {
     /// does. Read it through [`UiFrame::clip_parent`], which also counts a
     /// script's Clip Children.
     pub clip: Option<usize>,
+    /// It is reflected inside its parent, for a right-to-left language.
+    pub mirrored: bool,
 }
 
 /// Whether a row cuts its children: it scrolls them, or its Clip Children
@@ -1376,6 +1393,8 @@ pub struct UiLayer {
     pub reference_height: f32,
     /// Its elements are placed inside the screen's safe area.
     pub safe_area: bool,
+    /// Its Mirror for Right-to-Left is on.
+    pub mirror: bool,
     pub rows: Vec<UiRow>,
 }
 
@@ -1564,6 +1583,7 @@ impl UiDrawPlan {
                         button,
                         scroll: None,
                         clip: None,
+                        mirrored: false,
                     });
                     Some(row)
                 } else {
@@ -1589,6 +1609,7 @@ impl UiDrawPlan {
                         horizontal: group.horizontal(),
                         padding: group.padding,
                         content: group.content_length(*offset),
+                        mirrored: false,
                     });
                 }
                 rows[row].clip = rows[row].parent.and_then(|parent| {
@@ -1604,6 +1625,7 @@ impl UiDrawPlan {
                 order: index,
                 reference_height: canvas.reference_height,
                 safe_area: canvas.safe_area && canvas.world.is_none(),
+                mirror: canvas.mirror_right_to_left,
                 rows,
             });
             if canvas.world.is_some() {
@@ -1643,6 +1665,8 @@ pub struct UiFrame {
     pub language: Arc<str>,
     /// What each `{action:jump}` place shows for the device in use.
     pub prompts: Arc<crate::input::ActionPrompts>,
+    /// Which way the shown language reads, and the Canvases it mirrors.
+    pub direction: mirror::UiDirection,
 }
 
 impl UiFrame {
@@ -1716,7 +1740,8 @@ impl UiFrame {
     }
 
     /// A row's Rect Transform as it is now: a script's position and size
-    /// over the authored ones. A Layout Group places its children itself.
+    /// over the authored ones. A Layout Group places its children itself. A
+    /// mirrored row puts a script's position as far to the other side.
     pub fn row_rect<'a>(&'a self, row: &'a UiRow) -> Option<std::borrow::Cow<'a, UiRect>> {
         use std::borrow::Cow;
         let rect = row.rect.as_ref()?;
@@ -1725,7 +1750,10 @@ impl UiFrame {
         });
         Some(match change {
             Some(change) => Cow::Owned(rect.placed(
-                change.anchored.unwrap_or_else(|| rect.position()),
+                change.anchored.map_or_else(
+                    || rect.position(),
+                    |[x, y]| [if row.mirrored { -x } else { x }, y],
+                ),
                 change.size.unwrap_or_else(|| rect.size()),
             )),
             None => Cow::Borrowed(rect),

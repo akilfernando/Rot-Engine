@@ -1,0 +1,9 @@
+key,en,ar,he
+menu.title,Main Menu,القائمة الرئيسية,תפריט ראשי
+menu.play,Play,العب,שחק
+menu.settings,Settings,الإعدادات,הגדרות
+menu.quit,Quit,خروج,יציאה
+menu.volume,Volume,الصوت,עוצמה
+menu.name,Your name,اسمك,השם שלך
+menu.welcome,"Welcome, {name}",مرحبا {name},שלום {name}
+menu.coins,"Coins: {count, number}","عملات: {count, number}","מטבעות: {count, number}"

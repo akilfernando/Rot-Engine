@@ -187,7 +187,7 @@ fn a_followed_screen_keeps_the_frames_language_strings_and_prompts() {
     let strings = Arc::new([("hud.cart".to_owned(), "Wagen".to_owned())].into());
     let language: Arc<str> = "de".into();
     let prompts = Arc::new(rot_scene::input::ActionPrompts::default());
-    frame.set_ui_strings((&strings, &language));
+    frame.set_ui_strings((&strings, &language, false));
     frame.set_ui_prompts(&prompts);
     let (shown, _, _) = placed(&frame, SCREEN);
     assert!(!shown.overrides.is_empty(), "the bar was placed");
