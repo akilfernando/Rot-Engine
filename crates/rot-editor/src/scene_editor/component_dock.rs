@@ -1749,9 +1749,12 @@ impl ComponentWorkspace {
         let mut rename = None;
         let (root_label, root_tip) = self.scene_root_label();
         let root = ui
-            .selectable_label(self.selection.is_empty(), root_label)
+            .selectable_label(
+                self.selection.is_empty() && self.folder().is_none(),
+                root_label,
+            )
             .on_hover_text(root_tip);
-        if self.rows.is_empty() && !self.runtime_rows.active() {
+        if self.rows.is_empty() && !self.runtime_rows.mixed() {
             ui.weak(Text::EmptyHierarchy.plain());
         }
         let mut selected = root.clicked().then_some(None);
@@ -1773,6 +1776,8 @@ impl ComponentWorkspace {
         let mut clipboard_focus = None;
         let mut runtime_action = None;
         let revision = self.session.revision();
+        let mut folder_action = component_hierarchy_folders::dropped_at_top(ui, &root, revision);
+        let mut in_folder = None;
         let mut moved = hierarchy_drop(ui, &root, None, revision, &self.selection, by_name);
         let mut scroll = egui::ScrollArea::vertical().id_salt("hierarchy_tree");
         if self.lists_open_scenes() {
@@ -1792,6 +1797,7 @@ impl ComponentWorkspace {
             .or_else(|| self.asset_use_reveal.as_ref().map(|(index, _)| *index));
         if let Some(index) = reveal {
             self.reveal_hierarchy_ancestors(index);
+            self.sync_runtime_rows();
             self.hierarchy_focus = Some((index, true));
         }
         let focus = self.hierarchy_focus.take();
@@ -1802,6 +1808,7 @@ impl ComponentWorkspace {
             .and_then(|(index, _)| self.visible_row_of(index))
             .map(|row| self.runtime_rows.display_of(row))
             .or_else(|| self.runtime_focus_scroll())
+            .or_else(|| self.folder_focus_scroll())
         {
             scroll = scroll
                 .vertical_scroll_offset(row as f32 * (ROW_HEIGHT + ui.spacing().item_spacing.y));
@@ -1818,6 +1825,22 @@ impl ComponentWorkspace {
                 use component_hierarchy_runtime::Row;
                 let row = match self.runtime_rows.row(display) {
                     Row::Authored(row) => row,
+                    Row::Folder(folder) => {
+                        let row = component_hierarchy_folders::FolderRowUi {
+                            display,
+                            range: &range,
+                            blocked,
+                            can_rename,
+                            by_name,
+                            rename: &mut rename_draft,
+                            step: &mut rename_step,
+                            clipboard_focus: &mut clipboard_focus,
+                        };
+                        if let Some(action) = self.folder_row_ui(ui, folder, row) {
+                            folder_action = Some(action);
+                        }
+                        continue;
+                    }
                     Row::Runtime(shown) => {
                         if let Some(action) = self.runtime_row_ui(ui, display, shown, &range) {
                             runtime_action = Some(action);
@@ -1872,9 +1895,11 @@ impl ComponentWorkspace {
                             }
                         }
                         let value = self.view_flags.get(index).copied().unwrap_or_default();
-                        let inherited = self.parents[index]
-                            .and_then(|parent| self.view_flags.get(parent).copied())
-                            .unwrap_or_default();
+                        let inherited = match self.parents[index] {
+                            Some(parent) => self.view_flags.get(parent).copied(),
+                            None => self.flags_of_folder(&object.id),
+                        }
+                        .unwrap_or_default();
                         let flag_states = [
                             (Flag::Hidden, value.eye, inherited.eye),
                             (Flag::Locked, value.locked, inherited.locked),
@@ -1885,7 +1910,8 @@ impl ComponentWorkspace {
                             .count() as f32
                             * (CONTROL_HEIGHT + SPACE_XS);
                         let minimum_name = 2.0 * CONTROL_HEIGHT;
-                        let indent = (TREE_INDENT * depth as f32).min(
+                        let deeper = self.arranged.deeper.get(row).copied().unwrap_or(0);
+                        let indent = (TREE_INDENT * (depth + deeper) as f32).min(
                             (row_rect.width() - reserved - 2.0 * CONTROL_HEIGHT - minimum_name)
                                 .max(0.0),
                         );
@@ -2016,7 +2042,7 @@ impl ComponentWorkspace {
                             })
                             .and_then(|id| hierarchy_key(ui, id));
                         if let Some((key, modifiers)) = tree_key {
-                            let runtime_step = self.runtime_rows.active()
+                            let runtime_step = self.runtime_rows.mixed()
                                 && matches!(key, egui::Key::ArrowUp | egui::Key::ArrowDown);
                             let target = if runtime_step {
                                 let next = if key == egui::Key::ArrowUp {
@@ -2037,6 +2063,18 @@ impl ComponentWorkspace {
                                     Some(action) => runtime_action = Some(action),
                                     None => {}
                                 }
+                                None
+                            } else if let Some(folder) = (key == egui::Key::ArrowLeft
+                                && !modifiers.alt
+                                && (collapsed || !has_children)
+                                && depth == 0)
+                                .then(|| self.session.scene().folders.folder_of(&object.id))
+                                .flatten()
+                            {
+                                // Up to the folder the object is in.
+                                let row = self.display_of_folder(folder);
+                                runtime_action =
+                                    row.and_then(|row| self.row_target(row, modifiers, &range));
                                 None
                             } else {
                                 match key {
@@ -2207,6 +2245,14 @@ impl ComponentWorkspace {
                             if action_menu_item(
                                 ui,
                                 &self.workspace,
+                                Action::FolderFromSelection,
+                                !blocked && self.prefab_stage.is_none(),
+                            ) {
+                                in_folder = Some(object.id.clone());
+                            }
+                            if action_menu_item(
+                                ui,
+                                &self.workspace,
                                 Action::PlaceSelectionOnGround,
                                 !blocked && !self.runtime.in_play_mode(),
                             ) {
@@ -2241,7 +2287,7 @@ impl ComponentWorkspace {
                             }
                             if let Some(destination) = sibling_move_items(
                                 ui,
-                                &self.session.scene().objects,
+                                self.session.scene(),
                                 index,
                                 &self.selection,
                                 by_name,
@@ -2265,7 +2311,7 @@ impl ComponentWorkspace {
                 RenameStep::Commit => {
                     match self.commit_hierarchy_rename(&draft) {
                         Ok(()) => {
-                            self.hierarchy_focus = Some((draft.index, false));
+                            self.focus_renamed(&draft);
                         }
                         Err(error) => {
                             draft.error = Some(if draft.name.trim().is_empty() {
@@ -2296,6 +2342,10 @@ impl ComponentWorkspace {
             self.set_view_flag(flag, set, vec![id]);
         } else if let Some(target) = isolate {
             self.isolate_from_hierarchy(target);
+        } else if let Some(action) = folder_action.filter(|_| !self.authored_edit_pending()) {
+            self.apply_folder_action(ui.ctx(), action);
+        } else if let Some(id) = in_folder {
+            self.folder_from_selection(Some(&id));
         } else if let Some((id, destination)) = moved {
             self.move_in_hierarchy(Some(&id), destination);
         } else if let Some((action, parent)) = child {

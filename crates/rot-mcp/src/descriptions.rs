@@ -78,6 +78,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("scene_transform", "Set an object's position, rotation (Euler radians) and scale."),
     ("scene_undo", "Undo the last scene change, by the creator or the AI."),
     ("scene_redo", "Redo the last undone scene change."),
+    ("scene_folder_edit", "Sort objects at the top of the scene into folders of the Hierarchy: create, rename, delete, move or put objects in one. The order of the objects and the game do not change."),
     ("scene_group_create", "Create an empty object for a point light, camera, collider or box trigger. Add its component with scene_components_edit. Or group member_ids in one Undo, preserving world poses."),
     ("scene_reparent", "Reparent or reorder object_ids while preserving world poses and selection order."),
     ("material_inspect", "List materials, authored graphs, texture sources, users and display settings. Pass graph_material_id to page nodes, plus graph_node_id for one node's value range. pending_material summarizes an open human edit."),

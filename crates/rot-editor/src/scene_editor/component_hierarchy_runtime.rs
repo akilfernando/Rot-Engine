@@ -18,11 +18,13 @@ use std::sync::Arc;
 /// Runtime rows listed before one row counts the rest.
 pub(super) const MAX_SHOWN: usize = 2_000;
 
-/// One Hierarchy row while runtime objects are listed.
+/// One Hierarchy row while runtime objects or folders are listed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Row {
     /// The authored row at this visible position.
     Authored(usize),
+    /// The folder at this position in [`Layout::folders`].
+    Folder(usize),
     /// The runtime row at this position in [`RuntimeRows::shown`].
     Runtime(usize),
     /// The count of runtime objects past the limit.
@@ -42,6 +44,9 @@ pub(super) struct Layout<'a> {
     pub rows: &'a [(usize, usize)],
     pub visible: Option<&'a [usize]>,
     pub collapsed: &'a HashSet<String>,
+    /// The listed folders, and how much deeper each visible row is in them.
+    pub folders: &'a [super::component_hierarchy_folders::FolderRow],
+    pub deeper: &'a [usize],
     pub revision: u64,
     /// Changes whenever `rows` or `visible` change.
     pub layout: u64,
@@ -66,7 +71,8 @@ pub(super) struct RuntimeRows {
     pub(super) shown: Vec<Shown>,
     /// Runtime objects past [`MAX_SHOWN`].
     pub(super) hidden: usize,
-    /// Empty when nothing runtime is listed: the Hierarchy is the authored rows.
+    /// Empty when nothing runtime and no folder is listed: the Hierarchy is
+    /// the authored rows.
     display: Vec<Row>,
     display_of_visible: Vec<usize>,
     /// Changes with each rebuild, for search.
@@ -98,7 +104,10 @@ impl RuntimeRows {
         layout: &Layout,
     ) -> bool {
         let same_scene = match (&self.scene, scene) {
-            (None, None) => return false,
+            (None, None) => {
+                self.update_folders(layout);
+                return false;
+            }
             (Some(old), Some(new)) => Arc::ptr_eq(old, new),
             _ => false,
         };
@@ -133,6 +142,9 @@ impl RuntimeRows {
             self.authored_revision = Some(layout.revision);
         }
         let Some(scene) = scene else {
+            if !layout.folders.is_empty() {
+                self.place(None, layout);
+            }
             return true;
         };
         for (index, object) in scene.objects.iter().enumerate() {
@@ -150,17 +162,37 @@ impl RuntimeRows {
                 self.changed.insert(authored, index);
             }
         }
-        if show && !self.all.is_empty() {
-            self.place(scene, layout);
+        if show && !self.all.is_empty() || !layout.folders.is_empty() {
+            self.place(show.then_some(scene), layout);
         }
         true
     }
 
-    fn place(&mut self, scene: &ComponentScene, layout: &Layout) {
+    /// With no game running only the folders are placed, and nothing here
+    /// has to know the objects.
+    fn update_folders(&mut self, layout: &Layout) {
+        let key = Some((layout.revision, layout.layout));
+        if layout.folders.is_empty() && self.display.is_empty() || self.key == key {
+            return;
+        }
+        self.key = key;
+        self.display.clear();
+        self.display_of_visible.clear();
+        if !layout.folders.is_empty() {
+            self.place(None, layout);
+        }
+    }
+
+    /// Fill `display`: the authored rows with the folders between them, and
+    /// the runtime objects of `scene`.
+    fn place(&mut self, scene: Option<&ComponentScene>, layout: &Layout) {
         let mut under_runtime: HashMap<usize, Vec<usize>> = HashMap::new();
         let mut under_authored: HashMap<usize, Vec<usize>> = HashMap::new();
         let mut roots = Vec::new();
-        for &index in &self.all {
+        for (scene, &index) in scene
+            .iter()
+            .flat_map(|scene| self.all.iter().map(move |index| (scene, index)))
+        {
             let parent = scene.objects[index].parent.as_deref();
             if let Some(&parent) = parent.and_then(|id| self.ids.get(id)) {
                 under_runtime.entry(parent).or_default().push(index);
@@ -170,7 +202,7 @@ impl RuntimeRows {
                 roots.push(index);
             }
         }
-        if self.by_name {
+        if let Some(scene) = scene.filter(|_| self.by_name) {
             // Under each parent the runtime objects are A to Z, after the
             // authored children, which keep their own Name order.
             let name = |index: &usize| display_name(&scene.objects[*index]);
@@ -183,36 +215,32 @@ impl RuntimeRows {
             }
         }
         let count = layout.visible.map_or(layout.rows.len(), <[usize]>::len);
-        let mut open: Vec<(usize, usize)> = Vec::new();
+        // Each open row: its object, its depth in the scene and as listed.
+        let mut open: Vec<(usize, usize, usize)> = Vec::new();
+        let mut folders = layout.folders.iter().enumerate().peekable();
         for row in 0..count {
             let full = layout.visible.map_or(row, |visible| visible[row]);
             let (index, depth) = layout.rows[full];
-            while let Some(&(parent, parent_depth)) = open.last() {
+            while let Some(&(parent, parent_depth, listed)) = open.last() {
                 if depth > parent_depth {
                     break;
                 }
                 open.pop();
-                self.close(
-                    parent,
-                    parent_depth,
-                    layout,
-                    &under_authored,
-                    &under_runtime,
-                );
+                self.close(parent, listed, layout, &under_authored, &under_runtime);
+            }
+            while let Some((folder, _)) = folders.next_if(|(_, folder)| folder.before == row) {
+                self.display.push(Row::Folder(folder));
             }
             self.display_of_visible.push(self.display.len());
             self.display.push(Row::Authored(row));
-            open.push((index, depth));
+            let deeper = layout.deeper.get(row).copied().unwrap_or(0);
+            open.push((index, depth, depth + deeper));
         }
-        while let Some((parent, parent_depth)) = open.pop() {
-            self.close(
-                parent,
-                parent_depth,
-                layout,
-                &under_authored,
-                &under_runtime,
-            );
+        while let Some((parent, _, listed)) = open.pop() {
+            self.close(parent, listed, layout, &under_authored, &under_runtime);
         }
+        self.display
+            .extend(folders.map(|(folder, _)| Row::Folder(folder)));
         self.emit(&roots, 0, &under_runtime);
         if self.hidden > 0 {
             self.display.push(Row::More);
@@ -254,7 +282,18 @@ impl RuntimeRows {
 
     /// Whether the Hierarchy is listing runtime rows.
     pub(super) fn active(&self) -> bool {
+        !self.shown.is_empty()
+    }
+
+    /// Whether rows other than the authored objects' are listed.
+    pub(super) fn mixed(&self) -> bool {
         !self.display.is_empty()
+    }
+
+    /// The Hierarchy row of a listed folder.
+    pub(super) fn display_of_folder(&self, folder: usize) -> Option<usize> {
+        let row = Row::Folder(folder);
+        self.display.iter().position(|listed| *listed == row)
     }
 
     /// Whether the Hierarchy and its search list runtime objects now: Play
@@ -282,7 +321,7 @@ impl RuntimeRows {
 
     /// Rows in the Hierarchy given the authored visible row count.
     pub(super) fn count(&self, authored: usize) -> usize {
-        if self.active() {
+        if self.mixed() {
             self.display.len()
         } else {
             authored
@@ -290,7 +329,7 @@ impl RuntimeRows {
     }
 
     pub(super) fn row(&self, display: usize) -> Row {
-        if self.active() {
+        if self.mixed() {
             self.display[display]
         } else {
             Row::Authored(display)
@@ -384,6 +423,9 @@ pub(super) enum RowAction {
         modifiers: egui::Modifiers,
         focus: (usize, bool),
     },
+    /// Select what is in a folder reached by the arrow keys, scrolling to it
+    /// when true.
+    Folder(String, bool),
     Frame(String),
     /// Rename, drag or another edit was tried on a runtime row.
     Refuse,
@@ -406,6 +448,8 @@ impl ComponentWorkspace {
             rows: &self.rows,
             visible: self.visible_rows.as_deref(),
             collapsed: &self.collapsed_objects,
+            folders: &self.arranged.folders,
+            deeper: &self.arranged.deeper,
             revision: self.session.revision(),
             layout: self.hierarchy_layout,
         };
@@ -474,6 +518,7 @@ impl ComponentWorkspace {
                 | Action::Paste
                 | Action::SaveAsPrefab
                 | Action::GroupSelection
+                | Action::FolderFromSelection
                 | Action::PlaceSelectionOnGround
                 | Action::MoveToView
                 | Action::AlignWithView
@@ -535,6 +580,10 @@ impl ComponentWorkspace {
                     focus: Some(focus),
                 },
             ),
+            RowAction::Folder(id, scroll) => {
+                self.select_from_panel(ctx, DeferredSelection::Folder(id.clone(), false));
+                self.folder_focus = Some((id, scroll));
+            }
             RowAction::Frame(id) => {
                 self.select_from_panel(ctx, DeferredSelection::Object(Some(id)));
                 self.error = self.frame_objects(None, None).err().map(str::to_owned);
@@ -749,6 +798,11 @@ impl ComponentWorkspace {
                 modifiers,
                 focus: (self.row_at(row).0, scroll),
             }),
+            Row::Folder(row) => {
+                let folder = self.arranged.folders.get(row)?.folder;
+                let folder = self.session.scene().folders.list.get(folder)?;
+                Some(RowAction::Folder(folder.id.clone(), scroll))
+            }
             Row::Runtime(shown) => self
                 .runtime_rows
                 .object(shown)

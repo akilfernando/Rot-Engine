@@ -60,6 +60,9 @@ The editor's Play and the shipped player run the same runtime.
   so what another scene draws has IDs of its own. `component_scene_move.rs`
   in `rot-scene` moves objects as one Undo step in both sessions. Play bakes
   the others as additive parts (`ComponentScene::open_parts`).
+- **Hierarchy folders** (`component_folders.rs`,
+  `component_session_folders.rs`) are the scene's own `folders`, not objects.
+  `without_folders` takes them out of what runs.
 - **Changing and applying prefabs:** `component_prefab_swap.rs` plans Change
   Prefab and `component_prefab_apply.rs` applies a value to a chosen prefab.
   Children an instance added or removed are listed on its link

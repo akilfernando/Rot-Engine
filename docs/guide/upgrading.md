@@ -27,6 +27,11 @@ to upgrade it.
 A scene newer than version 23 was saved by a later Rot Engine. It is not
 opened, and the file is not changed.
 
+A version 23 scene with [folders in the Hierarchy](scene.md#put-objects-in-folders) does not
+open in a version from before folders: it reports the unknown field `folders`
+and leaves the file as it is. Delete the folders, which keeps the objects, to
+open the scene there. A scene without folders still opens.
+
 A version 23 scene saved before a joint followed the object it belongs to
 is read with each joint's limits and motor turned around, so the joint
 moves as it did. Saving writes the new form.

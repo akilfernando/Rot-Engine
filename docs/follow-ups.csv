@@ -1435,3 +1435,7 @@ Scene view,left out,MCP looks at the Scene view last used; an agent can neither 
 Scene view,flaw,An older editor that rewrites layout.json keeps the layouts but drops the extra Scene views,P5B-298,small,open
 Scene view,not verified,"Extra Scene views in windows of their own were tested in process only, not as real windows, and nothing was run on Windows",P5B-298,small,open
 "Terrain, foliage, water",flaw,terrain_shape_calls_write_the_file_as_one_undo_step_each failed once in a loaded full run and passed 3 of 3 alone,P5B-298,small,done
+Hierarchy,not verified,"Nobody has used folders by hand: New Folder, Folder from Selection, dragging in and out, eye, lock and search",P5B-305,user,open
+Hierarchy,left out,"An asset dropped on a folder row does nothing; drop it in the Scene view or on an object, then sort the new object into the folder",P5B-305,small,open
+Hierarchy,left out,"Editor scripts and script panels cannot read or change folders; MCP can, with scene_folder_edit",P5B-305,small,open
+Hierarchy,flaw,"An older editor refuses a scene with folders by naming the unknown field, not the version that is needed",P5B-305,small,open

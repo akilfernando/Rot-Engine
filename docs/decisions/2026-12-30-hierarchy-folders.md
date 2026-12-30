@@ -11,9 +11,9 @@ the top of the scene is in a folder; its children follow it.
 
 **The format version stays 23.** The key is left out when there is no folder,
 so every other scene keeps its bytes. An editor from before refuses a scene
-that has one with `invalid scene JSON: unknown field "folders"` and a list of
-the fields it knows, and does not change the file. Version 24 would rewrite every scene
-to say the same less clearly. The price: the message does not say which version
+that has one with ``invalid scene JSON: unknown field `folders` `` and a list
+of the fields it knows, and does not change the file. Version 24 would rewrite
+every scene to say the same less clearly. The price: the message does not say which version
 is needed, and removing the last folder is the only way back to an older
 editor.
 
@@ -30,3 +30,7 @@ dropping an object beside another moves it, as before.
 **The game has none.** Folders are dropped where a scene becomes a running one
 (`RuntimeScene::from_components`), where Play starts, and where a build writes
 its scene.
+
+**Eye, lock and folding are the editor's.** They are kept per scene beside
+those of objects, by folder ID, and hold for what is put in later. Deleting a
+folder never deletes objects.

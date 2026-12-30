@@ -301,9 +301,13 @@ impl ComponentWorkspace {
                         .iter()
                         .position(|object| self.selection.contains(&object.id))
                     {
-                        if let Some(destination) =
-                            sibling_move_items(ui, objects, index, &self.selection, by_name)
-                        {
+                        if let Some(destination) = sibling_move_items(
+                            ui,
+                            self.session.scene(),
+                            index,
+                            &self.selection,
+                            by_name,
+                        ) {
                             let id = objects[index].id.clone();
                             self.move_in_hierarchy(Some(&id), destination);
                         }

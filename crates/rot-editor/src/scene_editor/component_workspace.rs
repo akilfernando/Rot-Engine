@@ -152,8 +152,12 @@ mod component_spot;
 #[path = "component_text_preview.rs"]
 pub(super) mod component_text_preview;
 
+#[path = "component_folders_mcp.rs"]
+mod component_folders_mcp;
 #[path = "component_hierarchy_branch.rs"]
 mod component_hierarchy_branch;
+#[path = "component_hierarchy_folders.rs"]
+mod component_hierarchy_folders;
 #[path = "component_hierarchy_runtime.rs"]
 mod component_hierarchy_runtime;
 #[path = "component_hierarchy_search.rs"]
@@ -536,6 +540,8 @@ enum DeferredSelection {
     Object(Option<String>),
     /// Another open scene, by its number, and an object of it.
     OtherScene(u64, Option<String>),
+    /// What is in a folder, added to the selection when true.
+    Folder(String, bool),
     Frame(usize),
 }
 
@@ -555,7 +561,9 @@ struct ViewFlags {
 }
 
 struct HierarchyRename {
+    /// The object's; a folder has none.
     index: usize,
+    folder: bool,
     id: String,
     revision: u64,
     name: String,
@@ -623,7 +631,12 @@ impl HierarchyRename {
 
 enum HierarchyDestination {
     Parent(Option<String>),
-    Sibling { id: String, before: bool },
+    /// The top of the scene, in no folder.
+    Top,
+    Sibling {
+        id: String,
+        before: bool,
+    },
 }
 
 impl HierarchyDestination {
@@ -635,6 +648,7 @@ impl HierarchyDestination {
     ) -> Result<u64, SceneError> {
         match self {
             Self::Parent(parent) => session.reparent_many(revision, ids, parent.as_deref()),
+            Self::Top => session.put_in_folder(revision, ids, None),
             Self::Sibling { id, before } => session.place_many_next_to(revision, ids, id, *before),
         }
     }
@@ -689,14 +703,15 @@ fn hierarchy_drop(
             id: id.into(),
             before,
         },
-        _ => HierarchyDestination::Parent(target.map(str::to_owned)),
+        (Some(id), None) => HierarchyDestination::Parent(Some(id.to_owned())),
+        (None, _) => HierarchyDestination::Top,
     };
     Some((drag.object_id.clone(), destination))
 }
 
 fn sibling_move_items(
     ui: &mut egui::Ui,
-    objects: &[ObjectNode],
+    scene: &rot_scene::component_scene::ComponentScene,
     index: usize,
     selection: &HashSet<String>,
     by_name: bool,
@@ -710,7 +725,13 @@ fn sibling_move_items(
         }
         return None;
     }
+    let objects = &scene.objects;
     let parent = &objects[index].parent;
+    let folder = scene.folders.folder_of(&objects[index].id);
+    // At the top, the objects of one folder are listed together.
+    let beside = |object: &&ObjectNode| {
+        &object.parent == parent && scene.folders.folder_of(&object.id) == folder
+    };
     let mut first = index;
     let mut last = index;
     if selection.len() > 1 && selection.contains(&objects[index].id) {
@@ -719,19 +740,15 @@ fn sibling_move_items(
             .enumerate()
             .filter(|(_, object)| selection.contains(&object.id))
         {
-            if &object.parent != parent {
+            if !beside(&object) {
                 return None;
             }
             first = first.min(index);
             last = last.max(index);
         }
     }
-    let previous = objects[..first]
-        .iter()
-        .rfind(|object| &object.parent == parent);
-    let next = objects[last + 1..]
-        .iter()
-        .find(|object| &object.parent == parent);
+    let previous = objects[..first].iter().rfind(&beside);
+    let next = objects[last + 1..].iter().find(&beside);
     for (target, before, label) in [
         (previous, true, Text::ComponentMoveUp),
         (next, false, Text::ComponentMoveDown),
@@ -954,6 +971,14 @@ pub(super) struct ComponentWorkspace {
     /// The rows in Name order while the Hierarchy is sorted by name.
     hierarchy_name_order: Option<component_hierarchy_sort::NameOrder>,
     collapsed_objects: HashSet<String>,
+    /// What the Hierarchy lists when the scene has folders.
+    arranged: component_hierarchy_folders::Arranged,
+    /// Hidden and locked, by a folder's place in the scene's list.
+    folder_flags: Vec<ViewFlags>,
+    /// The folder a click chose. See [`Self::folder`].
+    current_folder: Option<String>,
+    /// A folder row to focus, and whether to scroll to it.
+    folder_focus: Option<(String, bool)>,
     /// Full rows in display order: the open rows, sorted when by name.
     /// `None` is every row in scene order.
     visible_rows: Option<Vec<usize>>,
@@ -1369,6 +1394,10 @@ impl ComponentWorkspace {
             collider_fit_feedback: None,
             rows,
             collapsed_objects: HashSet::new(),
+            arranged: Default::default(),
+            folder_flags: Vec::new(),
+            current_folder: None,
+            folder_focus: None,
             hierarchy_name_order: None,
             visible_rows: None,
             hierarchy_focus: None,
@@ -2651,6 +2680,7 @@ impl ComponentWorkspace {
                 self.rebuild_draft();
             }
             DeferredSelection::Object(id) => self.select(id),
+            DeferredSelection::Folder(id, additive) => self.select_folder(id, additive),
             DeferredSelection::OtherScene(number, id) => {
                 if let Err(error) = self.activate_scene(number, id) {
                     self.error = Some(error);
@@ -2662,6 +2692,7 @@ impl ComponentWorkspace {
     }
 
     fn select(&mut self, id: Option<String>) {
+        self.current_folder = None;
         self.asset_browser.selected = None;
         self.selection.clear();
         self.selection.extend(id.iter().cloned());
@@ -2670,6 +2701,7 @@ impl ComponentWorkspace {
     }
 
     fn rebuild_draft(&mut self) {
+        self.check_folder();
         self.rejected_camera_output_revision = None;
         self.transform_tool.cancel_surface();
         self.inspector_error = None;
@@ -2719,6 +2751,7 @@ impl ComponentWorkspace {
     }
 
     fn select_row(&mut self, row: usize, modifiers: egui::Modifiers) {
+        self.current_folder = None;
         self.asset_browser.selected = None;
         let objects = &self.session.scene().objects;
         let id = objects[self.row_at(row).0].id.clone();
@@ -2808,6 +2841,25 @@ impl ComponentWorkspace {
             }
         });
         let order = self.hierarchy_name_order.as_ref().map(|order| &order.rows);
+        let scene = self.session.scene();
+        if !scene.folders.list.is_empty() {
+            let listed = component_hierarchy_folders::arrange(
+                &scene.folders,
+                &self.scene_view.closed_folders,
+                &scene.objects,
+                &self.rows,
+                order.map(Vec::as_slice),
+                &self.collapsed_objects,
+                order.is_some(),
+            );
+            self.visible_rows = Some(listed.visible);
+            self.arranged = component_hierarchy_folders::Arranged {
+                visible: Vec::new(),
+                ..listed
+            };
+            return;
+        }
+        self.arranged = Default::default();
         if self.collapsed_objects.is_empty() {
             self.visible_rows = order.cloned();
             return;
@@ -2895,6 +2947,8 @@ impl ComponentWorkspace {
     }
 
     fn reveal_hierarchy_ancestors(&mut self, index: usize) {
+        let id = self.session.scene().objects[index].id.clone();
+        self.reveal_folder_of(&id);
         let objects = &self.session.scene().objects;
         let mut parent = self.parents[index];
         let mut changed = false;
@@ -2920,6 +2974,7 @@ impl ComponentWorkspace {
         let object = &self.session.scene().objects[index];
         self.hierarchy_rename = Some(HierarchyRename {
             index,
+            folder: false,
             id: object.id.clone(),
             revision: self.session.revision(),
             name: object.name.clone(),
@@ -2991,6 +3046,14 @@ impl ComponentWorkspace {
             return Err(SceneError::Invalid(
                 Text::HierarchyRenameStale.plain().into(),
             ));
+        }
+        if draft.folder {
+            self.session
+                .rename_folder(draft.revision, &draft.id, &draft.name)?;
+            self.session
+                .label_edit(draft.revision, Text::AssetRename.plain());
+            self.refresh();
+            return Ok(());
         }
         let object = self
             .session
@@ -3112,6 +3175,7 @@ impl ComponentWorkspace {
         self.hierarchy_name_order = None;
         self.prefab_marks.invalidate();
         self.hierarchy_focus = None;
+        self.folder_focus = None;
         self.hierarchy_rename = None;
         self.refresh_disclosure();
         self.refresh_view();
@@ -3138,16 +3202,23 @@ impl ComponentWorkspace {
         let mut hidden = BTreeSet::new();
         let mut locked = BTreeSet::new();
         let mut lights_only = BTreeSet::new();
+        self.folder_flags =
+            component_hierarchy_folders::folder_flags(&scene.folders, &self.scene_view);
+        let from_folder =
+            component_hierarchy_folders::from_folder(&scene.folders, &self.folder_flags);
         if !self.scene_view.hidden.is_empty()
             || !self.scene_view.locked.is_empty()
             || !isolated_out.is_empty()
+            || !from_folder.is_empty()
         {
             self.view_flags
                 .resize(scene.objects.len(), ViewFlags::default());
             for &(index, _) in &self.rows {
                 let id = &scene.objects[index].id;
-                let parent =
-                    self.parents[index].map_or(ViewFlags::default(), |i| self.view_flags[i]);
+                let parent = self.parents[index].map_or_else(
+                    || from_folder.get(id).copied().unwrap_or_default(),
+                    |parent| self.view_flags[parent],
+                );
                 // Hide in Viewport passes to children; isolation does not,
                 // so an isolated child of a left-out parent stays shown.
                 let eye = parent.eye || self.scene_view.hidden.contains(id);
@@ -3814,7 +3885,8 @@ impl ComponentWorkspace {
         name: &str,
         ids: &[&str],
     ) -> Result<String, (&'static str, String)> {
-        if !self.scene_view.locked.is_empty() {
+        if !self.scene_view.locked.is_empty() || self.folder_flags.iter().any(|flags| flags.locked)
+        {
             let selected: HashSet<_> = ids.iter().copied().collect();
             let objects = &self.session.scene().objects;
             let mut root_depth = None;
@@ -4268,6 +4340,7 @@ impl ComponentWorkspace {
 
     fn create_menu(&mut self, ui: &mut egui::Ui) {
         self.menu_action(ui, Action::CreateEmpty);
+        self.folder_menu(ui);
         ui.menu_button(Text::Component3dObject.plain(), |ui| {
             for action in [
                 Action::CreateCube,
@@ -4858,12 +4931,23 @@ impl ComponentWorkspace {
                 self.group_selection_from_ui(None);
                 return Handled::Done;
             }
+            Action::NewFolder => {
+                self.new_folder_from_ui();
+                return Handled::Done;
+            }
+            Action::FolderFromSelection => {
+                self.folder_from_selection(None);
+                return Handled::Done;
+            }
             Action::SetGameCameraFromView => {
                 self.begin_camera_capture();
                 return Handled::Done;
             }
             Action::Rename => {
-                if let Some(index) = self
+                if let Some(folder) = self.current_folder.clone() {
+                    self.reveal_folder(&folder);
+                    self.begin_folder_rename(&folder, true);
+                } else if let Some(index) = self
                     .selected_index
                     .filter(|&index| self.visible_row_of(index).is_some())
                 {
@@ -5004,7 +5088,10 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::Delete => {
-                self.delete(None);
+                match self.current_folder.clone() {
+                    Some(folder) => self.delete_folder(&folder),
+                    None => self.delete(None),
+                }
                 return Handled::Done;
             }
             Action::Undo | Action::Redo => {
@@ -6724,7 +6811,7 @@ impl ComponentWorkspace {
                 .hierarchy_rename
                 .take()
                 .expect("active Hierarchy rename");
-            self.hierarchy_focus = Some((draft.index, false));
+            self.focus_renamed(&draft);
         }
         #[cfg(any(target_os = "linux", windows))]
         let build_open = self.build.is_open() || self.build_after_save.is_some();
@@ -6941,6 +7028,8 @@ impl ComponentWorkspace {
                             | Action::CreateSpotLight
                             | Action::CreateAreaLight
                             | Action::GroupSelection
+                            | Action::NewFolder
+                            | Action::FolderFromSelection
                             | Action::PlaceSelectionOnGround
                             | Action::SaveAsPrefab
                             | Action::CreateRagdoll
@@ -7101,11 +7190,13 @@ impl ComponentWorkspace {
                         && (!matches!(
                             action,
                             Action::GroupSelection
+                                | Action::FolderFromSelection
                                 | Action::PlaceSelectionOnGround
                                 | Action::Duplicate
                                 | Action::Delete
                                 | Action::Frame
-                        ) || !self.selection.is_empty())
+                        ) || !self.selection.is_empty()
+                            || action == Action::Delete && self.folder().is_some())
                 },
             );
             if keep_open {
