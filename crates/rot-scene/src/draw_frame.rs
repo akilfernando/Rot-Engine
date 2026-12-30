@@ -1048,6 +1048,8 @@ pub struct HierarchyDraw {
     /// resolves them for its own camera.
     post_volumes: Vec<crate::post_volume::VolumeFrame>,
     flares: Vec<crate::lens_flare::DrawFlare>,
+    /// Waters a camera can be under.
+    waters: Vec<crate::water_volume::DrawWater>,
     /// Cameras whose Post-processing is not Scene, sorted by ID.
     camera_looks: Option<Arc<[crate::camera_post::CameraLook]>>,
     /// Cameras that hide a layer, sorted by ID.
@@ -1135,6 +1137,7 @@ impl HierarchyDraw {
             reflection_probes: Vec::new(),
             post_volumes: Vec::new(),
             flares: Vec::new(),
+            waters: Vec::new(),
             camera_looks: None,
             camera_culling: None,
             pixel_snap: None,
@@ -1166,6 +1169,11 @@ impl HierarchyDraw {
     /// The Lens Flares that show something, in Hierarchy order.
     pub fn flares(&self) -> &[crate::lens_flare::DrawFlare] {
         &self.flares
+    }
+
+    /// Waters with Underwater on, in Hierarchy order.
+    pub fn waters(&self) -> &[crate::water_volume::DrawWater] {
+        &self.waters
     }
 
     pub fn post_volumes(&self) -> &[crate::post_volume::VolumeFrame] {
@@ -1252,6 +1260,7 @@ impl HierarchyDraw {
             reflection_probes: Vec::new(),
             post_volumes: Vec::new(),
             flares: Vec::new(),
+            waters: Vec::new(),
             camera_looks: None,
             camera_culling: None,
             pixel_snap: None,
@@ -1285,6 +1294,7 @@ impl HierarchyDraw {
             reflection_probes: Vec::new(),
             post_volumes: Vec::new(),
             flares: Vec::new(),
+            waters: Vec::new(),
             camera_looks: None,
             camera_culling: None,
             pixel_snap: None,
@@ -1673,6 +1683,13 @@ impl ComponentDrawPlan {
                         world: world[owner],
                     })
                 }
+                Component::Water(water) => {
+                    draw.waters.extend(crate::water_volume::DrawWater::resolve(
+                        &scene.objects[owner].id,
+                        water,
+                        world[owner],
+                    ));
+                }
                 Component::LensFlare(_) => {
                     let flare = crate::lens_flare::DrawFlare::resolve(
                         &scene.objects[owner],
@@ -1782,6 +1799,10 @@ impl ComponentDrawPlan {
                                 | Component::LightProbe(_)
                                 | Component::LightProbeVolume(_)
                                 | Component::PostProcessVolume(_)
+                                | Component::Water(crate::water::Water {
+                                    underwater: true,
+                                    ..
+                                })
                         )
                 {
                     probe_owners.push((index, slot, hierarchy.effectively_enabled[index]));

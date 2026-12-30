@@ -89,6 +89,7 @@ fn measure(
         let callback = SceneCallback {
             motion: None,
             flares: None,
+            underwater: None,
             velocity: None,
             particles: None,
             background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),

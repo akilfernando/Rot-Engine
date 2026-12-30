@@ -300,6 +300,7 @@ fn verify_case(
     let callback = SceneCallback {
         motion: None,
         flares: None,
+        underwater: None,
         velocity: None,
         particles: None,
         background: None,

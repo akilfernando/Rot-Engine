@@ -231,7 +231,8 @@ finished image. They apply to Surface HDR scenes in the Lit view.
 - **Chromatic Aberration** draws red and blue apart towards the edges of
   the view, from 0 to 1. The centre is unchanged.
 
-The image is finished in this order: [TAA](#anti-aliasing) when it is
+The image is finished in this order: the view
+[under water](#see-under-water); [TAA](#anti-aliasing) when it is
 chosen; depth of field, then
 [motion blur](#motion-blur); [lens flares](#lens-flares); chromatic
 aberration as the scene image is read; ambient occlusion, bloom and exposure; **Temperature**,
@@ -1297,6 +1298,50 @@ The surface is a grid with four cells across its shortest wave, at most
 shortest waves show only in its shading. Objects do not part it, and it
 does not reflect other objects. Buoyancy treats each body as the box
 around its colliders: a ball floats like a cube of its size.
+
+### See under water
+
+With **Underwater** on, a camera that goes below the waves sees the view
+fade into the water with distance. A thin line crosses the view where the
+waves cut it, and the surface shows from below. Coming up, the view is clear
+at once. No script is needed. Water you add in the editor starts with it on;
+water from before, and water an AI app adds without asking for it, has it
+off.
+
+1. **Depth**, under the sizes, is how many metres of water lie below the
+   surface. A camera lower than that, or outside **Size X** and **Size Z**,
+   is not under water. The object's scale stretches Depth as it does the
+   sizes. Buoyancy does not read it.
+2. **Fog Color** is what the view fades to. Like the scene's fog it is not
+   lit, so pick a darker one for a night scene.
+3. **Visibility** is how many metres of water leave 5% of the view.
+4. **Distortion** is how much the view bends below the line and wavers. 0 is
+   still.
+
+A script asks the same question with `Water:contains(x, y, z)`, for example
+to slow a swimmer, whether Underwater is on or not. The
+[dive sample](../../examples/content/dive/README.md) moves a camera under and
+back up.
+
+- Each view decides by its own near plane, so in split screen one player can
+  be under while the other is not. Render textures and the Scene view draw it
+  too. Orthographic cameras, **Legacy SDR** and baked reflections and light
+  probes do not. A camera that hides the water's layer sees none of it.
+- Where several waters hold the camera, the one with the highest surface
+  there counts. A view looks through at most three waters in a row, of the
+  eight nearest.
+- The scene's **Fog** stops where the water begins: the part of the view in
+  water has only the water's fog.
+- Glass, particles, sprites, world UI and the surface seen from below write
+  no depth, so they fade by whatever is behind them. A near bubble in front of
+  a far wall fades as much as the wall does.
+- The surface from below is clear overhead and takes **Color** toward the
+  horizon. Its foam shows from both sides.
+- The line lies where the drawn surface ends. That surface is the grid's
+  flat triangles, a little off the waves a script reads, and further off on a
+  very large water.
+- A scene with any of these settings, or a Depth other than 10, does not open
+  in an editor from before them.
 
 ## Project a decal
 

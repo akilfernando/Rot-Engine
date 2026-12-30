@@ -442,7 +442,7 @@ Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,
 "Terrain, foliage, water",Cut holes in the terrain for caves,Paint Holes,Visibility tool,advanced,done,Hole brush by whole grid squares; bodies and rays and agents agree (P5B-277 and 288)
 "Terrain, foliage, water","Shape terrain with stamps, noise and erosion",Terrain Tools package,Landscape Noise and Erosion tools,advanced,done,Shape Terrain window and Noise and Stamp and Erode brushes; plants do not follow the ground (P5B-288)
 "Terrain, foliage, water",Lay a road or river along a spline,Splines package,Landscape Splines and Water Body River,advanced,done,Path Mesh follows terrain with collider and navigation; no flowing river or junctions (P5B-277)
-"Terrain, foliage, water",See underwater fog and a waterline,HDRP Underwater,Water post process volume,advanced,none,P5B-285 planned
+"Terrain, foliage, water",See underwater fog and a waterline,HDRP Underwater,Water post process volume,advanced,done,Underwater on Water: fog colour and visibility and a line on the waves; perspective cameras only (P5B-285)
 Navigation and AI,Build walkable ground for pathfinding from the level,NavMesh Surface bake,Nav Mesh Bounds Volume,common,done,Built from fixed colliders when an agent first asks for a path
 Navigation and AI,See the walkable area in the editor,NavMesh display,Show Navigation,common,done,Walkable Ground overlay (P5B-69)
 Navigation and AI,Send a character to a point,NavMeshAgent.SetDestination,AI Move To,common,done,NavAgent:set_destination in LUA-API.md

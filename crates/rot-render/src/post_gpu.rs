@@ -81,6 +81,15 @@ pub(super) struct PostGpuShared {
     lens: post_lens::LensShared,
 }
 
+/// What ambient occlusion reads.
+struct Occlusion<'a> {
+    settings: Option<rot_scene::SsaoSettings>,
+    size: [u32; 2],
+    samples: u32,
+    depth: &'a wgpu::TextureView,
+    projection: Mat4,
+}
+
 pub(super) struct PostGpu {
     linear_sampler: wgpu::Sampler,
     neutral_ao_view: wgpu::TextureView,
@@ -113,6 +122,9 @@ pub(super) struct PostGpu {
     /// Temporal anti-aliasing's history: nothing until TAA is chosen.
     pub taa: super::post_taa::Taa,
     flares: super::flares::Flares,
+    underwater: super::underwater::Underwater,
+    /// The last draw put ambient occlusion on under water.
+    ao_faded: bool,
     view_generation: u64,
     bound_ssao_live: bool,
     bound_bloom_live: bool,
@@ -441,6 +453,8 @@ impl PostGpu {
             lens: post_lens::Lens::new(device, linear_sampler.clone()),
             taa: Default::default(),
             flares: Default::default(),
+            underwater: Default::default(),
+            ao_faded: false,
             linear_sampler,
             neutral_ao_view,
             neutral_bloom_view,
@@ -492,6 +506,12 @@ impl PostGpu {
         self.lens.motion_allocated()
     }
 
+    /// Whether this view holds anything for being under water.
+    #[cfg(test)]
+    pub fn underwater_allocated(&self) -> bool {
+        self.underwater.allocated()
+    }
+
     /// Whether this view holds temporal anti-aliasing history images.
     #[cfg(test)]
     pub fn taa_allocated(&self) -> bool {
@@ -507,72 +527,28 @@ impl PostGpu {
         self.bloom_binds.clear();
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn prepare<'a>(
-        &'a mut self,
+    /// Draw ambient occlusion at half size and blur it, or drop its images
+    /// when it is off. Returns whether it is on.
+    fn occlude(
+        &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
-        target_size: [u32; 2],
-        samples: u32,
-        applied_hdr: bool,
-        color_view: &wgpu::TextureView,
-        depth_view: &wgpu::TextureView,
-        projection: Mat4,
-        post: Option<&rot_scene::PostProcess>,
-        taa: Option<(&super::post_taa::TaaShared, super::post_taa::Plan)>,
-        flares: Option<(
-            &super::flares::FlareShared,
-            &super::flares::ViewFlares,
-            &super::material_gpu::MaterialGpu,
-        )>,
-        scene: SceneChange,
-        velocity: Option<super::post_velocity::Output<'_>>,
+        input: &Occlusion<'_>,
         mut debugger: Option<&mut crate::frame_debugger::Builder>,
         timer: &mut crate::profiler::PassTimer<'_>,
-    ) -> PostOutputs<'a> {
-        use super::post_velocity::Vectors;
+    ) -> bool {
         use crate::frame_debugger::{Pass, Preview};
         use crate::profiler::GpuPass;
-        let neutral_velocity = self.neutral_velocity_view.clone();
-        let velocity_view = velocity.map_or(&neutral_velocity, |output| output.view);
-        // Temporal anti-aliasing first: everything after it reads the
-        // resolved scene colour.
-        if let Some((shared, plan)) = taa {
-            self.taa.run(
-                device,
-                queue,
-                encoder,
-                super::post_taa::TaaInput {
-                    shared,
-                    sampler: &self.linear_sampler,
-                    plan,
-                    size: target_size,
-                    color: color_view,
-                    depth: depth_view,
-                    // The vectors reach back to the last draw only on the
-                    // first draw of a step of game time.
-                    velocity: Vectors {
-                        view: velocity_view,
-                        set: velocity.is_some_and(|output| output.set && output.advanced),
-                    },
-                },
-                debugger.as_deref_mut(),
-                timer,
-            );
-        }
-        let ssao = post
-            .filter(|_| applied_hdr)
-            .map(|p| p.ssao)
-            .filter(|s| s.enabled);
-        let bloom = post
-            .filter(|_| applied_hdr)
-            .map(|p| p.bloom)
-            .filter(|b| b.enabled && b.intensity > 0.0);
-
+        let Occlusion {
+            settings,
+            size: target_size,
+            samples,
+            depth: depth_view,
+            projection,
+        } = *input;
         let half_size = [(target_size[0] / 2).max(1), (target_size[1] / 2).max(1)];
-
-        // --- SSAO ---
+        let ssao = settings.filter(|ssao| ssao.enabled);
         let mut ssao_live = false;
         if let Some(ssao) = ssao {
             let need_realloc = self
@@ -720,7 +696,7 @@ impl PostGpu {
                 pass.set_bind_group(0, &targets.blur_bind, &[]);
                 pass.draw(0..3, 0..1);
             }
-            if let Some(debugger) = debugger.as_deref_mut() {
+            if let Some(debugger) = debugger {
                 debugger.fullscreen(
                     device,
                     encoder,
@@ -737,6 +713,141 @@ impl PostGpu {
             self.view_generation += 1;
         }
         self.bound_ssao_live = ssao_live;
+        ssao_live
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare<'a>(
+        &'a mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        target_size: [u32; 2],
+        samples: u32,
+        applied_hdr: bool,
+        color_view: &wgpu::TextureView,
+        depth_view: &wgpu::TextureView,
+        projection: Mat4,
+        post: Option<&rot_scene::PostProcess>,
+        taa: Option<(&super::post_taa::TaaShared, super::post_taa::Plan)>,
+        flares: Option<(
+            &super::flares::FlareShared,
+            &super::flares::ViewFlares,
+            &super::material_gpu::MaterialGpu,
+        )>,
+        underwater: Option<(&super::underwater::Shared, &super::underwater::ViewWater)>,
+        scene: SceneChange,
+        velocity: Option<super::post_velocity::Output<'_>>,
+        mut debugger: Option<&mut crate::frame_debugger::Builder>,
+        timer: &mut crate::profiler::PassTimer<'_>,
+    ) -> PostOutputs<'a> {
+        use super::post_velocity::Vectors;
+        use crate::frame_debugger::{Pass, Preview};
+        use crate::profiler::GpuPass;
+        let neutral_velocity = self.neutral_velocity_view.clone();
+        let velocity_view = velocity.map_or(&neutral_velocity, |output| output.view);
+        let occlusion = Occlusion {
+            settings: post.filter(|_| applied_hdr).map(|p| p.ssao),
+            size: target_size,
+            samples,
+            depth: depth_view,
+            projection,
+        };
+        // --- UNDERWATER, before every other effect: they see the water ---
+        let mut fades_ao = false;
+        if let Some((shared, water)) = underwater {
+            // It fades ambient occlusion with the scene, so that comes first.
+            fades_ao = self.occlude(
+                device,
+                queue,
+                encoder,
+                &occlusion,
+                debugger.as_deref_mut(),
+                timer,
+            );
+            self.underwater.run(
+                device,
+                queue,
+                encoder,
+                super::underwater::Input {
+                    shared,
+                    water,
+                    sampler: &self.linear_sampler,
+                    size: target_size,
+                    jitter: taa
+                        .as_ref()
+                        .map_or(glam::Vec2::ZERO, |(_, plan)| plan.jitter),
+                    samples,
+                    color: color_view,
+                    depth: depth_view,
+                    ao: (self.ssao_targets.as_ref())
+                        .filter(|_| fades_ao)
+                        .map(|targets| &targets.blur_view),
+                    no_ao: &self.neutral_ao_view,
+                },
+                timer,
+            );
+            if let Some(debugger) = debugger.as_deref_mut() {
+                debugger.fullscreen(
+                    device,
+                    encoder,
+                    Pass::Underwater,
+                    target_size,
+                    color_view,
+                    Preview::Color,
+                );
+            }
+        } else {
+            self.underwater.release();
+        }
+        // The composite binds the neutral picture while the pass above has
+        // already darkened the scene.
+        if self.ao_faded != fades_ao {
+            self.ao_faded = fades_ao;
+            self.view_generation += 1;
+        }
+        // Temporal anti-aliasing next: everything after it reads the
+        // resolved scene colour.
+        if let Some((shared, plan)) = taa {
+            self.taa.run(
+                device,
+                queue,
+                encoder,
+                super::post_taa::TaaInput {
+                    shared,
+                    sampler: &self.linear_sampler,
+                    plan,
+                    size: target_size,
+                    color: color_view,
+                    depth: depth_view,
+                    // The vectors reach back to the last draw only on the
+                    // first draw of a step of game time.
+                    velocity: Vectors {
+                        view: velocity_view,
+                        set: velocity.is_some_and(|output| output.set && output.advanced),
+                    },
+                },
+                debugger.as_deref_mut(),
+                timer,
+            );
+        }
+        let bloom = post
+            .filter(|_| applied_hdr)
+            .map(|p| p.bloom)
+            .filter(|b| b.enabled && b.intensity > 0.0);
+
+        let half_size = [(target_size[0] / 2).max(1), (target_size[1] / 2).max(1)];
+
+        if underwater.is_none() {
+            self.occlude(
+                device,
+                queue,
+                encoder,
+                &occlusion,
+                debugger.as_deref_mut(),
+                timer,
+            );
+        }
 
         // --- DEPTH OF FIELD and AUTO EXPOSURE, before bloom ---
         let lens = self.lens.run(
@@ -999,7 +1110,7 @@ impl PostGpu {
             } else {
                 &self.neutral_bloom_view
             },
-            ao_view: if ssao_live {
+            ao_view: if self.bound_ssao_live && !self.ao_faded {
                 &self.ssao_targets.as_ref().unwrap().blur_view
             } else {
                 &self.neutral_ao_view
@@ -1115,6 +1226,7 @@ mod tests {
             let cb = SceneCallback {
                 motion: None,
                 flares: None,
+                underwater: None,
                 velocity: None,
                 particles: None,
                 background: Some(BackgroundColor::new(bg).unwrap()),
