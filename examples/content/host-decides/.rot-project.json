@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "205f732cd9778194ee496cbed1c8e3e4" },
   "startup_scene": {
     "file": "yard.scene.json",
     "scene_id": "host-decides"

@@ -62,7 +62,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-GAME-ID](briefs/P5A-GAME-ID.md) | Separate player progress for unrelated games | Repair | in progress — Sol, 2026-12-13 |
+| [P5A-GAME-ID](briefs/P5A-GAME-ID.md) | Separate player progress for unrelated games | Repair | in progress — Codex, 2026-12-29 (PR #246) |
 | [P5B-235](briefs/P5B-235.md) | Assets: packages on Windows, with what the folder uses from outside | Play | in review — Codex draft PR #273 |
 | [P5B-244](briefs/P5B-244.md) | Windows system language; gamepad rumble in editor Play | Play | in review — Codex draft PRs #274 and #275 |
 | [P5B-245](briefs/P5B-245.md) | Visual scripting: edit a Visual Script as boxes and wires | Play | in review — Codex draft PR #276 |

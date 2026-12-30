@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "94604e29129a89deac4831f1d4fa25ef" },
   "startup_scene": {
     "file": "split.scene.json",
     "scene_id": "camera-looks"

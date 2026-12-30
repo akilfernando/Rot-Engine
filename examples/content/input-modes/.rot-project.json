@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "a0cfee12651b3ad18b56945db1761bd0" },
   "actions": {
     "confirm": {
       "label": "Confirm",

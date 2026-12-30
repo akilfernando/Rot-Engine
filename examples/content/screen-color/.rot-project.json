@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "db45e8897f693bfd5a518fd3d9b1ca76" },
   "startup_scene": {
     "file": "tinted.scene.json",
     "scene_id": "tinted-preview"

@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "abb82ee46a62590977003ac6aba9588f" },
   "startup_scene": {
     "file": "crates.scene.json",
     "scene_id": "save-objects"

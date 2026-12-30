@@ -2438,9 +2438,8 @@ fn finish_reset(
             let game = execution
                 .play_scenes
                 .as_ref()
-                .map(|scenes| scenes.project.game_name())
-                .unwrap_or_default();
-            execution.net = play_net(&game);
+                .and_then(|scenes| scenes.observation.discovery_name());
+            execution.net = game.as_deref().map(play_net).unwrap_or_default();
             let conditions = *shared
                 .net_conditions
                 .lock()

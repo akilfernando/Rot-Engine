@@ -1,4 +1,7 @@
 {
+  "game_identity": {
+    "id": "222d945e78a1fb576fe56dfda9a0f349"
+  },
   "startup_scene": {
     "file": "cellar.scene.json",
     "scene_id": "torch-cellar"

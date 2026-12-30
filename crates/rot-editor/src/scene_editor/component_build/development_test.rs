@@ -120,6 +120,7 @@ fn development_packages_the_exact_current_startup_check_and_warns_when_stale() {
 
     let scratch = tempfile::tempdir().unwrap();
     let project = small_project(scratch.path());
+    super::tests::keep_previous_saves(&project, "Small Game");
     let player = player_fixture(scratch.path());
     let scene = project.join("scene.json");
     let session = ComponentSession::open(&scene).unwrap();
@@ -191,7 +192,7 @@ fn the_command_line_builds_a_normal_game_whatever_the_project_remembers() {
     let project = small_project(scratch.path());
     fs::write(
         project.join(".rot-project.json"),
-        br#"{"build":{"development":true}}"#,
+        br#"{"game_identity":{"legacy_name":"Small Game"},"build":{"development":true}}"#,
     )
     .unwrap();
     let player = player_fixture(scratch.path());

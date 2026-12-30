@@ -19,6 +19,7 @@ impl Fixture {
         let scratch = tempfile::tempdir().unwrap();
         let project = scratch.path().join("Project");
         fs::create_dir(&project).unwrap();
+        keep_previous_saves(&project, "Project");
         save_scene(&project.join("scene.json"), "first");
 
         // Keep the project and player outside the output ancestry. Their pins
@@ -55,7 +56,9 @@ impl Fixture {
             .unwrap();
         let startup = project_request::load_startup(project.observe().unwrap()).unwrap();
         let session = ComponentSession::open(self.project.join("scene.json")).unwrap();
-        startup.capture_request(&session, None).unwrap()
+        startup
+            .capture_request(&session, None, project_request::CapturePurpose::Export)
+            .unwrap()
     }
 
     fn stage(&self) -> PathBuf {

@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "eac536b9c143e30a4f44cc2ed7a51417" },
   "actions": {
     "click": {
       "label": "Click",

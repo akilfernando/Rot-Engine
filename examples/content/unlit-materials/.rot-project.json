@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "c12123e27d219a5f9a7cad2a36bc7e1d" },
   "startup_scene": {
     "file": "compare.scene.json",
     "scene_id": "unlit-comparison"

@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "b006b8443cf0838cdc5bdc6a161c427b" },
   "startup_scene": {
     "file": "title.scene.json",
     "scene_id": "canopy-title"

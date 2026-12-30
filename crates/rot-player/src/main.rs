@@ -589,6 +589,31 @@ fn transform_camera_report(
     Ok(camera)
 }
 
+/// Editor Play uses its own project-local store in the editor process.
+/// Its other players keep progress in memory, even for an assigned game.
+struct LaunchIdentity {
+    save_name: Option<String>,
+    discovery: rot_app::Discovery,
+}
+
+fn launch_identity(options: &Options, manifest: &CreationManifest) -> LaunchIdentity {
+    let play = options.play.is_some();
+    if play && manifest.game_name.is_none() {
+        // An unassigned Play cook can connect directly. Never present its
+        // scene title as a game identity.
+        return LaunchIdentity {
+            save_name: None,
+            discovery: rot_app::Discovery::default(),
+        };
+    }
+    // Older shipped manifests without a key still use their original title.
+    let name = manifest.save_game_name();
+    LaunchIdentity {
+        discovery: rot_app::Discovery::for_game(&name),
+        save_name: (!play).then_some(name),
+    }
+}
+
 fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     let parent = descriptor
         .parent()
@@ -600,9 +625,6 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         let title = manifest.player.effective_title(&manifest.title);
         manifest.player.title = Some(format!("{title} - {suffix}"));
     }
-    // Player 2 and later of an editor Play share the game's folders with
-    // player 1's built copy; like editor Play, they write no log.
-    let extra_player = options.play.is_some_and(|(player, _)| player > 1);
     // A server, like a headless run, has no window.
     let windowless = options.headless || options.server;
     let player_icon = if windowless {
@@ -639,14 +661,14 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     if options.mute {
         app.set_audio_muted(true);
     }
-    let game_name = manifest.save_game_name();
+    let identity = launch_identity(&options, &manifest);
     // The Profiler's Save Capture writes beside the log.
     let mut capture_folder = None;
-    if !windowless && !extra_player {
+    if let Some(game_name) = identity.save_name.as_deref().filter(|_| !windowless) {
         let path = start_log(
             &manifest,
             descriptor,
-            &game_name,
+            game_name,
             debug_draw_requested(&options),
         );
         capture_folder = path
@@ -655,25 +677,34 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
             .map(Path::to_path_buf);
         app.set_log_path(path.map(|path| path.display().to_string()));
     }
-    let store = rot_support::platform::dirs::data_dir()
-        .ok_or_else(|| "No absolute per-user application data directory is available.".to_owned())
-        .and_then(|base| {
-            rot_support::save_data::SaveStore::for_game(&base, &game_name)
-                .map(|store| store.with_rules(manifest.player.saves.rules(&game_name)))
-                .map_err(|error| error.to_string())
-        });
-    // A headless run never opens a window, so it never reads this.
-    let saved_window = store.as_ref().ok().and_then(rot_behavior::saved_window);
-    match store {
-        Ok(store) => app.set_save_store(store),
-        Err(error) => {
-            eprintln!("[Save] {error} Saves will stay in memory.");
-            log_file::line(
-                Level::Warning,
-                &format!("[Save] {error} Saves will stay in memory."),
-            );
+    let saved_window = if let Some(game_name) = identity.save_name.as_deref() {
+        let store = rot_support::platform::dirs::data_dir()
+            .ok_or_else(|| {
+                "No absolute per-user application data directory is available.".to_owned()
+            })
+            .and_then(|base| {
+                rot_support::save_data::SaveStore::for_game(&base, game_name)
+                    .map(|store| store.with_rules(manifest.player.saves.rules(game_name)))
+                    .map_err(|error| error.to_string())
+            });
+        match store {
+            Ok(store) => {
+                let window = rot_behavior::saved_window(&store);
+                app.set_save_store(store);
+                window
+            }
+            Err(error) => {
+                eprintln!("[Save] {error} Saves will stay in memory.");
+                log_file::line(
+                    Level::Warning,
+                    &format!("[Save] {error} Saves will stay in memory."),
+                );
+                None
+            }
         }
-    }
+    } else {
+        None
+    };
     app.set_sounds(manifest.load_sounds(&root)?);
     app.set_input_settings(manifest.input);
     app.set_audio_settings(manifest.audio.clone());
@@ -733,9 +764,8 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     // A headless run stays offline unless it is a player of editor Play.
     let networked = !options.headless || options.play.is_some() || options.server;
     if networked {
-        // Every copy of a game, and editor Play of its project, shares the
-        // name searches match on.
-        app.enable_network(rot_app::Discovery::for_game(&game_name));
+        // Unassigned Play sessions still support direct connections.
+        app.enable_network(identity.discovery);
     }
     if let Some(conditions) = options.net_conditions().transpose()? {
         // A testing aid: a shipped game refuses it, unless it is one of the
@@ -1232,6 +1262,38 @@ mod tests {
         .unwrap()
         .unwrap();
         assert!(player.net_conditions().is_some());
+    }
+
+    #[test]
+    fn editor_players_never_use_exported_saves_and_only_discover_assigned_games() {
+        let mut manifest: CreationManifest = serde_json::from_value(serde_json::json!({
+            "format":"rot-application","version":5,"title":"Game",
+            "scene":"scene.json","meshes":{},"texture_roles":{},"tick_nanos":16_666_667
+        }))
+        .unwrap();
+        let play = options(&["--play-player", "2", "--play-players", "2"])
+            .unwrap()
+            .unwrap();
+        let shipped = options(&[]).unwrap().unwrap();
+        let local = launch_identity(&play, &manifest);
+        assert!(local.save_name.is_none());
+        assert_eq!(local.discovery, rot_app::Discovery::default());
+        assert_eq!(
+            launch_identity(&shipped, &manifest).save_name.as_deref(),
+            Some("Game")
+        );
+        for key in ["Demo", "rot/0123456789abcdef0123456789abcdef"] {
+            manifest.game_name = Some(key.into());
+            let local = launch_identity(&play, &manifest);
+            let game = launch_identity(&shipped, &manifest);
+            assert!(local.save_name.is_none());
+            assert_eq!(
+                game.save_name,
+                Some(rot_support::save_data::game_directory_name(key))
+            );
+            assert_eq!(local.discovery, game.discovery);
+            assert_ne!(local.discovery, rot_app::Discovery::default());
+        }
     }
 
     #[test]

@@ -1295,6 +1295,17 @@ impl BuildUi {
                             }
                             None => false,
                         };
+                        let missing_id = matches!(
+                            &self.startup,
+                            Some(StartupSelection::Ready(Ok(startup)))
+                                if startup.observed.game_identity().is_none()
+                        );
+                        if missing_id {
+                            ui.colored_label(
+                                editor_theme::colors(ui).error,
+                                Text::GameIdRequired.plain(),
+                            );
+                        }
                         if let Some((player, scene_id)) = &self.player_window {
                             let size = player.effective_size();
                             let source = |configured| {
@@ -1374,7 +1385,7 @@ impl BuildUi {
                                 );
                             }
                         }
-                        (archive, saved, enter)
+                        (archive, saved && !missing_id, enter)
                     });
                 let can_run = !archive && !requested_card;
                 let labels: &[&str] = if !can_run {
@@ -1579,7 +1590,7 @@ impl BuildUi {
         observation
             .as_ref()
             .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?
-            .capture_request(session, assets)
+            .capture_request(session, assets, project_request::CapturePurpose::Export)
     }
 
     /// What a build of `request` from `session` will report beside its
@@ -1693,6 +1704,15 @@ mod tests {
     };
     use serde_json::json;
 
+    /// Fixture for updating a game exported with the previous name-based player.
+    pub(super) fn keep_previous_saves(root: &Path, name: &str) {
+        use crate::scene_editor::project_startup::{GameIdentity, Observation};
+        Observation::read(root)
+            .unwrap()
+            .set_game_identity(GameIdentity::LegacyName(name.to_owned()))
+            .unwrap();
+    }
+
     pub(super) const EXPECTED_GAME_NOTICES: [(&str, &[u8]); 3] = [
         ("LICENSE-MIT", include_bytes!("../../../../LICENSE-MIT")),
         (
@@ -1760,6 +1780,7 @@ mod tests {
     fn manual_build_names_and_captures_the_open_scene_as_fallback() {
         let project = tempfile::tempdir().unwrap();
         let root = project.path().canonicalize().unwrap();
+        keep_previous_saves(&root, "Two Rooms");
         let active_file = root.join("second.scene.json");
         for (path, id) in [
             (root.join("scene.json"), "first"),
@@ -2296,6 +2317,7 @@ mod tests {
             },
         });
         second.save_new(root.join("second.scene.json")).unwrap();
+        keep_previous_saves(&root, "project");
         let project = ProjectDirectory::capture(&root).unwrap();
         project
             .edit_build_scenes(vec![
@@ -2369,6 +2391,7 @@ mod tests {
             ComponentScene::from_legacy(&Session::new(Scene::empty("only")).unwrap()).unwrap();
         scene.save_new(root.join("only.scene.json")).unwrap();
         let only = ComponentSession::open(root.join("only.scene.json")).unwrap();
+        keep_previous_saves(&root, "project");
         let project = ProjectDirectory::capture(&root).unwrap();
         project
             .edit_build_scenes(vec![("only.scene.json".into(), "only".into())])
@@ -2453,6 +2476,7 @@ mod tests {
             .into(),
         )
         .unwrap();
+        keep_previous_saves(&root, "project");
         let project = ProjectDirectory::capture(&root).unwrap();
         project
             .validated()
@@ -2678,6 +2702,7 @@ mod tests {
             }],
         });
         startup.save_new(&target_file).unwrap();
+        keep_previous_saves(root, "project");
         let project = ProjectDirectory::capture(root).unwrap();
         let target = ComponentSession::open(&target_file).unwrap();
         project

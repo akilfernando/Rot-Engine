@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "10ba00dff526ed2e212a4eecbeb2fc41" },
   "startup_scene": {
     "file": "sky.scene.json",
     "scene_id": "hdri-sky"

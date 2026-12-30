@@ -163,7 +163,12 @@ fn relocated_canopy_build_persists_unlock() {
     build(&old);
     finish_course(&old, frames.len());
 
-    let save = profile.join("Canopy Crossing").join("saves/default.json");
+    let authored: Value =
+        serde_json::from_slice(&fs::read(sample.join(".rot-project.json")).unwrap()).unwrap();
+    let id = authored["game_identity"]["id"].as_str().unwrap();
+    let raw = format!("rot/{id}");
+    let folder = rot_support::save_data::game_directory_name(&raw);
+    let save = profile.join(&folder).join("saves/default.json");
     let read_save = || -> Value { serde_json::from_slice(&fs::read(&save).unwrap()).unwrap() };
     let state = read_save();
     assert_eq!(state["data"]["highest_unlocked"].as_f64(), Some(2.0));
@@ -212,7 +217,8 @@ fn relocated_canopy_build_persists_unlock() {
             descriptor.player.read_icon(&resources).unwrap().unwrap().0,
             icon
         );
-        assert_eq!(descriptor.save_game_name(), "Canopy Crossing");
+        assert_eq!(descriptor.game_name.as_deref(), Some(raw.as_str()));
+        assert_eq!(descriptor.save_game_name(), folder);
         assert_eq!(
             descriptor.meshes.contains_key("canopy-grass-lod"),
             entry.scene_id == "canopy-crossing",

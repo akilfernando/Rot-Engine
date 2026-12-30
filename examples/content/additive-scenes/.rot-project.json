@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "3557b3e1ecc6b0e3146a31b47ab19922" },
   "startup_scene": {
     "file": "hub.scene.json",
     "scene_id": "additive-hub"

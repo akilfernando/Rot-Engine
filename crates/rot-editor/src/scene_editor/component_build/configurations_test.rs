@@ -95,6 +95,9 @@ fn two_configurations_build_their_own_scenes_and_development_option() {
     let full = build(&project, "Full", Some(&out), &player).unwrap();
     assert_eq!((full.scenes, full.development), (2, false));
     assert!(!manifest(&full.path).development);
+    for exported in [&demo, &full] {
+        assert_eq!(manifest(&exported.path).game_name.as_deref(), Some("Rooms"));
+    }
     assert_eq!(super::tests::built_scene(&full.path).id, "room-1");
     let catalog = fs::read_to_string(full.path.join(SCENE_CATALOG_NAME)).unwrap();
     assert!(catalog.contains("Room 1") && catalog.contains("Room 2"));
@@ -104,6 +107,32 @@ fn two_configurations_build_their_own_scenes_and_development_option() {
     let refused = build(&project, "Demo", None, &player).unwrap_err();
     assert_eq!((refused.code, refused.exit), ("destination_occupied", 4));
     assert!(tree(&demo.path) == before);
+}
+
+#[test]
+fn a_named_configuration_cannot_export_an_unassigned_game_or_import_assets() {
+    let scratch = tempfile::tempdir().unwrap();
+    let project = demo_and_full(scratch.path());
+    let player = player_fixture(scratch.path());
+    let file = project.join(".rot-project.json");
+    let mut settings: serde_json::Value =
+        serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    settings
+        .as_object_mut()
+        .unwrap()
+        .remove("game_identity")
+        .unwrap();
+    fs::write(&file, serde_json::to_vec(&settings).unwrap()).unwrap();
+    fs::write(
+        project.join("Assets/Triangle.obj"),
+        b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+    )
+    .unwrap();
+    let before = tree(&project);
+    let refused = build(&project, "Demo", None, &player).unwrap_err();
+    assert!(refused.message.contains("Game ID"), "{refused:?}");
+    assert!(!scratch.path().join("out/demo").exists());
+    assert!(tree(&project) == before);
 }
 
 #[test]
