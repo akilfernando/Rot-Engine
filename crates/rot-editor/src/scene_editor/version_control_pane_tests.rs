@@ -1,0 +1,248 @@
+//! Window → Version Control: the list, the keyboard, the difference of a
+//! scene in words, and no work while nothing changes. Every repository is a
+//! new one in a temporary folder.
+use super::super::super::version_control::tests::{isolated_git, setup};
+use super::super::super::version_control::Git;
+use super::super::ComponentWorkspace;
+use super::*;
+use crate::workspace::Workspace;
+use rot_scene::component_scene::{ComponentScene, ComponentSession};
+use rot_scene::{Scene, Session};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+/// A project at the top of its own repository, with one commit.
+pub(super) struct Fixture {
+    pub folder: tempfile::TempDir,
+    pub git: Git,
+    pub editor: ComponentWorkspace,
+    ctx: egui::Context,
+    time: f64,
+    size: egui::Vec2,
+}
+
+impl Fixture {
+    pub fn new() -> Option<Self> {
+        let folder = tempfile::tempdir().unwrap();
+        let git = isolated_git(folder.path())?;
+        let project = folder.path().join("game");
+        std::fs::create_dir_all(project.join("Assets")).unwrap();
+        let mut legacy = Scene::empty("yard");
+        legacy
+            .objects
+            .push(rot_scene::Object::cube("gate-door", None));
+        let mut scene = ComponentScene::from_legacy(&Session::new(legacy).unwrap()).unwrap();
+        scene.objects[0].name = "Gate Door".into();
+        let path = project.join("yard.scene.json");
+        scene.save_new(&path).unwrap();
+        std::fs::write(project.join("Assets/gate.lua"), "return { 1 }\n").unwrap();
+        assert!(setup(&git, &project, &["init", "-q", "-b", "main"]));
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.adopt_workspace(Workspace::at_for_test(folder.path().join("editor.json")));
+        editor.version_control.git = Some(git.clone());
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let mut fixture = Self {
+            folder,
+            git,
+            editor,
+            ctx,
+            time: 0.0,
+            size: egui::vec2(1100.0, 600.0),
+        };
+        fixture.commit_all("Start");
+        Some(fixture)
+    }
+
+    pub fn project(&self) -> PathBuf {
+        self.folder.path().join("game")
+    }
+
+    pub fn commit_all(&mut self, message: &str) {
+        let project = self.project();
+        assert!(setup(&self.git, &project, &["add", "-A"]));
+        assert!(setup(&self.git, &project, &["commit", "-q", "-m", message]));
+    }
+
+    pub fn write(&self, path: &str, text: &str) {
+        let path = self.project().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// One frame of the pane; the text it drew, and how soon it asked to be
+    /// drawn again.
+    pub fn frame(&mut self, events: Vec<egui::Event>) -> (String, Duration) {
+        self.time += 1.0 / 60.0;
+        let input = egui::RawInput {
+            focused: true,
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
+            time: Some(self.time),
+            events,
+            ..Default::default()
+        };
+        let editor = &mut self.editor;
+        let mut output = self.ctx.run_ui(input, |ui| {
+            editor.poll_version_control(&ui.ctx().clone());
+            editor.version_control_pane(ui, false);
+        });
+        output.textures_delta.clear();
+        fn text(shape: &egui::Shape, all: &mut String) {
+            match shape {
+                egui::Shape::Text(text) => {
+                    all.push_str(text.galley.text());
+                    all.push('\n');
+                }
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| text(shape, all)),
+                _ => {}
+            }
+        }
+        let mut all = String::new();
+        for clipped in &output.shapes {
+            text(&clipped.shape, &mut all);
+        }
+        let delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        (all, delay)
+    }
+
+    /// Frames until the pane shows `text`; what it drew then.
+    pub fn until(&mut self, text: &str) -> String {
+        self.until_drawn(text, |all| all.contains(text))
+    }
+
+    pub fn until_drawn(&mut self, what: &str, ready: impl Fn(&str) -> bool) -> String {
+        let start = Instant::now();
+        loop {
+            let (all, _) = self.frame(vec![]);
+            if ready(&all) {
+                // One more: a response is read a frame after it was drawn.
+                return self.frame(vec![]).0;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(120),
+                "never drew {what:?}, last was:\n{all}"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    pub fn click(&mut self, name: &str) {
+        let id = *self
+            .editor
+            .version_control_pane
+            .drawn
+            .get(name)
+            .unwrap_or_else(|| panic!("no {name}"));
+        let pos = self
+            .ctx
+            .read_response(id)
+            .unwrap_or_else(|| panic!("{name} was not drawn"))
+            .rect
+            .center();
+        self.frame(vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            self.frame(vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        self.frame(vec![]);
+    }
+
+    pub fn key(&mut self, key: egui::Key) {
+        self.frame(
+            [true, false]
+                .map(|pressed| egui::Event::Key {
+                    key,
+                    physical_key: Some(key),
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                })
+                .to_vec(),
+        );
+    }
+
+    pub fn read_again(&mut self) {
+        let reads = self.editor.version_control.reads();
+        self.editor.version_control.request();
+        let start = Instant::now();
+        while self.editor.version_control.reads() == reads {
+            self.frame(vec![]);
+            assert!(start.elapsed() < Duration::from_secs(120), "no read");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        self.frame(vec![]);
+    }
+}
+
+#[test]
+fn a_changed_scene_shows_its_words_and_the_arrow_keys_move_on() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    fixture.until("Nothing has changed");
+    let path = fixture.project().join("yard.scene.json");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let mut scene: serde_json::Value = serde_json::from_str(&text).unwrap();
+    scene["scene"]["objects"][0]["transform"]["translation"][0] = serde_json::json!(4.5);
+    std::fs::write(&path, serde_json::to_string_pretty(&scene).unwrap()).unwrap();
+    fixture.write("Assets/gate.lua", "return { 2 }\n");
+    fixture.write("Assets/new.lua", "return {}\n");
+    fixture.read_again();
+    let all = fixture.until("3 changed");
+    assert!(all.contains("main"), "{all}");
+    assert!(all.contains("Choose a file"), "{all}");
+
+    fixture.click("yard.scene.json");
+    let all = fixture.until("Gate Door");
+    for word in ["Position", "4.5", "Before", "After"] {
+        assert!(all.contains(word), "{word} in {all}");
+    }
+    // The list is sorted: the arrow goes up to the files in Assets.
+    fixture.key(egui::Key::ArrowUp);
+    fixture.until("+ return {}");
+    fixture.key(egui::Key::ArrowUp);
+    let all = fixture.until("+ return { 2 }");
+    assert!(all.contains("- return { 1 }"), "{all}");
+
+    // What is on show follows the file.
+    fixture.write("Assets/gate.lua", "return { 3 }\n");
+    fixture.read_again();
+    fixture.until("+ return { 3 }");
+    // Nothing is left to do, so nothing is drawn again.
+    let (_, delay) = fixture.frame(vec![]);
+    let (_, later) = fixture.frame(vec![]);
+    assert!(delay.min(later) > Duration::from_secs(1), "{later:?}");
+}
+
+#[test]
+fn a_narrow_pane_puts_the_difference_below() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    fixture.size = egui::vec2(360.0, 700.0);
+    fixture.write("Assets/gate.lua", "return { 2 }\n");
+    fixture.until("1 changed");
+    fixture.click("Assets/gate.lua");
+    fixture.until("+ return { 2 }");
+}
+
+#[test]
+fn the_pane_says_why_it_has_nothing_to_show() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    fixture.editor.workspace.prefs.show_version_control = false;
+    fixture.until("turned off in Preferences");
+    fixture.editor.workspace.prefs.show_version_control = true;
+    fixture.until("Nothing has changed");
+    let project = fixture.project();
+    std::fs::rename(project.join(".git"), project.join("moved")).unwrap();
+    fixture.read_again();
+    fixture.until("not in a Git repository");
+}

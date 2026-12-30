@@ -802,7 +802,7 @@ fn open_from_folder(root: &Path, fallback: &Path) -> Result<OpenedScene, String>
 }
 
 /// Keeps the editor's local files out of Git in a new project.
-const PROJECT_GITIGNORE: &str = "\
+pub(super) const PROJECT_GITIGNORE: &str = "\
 # Rot Engine files that stay on this computer.
 .rot-cache/
 .rot-assets.lock

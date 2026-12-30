@@ -223,6 +223,8 @@ mod scene_isolation;
 mod scene_saved_views;
 #[path = "scene_view_move.rs"]
 mod scene_view_move;
+#[path = "version_control_pane.rs"]
+mod version_control_pane;
 use component_commands::{Handled, ObjectClipboard};
 
 #[path = "component_material.rs"]
@@ -411,6 +413,7 @@ mod prefab_levels;
 mod prefab_marks;
 #[path = "prefab_overrides.rs"]
 mod prefab_overrides;
+pub(super) use prefab_overrides::field_name;
 #[path = "component_prefab_stage.rs"]
 mod prefab_stage;
 #[path = "prefab_variants.rs"]
@@ -895,6 +898,7 @@ pub(super) struct ComponentWorkspace {
     start_target: Option<(super::project_startup::ScenePin, String)>,
     scene_picker: Option<ScenesPicker>,
     version_control: super::version_control::Tracker,
+    version_control_pane: version_control_pane::VersionControlPane,
     startup_project: Result<super::project_startup::ProjectDirectory, String>,
     #[cfg(any(unix, windows))]
     startup_context_cache: std::cell::RefCell<Option<super::project_startup::Observation>>,
@@ -1408,6 +1412,7 @@ impl ComponentWorkspace {
             start_target: None,
             scene_picker: None,
             version_control: Default::default(),
+            version_control_pane: Default::default(),
             startup_project,
             #[cfg(any(unix, windows))]
             startup_context_cache: Default::default(),
@@ -4723,6 +4728,10 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::BehaviorTree);
                 return Handled::Done;
             }
+            Action::ToggleVersionControl => {
+                self.toggle_pane(Pane::VersionControl);
+                return Handled::Done;
+            }
             Action::ToggleFrameDebugger => {
                 self.toggle_pane(Pane::FrameDebugger);
                 return Handled::Done;
@@ -6922,6 +6931,7 @@ impl ComponentWorkspace {
                             | Action::ToggleAudioMixer
                             | Action::ToggleAnimator
                             | Action::ToggleBehaviorTree
+                            | Action::ToggleVersionControl
                             | Action::ToggleFrameDebugger
                             | Action::ToggleUndoHistory
                             | Action::Preferences
