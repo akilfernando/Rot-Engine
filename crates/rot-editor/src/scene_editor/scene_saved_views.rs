@@ -1,8 +1,8 @@
 //! The Scene view's remembered camera and saved views (P5B-259). Both are
 //! editor data in the scene's `scene-views` file, beside the hidden and
 //! locked objects: they never mark the scene changed, add an Undo step or
-//! touch the scene file. There is one Scene view; docked or popped out it
-//! has one camera, and that is the one saved and moved.
+//! touch the scene file. Each Scene view has its own remembered camera; the
+//! saved views save and move the camera of the view in use.
 //!
 //! The camera is written when the scene closes (another scene opens, the
 //! Project Hub opens, the editor exits) and once the view has stayed still
@@ -62,25 +62,33 @@ impl ComponentWorkspace {
         }
     }
 
-    /// The scene's own Scene view camera; in Prefab Mode, the one parked
-    /// with the scene.
-    fn scene_camera(&self) -> Option<CameraState> {
+    /// The scene's own camera in one Scene view; in Prefab Mode, the one
+    /// parked with the scene.
+    fn scene_camera(&self, slot: usize) -> Option<CameraState> {
         match &self.prefab_stage {
-            Some(stage) => stage.host_camera(),
-            None => self.view.navigation.camera,
+            Some(stage) => stage.host_camera(slot),
+            None => self.slot_camera(slot),
         }
         .filter(|camera| camera.is_valid())
     }
 
-    /// Write the scene's Scene view camera to its `scene-views` file when
-    /// it changed. A failed write is not reported: this runs as the scene
+    /// The camera this scene remembers for a Scene view.
+    pub(super) fn remembered_camera(&self, slot: usize) -> Option<CameraState> {
+        self.scene_view.camera_of(slot)
+    }
+
+    /// Write the scene's Scene view cameras to its `scene-views` file when
+    /// one changed. A failed write is not reported: this runs as the scene
     /// closes, and the next close or pause tries again.
-    pub(super) fn remember_view_camera(&mut self) {
+    pub(super) fn remember_view_cameras(&mut self) {
         self.view.settle = None;
-        let Some(camera) = self.scene_camera() else {
-            return;
-        };
-        if self.prefab_stage.is_none() && self.scene_view.camera == Some(camera) {
+        let cameras: Vec<(usize, CameraState)> = (0..super::scene_views::COUNT)
+            .filter_map(|slot| Some((slot, self.scene_camera(slot)?)))
+            .filter(|(slot, camera)| {
+                self.prefab_stage.is_some() || self.remembered_camera(*slot) != Some(*camera)
+            })
+            .collect();
+        if cameras.is_empty() {
             return;
         }
         // In Prefab Mode the scene's own state is parked with the stage;
@@ -93,7 +101,11 @@ impl ComponentWorkspace {
         };
         let _ = self
             .workspace
-            .change_scene_view(&self.path, state, |state| state.camera = Some(camera));
+            .change_scene_view(&self.path, state, |state| {
+                for (slot, camera) in &cameras {
+                    state.set_camera(*slot, *camera);
+                }
+            });
     }
 
     /// After each Scene view frame: write the camera once it has stayed
@@ -110,7 +122,7 @@ impl ComponentWorkspace {
         else {
             return;
         };
-        if self.scene_view.camera == Some(camera) {
+        if self.remembered_camera(self.views.current()) == Some(camera) {
             self.view.settle = None;
             return;
         }
@@ -120,7 +132,7 @@ impl ComponentWorkspace {
         match self.view.settle {
             Some((waiting, since)) if waiting == camera && !held => {
                 if now - since >= SETTLE_SECONDS {
-                    self.remember_view_camera();
+                    self.remember_view_cameras();
                 }
             }
             _ => self.view.settle = Some((camera, now)),

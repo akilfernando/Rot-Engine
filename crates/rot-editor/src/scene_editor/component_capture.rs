@@ -266,7 +266,9 @@ impl ComponentWorkspace {
             return;
         }
         self.capture.input_active = ctx.input(|input| input.pointer.any_down());
-        scene = scene.filter(|painted| painted.receipt.view_key() == ViewKey::Scene);
+        // Agents see the Scene view in use.
+        let scene_key = self.scene_key();
+        scene = scene.filter(|painted| painted.receipt.view_key() == scene_key);
         game = game.filter(|painted| painted.receipt.view_key() == ViewKey::Game);
         // eframe cannot take a screenshot of a popped-out window.
         let game_in_own_window = game
@@ -292,7 +294,7 @@ impl ComponentWorkspace {
         if game.is_some() || game_visible && visible_canvas.is_none() {
             self.capture.offscreen_game = None;
         }
-        if scene.is_some() || !self.live_views.contains(&ViewKey::Scene) {
+        if scene.is_some() || !self.live_views.contains(&scene_key) {
             self.capture.camera_pending = false;
         }
         if self

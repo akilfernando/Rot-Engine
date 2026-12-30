@@ -104,6 +104,8 @@ switching. **Back to Editor** returns to the current project.
   is refused until Scene is docked. A Game screenshot is drawn off screen,
   as it is when the Game view is hidden.
 - **Agent** cannot pop out yet; it stays in the main window.
+- **Window → Four Views** and **Window → Add Scene View** open more Scene
+  views. See [See the scene from several sides](scene.md#see-the-scene-from-several-sides).
 - The layout remembers which panels are popped out and their window
   sizes, and opens them again next time. Where the system reports a
   window's position it is kept too. On Wayland the editor cannot place

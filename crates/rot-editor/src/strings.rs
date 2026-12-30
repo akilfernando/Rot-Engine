@@ -5521,6 +5521,14 @@ editor_text! {
     OpenScenesChanged => "The file changed on disk. Save would replace that, so it is refused.",
     OpenScenesUnreadable => "The file changed on disk and can't be read. The earlier version is shown.",
     OpenScenesMissing => "The file is gone from the project folder.",
+    // Several Scene views (P5B-298)
+    ScenePane2 => "Scene 2",
+    ScenePane3 => "Scene 3",
+    ScenePane4 => "Scene 4",
+    AddSceneView => "Add Scene View",
+    FourViews => "Four Views",
+    FourViewsHint => "Show the scene from the top, front and right beside the Scene view.",
+    SceneViewLimit => "Four Scene views is the most.",
     // Play From Scene View (P5B-183)
     PlayFromSceneView => "Play From Scene View",
     PlayFromSceneViewHint => "Start Play with the player where the Scene view is looking.",

@@ -346,7 +346,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn approve_exit(&mut self) {
-        self.remember_view_camera();
+        self.remember_view_cameras();
         if std::mem::take(&mut self.close_to_hub) {
             self.hub_requested = true;
         } else {
@@ -824,6 +824,11 @@ mod tests {
                 "self.tool = Some(action)",
             ),
             slice(dock, "fn window_panel_items(", "fn assets_panel("),
+            slice(
+                include_str!("dock_views.rs"),
+                "fn scene_view_items(",
+                "let open: Vec<Pane>",
+            ),
             slice(chrome, "const TOOL_ACTIONS:", "impl ComponentWorkspace"),
             slice(
                 chrome,

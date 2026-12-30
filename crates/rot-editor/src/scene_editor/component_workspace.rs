@@ -225,6 +225,8 @@ mod scene_saved_views;
 mod scene_view;
 #[path = "scene_view_move.rs"]
 mod scene_view_move;
+#[path = "scene_views.rs"]
+mod scene_views;
 use component_commands::{Handled, ObjectClipboard};
 
 #[path = "component_material.rs"]
@@ -905,6 +907,8 @@ pub(super) struct ComponentWorkspace {
     shown_textures: rot_app::language_textures::ShownTextures,
     /// The Scene view: its camera, draw mode and switches.
     view: scene_view::SceneView,
+    /// The other Scene views, and which one the commands and tools use.
+    views: scene_views::SceneViews,
     preview: Result<rot_render::component_preview::ComponentPreview, rot_scene::SceneError>,
     preview_world: Vec<DMat4>,
     component_markers: component_markers::Guides,
@@ -1510,6 +1514,7 @@ impl ComponentWorkspace {
             textures,
             scene_canvases: Default::default(),
             view: scene_view::SceneView::new(fit),
+            views: Default::default(),
             selected_index: None,
             inspector_lock: None,
             inspected_index: None,
@@ -1959,8 +1964,10 @@ impl ComponentWorkspace {
     pub(super) fn begin_profile_frame(&mut self, id: u64, seconds: Option<f32>) {
         let receipt = self.profiler.begin_frame(id, seconds);
         self.capture_profile_exception();
+        for (_, navigation) in self.open_navigations() {
+            navigation.profiler = None;
+        }
         if self.game_view_active() {
-            self.view.navigation.profiler = None;
             self.game_view.navigation.profiler = receipt;
         } else {
             self.view.navigation.profiler = receipt;
@@ -1969,7 +1976,9 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn set_frame_cpu_seconds(&mut self, seconds: Option<f32>) {
-        self.view.navigation.frame_cpu_seconds = seconds;
+        for (_, navigation) in self.open_navigations() {
+            navigation.frame_cpu_seconds = seconds;
+        }
         self.game_view.navigation.frame_cpu_seconds = seconds;
     }
 
@@ -2562,7 +2571,7 @@ impl ComponentWorkspace {
 
     /// The scene is closing: its Scene view camera is remembered first.
     pub(super) fn take_workspace(&mut self) -> Workspace {
-        self.remember_view_camera();
+        self.remember_view_cameras();
         std::mem::replace(&mut self.workspace, Workspace::detached())
     }
 
@@ -4648,6 +4657,14 @@ impl ComponentWorkspace {
                 self.split_scene_and_game();
                 return Handled::Done;
             }
+            Action::AddSceneView => {
+                self.add_scene_view();
+                return Handled::Done;
+            }
+            Action::FourViews => {
+                self.toggle_four_views();
+                return Handled::Done;
+            }
             Action::ToggleHierarchy => {
                 self.toggle_pane(Pane::Hierarchy);
                 return Handled::Done;
@@ -5398,7 +5415,11 @@ impl ComponentWorkspace {
         let mut tool = None;
         let mut scene_icons = self.workspace.prefs.scene_icons;
         let mut script_gizmos = self.workspace.prefs.script_gizmos;
-        self.view.navigation.flat_view = self.workspace.prefs.scene_2d;
+        // The first view keeps its 2D switch with the settings.
+        let first_view = self.views.current() == 0;
+        if first_view {
+            self.view.navigation.flat_view = self.workspace.prefs.scene_2d;
+        }
         let mut animate_materials = self.view.animate_materials.is_some();
         // Material shaders and film grain see this view's own clock while
         // editing with the box ticked, and the game clock in Play. Repaint only when there is
@@ -5501,7 +5522,7 @@ impl ComponentWorkspace {
         if animate_materials != self.view.animate_materials.is_some() {
             self.view.animate_materials = animate_materials.then(std::time::Instant::now);
         }
-        if self.view.navigation.flat_view != self.workspace.prefs.scene_2d {
+        if first_view && self.view.navigation.flat_view != self.workspace.prefs.scene_2d {
             self.workspace.prefs.scene_2d = self.view.navigation.flat_view;
             self.workspace.changed();
             self.workspace.flush();
@@ -5550,26 +5571,41 @@ impl ComponentWorkspace {
         let particle_selection = self
             .selected_index
             .filter(|&index| editing && index < self.preview_world.len() && active(index));
-        let particles = self.particle_preview.draw(
-            ui,
-            &mut surface,
-            authored,
-            collider_key,
-            &self.meshes,
-            particle_selection,
-            &self.preview_world,
-            active,
-            authored.gravity,
-            blocked,
-        );
-        let sprite = self.sprite_preview.draw(
-            ui,
-            &mut surface,
-            authored,
-            particle_selection,
-            self.physics_settings.sorting_layers(),
-            blocked,
-        );
+        // The previews' controls are in the view in use; the others show the
+        // same particles and sprite.
+        let (particles, sprite) = if self.views.drawing_used() {
+            let particles = self.particle_preview.draw(
+                ui,
+                &mut surface,
+                authored,
+                collider_key,
+                &self.meshes,
+                particle_selection,
+                &self.preview_world,
+                active,
+                authored.gravity,
+                blocked,
+            );
+            let sprite = self.sprite_preview.draw(
+                ui,
+                &mut surface,
+                authored,
+                particle_selection,
+                self.physics_settings.sorting_layers(),
+                blocked,
+            );
+            if self.views.several() {
+                let shown = &mut self.views.previews;
+                if shown.0.is_some() != particles.is_some() || shown.1.is_some() != sprite.is_some()
+                {
+                    ui.ctx().request_repaint();
+                }
+                *shown = (particles.clone(), sprite.clone());
+            }
+            (particles, sprite)
+        } else {
+            self.views.previews.clone()
+        };
         surface.set_preview_sprite(sprite);
         // Line Renderers show while editing, where a drag or a scrub puts them.
         let lines = if editing {
@@ -5752,7 +5788,7 @@ impl ComponentWorkspace {
             });
         }
         #[cfg(any(target_os = "linux", windows))]
-        if editing {
+        if editing && self.views.drawing_used() {
             self.lighting_overlay(ui, interaction.rect, blocked);
         }
         #[cfg(unix)]
@@ -5804,24 +5840,31 @@ impl ComponentWorkspace {
         if frame.is_none() {
             self.draw_decal_outlines(ui, &interaction);
         }
-        let (moving, collider_hovered, handle_hovered) = self.scene_pointer_tools(
-            ui,
-            &interaction,
-            edit_blocked || measuring,
-            gizmos_shown,
-            editing,
-            frame.as_ref(),
-        );
+        let tools = self.views.drawing_tools();
+        let (moving, collider_hovered, handle_hovered) = if tools {
+            self.scene_pointer_tools(
+                ui,
+                &interaction,
+                edit_blocked || measuring,
+                gizmos_shown,
+                editing,
+                frame.as_ref(),
+            )
+        } else {
+            self.show_transform_handles(ui, &interaction, frame.as_ref());
+            self.show_measure(ui, &interaction);
+            (false, false, false)
+        };
         #[cfg(any(target_os = "linux", windows))]
-        let sculpting = !moving && self.draw_terrain_tool(ui, &interaction, edit_blocked);
+        let sculpting = tools && !moving && self.draw_terrain_tool(ui, &interaction, edit_blocked);
         #[cfg(not(any(target_os = "linux", windows)))]
         let sculpting = false;
+        let sculpting = sculpting
+            || (tools && !moving && self.draw_foliage_tool(ui, &interaction, edit_blocked));
         let sculpting =
-            sculpting || (!moving && self.draw_foliage_tool(ui, &interaction, edit_blocked));
-        let sculpting =
-            sculpting || (!moving && self.draw_tile_tool(ui, &interaction, edit_blocked));
-        let sculpting =
-            sculpting || (!moving && self.draw_measure(ui, &interaction, blocked, frame.as_ref()));
+            sculpting || (tools && !moving && self.draw_tile_tool(ui, &interaction, edit_blocked));
+        let sculpting = sculpting
+            || (tools && !moving && self.draw_measure(ui, &interaction, blocked, frame.as_ref()));
         let marker_owner = marker
             .filter(|_| {
                 !moving
@@ -5833,7 +5876,7 @@ impl ComponentWorkspace {
                 let owner = self.show_marker_hover(ui, &interaction, marker);
                 interaction.response.clicked().then(|| owner.to_owned())
             });
-        if editing && !moving && !ctx.will_discard() {
+        if editing && !moving && !ctx.will_discard() && self.views.drawing_used() {
             self.camera_authoring
                 .submit_scene_view(self.view.navigation.camera, &interaction);
         }
@@ -6556,7 +6599,9 @@ impl ComponentWorkspace {
         let ctx = ui.ctx().clone();
         rot_app::rot_set_clipboard_key_routing(&ctx, false);
         // A popped-out Scene view keeps it while its window has focus.
-        let scene_window_focused = self.popped.window_focused(Pane::Scene);
+        let scene_window_focused = Pane::SCENES
+            .iter()
+            .any(|pane| self.popped.window_focused(*pane));
         if ctx.input(|input| !input.focused && !scene_window_focused || input.pointer.any_pressed())
         {
             self.scene_clipboard_focus = false;
@@ -6774,6 +6819,7 @@ impl ComponentWorkspace {
             self.workspace
                 .component_shortcuts(&ctx, shortcuts_blocked, object_clipboard)
         }) {
+            self.use_view_under_pointer();
             self.command_from_ui(&ctx, action);
         }
         self.editor_script_shortcuts(&ctx, shortcuts_blocked);
@@ -6890,6 +6936,8 @@ impl ComponentWorkspace {
                             | Action::ToggleScene
                             | Action::ToggleGame
                             | Action::SplitSceneAndGame
+                            | Action::AddSceneView
+                            | Action::FourViews
                             | Action::MaximizePanel
                             | Action::PopOutPanel
                             | Action::SaveLayoutAs

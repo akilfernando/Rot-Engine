@@ -198,3 +198,101 @@ fn a_still_view_keeps_its_image_gpu_probe() {
     assert_eq!(probe.drew(&scene, &[]), [true, true], "a new renderer");
     assert!(probe.settle(&scene, &[]) == last, "and shows the same");
 }
+
+/// What one, two and four views of 5,000 objects cost a frame, from the
+/// interface pass to the end of the GPU's work. Prints, and asserts only
+/// that the unused views kept their image.
+#[test]
+#[ignore = "prints frame costs; run alone on a quiet machine"]
+fn several_views_frame_cost() {
+    const SIZE: [u32; 2] = [1600, 1000];
+    let at = |height: f32| {
+        let mut scene = crate::benchmark::scene(5_000).unwrap();
+        scene.objects[0].transform.translation[1] = height;
+        crate::component_preview::project(&scene).unwrap()
+    };
+    let scenes = [at(0.0), at(0.5)];
+    let harness = Harness::new(SIZE, 4);
+    println!("adapter {}", harness.render.adapter.get_info().name);
+    for count in [1, 2, 4] {
+        let mut views: Vec<_> = (0..count)
+            .map(|slot| NavigationOptions {
+                view_key: ViewKey::SCENES[slot],
+                show_controls: false,
+                show_editor_grid: true,
+                keep_still: slot > 0,
+                camera: Some(CameraState {
+                    target: [0.0; 3],
+                    yaw: slot as f32,
+                    pitch: 0.7,
+                    distance: 60.0,
+                    orthographic: slot > 0,
+                }),
+                ..Default::default()
+            })
+            .collect();
+        let keys: Vec<_> = views.iter().map(|view| view.view_key).collect();
+        let [across, down] = [if count > 1 { 2 } else { 1 }, if count > 2 { 2 } else { 1 }];
+        let size = egui::vec2(SIZE[0] as f32 / across as f32, SIZE[1] as f32 / down as f32);
+        for (what, orbit, moves) in [
+            ("nothing changes", false, false),
+            ("the view in use orbits", true, false),
+            ("an object moves", false, true),
+        ] {
+            let mut times = Vec::new();
+            for index in 0..70 {
+                if orbit {
+                    views[0].camera.as_mut().unwrap().yaw += 0.01;
+                }
+                let scene = &scenes[if moves { index % 2 } else { 0 }];
+                let start = std::time::Instant::now();
+                maintain_views(&harness.render, &harness.context, &keys).unwrap();
+                harness.composite(false, |ui| {
+                    for (slot, navigation) in views.iter_mut().enumerate() {
+                        let corner = egui::pos2(
+                            (slot % across) as f32 * size.x,
+                            (slot / across) as f32 * size.y,
+                        );
+                        let rect = egui::Rect::from_min_size(corner, size);
+                        let mut child =
+                            ui.new_child(egui::UiBuilder::new().id_salt(slot).max_rect(rect));
+                        child.set_clip_rect(rect);
+                        let surface = allocate_viewport(&mut child, scene.scene(), &[], navigation);
+                        let none = BTreeMap::new();
+                        scene.render(
+                            &mut child,
+                            &[],
+                            &none,
+                            &BTreeMap::new(),
+                            navigation,
+                            surface,
+                        );
+                    }
+                });
+                harness
+                    .render
+                    .device
+                    .poll(wgpu::PollType::wait_indefinitely())
+                    .unwrap();
+                if index >= 10 {
+                    times.push(start.elapsed().as_secs_f64() * 1_000.0);
+                }
+            }
+            times.sort_by(f64::total_cmp);
+            println!(
+                "{count} views, {what}: median {:.1} ms, p95 {:.1} ms",
+                times[times.len() / 2],
+                times[times.len() * 95 / 100],
+            );
+        }
+        let metrics = view_metrics(&harness.render, keys[0]).unwrap();
+        println!(
+            "  first view target {:?}",
+            metrics.lock().unwrap().target_size
+        );
+        for key in &keys[1..] {
+            let metrics = view_metrics(&harness.render, *key).unwrap();
+            assert!(metrics.lock().unwrap().kept_frames > 0, "{key:?}");
+        }
+    }
+}
