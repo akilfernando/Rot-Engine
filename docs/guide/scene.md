@@ -1043,7 +1043,7 @@ A scene that has an Application script or Net Sync cannot be added this way.
 It is marked with **!** in the Hierarchy, and Play does not start until you
 close it or make it the active scene.
 
-Only the editor's own Play adds the open scenes. **Build Game**, Play
+Only the editor's own Play adds the open scenes. **File → Build…**, Play
 Checks (also while one is recorded) and the extra players of **Players** use
 the active scene's saved file and the scenes its Scripts load. In a game, a
 Script has to load the others.
