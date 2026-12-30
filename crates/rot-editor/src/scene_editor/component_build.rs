@@ -4049,5 +4049,9 @@ mod destination_test;
 mod language_assets_test;
 
 #[cfg(test)]
+#[path = "component_build/gpu_particles_test.rs"]
+mod gpu_particles_test;
+
+#[cfg(test)]
 #[path = "component_build/texture_compression_test.rs"]
 mod texture_compression_test;

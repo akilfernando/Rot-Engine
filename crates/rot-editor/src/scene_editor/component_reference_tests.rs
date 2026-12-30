@@ -501,6 +501,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             w("looping", &[T::ParticleLooping], MAIN),
             w("play_on_start", &[T::ParticlePlayOnStart], MAIN),
             w("max_particles", &[T::ParticleMaxParticles], MAIN),
+            w("simulate_on_gpu", &[T::ParticleGpu], MAIN),
             w("start_lifetime", &[T::ParticleStartLifetime], MAIN),
             w("start_speed", &[T::ParticleStartSpeed], MAIN),
             w("start_size", &[T::ParticleStartSize], MAIN),

@@ -14,6 +14,7 @@ use std::{
     sync::{Arc, Weak},
 };
 
+mod gpu;
 pub(crate) mod hits;
 mod meshes;
 mod noise;
@@ -956,6 +957,7 @@ pub(super) struct ParticleRuntime {
     sub_events: Recorder,
     hits: HitLog,
     mesh_limit: LimitWarning,
+    left_out: gpu::LeftOut,
 }
 
 impl ParticleRuntime {
@@ -981,6 +983,7 @@ impl ParticleRuntime {
             .or_else(|| self.sub_events.take_warning())
             .or_else(|| self.hits.take_warning())
             .or_else(|| self.mesh_limit.take())
+            .or_else(|| self.left_out.take())
     }
 
     fn sync(&mut self, scene: &Arc<ComponentScene>, hierarchy: &ObjectHierarchy) -> bool {
@@ -1030,6 +1033,7 @@ impl ParticleRuntime {
         sub_emitters::resolve(&mut self.emitters, scene, |index| {
             hierarchy.effectively_enabled[index]
         });
+        self.left_out.sync(scene, &self.emitters);
         true
     }
 

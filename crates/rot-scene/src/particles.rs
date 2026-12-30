@@ -2,6 +2,7 @@
 use crate::{validate_id, Curve, SceneError};
 use serde::{Deserialize, Serialize};
 
+pub mod gpu;
 mod mesh;
 pub use mesh::{DrawMesh, DrawMeshParticle, DrawMeshSystem, ParticleMesh};
 
@@ -174,6 +175,10 @@ pub struct ParticleSystem {
     /// Render As Mesh: each particle draws as a mesh. Absent for billboards.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mesh: Option<ParticleMesh>,
+    /// The graphics processor moves the particles. [`gpu::GPU_SETTINGS`] says
+    /// what that leaves out.
+    #[serde(skip_serializing_if = "is_false")]
+    pub simulate_on_gpu: bool,
 }
 
 /// A drift through a smooth, swirling noise field that never converges, so
@@ -337,6 +342,7 @@ impl Default for ParticleSystem {
             noise: None,
             sub_emitters: Vec::new(),
             mesh: None,
+            simulate_on_gpu: false,
         }
     }
 }
@@ -800,6 +806,7 @@ pub(crate) mod tests {
                 cast_shadows: false,
                 tumble: false,
             }),
+            simulate_on_gpu: true,
         }
     }
 
