@@ -291,6 +291,25 @@ fn the_pane_says_why_it_has_nothing_to_show() {
 }
 
 #[test]
+fn read_again_reads_a_history_that_took_too_long() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    fixture.write("Assets/gate.lua", "return { 2 }\n");
+    fixture.commit_all("Open the gate");
+    fixture.read_again();
+    fixture.click("History");
+    fixture.until("Open the gate");
+    fixture.click("Open the gate");
+    fixture.until("+ return { 2 }");
+    fixture.editor.version_control_pane.history.time_out();
+    fixture.until("longer than 5 seconds");
+    fixture.click("read");
+    // The commits, the files of the chosen one and the difference.
+    fixture.until("+ return { 2 }");
+}
+
+#[test]
 fn history_lists_the_commits_and_what_each_changed() {
     let Some(mut fixture) = Fixture::new() else {
         return;

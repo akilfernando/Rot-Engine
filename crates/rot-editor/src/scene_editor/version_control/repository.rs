@@ -459,6 +459,7 @@ mod tests {
                     old: file.old,
                     path: file.path,
                     new: super::super::Now::Commit(file.new),
+                    staged: false,
                 };
                 git.difference(&project, &subject, &never()).unwrap();
             }

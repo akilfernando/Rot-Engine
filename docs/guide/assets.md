@@ -544,15 +544,20 @@ or press the up and down arrow keys, to see the difference:
 
 - A scene or prefab lists the changed objects, components and fields with
   their values before and after. **Lines** shows the file's text instead.
-- Text shows the removed and added lines.
+- Text shows the removed and added lines, and says when line endings changed.
+- A file with the same text says what else changed: whether it can be run as a
+  program, or only what is staged.
+- A submodule is listed when it stands at another commit. Rot does not commit
+  it, and does not look for changes inside it.
 - Pictures stand side by side.
 - Text over 2 MiB, scenes over 24 MiB and pictures over 32 MiB show only
   their size, and so do other files.
 
 **History** lists the commits of the project, 1,000 at a time. Choose one to
 see its message, its files and what it changed in each. **File History** in
-**Changes** lists the commits of one file. The commits of a repository
-around the project appear only when they changed the project.
+**Changes** lists the commits of one file. The commits of a repository around
+the project appear only when they changed the project. When reading took too
+long, press **Read Again**.
 
 ### Commit
 

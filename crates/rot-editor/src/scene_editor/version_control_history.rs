@@ -66,6 +66,32 @@ impl HistoryView {
         }
     }
 
+    /// Asks again for what could not be read. A commit that was read stays
+    /// as it is.
+    pub fn read_again(&mut self) {
+        if matches!(self.result, Some(Err(_))) {
+            (self.asked, self.result) = (None, None);
+        }
+        if matches!(self.details, Some(Err(_))) {
+            (self.details_of, self.details) = (None, None);
+        }
+        if matches!(self.shown.result, Some(Err(_))) {
+            self.shown = Shown {
+                lines: self.shown.lines,
+                ..Shown::default()
+            };
+        }
+    }
+
+    /// As after reads that took too long.
+    #[cfg(test)]
+    pub fn time_out(&mut self) {
+        let late = || Failure::TimedOut(std::time::Duration::from_secs(5));
+        self.result = Some(Err(late()));
+        self.details = Some(Err(late()));
+        self.shown.result = Some(Err(late()));
+    }
+
     fn poll(&mut self, ctx: &egui::Context, git: Option<&Git>, project: &Path, head: Option<&str>) {
         let asked = Asked {
             file: self.file.clone(),
@@ -85,7 +111,8 @@ impl HistoryView {
             self.task = None;
             self.result = Some(ended(result));
         }
-        if self.details_of != self.chosen {
+        // The chosen commit is found in the list, once that is here.
+        if self.details_of != self.chosen && matches!(self.result, Some(Ok(_))) {
             self.details_of = self.chosen.clone();
             self.details = None;
             self.file_at = None;
@@ -119,6 +146,7 @@ impl HistoryView {
                 old: file.old.clone(),
                 path: file.path.clone(),
                 new: Now::Commit(file.new.clone()),
+                staged: false,
             }),
             _ => None,
         };

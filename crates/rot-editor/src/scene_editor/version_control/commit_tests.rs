@@ -1736,3 +1736,73 @@ fn a_hook_that_was_ended_by_force_is_told() {
         "{result:?}"
     );
 }
+
+/// The difference the pane shows for the one changed file.
+fn shown(repo: &Repo) -> super::super::Difference {
+    let status = repo.git.status(&repo.project, &never()).unwrap();
+    assert_eq!(status.rows.len(), 1, "{:?}", status.rows);
+    let subjects = super::super::subjects(&status, &status.rows[0]);
+    let difference = repo.git.difference(&repo.project, &subjects[0], &never());
+    difference.unwrap()
+}
+
+/// A file is listed for a reason, also when its text is as before.
+#[test]
+fn a_listed_file_with_the_same_text_says_what_changed() {
+    use super::super::{Difference::Same as Shown, Same};
+    let Some(repo) = Repo::new() else { return };
+    repo.write("Assets/a.lua", "return 2\n");
+    repo.run(&["add", "-A"]);
+    repo.write("Assets/a.lua", "return 1\n");
+    assert_eq!(shown(&repo), Shown(Same::OnlyStaged));
+    repo.run(&["add", "-A"]);
+    repo.write("Assets/new.lua", "return 2\n");
+    repo.run(&["add", "-A"]);
+    fs::remove_file(repo.project.join("Assets/new.lua")).unwrap();
+    assert_eq!(shown(&repo), Shown(Same::Gone));
+    repo.run(&["add", "-A"]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let file = repo.project.join("Assets/a.lua");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(shown(&repo), Shown(Same::Program(true)));
+    }
+}
+
+/// Git is asked about the commit a submodule stands at and never looks at
+/// its files: its own settings could name a program for that.
+#[test]
+fn a_submodule_that_changed_is_listed_and_stays_out() {
+    let Some(repo) = Repo::new() else { return };
+    let module = |args: &[&str]| {
+        let mut all = vec!["-C", "game/module"];
+        all.extend(args);
+        repo.run(&all);
+    };
+    repo.write("module/a.txt", "1\n");
+    module(&["init", "-q", "-b", "main"]);
+    module(&["add", "-A"]);
+    module(&["commit", "-q", "-m", "one"]);
+    repo.run(&["add", "-A"]);
+    repo.run(&["commit", "-q", "-m", "module"]);
+    let ran = repo.root.path().join("ran");
+    let clean = format!("touch '{}'; cat", ran.display());
+    module(&["config", "filter.own.clean", &clean]);
+    repo.write("module/.gitattributes", "* filter=own\n");
+    repo.write("module/a.txt", "2\n");
+    let status = repo.git.status(&repo.project, &never()).unwrap();
+    assert!(status.rows.is_empty() && !ran.exists());
+    let plain = ["-c", "filter.own.clean=cat"];
+    module(&[&plain[..], &["commit", "-q", "--allow-empty", "-m", "two"]].concat());
+    let status = repo.git.status(&repo.project, &never()).unwrap();
+    assert!(!ran.exists());
+    let rows = status.rows.iter().map(|row| (&row.path[..], row.folder));
+    assert_eq!(rows.collect::<Vec<_>>(), [("module", true)]);
+    // Nothing of it goes into a commit.
+    repo.write("Assets/a.lua", "return 2\n");
+    assert!(repo.commit(&["module"]).is_err());
+    repo.commit(&["Assets/a.lua"]).unwrap();
+    assert_eq!(repo.committed(), ["game/Assets/a.lua"]);
+    assert!(!ran.exists());
+}

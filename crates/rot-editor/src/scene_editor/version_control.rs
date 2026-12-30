@@ -36,7 +36,7 @@ mod staged;
 pub(crate) use changes::{Change, Object, Row};
 pub(crate) use commit::{Agreed, Committed, MAX_MESSAGE};
 pub(crate) use compare::MAX_TEXT;
-pub(crate) use compare::{subjects, Difference, Now, PictureSide, Subject, Task};
+pub(crate) use compare::{subjects, Difference, Now, PictureSide, Same, Subject, Task};
 pub(crate) use content::Side;
 pub(crate) use discard::Discard;
 pub(crate) use history::{CommitFile, Details, History};

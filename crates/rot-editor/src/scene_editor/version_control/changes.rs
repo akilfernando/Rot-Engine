@@ -408,8 +408,9 @@ impl Git {
                 // Git pairs files that only look alike. Moves are found
                 // below, by what is certain.
                 "--no-renames",
-                // A submodule's own config could run a filter.
-                "--ignore-submodules=all",
+                // The commit a submodule stands at is read, not its files:
+                // its own config could run a filter.
+                "--ignore-submodules=dirty",
                 "--",
                 ".",
             ],

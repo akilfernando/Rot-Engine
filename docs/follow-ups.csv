@@ -1436,3 +1436,4 @@ Editor shell,flaw,"Between the last look at the branch, a merge and index.lock a
 Editor shell,flaw,"The staged copy that Discard keeps of a Git LFS file is only its note; the file itself is in .git/lfs, if this computer has it",P5B-304,small,open
 Editor shell,flaw,"After a project is moved, Discarded Files is empty and a project at its old place lists its copies; projects have no identity of their own",P5B-304,small,open
 Editor shell,flaw,"Where Git changes line endings, Discard keeps the staged text of a file as well, though only its line endings differ",P5B-304,small,open
+Editor shell,left out,"Changes inside a submodule that are not committed there are not listed in Version Control; its own settings could run programs",P5B-304,small,open

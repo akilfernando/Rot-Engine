@@ -758,7 +758,7 @@ fn permissions(target: &Path, new: &Path, program: Option<bool>) -> std::io::Res
 }
 
 /// Whether a file may be run as a program, where that is a thing.
-fn program(file: &Path) -> Option<bool> {
+pub(super) fn program(file: &Path) -> Option<bool> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
