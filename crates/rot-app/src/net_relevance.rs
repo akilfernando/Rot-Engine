@@ -195,7 +195,7 @@ impl Hosting {
             .get(object)
             .into_iter()
             .flatten()
-            .map(|(key, (data, _))| (key.clone(), data.clone()))
+            .map(|(key, value)| (key.clone(), value.data.clone()))
             .collect()
     }
 }
@@ -284,7 +284,7 @@ impl NetDriver {
 
 /// `Value` frames that bring a game that had the values `known` up to now.
 fn changed_values(
-    now: Option<&BTreeMap<String, (Json, u32)>>,
+    now: Option<&BTreeMap<String, Shared>>,
     object: &str,
     known: BTreeMap<String, Json>,
     to: u32,
@@ -303,12 +303,12 @@ fn changed_values(
     let set = now
         .into_iter()
         .flatten()
-        .filter(|(key, (data, _))| known.get(*key) != Some(data))
-        .map(|(key, (data, by))| Wire::Value {
-            from: from(*by),
+        .filter(|(key, value)| known.get(*key) != Some(&value.data))
+        .map(|(key, value)| Wire::Value {
+            from: from(value.from),
             id: object.to_owned(),
             key: key.clone(),
-            data: data.clone(),
+            data: value.data.clone(),
         });
     removed.chain(set).collect()
 }

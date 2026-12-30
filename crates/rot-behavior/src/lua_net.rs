@@ -1,11 +1,12 @@
 //! `host.net`: hosting, joining and messages between running games.
+use crate::net_share::Work;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use mlua::{Lua, Table, Value};
 
 use crate::lua_component::{
-    current_callback, emit_event_lua, live_object_id, read_only_table, ObjectHandle,
+    current_callback, emit_event_to_all, live_object_id, read_only_table, ObjectHandle,
 };
 use crate::lua_json::{to_json, to_lua, JsonLimits};
 use crate::net::{
@@ -437,7 +438,8 @@ fn visible_object(lua: &Lua, object: &Value) -> mlua::Result<String> {
 }
 
 fn stage(lua: &Lua, command: NetCommand) -> mlua::Result<()> {
-    current_callback(lua)?.scene.stage_net(command)
+    let snapshot = current_callback(lua)?;
+    snapshot.scene.stage_net(command, &snapshot.shares)
 }
 
 /// A peer id: a whole number from 1, as an integer or a float.
@@ -482,14 +484,58 @@ fn address_text(value: Value) -> mlua::Result<String> {
     }
 }
 
-/// Delivers this tick's network events to `host.on` listeners. `attempt`
-/// is told each event name so a failed tick is attributed to its listeners.
-pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result<()> {
-    let view = current_callback(lua)?.scene.net().clone();
-    if view.events.is_empty() {
-        return Ok(());
+/// What the tick does around the events that [`dispatch`] delivers.
+pub(super) trait Telling {
+    /// Before the listeners of `name` run. A failed tick is attributed to
+    /// them. Only messages and shared values share their instructions.
+    fn begin(&mut self, name: &str, shares: bool);
+
+    /// After they ran.
+    fn end(&mut self);
+
+    /// About an error in the script at `slot`, in a handler of what `peer`
+    /// did: whether there are instructions left, or an error that ends the
+    /// tick.
+    fn failed(
+        &mut self,
+        peer: u32,
+        name: &str,
+        slot: usize,
+        error: mlua::Error,
+    ) -> mlua::Result<bool>;
+}
+
+/// What the listeners of an event run for.
+fn work_of(event: &NetEvent, me: Option<u32>) -> Work {
+    let work = match event {
+        NetEvent::Message { from: peer, .. } | NetEvent::Value { from: peer, .. } => {
+            Work::Message(*peer)
+        }
+        NetEvent::PeerJoined(peer)
+        | NetEvent::PeerLeft(peer)
+        | NetEvent::SceneReady { peer, .. }
+        | NetEvent::SceneFailed { peer, .. } => Work::Coming(*peer),
+        NetEvent::LoadScene { .. } | NetEvent::SceneLoaded { .. } => Work::Coming(HOST_PEER),
+        _ => Work::Own,
+    };
+    if work.peer() == me {
+        Work::Own
+    } else {
+        work
     }
-    for event in view.events.iter() {
+}
+
+/// Delivers this tick's network events to `host.on` listeners, in order.
+/// Once messages and shared values have used up their instructions, the
+/// rest of the tick's are left out; every other event is still told.
+pub(super) fn dispatch(lua: &Lua, telling: &mut impl Telling) -> mlua::Result<()> {
+    let view = current_callback(lua)?.scene.net().clone();
+    let mut spent = false;
+    for event in view.late.iter().chain(view.events.iter()) {
+        let shares = matches!(event, NetEvent::Message { .. } | NetEvent::Value { .. });
+        if spent && shares {
+            continue;
+        }
         let table = lua.create_table_with_capacity(0, 2)?;
         let name = match event {
             NetEvent::Status { status, error, .. } => {
@@ -536,6 +582,11 @@ pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result
                     continue;
                 }
                 let snapshot = current_callback(lua)?;
+                // It comes with its object, and is told in the next tick,
+                // or its object could not appear or has gone.
+                if !snapshot.lookup.ids.contains_key(object) {
+                    continue;
+                }
                 let handle = lua.create_userdata(ObjectHandle {
                     session: Rc::downgrade(&snapshot.lookup.session),
                     id: object.clone(),
@@ -602,8 +653,21 @@ pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result
             | NetEvent::Dropped(_)
             | NetEvent::Warning(_) => continue,
         };
-        attempt(&name);
-        emit_event_lua(lua, (lua.create_string(&name)?, Value::Table(table)))?;
+        let work = work_of(event, view.state.id);
+        let snapshot = current_callback(lua)?;
+        let _work = snapshot.work_for(work, Some(&name));
+        telling.begin(&name, shares);
+        let payload = (lua.create_string(&name)?, Value::Table(table));
+        let told = emit_event_to_all(lua, payload, |slot, error| match work.peer() {
+            Some(peer) => {
+                let left = telling.failed(peer, &name, slot, error)?;
+                spent |= shares && !left;
+                Ok(left)
+            }
+            None => Err(error),
+        });
+        telling.end();
+        told?;
     }
     Ok(())
 }

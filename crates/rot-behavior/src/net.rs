@@ -64,9 +64,11 @@ pub const MAX_SPAWNS_PER_TICK: usize = 64;
 pub const MAX_SPAWN_EVENTS_PER_TICK: usize = 4 * MAX_SPAWNS_PER_TICK;
 /// Spawned objects a game tracks: [`MAX_SPAWNED`] with room for spawns that
 /// crossed on the wire. Past this a received spawn is ignored.
-pub const MAX_TRACKED_SPAWNED: usize = 2 * MAX_SPAWNED;
+pub const MAX_TRACKED_SPAWNED: usize = 3 * MAX_SPAWNED;
 /// Distinct network warnings one session writes to the Console.
 const MAX_WARNINGS: usize = 64;
+/// How long after one of them there is room for another.
+const WARNING_SECONDS: f64 = 10.0;
 /// `host.net.set_value` keys are 1 to 32 bytes.
 pub const MAX_VALUE_KEY_BYTES: usize = 32;
 /// A shared string value.
@@ -75,6 +77,16 @@ pub const MAX_VALUE_TEXT_BYTES: usize = 256;
 pub const MAX_VALUE_NUMBERS: usize = 4;
 /// Shared values one object holds.
 pub const MAX_VALUES_PER_OBJECT: usize = 16;
+/// Values one game may add to an object as the host counts them: its
+/// scripts' own, and those they set while they handled messages. The
+/// players of a host share one such part.
+pub const MAX_SENT_VALUES: usize = 2 * MAX_VALUES_PER_OBJECT;
+/// Values a game keeps for an object: the host's part and the players'.
+pub const MAX_TRACKED_VALUES: usize = 2 * MAX_SENT_VALUES;
+/// Who added a value that this game set while it handled a message.
+pub(crate) const FOR_OTHERS: u32 = 0;
+/// The shared values of an object by key, each with who added it.
+pub(crate) type ObjectValues = BTreeMap<String, (Json, u32)>;
 /// `host.net.set_value` calls that stage a change in one tick.
 pub const MAX_VALUE_SETS_PER_TICK: usize = 256;
 /// `host.net.announce` names are 1 to 48 bytes of text.
@@ -590,7 +602,8 @@ pub(crate) struct NetState {
     pub(crate) next_spawn: u64,
     /// Shared values by object and key, at most [`MAX_VALUES_PER_OBJECT`]
     /// each. Only objects with Net Sync hold them.
-    pub(crate) values: Arc<BTreeMap<String, BTreeMap<String, Json>>>,
+    /// that this game added and more from others, each with who added it.
+    pub(crate) values: Arc<BTreeMap<String, ObjectValues>>,
     /// On a client, the objects the host said it shows (`true`) or hides
     /// here. Only shared objects are kept, so the host cannot grow it.
     pub(crate) told: Arc<BTreeMap<String, bool>>,
@@ -728,11 +741,23 @@ impl NetState {
 
     /// A shared value of `object`.
     pub(crate) fn value(&self, object: &str, key: &str) -> Option<&Json> {
-        self.values.get(object)?.get(key)
+        self.values.get(object)?.get(key).map(|(value, _)| value)
+    }
+
+    /// This game's ID; outside a session it is its own host.
+    pub(crate) fn me(&self) -> u32 {
+        self.id.unwrap_or(HOST_PEER)
+    }
+
+    /// The objects from `host.net.spawn` that `peer` spawned.
+    pub(crate) fn spawned_by(&self, peer: u32) -> impl Iterator<Item = &str> {
+        // No other ID sorts between the two.
+        let ids = format!("rot-net-{peer}-")..format!("rot-net-{peer}.");
+        self.spawned.range(ids).map(|(object, _)| object.as_str())
     }
 
     /// Sets or, with `null`, removes a shared value.
-    pub(crate) fn set_value(&mut self, object: &str, key: &str, value: &Json) {
+    pub(crate) fn set_value(&mut self, object: &str, key: &str, value: &Json, from: u32) {
         let values = Arc::make_mut(&mut self.values);
         if value.is_null() {
             if let Some(keys) = values.get_mut(object) {
@@ -745,7 +770,9 @@ impl NetState {
             values
                 .entry(object.to_owned())
                 .or_default()
-                .insert(key.to_owned(), value.clone());
+                .entry(key.to_owned())
+                .and_modify(|(known, _)| known.clone_from(value))
+                .or_insert_with(|| (value.clone(), from));
         }
     }
 
@@ -895,7 +922,7 @@ impl NetState {
                     warnings.push(warning);
                     return;
                 }
-                self.set_value(object, key, value);
+                self.set_value(object, key, value, *from);
             }
             NetEvent::Warning(warning) => warnings.push(warning.clone()),
             NetEvent::Dropped(count) => {
@@ -941,10 +968,10 @@ impl NetState {
         let full = self
             .values
             .get(object)
-            .is_some_and(|keys| keys.len() >= MAX_VALUES_PER_OBJECT && !keys.contains_key(key));
+            .is_some_and(|keys| keys.len() >= MAX_TRACKED_VALUES && !keys.contains_key(key));
         if full && !value.is_null() {
             return Err(format!(
-                "Ignored network values past {MAX_VALUES_PER_OBJECT} on one object"
+                "Ignored network values past {MAX_TRACKED_VALUES} on one object"
             ));
         }
         Ok(())
@@ -989,6 +1016,9 @@ impl NetState {
 pub(crate) struct NetView {
     pub(crate) state: Arc<NetState>,
     pub(crate) events: Arc<[NetEvent]>,
+    /// The last tick's `Value` events that came together with their object,
+    /// which scripts can be handed now. The state has them already.
+    pub(crate) late: Arc<[NetEvent]>,
     /// Objects this tick creates and removes for other games, in order.
     pub(crate) spawns: Arc<[SpawnAction]>,
     /// Peer data this tick ignored, for the Console.
@@ -1001,10 +1031,80 @@ pub(crate) struct NetView {
     backlog: bool,
 }
 
+impl NetView {
+    /// The `Value` events for objects that appear with this tick's end.
+    fn values_with_their_object(&self) -> Arc<[NetEvent]> {
+        let mut spawned = BTreeSet::new();
+        let mut values = Vec::new();
+        for event in self.events.iter() {
+            match event {
+                NetEvent::Spawn { object, .. } => {
+                    spawned.insert(object);
+                }
+                NetEvent::Value { object, .. } if spawned.contains(object) => {
+                    values.push(event.clone());
+                }
+                _ => {}
+            }
+        }
+        values.into()
+    }
+}
+
 /// Staged by one callback pass; committed with the rest of the tick.
 #[derive(Debug, Default)]
 pub(crate) struct NetWrites {
     pub(crate) commands: Vec<NetCommand>,
+    /// The keys those add to an object, each with whose part of its values
+    /// it is in: this game's ID or [`FOR_OTHERS`]. Setting a key that is
+    /// there already leaves it where it is.
+    pub(crate) added: BTreeMap<String, BTreeMap<String, u32>>,
+}
+
+/// What the Console was told that other games can bring about: each thing
+/// once, at most [`MAX_WARNINGS`] at a time, and later one more every
+/// [`WARNING_SECONDS`]. A player who joins again and again can neither flood
+/// the log nor silence it.
+#[derive(Clone, Debug)]
+struct Told<K> {
+    /// The latest, oldest first.
+    keys: std::collections::VecDeque<K>,
+    room: usize,
+    /// When `room` last grew.
+    since: f64,
+}
+
+impl<K> Default for Told<K> {
+    fn default() -> Self {
+        Self {
+            keys: Default::default(),
+            room: MAX_WARNINGS,
+            since: 0.0,
+        }
+    }
+}
+
+impl<K: PartialEq> Told<K> {
+    /// Whether to tell of `key` now. What there is no room for is told
+    /// when it comes up again later.
+    fn is_news(&mut self, key: K, now: f64) -> bool {
+        let more = ((now - self.since) / WARNING_SECONDS).max(0.0) as usize;
+        if self.room.saturating_add(more) >= MAX_WARNINGS {
+            (self.room, self.since) = (MAX_WARNINGS, now);
+        } else if more > 0 {
+            self.room += more;
+            self.since += more as f64 * WARNING_SECONDS;
+        }
+        if self.room == 0 || self.keys.contains(&key) {
+            return false;
+        }
+        self.room -= 1;
+        if self.keys.len() >= MAX_WARNINGS {
+            self.keys.pop_front();
+        }
+        self.keys.push_back(key);
+        true
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1013,12 +1113,18 @@ pub(crate) struct NetSession {
     /// Events no committed tick has handled yet, oldest first.
     inbox: Arc<[NetEvent]>,
     outbox: Vec<NetCommand>,
+    /// See [`NetView::late`].
+    late: Arc<[NetEvent]>,
     /// Object changes of events folded while ticks failed, for the next
     /// tick that commits. A destroy cancels a spawn still waiting here, so
     /// the backlog stays within the tracked objects.
     backlog: Vec<SpawnAction>,
     /// Warnings already written this run.
-    warned: BTreeSet<String>,
+    warned: Told<String>,
+    /// Peers named in the Console, each with what for.
+    warned_peers: Told<(u32, &'static str)>,
+    /// Scripts named there for a fault, each with the event.
+    warned_scripts: Told<(String, String)>,
     /// The scene a committed tick heard the host choose, for the game to
     /// load; see [`crate::Runtime::take_scene_request`].
     load: Option<String>,
@@ -1153,7 +1259,10 @@ impl NetSession {
     /// No events wait and no other game is connected, so Net Sync has
     /// nothing to send or receive.
     pub(crate) fn is_idle(&self) -> bool {
-        self.inbox.is_empty() && self.backlog.is_empty() && self.state.peers.is_empty()
+        self.inbox.is_empty()
+            && self.late.is_empty()
+            && self.backlog.is_empty()
+            && self.state.peers.is_empty()
     }
 
     /// The next tick's events, at most a tick's worth for scripts, for
@@ -1163,6 +1272,7 @@ impl NetSession {
             return NetView {
                 state: Arc::clone(&self.state),
                 predicted: Arc::clone(&self.predicted),
+                late: Arc::clone(&self.late),
                 ..NetView::default()
             };
         }
@@ -1204,6 +1314,7 @@ impl NetSession {
             } else {
                 self.inbox[..consumed].into()
             },
+            late: Arc::clone(&self.late),
             spawns: actions.into(),
             warnings: warnings.into(),
             predicted: Arc::clone(&self.predicted),
@@ -1218,6 +1329,7 @@ impl NetSession {
         if view.backlog {
             self.backlog.clear();
         }
+        self.late = view.values_with_their_object();
         if view.consumed == 0 {
             return;
         }
@@ -1305,7 +1417,14 @@ impl NetSession {
                 }
                 NetCommand::Value { object, key, value } => {
                     values = true;
-                    Arc::make_mut(&mut self.state).set_value(object, key, value);
+                    let state = Arc::make_mut(&mut self.state);
+                    let added = writes.added.get(object).and_then(|keys| keys.get(key));
+                    if added.is_some() {
+                        // One removed and added again may change its part.
+                        state.set_value(object, key, &Json::Null, 0);
+                    }
+                    let part = added.copied().unwrap_or(state.me());
+                    state.set_value(object, key, value, part);
                 }
                 NetCommand::SetVisible {
                     object,
@@ -1348,14 +1467,34 @@ impl NetSession {
         self.push(commands);
     }
 
-    /// Each warning once a run, and at most [`MAX_WARNINGS`] of them.
-    pub(crate) fn new_warnings(&mut self, warnings: &[String]) -> Vec<String> {
+    /// Each warning once, as [`Told`] has room; `now` is in seconds.
+    pub(crate) fn new_warnings(&mut self, warnings: &[String], now: f64) -> Vec<String> {
         warnings
             .iter()
-            .filter(|warning| {
-                self.warned.len() < MAX_WARNINGS && self.warned.insert((*warning).clone())
-            })
+            .filter(|warning| self.warned.is_news((*warning).clone(), now))
             .cloned()
+            .collect()
+    }
+
+    /// One warning for each peer and kind, and one for each script and
+    /// event, as [`Told`] has room for each; `now` is in seconds.
+    pub(crate) fn new_peer_warnings(
+        &mut self,
+        warnings: Vec<crate::net_sync::PeerWarning>,
+        now: f64,
+    ) -> Vec<String> {
+        use crate::net_sync::About;
+        warnings
+            .into_iter()
+            .filter_map(|warning| {
+                let news = match warning.about {
+                    About::Peer(peer, kind) => self.warned_peers.is_news((peer, kind), now),
+                    About::Script(source, event) => {
+                        self.warned_scripts.is_news((source, event), now)
+                    }
+                };
+                news.then_some(warning.text)
+            })
             .collect()
     }
 

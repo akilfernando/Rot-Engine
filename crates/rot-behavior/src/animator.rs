@@ -637,6 +637,8 @@ pub(super) struct RuntimeAnimatorState {
     pub(super) root_motion: bool,
     /// The blend `play_from_pose` started, over whatever plays.
     pub(super) from_pose: Option<FromPose>,
+    /// The speed came from another game, until a script here sets one.
+    pub(super) lent: bool,
 }
 
 impl RuntimeAnimatorState {
@@ -655,6 +657,7 @@ impl RuntimeAnimatorState {
                 params: Vec::new(),
                 root_motion: resolved.root_motion.is_some(),
                 from_pose: None,
+                lent: false,
             },
             ResolvedAnimatorMode::StateMachine(sm) => Self {
                 started: resolved.button.is_none(),
@@ -666,6 +669,7 @@ impl RuntimeAnimatorState {
                 params: sm.param_defaults.clone(),
                 root_motion: resolved.root_motion.is_some(),
                 from_pose: None,
+                lent: false,
             },
         }
     }
@@ -1028,6 +1032,10 @@ pub(super) fn evaluate_transitions(
 }
 
 const MAX_ANIMATION_EVENTS_PER_TICK: usize = 4_096;
+/// The same for all Animators whose speed another game set. Theirs count
+/// apart, and past this the markers an Animator crossed in the tick are left
+/// out: what a peer sent does not fail the tick.
+const MAX_LENT_EVENTS_PER_TICK: usize = 1_024;
 
 pub(super) struct AnimationEvent<'a> {
     pub(super) owner: &'a str,
@@ -1057,6 +1065,9 @@ impl<'a> AnimationEvent<'a> {
     }
 }
 
+/// More markers were crossed than there was room for.
+struct TooMany;
+
 fn gather_crossings<'a>(
     authored: &'a [AnimatorEvent],
     owner: &'a str,
@@ -1064,8 +1075,8 @@ fn gather_crossings<'a>(
     looping: bool,
     old_phase: f64,
     next_phase: f64,
-    out: &mut Vec<AnimationEvent<'a>>,
-) -> Result<(), SceneError> {
+    (out, room): (&mut Vec<AnimationEvent<'a>>, usize),
+) -> Result<(), TooMany> {
     if authored.is_empty() || next_phase <= old_phase {
         return Ok(());
     }
@@ -1097,10 +1108,9 @@ fn gather_crossings<'a>(
         } else {
             (0.0, usize::from(old_phase < time && time <= next_phase))
         };
-        if count.saturating_add(usize::from(at_entry)) > MAX_ANIMATION_EVENTS_PER_TICK - out.len() {
-            return Err(SceneError::Invalid(format!(
-                "Animator on {owner} exceeds {MAX_ANIMATION_EVENTS_PER_TICK} animation events in one tick"
-            )));
+        if count.saturating_add(usize::from(at_entry)) > room - (out.len() - start) {
+            out.truncate(start);
+            return Err(TooMany);
         }
         let crossing = |phase| AnimationEvent {
             owner,
@@ -1135,11 +1145,12 @@ pub(super) fn step_state_machine<'a>(
     state: &mut RuntimeAnimatorState,
     dt: f64,
     events: &mut Vec<AnimationEvent<'a>>,
+    lent: &mut usize,
 ) -> Result<RootMove, SceneError> {
     if !state.started {
         return Ok(RootMove::IDENTITY);
     }
-    let root = advance_state_machine(sm, owner, state, dt, events, state.root_motion)?;
+    let root = advance_state_machine(sm, owner, state, dt, (events, lent), state.root_motion)?;
     evaluate_transitions(sm, state);
     Ok(root)
 }
@@ -1153,9 +1164,10 @@ pub(super) fn step_following<'a>(
     state: &mut RuntimeAnimatorState,
     dt: f64,
     events: &mut Vec<AnimationEvent<'a>>,
+    lent: &mut usize,
 ) -> Result<(), SceneError> {
     if state.started {
-        advance_state_machine(sm, owner, state, dt, events, false)?;
+        advance_state_machine(sm, owner, state, dt, (events, lent), false)?;
     }
     Ok(())
 }
@@ -1165,7 +1177,7 @@ fn advance_state_machine<'a>(
     owner: &'a str,
     state: &mut RuntimeAnimatorState,
     dt: f64,
-    events: &mut Vec<AnimationEvent<'a>>,
+    (events, lent): (&mut Vec<AnimationEvent<'a>>, &mut usize),
     root_motion: bool,
 ) -> Result<RootMove, SceneError> {
     let rooted = sm.root_node.is_some() && root_motion;
@@ -1174,15 +1186,30 @@ fn advance_state_machine<'a>(
     let delta = dt * state.playback_speed;
     let next_phase = state.state_time + delta * target.speed / target_weights.duration();
     if !target.events.is_empty() {
-        gather_crossings(
+        let before = events.len();
+        let room = if state.lent {
+            MAX_LENT_EVENTS_PER_TICK - *lent
+        } else {
+            (MAX_ANIMATION_EVENTS_PER_TICK + *lent).saturating_sub(before)
+        };
+        let crossed = gather_crossings(
             &target.events,
             owner,
             target_weights.dominant_clip_id(),
             target.looping,
             state.state_time,
             next_phase,
-            events,
-        )?;
+            (events, room),
+        );
+        if state.lent {
+            *lent += events.len() - before;
+        } else {
+            crossed.map_err(|TooMany| {
+                SceneError::Invalid(format!(
+                    "Animator on {owner} exceeds {MAX_ANIMATION_EVENTS_PER_TICK} animation events in one tick"
+                ))
+            })?;
+        }
     }
     let mut root = if rooted {
         target_weights.root_between(state.state_time, next_phase, target.looping)
@@ -1386,6 +1413,7 @@ pub(super) fn apply_animator_write(
         }
         AnimatorWrite::SetSpeed { speed, .. } => {
             state.playback_speed = *speed;
+            state.lent = false;
             (false, true)
         }
         AnimatorWrite::SetRootMotion { enabled, .. } => {

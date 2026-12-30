@@ -2515,21 +2515,6 @@ impl ComponentDrawPlan {
         })
     }
 
-    /// The object index and offset each orbit camera follows. The sum must
-    /// stay inside the world, or no frame can be built.
-    pub fn orbit_follows(&self) -> impl Iterator<Item = (usize, [f32; 3])> + '_ {
-        self.cameras.values().filter_map(|camera| match camera {
-            RuntimeCamera::Orbit {
-                view,
-                follow_index: Some(index),
-            } => match view.anchor {
-                crate::PlayerAnchor::Follow { offset, .. } => Some((*index, offset)),
-                crate::PlayerAnchor::Fixed { .. } => None,
-            },
-            _ => None,
-        })
-    }
-
     pub fn chase_cameras(&self) -> &[PlannedChaseCamera] {
         &self.chase_cameras
     }
@@ -3157,6 +3142,10 @@ fn sprite_skin(
     });
     Some(bindings.len() - 1)
 }
+
+#[path = "draw_placed.rs"]
+mod placed;
+pub use placed::PlacedPart;
 
 fn push_draw_skin(
     skin_index: Option<usize>,

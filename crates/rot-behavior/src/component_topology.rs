@@ -10,7 +10,7 @@ use rot_scene::component_scene::{
 };
 use rot_scene::{PropertyValue, Transform};
 
-use crate::component_changes::{ComponentChanges, ADDED_PREFIX};
+use crate::component_changes::{added_id, added_kind, ComponentChanges};
 
 /// Separate limits for queued and committed runtime objects plus components.
 /// Authored population is outside this budget. Static templates stay bounded
@@ -37,6 +37,9 @@ pub(super) struct ObjectSession {
     /// Roots `host.spawn` queued this session, by object ID. A root a
     /// failed tick queued stays listed; its ID is never used again.
     spawned: RefCell<HashMap<String, SpawnOrigin>>,
+    /// Objects other games spawned, or scripts for a message of theirs:
+    /// they have a limit of their own. By ID, with all parts below a root.
+    for_others: RefCell<HashSet<String>>,
     /// The assets an added component can name, found on first use.
     carried: OnceCell<CarriedAssets>,
     /// The meshes Play holds, to tell whether one can take a texture.
@@ -59,6 +62,7 @@ impl ObjectSession {
             children: OnceCell::new(),
             reserved: OnceCell::new(),
             spawned: RefCell::default(),
+            for_others: RefCell::default(),
             carried: OnceCell::new(),
             meshes: Default::default(),
         }
@@ -75,26 +79,47 @@ impl ObjectSession {
 
     /// An ID for a component a script adds: no authored, spawned or earlier
     /// added component has it.
-    pub(super) fn next_added_id(&self) -> Result<String, String> {
+    pub(super) fn next_added_id(&self, for_others: bool) -> Result<String, String> {
         loop {
             let nonce = self.next_id.get();
             self.next_id
                 .set(nonce.checked_add(1).ok_or("runtime object IDs exhausted")?);
-            let id = format!("{ADDED_PREFIX}{nonce}");
+            let id = added_id(nonce, for_others);
             if !self.reserve_ids().contains(&id) {
                 return Ok(id);
             }
         }
     }
 
-    /// Objects and components in `scene` that scripts made, which
-    /// [`MAX_RUNTIME_ROWS`] limits.
-    pub(super) fn runtime_rows(&self, scene: &ComponentScene) -> usize {
-        scene
-            .objects
-            .iter()
-            .map(|object| self.object_runtime_rows(object))
-            .sum()
+    /// Objects and components in `scene` that scripts made, those of the
+    /// game's own accord and those for other games. [`MAX_RUNTIME_ROWS`]
+    /// limits each.
+    pub(super) fn runtime_rows(&self, scene: &ComponentScene) -> [usize; 2] {
+        self.rows_of(scene.objects.iter())
+    }
+
+    fn rows_of<'a>(&self, objects: impl Iterator<Item = &'a ObjectNode>) -> [usize; 2] {
+        let for_others = self.for_others.borrow();
+        let mut rows = [0; 2];
+        for object in objects {
+            let theirs = !for_others.is_empty() && for_others.contains(&object.id);
+            let authored = self.authored_indices.contains_key(&object.id);
+            rows[usize::from(theirs)] += usize::from(!authored);
+            for component in &object.components {
+                // One a script added counts to who it did that for, and one
+                // that came with the object to whoever spawned that.
+                match added_kind(&component.id) {
+                    Some(kind) => rows[kind] += 1,
+                    None => rows[usize::from(theirs)] += usize::from(!authored),
+                }
+            }
+        }
+        rows
+    }
+
+    /// Whether `object` was spawned by or for another game.
+    pub(super) fn is_for_others(&self, object: &str) -> bool {
+        self.for_others.borrow().contains(object)
     }
 
     /// Whether the scene Play started with gave `object` this component.
@@ -107,18 +132,6 @@ impl ObjectSession {
         })
     }
 
-    fn object_runtime_rows(&self, object: &ObjectNode) -> usize {
-        if self.authored_indices.contains_key(&object.id) {
-            object
-                .components
-                .iter()
-                .filter(|component| component.id.starts_with(ADDED_PREFIX))
-                .count()
-        } else {
-            1 + object.components.len()
-        }
-    }
-
     /// What the spawned root `id` was made from; `None` for authored
     /// objects, parts below a spawned root and `host.net.spawn` objects.
     pub(super) fn spawn_origin(&self, id: &str) -> Option<SpawnOrigin> {
@@ -128,11 +141,13 @@ impl ObjectSession {
     /// Forget spawned roots that left the scene.
     pub(super) fn forget_spawns<'a>(&self, ids: impl Iterator<Item = &'a str>) {
         let mut spawned = self.spawned.borrow_mut();
-        if spawned.is_empty() {
+        let mut for_others = self.for_others.borrow_mut();
+        if spawned.is_empty() && for_others.is_empty() {
             return;
         }
         for id in ids {
             spawned.remove(id);
+            for_others.remove(id);
         }
     }
 
@@ -253,9 +268,9 @@ impl ObjectSession {
         topology: &mut TopologyEdits,
     ) -> Result<(), String> {
         for key in &scene.open_parts {
-            let room = topology.remaining_queue_rows();
+            let room = topology.remaining_queue_rows(false);
             let part = self.spawn_prefab(key, Transform::default(), None, room)?;
-            topology.spawn_prefab(part);
+            topology.spawn_prefab(part, false);
         }
         Ok(())
     }
@@ -470,19 +485,22 @@ impl ObjectSession {
     }
 }
 
+#[derive(Clone)]
 struct Spawn {
     objects: Vec<ObjectNode>,
     prefab: Option<RuntimePrefabInstance>,
     binding: String,
+    for_others: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct TopologyEdits {
     spawns: Vec<Spawn>,
     pending: HashSet<String>,
     destroyed: HashSet<String>,
     attributed: usize,
-    queued_rows: usize,
+    /// Of the game's own, and for other games.
+    queued_rows: [usize; 2],
     pub(super) changes: ComponentChanges,
 }
 
@@ -512,21 +530,28 @@ impl TopologyEdits {
         self.pending.contains(id)
     }
 
-    pub(super) fn remaining_queue_rows(&self) -> usize {
-        MAX_RUNTIME_ROWS.saturating_sub(self.queued_rows + self.changes.rows())
+    /// How much more this tick may spawn, by itself or `for_others`.
+    pub(super) fn remaining_queue_rows(&self, for_others: bool) -> usize {
+        let kind = usize::from(for_others);
+        MAX_RUNTIME_ROWS.saturating_sub(self.queued_rows[kind] + self.changes.rows()[kind])
     }
 
-    pub(super) fn spawn(&mut self, objects: Vec<ObjectNode>) {
-        self.queue(objects, None);
+    pub(super) fn spawn(&mut self, objects: Vec<ObjectNode>, for_others: bool) {
+        self.queue(objects, None, for_others);
     }
 
-    pub(super) fn spawn_prefab(&mut self, mut prefab: RuntimePrefabInstance) {
+    pub(super) fn spawn_prefab(&mut self, mut prefab: RuntimePrefabInstance, for_others: bool) {
         let objects = std::mem::take(&mut prefab.objects);
-        self.queue(objects, Some(prefab));
+        self.queue(objects, Some(prefab), for_others);
     }
 
-    fn queue(&mut self, objects: Vec<ObjectNode>, prefab: Option<RuntimePrefabInstance>) {
-        self.queued_rows += objects
+    fn queue(
+        &mut self,
+        objects: Vec<ObjectNode>,
+        prefab: Option<RuntimePrefabInstance>,
+        for_others: bool,
+    ) {
+        self.queued_rows[usize::from(for_others)] += objects
             .iter()
             .map(|object| 1 + object.components.len())
             .sum::<usize>();
@@ -535,6 +560,7 @@ impl TopologyEdits {
             objects,
             prefab,
             binding: String::new(),
+            for_others,
         });
     }
 
@@ -600,18 +626,15 @@ impl TopologyEdits {
         let mut additions = Vec::new();
         let mut origins = Vec::new();
         let mut prefabs = Vec::new();
-        let mut live_rows = scene
-            .objects
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| !removed.get(*index).copied().unwrap_or(false))
-            .map(|(_, object)| session.object_runtime_rows(object))
-            .sum::<usize>();
+        let stays = scene.objects.iter().enumerate();
+        let stays = stays.filter(|(index, _)| !removed.get(*index).copied().unwrap_or(false));
+        let mut live_rows = session.rows_of(stays.map(|(_, object)| object));
         let changes = self.changes;
         for Spawn {
             objects,
             binding,
             prefab,
+            for_others,
         } in self.spawns
         {
             let root = &objects[0];
@@ -629,11 +652,16 @@ impl TopologyEdits {
                     ));
                 }
             }
-            live_rows += objects
+            let live_rows = &mut live_rows[usize::from(for_others)];
+            *live_rows += objects
                 .iter()
                 .map(|object| 1 + object.components.len())
                 .sum::<usize>();
-            if live_rows > MAX_RUNTIME_ROWS {
+            if for_others {
+                let mut theirs = session.for_others.borrow_mut();
+                theirs.extend(objects.iter().map(|object| object.id.clone()));
+            }
+            if *live_rows > MAX_RUNTIME_ROWS {
                 return Err((binding, format!("runtime population permits at most {MAX_RUNTIME_ROWS} spawned objects and components combined")));
             }
             accepted_roots.insert(root.id.clone());
@@ -644,8 +672,12 @@ impl TopologyEdits {
                 prefabs.push(prefab);
             }
         }
-        live_rows += changes.rows();
-        if !changes.is_empty() && live_rows > MAX_RUNTIME_ROWS {
+        let mut full = false;
+        for (live, added) in live_rows.iter_mut().zip(changes.rows()) {
+            *live += added;
+            full |= added > 0 && *live > MAX_RUNTIME_ROWS;
+        }
+        if full {
             return Err((
                 changes.binding,
                 format!("runtime population permits at most {MAX_RUNTIME_ROWS} spawned objects and components combined"),

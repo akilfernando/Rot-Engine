@@ -1,6 +1,7 @@
 //! `LineRenderer` and `TrailRenderer` handles: Play-only changes, staged as
 //! particle commands that commit with the tick.
 use super::*;
+use crate::net_share::Limit;
 use crate::particles::{Action, Command, MAX_PARTICLE_COMMANDS};
 use rot_scene::ribbon::{valid_point, LineRenderer, TrailRenderer, MAX_COORDINATE};
 
@@ -68,11 +69,16 @@ fn authored<'a>(
 
 fn stage(snapshot: &CallbackSnapshot, id: &str, action: Action) -> mlua::Result<()> {
     let mut writes = snapshot.writes.borrow_mut();
-    if writes.particles.len() >= MAX_PARTICLE_COMMANDS {
+    if snapshot
+        .shares
+        .used(Limit::Particles, writes.particles.len())
+        >= MAX_PARTICLE_COMMANDS
+    {
         return Err(mlua::Error::runtime(
             "too many ParticleSystem, LineRenderer and TrailRenderer commands in this tick",
         ));
     }
+    snapshot.shares.note(Limit::Particles, 1);
     writes.particles.push(Command {
         id: id.to_owned(),
         action,
