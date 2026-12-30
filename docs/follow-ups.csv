@@ -156,8 +156,8 @@ Animation,not verified,"Root motion costs about 1.9 µs per Animator per tick (0
 Editor shell,not verified,Ctrl+Z sent by the UI driver did not undo an Inspector edit while Edit → Undo did; may be the driver or focus,P5B-106,small,done
 Scenes and game flow,flaw,A scene with a UI Canvas cannot be loaded additively (a canvas must be top level); 14 example scenes have one,P5B-108,package,done
 Scenes and game flow,flaw,"A Timeline inside an additive part or a spawned prefab keeps authored object ids, so it is refused in a part",P5B-108,package,done
-Scenes and game flow,left out,Streaming: loading a part's assets on demand or in the background; objects that survive `load_scene`,P5B-108,package,open
-Scenes and game flow,flaw,"Loading a 1,001-object part into a 5,001-object scene took about 50 ms in one tick (busy machine); every spawn rebuilds the population",P5B-108,package,open
+Scenes and game flow,left out,Objects that survive `load_scene` (streaming a part and its assets landed in P5B-297),P5B-108,package,done
+Scenes and game flow,flaw,"Placing 1,000 objects among 5,000 takes 230 ms in one tick of a debug build (274 before P5B-297): scene check, physics world, lookup and draw plan are rebuilt whole",P5B-108,package,open
 Scenes and game flow,not verified,Additive parts with a real AI client; loading the same part twice with a skinned character in it (joint ids remapped) has no test,P5B-108,small,open
 Scenes and game flow,flaw,The Hierarchy does not list runtime-loaded objects in Play; an inline script inside a placed prefab still shows an internal id in the Console,P5B-108,small,done
 Materials,flaw,The plain material editor's colour button may drift a colour by a rounding step when only drawn (fixed for instance rows only),P5B-110,small,done
@@ -1478,3 +1478,13 @@ Navigation and AI,left out,"A change to the level's X or Z bounds bakes the whol
 Navigation and AI,left out,"The first ground of a Play is still baked inside the tick that asks for it, as is an agent size first asked for later",P5B-302,package,open
 Navigation and AI,flaw,An agent takes a shorter way only when its own way passes near where ground opened; a new shortcut elsewhere is not noticed,P5B-302,small,open
 Navigation and AI,left out,"An agent inside a new block leaves by the nearest ground only; if its goal cannot be reached from there it stays in the block, unreachable, until ground opens",P5B-302,small,open
+Scenes and game flow,not verified,"Nobody has used World Parts by hand: adding one, Open Beside, the rings in the Scene view, Play From Scene View, walking the large-world sample",P5B-297,user,open
+Scenes and game flow,left out,"The objects of all World Parts, and all assets in editor Play, stay in memory; the Profiler's memory rows leave out the clips of parts",P5B-297,small,open
+Scenes and game flow,flaw,Each part that comes or goes throws the walkable ground away; the next path request rebuilds it in its tick: up to 954 ms in the debug large-world walk (P5B-302 is to repair it),P5B-297,package,open
+Scenes and game flow,flaw,"The assets of the parts near a scene's start are read in the switch to it, not beside the running scene, also after `host.load_scene_async`",P5B-297,small,open
+Scenes and game flow,left out,"A build still counts the textures of all World Parts against the limit of one scene, and a start still reads every sound once for its length",P5B-297,small,open
+Scenes and game flow,left out,Net Sync objects and Application scripts in a World Part; light and navigation baked over several parts; one terrain in one piece across parts,P5B-297,package,open
+Scenes and game flow,left out,"An open part is drawn at its own coordinates, not where its World Part object stands; no button fits the box to the scene",P5B-297,small,open
+Scenes and game flow,not verified,"Frame times of the streamed walk come from a debug build on a busy machine with Intel graphics; no optimised build, NVIDIA or Windows run",P5B-297,small,open
+Rendering at scale,left out,"Levels of detail for a whole World Part, so that far parts are seen before they come",P5B-297,package,open
+Physics,flaw,"A Character Controller pushed down hard (4 m/s) sinks 0.05 at the seam of two floor boxes and stops for up to 18 ticks; seen in the large-world sample, with and without parts",P5B-297,small,open

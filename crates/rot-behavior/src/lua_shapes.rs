@@ -5,11 +5,11 @@ use rot_scene::component_scene::Geometry;
 
 /// The renderer's object and its mesh, or none for one with no shapes: a
 /// built-in shape or a mesh that is not loaded.
-fn mesh<'a>(
-    snapshot: &'a CallbackSnapshot,
+fn mesh(
+    snapshot: &CallbackSnapshot,
     handle: &MeshRendererHandle,
     method: &str,
-) -> mlua::Result<(usize, Option<&'a Arc<rot_assets::Mesh>>)> {
+) -> mlua::Result<(usize, Option<Arc<rot_assets::Mesh>>)> {
     let index = handle.index_in(snapshot)?.ok_or_else(|| {
         mlua::Error::runtime(format!(
             "{method} requires a MeshRenderer from the current Play session"
@@ -24,7 +24,10 @@ fn mesh<'a>(
             _ => None,
         });
     let mesh = match geometry {
-        Some(Geometry::Imported { asset }) => snapshot.lookup.session.meshes.get(asset),
+        Some(Geometry::Imported { asset }) => {
+            let meshes = snapshot.lookup.session.meshes.borrow();
+            meshes.get(asset).cloned()
+        }
         _ => None,
     };
     Ok((owner, mesh))
@@ -55,7 +58,7 @@ pub(super) fn add_methods<M: UserDataMethods<MeshRendererHandle>>(methods: &mut 
     methods.add_method("set_shape", |lua, handle, (name, weight): (String, f64)| {
         let snapshot = current_callback(lua)?;
         let (owner, mesh) = mesh(&snapshot, handle, "set_shape")?;
-        check_name(mesh, &name, "set_shape")?;
+        check_name(mesh.as_ref(), &name, "set_shape")?;
         if !weight.is_finite() {
             return Err(mlua::Error::runtime(
                 "set_shape(name, weight) expects a finite weight, which it keeps from 0 to 1",
@@ -73,7 +76,7 @@ pub(super) fn add_methods<M: UserDataMethods<MeshRendererHandle>>(methods: &mut 
     methods.add_method("shape", |lua, handle, name: String| {
         let snapshot = current_callback(lua)?;
         let (owner, mesh) = mesh(&snapshot, handle, "shape")?;
-        check_name(mesh, &name, "shape")?;
+        check_name(mesh.as_ref(), &name, "shape")?;
         let played = snapshot.visual_overrides.shapes.get(&handle.id);
         let weights = played.map(Arc::as_ref).or_else(|| {
             crate::animator::shapes::weights_of(&snapshot.lookup.scene, owner, &handle.id)
@@ -84,7 +87,7 @@ pub(super) fn add_methods<M: UserDataMethods<MeshRendererHandle>>(methods: &mut 
         let snapshot = current_callback(lua)?;
         let (_, mesh) = mesh(&snapshot, handle, "shape_names")?;
         lua.create_sequence_from(
-            mesh.into_iter()
+            mesh.iter()
                 .flat_map(|mesh| &mesh.shapes)
                 .map(|shape| shape.name.as_str()),
         )

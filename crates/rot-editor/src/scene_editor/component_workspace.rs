@@ -402,6 +402,8 @@ mod model_placement;
 #[cfg(test)]
 #[path = "component_inspector_search_tests.rs"]
 mod component_inspector_search_tests;
+#[path = "component_world_part.rs"]
+pub(super) mod component_world_part;
 #[path = "component_inspector_lock.rs"]
 mod inspector_lock;
 #[path = "component_inspector_search.rs"]
@@ -5509,6 +5511,7 @@ impl ComponentWorkspace {
                 aspect,
                 self.view.navigation.camera,
             )
+            .or_else(|| self.framed_world_parts(&ids, aspect, None))
             .ok_or("The selected objects are not in the running scene.")?;
             self.view.navigation.camera = Some(camera);
             self.view.navigation.clear_fit_error = true;
@@ -5528,6 +5531,7 @@ impl ComponentWorkspace {
                     direction,
                 )
             })
+            .or_else(|| self.framed_world_parts(&ids, aspect, direction))
             .ok_or("The selected hierarchy has no visible geometry or lights to frame.")?;
         self.view.navigation.camera = Some(camera);
         self.view.navigation.clear_fit_error = true;

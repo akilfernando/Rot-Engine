@@ -429,7 +429,12 @@ impl ScriptPrefabs {
             scene.runtime_prefabs.insert(key, prefab);
         }
         let key = |file: &String| rot_scene::component_scene::scene_part_key(file);
-        scene.open_parts = self.open.keys().map(key).collect();
+        // One a World Part names comes and goes with distance, as it is
+        // shown.
+        let shown = std::iter::once(&*scene).chain(self.open.values());
+        let named: BTreeSet<String> = shown.flat_map(world_part_scenes).collect();
+        let open = self.open.keys().filter(|file| !named.contains(*file));
+        scene.open_parts = open.map(key).collect();
         Ok(())
     }
 }
@@ -511,6 +516,15 @@ impl<'a> Declarations<'a> {
     }
 }
 
+/// The scene files a scene's World Parts bring.
+fn world_part_scenes(scene: &ComponentScene) -> impl Iterator<Item = String> + '_ {
+    let parts = scene.objects.iter().flat_map(|object| &object.components);
+    parts.filter_map(|component| match &component.kind {
+        Component::WorldPart(part) => part.scene.clone(),
+        _ => None,
+    })
+}
+
 fn references(
     scene: &ComponentScene,
     mut declared: impl FnMut(&str) -> Option<BTreeSet<String>>,
@@ -518,6 +532,7 @@ fn references(
     let mut refs = Refs::default();
     refs.prefabs
         .extend(rot_scene::breakable::pieces_ids(&scene.objects).map(str::to_owned));
+    refs.scenes.extend(world_part_scenes(scene));
     for component in scene.objects.iter().flat_map(|object| &object.components) {
         let Component::Script {
             binding,

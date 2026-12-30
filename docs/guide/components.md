@@ -842,3 +842,16 @@ Blows through the whole scene, a box or a sphere: a fan, a draught or a blast. M
 | Gusts | `gusts` | number | 0..1: how much of the strength is gone between two gusts. 0 is steady. | `0.25` |
 | Gust Speed | `speed` | number | 0..10 gusts per second. Gusts travel with the wind, 8 units apart. | `1.0` |
 | Falloff (when Shape is Box or Sphere) | `falloff` | number | 0..1. The wind fades from full at the middle to 1 - falloff at the edge; the whole scene has no edge. | `0.5` |
+
+## World Part
+
+Brings a scene into Play while the camera, or a chosen object, is near its box, and takes it away when far. Inspector header: **World Part**. Catalog type: `world_part`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Scene File, Open Beside | `scene` | string or null | File name of a saved scene in the project folder. During Play its objects stand under this object while the camera is near, as host.load_additive places them; null places nothing. Many World Parts may name one scene. The scene may hold no Application script and no net_sync. | None |
+| Center | `center` | number[3] | Centre of the box around the part in the object's own space, each axis within 20000. | `[0.0,0.0,0.0]` |
+| Size | `size` | number[3] | Box width, height and depth, each above 0 and at most 20000. | `[100.0,100.0,100.0]` |
+| Load Distance | `load_distance` | number | 0..20000 world units from the box. Within it the part is made ready beside the game and placed 60 fixed ticks later, all of it in one tick; at the start of Play, or with the camera inside the box, at once. | `100.0` |
+| Unload Distance | `unload_distance` | number | Above load_distance, at most 20000. Beyond it the part's objects are taken away, wherever scripts moved them, but for those host.keep or a keep_across_scenes keeps. When it comes back it starts as its scene file has it, but for the objects of the last host.save.objects or host.save.restore. | `150.0` |
+| Measure From | `from` | object ID or null | The object the distance is measured from, for example the player. null: the active camera. | None |

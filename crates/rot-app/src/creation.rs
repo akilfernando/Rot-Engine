@@ -21,8 +21,10 @@ use std::{
 mod catalog;
 mod clips;
 pub mod component_play_check;
+mod part_files;
 pub use catalog::{BuildScene, SceneCatalog, SCENE_CATALOG_NAME};
 pub use clips::{ClipCost, LoadedClips};
+pub use part_files::{PartFiles, PartMedia};
 
 pub const DESCRIPTOR_NAME: &str = "app.json";
 pub const FORMAT: &str = "rot-application";
@@ -432,10 +434,23 @@ impl DrawDependencies {
     }
 
     pub fn from_components(scene: &ComponentScene) -> Result<Self, String> {
-        let documents = || {
-            std::iter::once(scene)
-                .chain(scene.runtime_prefabs.values().map(|prefab| prefab.scene()))
-        };
+        let prefabs = scene.runtime_prefabs.values().map(|prefab| prefab.scene());
+        let script_materials = rot_scene::material_script::script_materials(scene);
+        Self::from_documents(scene, &prefabs.collect::<Vec<_>>(), script_materials)
+    }
+
+    /// What the objects of a running scene use, without the prefabs and
+    /// scenes that wait to be placed in it.
+    pub fn from_running(scene: &ComponentScene) -> Result<Self, String> {
+        Self::from_documents(scene, &[], Vec::new())
+    }
+
+    fn from_documents(
+        scene: &ComponentScene,
+        prefabs: &[&ComponentScene],
+        script_materials: Vec<&OpaqueMaterial>,
+    ) -> Result<Self, String> {
+        let documents = || std::iter::once(scene).chain(prefabs.iter().copied());
         let renderers = || {
             documents().flat_map(|scene| {
                 scene
@@ -466,7 +481,7 @@ impl DrawDependencies {
             .filter_map(|(scene, _, material, _)| {
                 material.as_ref().and_then(|id| scene.materials.get(id))
             })
-            .chain(rot_scene::material_script::script_materials(scene));
+            .chain(script_materials);
         let mut dependencies = Self::collect(meshes, materials)?;
         let mut shared: BTreeSet<String> = dependencies.texture_roles.keys().cloned().collect();
         dependencies.lod_meshes = renderers()
@@ -1654,58 +1669,78 @@ impl CreationManifest {
 
     pub fn load_sounds(&self, root: &ResourceRoot) -> Result<crate::audio::Sounds, String> {
         self.validate()?;
+        self.load_sound_files(root, |_| true)
+    }
+
+    /// The sounds whose ID is `wanted`, within the limit for one scene.
+    fn load_sound_files(
+        &self,
+        root: &ResourceRoot,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Result<crate::audio::Sounds, String> {
         let mut sounds = BTreeMap::new();
         let mut total_bytes = 0;
-        for (id, path) in self.sounds.iter().flatten() {
-            let cooked = self.cooked_sounds.get(id).copied();
-            let clip = if self.streamed_sounds.contains(id) {
-                rot_assets::ResolvedSound::Streaming(root.sound_stream(path, cooked)?)
-            } else {
-                let source = root.read(path, rot_assets::MAX_SOUND_SOURCE_BYTES)?;
-                if cooked.is_some_and(|pin| {
-                    !pin.matches_header(&source)
-                        || rot_assets::ResourcePin::sound(&source).source_sha256()
-                            != pin.encoded_sha256
-                }) {
-                    return Err(format!("Cooked sound {id} differs from its package pin"));
-                }
-                let clip = rot_assets::decode_sound_source(path, &source)
-                    .map_err(|error| format!("sound {id}: {error}"))?;
-                rot_assets::ResolvedSound::Decoded(Arc::new(clip))
-            };
-            if cooked.is_some_and(|pin| pin.metadata != clip.metadata()) {
-                return Err(format!(
-                    "Cooked sound {id} differs from its accepted metadata"
-                ));
-            }
-            total_bytes += clip.payload_bytes();
+        let all = self.sounds.iter().flat_map(BTreeMap::keys);
+        for id in all.filter(|id| wanted(id)) {
+            let sound = self.load_sound(root, id)?;
+            total_bytes += sound.payload_bytes();
             if total_bytes > rot_assets::MAX_SOUND_RESOLVED_BYTES {
                 return Err("Application samples exceed MAX_SOUND_RESOLVED_BYTES".into());
             }
-            let beat = self.sound_beats.get(id).copied();
-            sounds.insert(id.clone(), Arc::new(clip.with_beat(beat)));
+            sounds.insert(id.clone(), sound);
         }
         Ok(sounds)
     }
 
+    fn load_sound(
+        &self,
+        root: &ResourceRoot,
+        id: &str,
+    ) -> Result<Arc<rot_assets::ResolvedSound>, String> {
+        let path = self
+            .sounds
+            .as_ref()
+            .and_then(|sounds| sounds.get(id))
+            .ok_or_else(|| format!("sound {id} is not in this build"))?;
+        let cooked = self.cooked_sounds.get(id).copied();
+        let clip = if self.streamed_sounds.contains(id) {
+            rot_assets::ResolvedSound::Streaming(root.sound_stream(path, cooked)?)
+        } else {
+            let source = root.read(path, rot_assets::MAX_SOUND_SOURCE_BYTES)?;
+            if cooked.is_some_and(|pin| {
+                !pin.matches_header(&source)
+                    || rot_assets::ResourcePin::sound(&source).source_sha256() != pin.encoded_sha256
+            }) {
+                return Err(format!("Cooked sound {id} differs from its package pin"));
+            }
+            let clip = rot_assets::decode_sound_source(path, &source)
+                .map_err(|error| format!("sound {id}: {error}"))?;
+            rot_assets::ResolvedSound::Decoded(Arc::new(clip))
+        };
+        if cooked.is_some_and(|pin| pin.metadata != clip.metadata()) {
+            return Err(format!(
+                "Cooked sound {id} differs from its accepted metadata"
+            ));
+        }
+        let beat = self.sound_beats.get(id).copied();
+        Ok(Arc::new(clip.with_beat(beat)))
+    }
+
     pub fn load_textures(&self, root: &ResourceRoot) -> Result<TextureMap, String> {
         self.validate()?;
+        self.load_texture_files(root, |_| true)
+    }
+
+    /// The textures whose ID is `wanted`, within the limit for one scene.
+    fn load_texture_files(
+        &self,
+        root: &ResourceRoot,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Result<TextureMap, String> {
         let mut textures = TextureMap::new();
         let mut bytes = 0;
-        for (id, path) in &self.textures {
-            let role = self
-                .texture_roles
-                .as_ref()
-                .and_then(|roles| roles.get(id))
-                .copied()
-                .unwrap_or(rot_assets::TextureRole::BaseColor);
-            let mut texture = root.texture_with_role(path, role)?;
-            if let Some(settings) = self.texture_settings.get(id) {
-                settings
-                    .validate()
-                    .map_err(|error| format!("texture {id}: {error}"))?;
-                texture = Arc::new(settings.apply(Arc::unwrap_or_clone(texture)));
-            }
+        for id in self.textures.keys().filter(|id| wanted(id)) {
+            let texture = self.load_texture(root, id)?;
             bytes = super::checked_texture_bytes(
                 bytes,
                 texture.payload_bytes().max(texture.fallback_upload_bytes()),
@@ -1716,6 +1751,31 @@ impl CreationManifest {
             textures.insert(id.clone(), texture);
         }
         Ok(textures)
+    }
+
+    fn load_texture(
+        &self,
+        root: &ResourceRoot,
+        id: &str,
+    ) -> Result<Arc<rot_assets::Texture>, String> {
+        let path = self
+            .textures
+            .get(id)
+            .ok_or_else(|| format!("texture {id} is not in this build"))?;
+        let role = self
+            .texture_roles
+            .as_ref()
+            .and_then(|roles| roles.get(id))
+            .copied()
+            .unwrap_or(rot_assets::TextureRole::BaseColor);
+        let texture = root.texture_with_role(path, role)?;
+        let Some(settings) = self.texture_settings.get(id) else {
+            return Ok(texture);
+        };
+        settings
+            .validate()
+            .map_err(|error| format!("texture {id}: {error}"))?;
+        Ok(Arc::new(settings.apply(Arc::unwrap_or_clone(texture))))
     }
 
     /// The pages, with `textures` the ones the package holds beside them.
@@ -1749,16 +1809,28 @@ impl CreationManifest {
 
     pub fn load_meshes(&self, root: &ResourceRoot) -> Result<MeshMap, String> {
         self.validate()?;
+        self.load_mesh_files(root, |_| true)
+    }
+
+    fn load_mesh(&self, root: &ResourceRoot, id: &str) -> Result<Arc<rot_assets::Mesh>, String> {
+        let path = self
+            .meshes
+            .get(id)
+            .ok_or_else(|| format!("mesh {id} is not in this build"))?;
+        let policy = self.mesh_normal_policies.get(id).copied();
+        root.mesh_with_normal_policy(path, policy.unwrap_or(rot_assets::MeshNormalPolicy::Flat))
+    }
+
+    /// The meshes whose ID is `wanted`, within the limit for one scene.
+    fn load_mesh_files(
+        &self,
+        root: &ResourceRoot,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Result<MeshMap, String> {
         let mut meshes = MeshMap::new();
         let mut bytes = 0;
-        for (id, path) in &self.meshes {
-            let mesh = root.mesh_with_normal_policy(
-                path,
-                self.mesh_normal_policies
-                    .get(id)
-                    .copied()
-                    .unwrap_or(rot_assets::MeshNormalPolicy::Flat),
-            )?;
+        for id in self.meshes.keys().filter(|id| wanted(id)) {
+            let mesh = self.load_mesh(root, id)?;
             bytes = super::checked_mesh_bytes(bytes, mesh.payload_bytes()).map_err(|error| {
                 format!("mesh {id}: {error}; reduce the creation's mesh content")
             })?;

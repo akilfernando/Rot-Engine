@@ -126,6 +126,7 @@ pub(crate) struct ComponentWorld {
     pose_scratch: RefCell<BlendedPoseScratch>,
     pub(crate) colliders: Arc<Vec<ComponentColliderSlot>>,
     pub(super) collision_meshes: super::CollisionMeshes,
+    pub(super) clips: Arc<super::Clips>,
     pub(crate) physics: Option<Rc<RefCell<PhysicsState>>>,
     pub(crate) layer_overrides: Option<Arc<LayerOverrides>>,
     pub(crate) draw_plan: Arc<ComponentDrawPlan>,
@@ -162,6 +163,8 @@ pub(crate) struct ComponentWorld {
     pub(super) path_warnings: super::runtime_path_camera::PathWarnings,
     /// Target Groups' members for this Play and where they were this tick.
     pub(super) target_groups: super::target_group::TargetGroups,
+    /// The World Parts, and what this tick does to them.
+    parts: component_parts::WorldParts,
 }
 
 impl Runtime {
@@ -242,6 +245,14 @@ impl RebuiltPopulation {
                 slot.owner_index = owner;
             } else if slot.owner_index != usize::MAX {
                 slot.owner_index = usize::MAX;
+                // A World Part brings the same objects again: what is left of
+                // this one must not be taken for theirs.
+                if modules.as_deref().is_some_and(|modules| {
+                    modules.lookup.session.parts.owner(&slot.owner_id).is_some()
+                }) {
+                    slot.owner_id.clear();
+                    slot.component_id.clear();
+                }
                 let modules = modules.as_deref_mut().expect("script slots have modules");
                 modules.instances[index] = None;
                 Rc::make_mut(&mut modules.host_per_slot)[index] = None;
@@ -373,6 +384,7 @@ impl RebuiltPopulation {
         world.scene = self.scene;
         world.timeline.sync(&world.scene);
         world.target_groups.sync(&world.scene);
+        world.parts.sync(&world.scene);
         world.hierarchy = self.hierarchy;
         world.object_indices = self.object_indices;
         if let Some(layers) = &mut world.layer_overrides {
@@ -738,14 +750,20 @@ impl ComponentWorld {
             .first()
             .map_or(scene.objects.len(), |(range, _)| range.start);
         let added = first_added..scene.objects.len();
+        let held = (&self.collision_meshes, self.clips.as_ref());
         let (mut spawned_animations, mut spawned_animator_states, new_animated) =
-            engine.resolve_animators(&scene, &hierarchy, &object_indices, added.clone())?;
+            engine.resolve_animators(held, &scene, &hierarchy, &object_indices, added.clone())?;
         animated_objects.extend(new_animated);
         // Animators a script switched back on start again from their start.
         let switched_on = switched_on_animators(&self.scene, &scene, &self.animations);
         for owner in switched_on.iter().map(|(owner, _)| *owner) {
-            let (animations, states, animated) =
-                engine.resolve_animators(&scene, &hierarchy, &object_indices, owner..owner + 1)?;
+            let (animations, states, animated) = engine.resolve_animators(
+                held,
+                &scene,
+                &hierarchy,
+                &object_indices,
+                owner..owner + 1,
+            )?;
             for (animation, state) in animations.into_iter().zip(states) {
                 if switched_on.contains(&(owner, animation.component_id.clone())) {
                     spawned_animations.push(animation);
@@ -1009,6 +1027,9 @@ pub(crate) mod component_net_stand;
 mod component_object_loads;
 #[path = "component_particle_hits.rs"]
 mod component_particle_hits;
+#[path = "component_parts.rs"]
+mod component_parts;
+pub use component_parts::WorldPartState;
 #[path = "component_predict.rs"]
 pub(crate) mod component_predict;
 #[path = "component_save_edits.rs"]
@@ -1776,6 +1797,12 @@ impl LiveComponentPatch {
                         // A run only owns the WAV assets captured at Reset.
                         return None;
                     }
+                    (Component::WorldPart(before), Component::WorldPart(after))
+                        if before.scene != after.scene =>
+                    {
+                        // Play holds the scenes baked when it started.
+                        return None;
+                    }
                     (
                         Component::Script {
                             binding: b_prev,
@@ -2498,6 +2525,8 @@ impl Engine {
                     Component::TargetGroup(group) => {
                         group_edits.push((updated.id.clone(), group.members.clone()));
                     }
+                    // The next tick measures with the new box and distances.
+                    Component::WorldPart(_) => {}
                 }
                 *existing = updated.clone();
             }
@@ -2799,6 +2828,7 @@ impl Engine {
                         settings: runtime.scene_flow.physics_settings(),
                         overrides: layers.as_deref(),
                     },
+                    &[],
                 )?
                 .map(|p| Rc::new(RefCell::new(p))),
             )
@@ -3797,8 +3827,13 @@ impl Engine {
                 })?;
         }
 
-        let (animations, mut animator_states, animated_objects) =
-            self.resolve_animators(scene, &hierarchy, &object_indices, 0..scene.objects.len())?;
+        let (animations, mut animator_states, animated_objects) = self.resolve_animators(
+            (&self.collision_meshes, &self.clips),
+            scene,
+            &hierarchy,
+            &object_indices,
+            0..scene.objects.len(),
+        )?;
         let animations = Arc::new(animations);
         let two_bone_ik = TwoBoneIkRuntime::new(scene, &hierarchy, &object_indices);
 
@@ -3976,7 +4011,7 @@ impl Engine {
         let reset_anim_states = Arc::new(animator_states.clone());
         // Scenes open beside this one join it as a script's
         // `host.load_additive` would add them, so their scripts can run.
-        let opens_parts = !scene.open_parts.is_empty();
+        let opens_parts = scene.brings_scenes();
         if !scripts.is_empty() || opens_parts {
             let input = Rc::new(
                 ValidatedActionFrame::neutral(&authoring.actions)
@@ -4495,6 +4530,7 @@ impl Engine {
                 pose_scratch: RefCell::new(pose_scratch),
                 colliders,
                 collision_meshes: Arc::clone(&self.collision_meshes),
+                clips: Arc::clone(&self.clips),
                 physics: None,
                 layer_overrides: stage_layer_overrides(scene, None, reset_writes.as_ref()),
                 draw_plan,
@@ -4538,6 +4574,7 @@ impl Engine {
                 camera_area: Default::default(),
                 path_warnings: Default::default(),
                 target_groups: Default::default(),
+                parts: Default::default(),
             }),
         };
         {
@@ -4594,6 +4631,7 @@ impl Engine {
             if let Some(writes) = reset_writes.as_ref() {
                 world.timeline.pending = writes.timeline_commands.clone();
             }
+            self.start_world_parts(world, &runtime.draw_frame, &mut topology);
             if !topology.is_empty() || scene_with_enabled.is_some() {
                 let module_set = world
                     .modules
@@ -4601,21 +4639,38 @@ impl Engine {
                     .expect("topology requires Lua modules")
                     .clone();
                 let mut modules = module_set.borrow_mut();
-                if let Some(rebuilt) = world.rebuild_population(
-                    self,
-                    topology,
-                    scene_with_enabled.map(Cow::Owned),
-                    &world.local_transforms,
-                    &world.visual_overrides,
-                    &runtime.authoring,
-                    &modules.lookup.session,
-                    &modules.lookup.slots,
-                    revision,
-                    reset_writes
-                        .as_ref()
-                        .map_or(&EMPTY_FROM_POSE, |writes| &writes.animators_from_pose),
-                    Vec::new,
-                )? {
+                let fallback = topology
+                    .without_parts()
+                    .map(|topology| (topology, scene_with_enabled.clone()));
+                let rebuild = |engine: &mut Self, topology, enabled: Option<ComponentScene>| {
+                    world.rebuild_population(
+                        engine,
+                        topology,
+                        enabled.map(Cow::Owned),
+                        &world.local_transforms,
+                        &world.visual_overrides,
+                        &runtime.authoring,
+                        &modules.lookup.session,
+                        &modules.lookup.slots,
+                        revision,
+                        reset_writes
+                            .as_ref()
+                            .map_or(&EMPTY_FROM_POSE, |writes| &writes.animators_from_pose),
+                        Vec::new,
+                    )
+                };
+                let made = rebuild(self, topology, scene_with_enabled);
+                let made = match (made, fallback, world.parts.due()) {
+                    (Err(error), Some((topology, enabled)), Some(due))
+                        if error.code != DiagnosticCode::Cancelled =>
+                    {
+                        due.refuse(&error.message);
+                        self.forget_failure(self.tick_count.get());
+                        rebuild(self, topology, enabled)
+                    }
+                    (made, ..) => made,
+                };
+                if let Some(rebuilt) = made? {
                     self.check_cancelled()?;
                     if let Some(spawned) = &rebuilt.spawned_scripts {
                         runtime.state = spawned.prepare_state(self, &runtime.state)?;
@@ -4642,7 +4697,10 @@ impl Engine {
                     )
                     .map_err(invalid_commit)?;
             }
-            if let Some(physics) = PhysicsState::build(
+            let due = world.parts.due().cloned();
+            let made_ready: Vec<_> = due.iter().flat_map(|due| due.cooked()).collect();
+            if let Some(physics) = PhysicsState::rebuild_preserving_velocities(
+                None,
                 &world.scene,
                 &world.hierarchy,
                 &world.local_transforms,
@@ -4656,6 +4714,7 @@ impl Engine {
                     settings: runtime.scene_flow.physics_settings(),
                     overrides: world.layer_overrides.as_deref(),
                 },
+                &made_ready,
             )? {
                 let mut physics = physics;
                 if let Some(arrival) = runtime.scene_flow.arrival.as_ref() {
@@ -4781,6 +4840,7 @@ impl Engine {
             writes.ui_controls.commit(&mut runtime, 0);
         }
         globals.commit(staged_globals);
+        self.settle_world_parts(&mut runtime);
         Ok(runtime)
     }
 
@@ -4792,12 +4852,16 @@ impl Engine {
         devices: &InputDevices,
         ui_event: Option<&rot_scene::game_ui::UiInput>,
     ) -> Result<(), Diagnostic> {
+        if ui_event.is_none() {
+            self.plan_world_parts(runtime);
+        }
         let calls = script_calls(runtime);
         let device = component_input_device::in_use(runtime, input, devices, ui_event.is_none());
         let result =
             self.step_component_pass(runtime, input, mouse_position, devices, device, ui_event);
         settle_calls(runtime, calls, result.is_err());
         if result.is_ok() {
+            self.settle_world_parts(runtime);
             runtime.scene_flow.set_input_device(device);
             // A switch or a rebinding shows in the frame it was made in.
             runtime.publish_ui_text();
@@ -4902,7 +4966,7 @@ impl Engine {
         // Net Sync costs nothing until a session has peers or events.
         let net_active = (!world.net_sync.is_empty() || runtime.scene_flow.net.spawns())
             && !runtime.scene_flow.net.is_idle();
-        if world.is_static() && advance && !net_active {
+        if world.is_static() && advance && !net_active && world.parts.due().is_none() {
             runtime.scene_flow.net.consume_unheard();
             let world_mut = runtime
                 .component_world
@@ -4999,6 +5063,7 @@ impl Engine {
             && world.ai.is_empty()
             && world.two_bone_ik.is_empty()
             && !net_active
+            && world.parts.due().is_none()
         {
             self.check_cancelled()?;
             runtime.scene_flow.net.consume_unheard();
@@ -6365,6 +6430,9 @@ impl Engine {
         }
         drop(span);
         if let (Some(modules), Some(cb)) = (modules.as_deref_mut(), callback.as_ref()) {
+            if let Some(due) = world.parts.due() {
+                cb.change_topology(|topology| due.queue(topology));
+            }
             let result = run_lifecycle_changes(
                 self,
                 cb,
@@ -6893,9 +6961,12 @@ impl Engine {
                             },
                             &mut hidden,
                         );
-                        let rebuilt = world
-                            .rebuild_population(
-                                self,
+                        let fallback = topology
+                            .without_parts()
+                            .map(|topology| (topology, enabled.clone()));
+                        let rebuild = |engine: &mut Self, topology, enabled| {
+                            let rebuilt = world.rebuild_population(
+                                engine,
                                 topology,
                                 enabled,
                                 staged_transforms
@@ -6908,18 +6979,11 @@ impl Engine {
                                 runtime.draw_frame.scene().revision,
                                 from_pose,
                                 placed,
-                            )
-                            .inspect_err(|_| {
-                                if contained {
-                                    self.forget_failure(ticks);
-                                }
-                            })?;
-                        let physics = rebuilt
-                            .as_ref()
-                            .map(|population| {
+                            )?;
+                            let physics = rebuilt.as_ref().map(|population| {
                                 world.rebuild_physics(
                                     population,
-                                    self.limits.fixed_dt,
+                                    engine.limits.fixed_dt,
                                     breaks_land,
                                     CollisionLayers {
                                         settings: runtime.scene_flow.physics_settings(),
@@ -6928,8 +6992,25 @@ impl Engine {
                                             .or(world.layer_overrides.as_deref()),
                                     },
                                 )
-                            })
-                            .transpose()?;
+                            });
+                            Ok::<_, Diagnostic>((rebuilt, physics.transpose()?))
+                        };
+                        let made = rebuild(self, topology, enabled);
+                        let made = match (made, fallback, world.parts.due()) {
+                            (Err(error), Some((topology, enabled)), Some(due))
+                                if error.code != DiagnosticCode::Cancelled =>
+                            {
+                                due.refuse(&error.message);
+                                self.forget_failure(ticks);
+                                rebuild(self, topology, enabled)
+                            }
+                            (made, ..) => made,
+                        };
+                        let (rebuilt, physics) = made.inspect_err(|_| {
+                            if contained {
+                                self.forget_failure(ticks);
+                            }
+                        })?;
                         Ok((rebuilt, physics, warnings, hidden))
                     },
                 )?;

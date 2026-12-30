@@ -66,6 +66,8 @@ pub(super) struct Guides {
     paths: Vec<PathGuide>,
     /// Shapes a camera names, drawn while the camera's object is selected.
     linked: Vec<Linked>,
+    /// World Parts, drawn whether or not their object is selected.
+    parts: Vec<(usize, rot_scene::world_part::WorldPart)>,
 }
 
 /// A shape that belongs to a camera but is placed by another object.
@@ -164,6 +166,7 @@ pub(super) fn guides(
         outlines: Vec::new(),
         paths: Vec::new(),
         linked: Vec::new(),
+        parts: Vec::new(),
     };
     let index_of = |id: &str| scene.objects.iter().position(|object| object.id == id);
     for &(owner, _) in rows {
@@ -304,6 +307,10 @@ pub(super) fn guides(
                     guides.outlines.extend(sights);
                     continue;
                 }
+                Component::WorldPart(part) => {
+                    guides.parts.push((owner, part.clone()));
+                    continue;
+                }
                 // Its points are found once every object's switch is known.
                 Component::Path(path) => {
                     guides.paths.push(PathGuide {
@@ -369,7 +376,7 @@ impl ComponentWorkspace {
             && guides.outlines.is_empty()
             && guides.linked.is_empty())
             && !self.selection.is_empty();
-        if !show_icons && !show_ranges && guides.paths.is_empty() {
+        if !show_icons && !show_ranges && guides.paths.is_empty() && guides.parts.is_empty() {
             return None;
         }
         let scene = self.session.scene();
@@ -387,6 +394,26 @@ impl ComponentWorkspace {
             let world = transients.get(&owner).unwrap_or(&self.preview_world[owner]);
             DVec3::from_array(world.w_axis.truncate().to_array())
         };
+        for (owner, part) in &guides.parts {
+            let flags = self.view_flags.get(*owner).copied().unwrap_or_default();
+            if flags.hidden {
+                continue;
+            }
+            let selected = self.selection.contains(&scene.objects[*owner].id);
+            let color = if flags.locked {
+                colors.secondary.gamma_multiply(0.55)
+            } else if selected {
+                colors.accent
+            } else {
+                colors.text.gamma_multiply(0.6)
+            };
+            let world = transients.get(owner).unwrap_or(&self.preview_world[*owner]);
+            let world = world.to_cols_array();
+            let name = part.scene.as_deref().unwrap_or(&scene.objects[*owner].name);
+            super::component_world_part::draw(
+                &painter, rect, vp, world, part, name, selected, color,
+            );
+        }
         for guide in &guides.paths {
             let flags = self
                 .view_flags

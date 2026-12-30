@@ -2976,6 +2976,10 @@ impl ComponentWorkspace {
                                 self.reveal_script_reference(target);
                                 ui.ctx().request_repaint();
                             }
+                            if let Some(file) = edits.open_beside {
+                                self.open_part_beside(&file);
+                                ui.ctx().request_repaint();
+                            }
                             if let Some(id) = edits.mesh_reveal {
                                 self.reveal_mesh_in_assets(&id);
                                 ui.ctx().request_repaint();

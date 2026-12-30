@@ -14,6 +14,10 @@
 //! switch, velocity, spawn and destroy writes in the calling tick; scripts'
 //! `on_load` and a respawned body's velocity follow at the start of the
 //! next tick, once spawned objects exist.
+//!
+//! An object a World Part brought keeps its ID, so it is named by it, with
+//! the World Part. One whose part is away waits in the session's ledger
+//! (`part_ledger.rs`) and is put back when the part comes ([`put_back`]).
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
@@ -28,8 +32,11 @@ use crate::lua_save::{capture, ObjectLoad};
 
 /// The `format` field of a saved object list.
 pub const OBJECTS_FORMAT: &str = "rot-objects";
-/// The newest saved object list this engine reads and the one it writes.
-pub const OBJECTS_VERSION: u64 = 1;
+/// The newest saved object list this engine reads. A list without objects
+/// of World Parts is written as version 1.
+pub const OBJECTS_VERSION: u64 = 2;
+/// The version that holds no `part`.
+const VERSION_WITHOUT_PARTS: u64 = 1;
 /// Most objects one `host.save.objects` call saves.
 pub const MAX_SAVED_OBJECTS: usize = 10_000;
 /// Most bytes one `host.save.objects` call writes, as JSON.
@@ -92,6 +99,7 @@ fn choose(snapshot: &CallbackSnapshot, what: Value) -> mlua::Result<Chosen> {
             let tag = tag.to_str()?.to_owned();
             let session = &snapshot.lookup.session;
             let mut ids = session.authored_with_tag(&tag);
+            ids.extend(session.parts.with_tag(&tag));
             if let Some(live) = snapshot.lookup.tags.get(&tag) {
                 let mut spawned: Vec<usize> = live
                     .iter()
@@ -418,6 +426,17 @@ fn record(
         }
         return Ok(Some(Json::Object(record)));
     }
+    if let Some(part) = session.parts.owner(id) {
+        record.insert("id".into(), Json::String(id.to_owned()));
+        record.insert("part".into(), Json::String(part));
+        match live {
+            Some(index) => fill(snapshot, index, &mut record, remaining, looks)?,
+            None => {
+                record.insert("destroyed".into(), Json::Bool(true));
+            }
+        }
+        return Ok(Some(Json::Object(record)));
+    }
     let Some(index) = live else {
         return Ok(None);
     };
@@ -475,9 +494,25 @@ pub(crate) fn save(lua: &Lua, slot: &str, key: String, what: Value) -> mlua::Res
     }
     drop(guard);
     let count = records.len();
+    // What an earlier save or restore holds of parts that are away stays.
+    let ledger = &snapshot.lookup.session.parts;
+    let place = (slot.to_owned(), key.clone());
+    records.extend(ledger.away(&place));
+    if records.len() > MAX_SAVED_OBJECTS {
+        return Err(refuse(format!(
+            "host.save.objects: {} objects with those of World Parts that are away; a call saves at most {MAX_SAVED_OBJECTS}",
+            records.len()
+        )));
+    }
+    let of_parts = part_records(&records);
     let mut saved = Map::new();
     saved.insert("format".into(), Json::String(OBJECTS_FORMAT.into()));
-    saved.insert("version".into(), Json::from(OBJECTS_VERSION));
+    let version = if of_parts.is_empty() {
+        VERSION_WITHOUT_PARTS
+    } else {
+        OBJECTS_VERSION
+    };
+    saved.insert("version".into(), Json::from(version));
     if let Some(tag) = chosen.tag {
         saved.insert("tag".into(), Json::String(tag));
     }
@@ -494,12 +529,104 @@ pub(crate) fn save(lua: &Lua, slot: &str, key: String, what: Value) -> mlua::Res
     snapshot.scene.update_save(slot, move |data| {
         data.insert(key, saved);
     })?;
+    ledger.remember(place, of_parts.into_iter());
     Ok(count)
+}
+
+/// The records of World Parts' objects, by part and object ID.
+fn part_records(records: &[Json]) -> Vec<(String, String, Json)> {
+    let text =
+        |record: &Json, field: &str| record.get(field).and_then(Json::as_str).map(str::to_owned);
+    records
+        .iter()
+        .filter_map(|record| Some((text(record, "part")?, text(record, "id")?, record.clone())))
+        .collect()
+}
+
+/// Put a World Part's objects as `records` have them before they join the
+/// scene, so nobody sees them otherwise. Returns what follows once they
+/// exist: velocities, broken joints and the scripts' data.
+pub(crate) fn put_back(
+    records: &[Json],
+    objects: &mut Vec<rot_scene::component_scene::ObjectNode>,
+) -> Vec<ObjectLoad> {
+    let mut loads = Vec::new();
+    let mut gone = HashSet::new();
+    for record in records
+        .iter()
+        .filter_map(|record| Record::read(record).ok())
+    {
+        let Who::Part { id, .. } = record.who else {
+            continue;
+        };
+        let Some(object) = objects.iter_mut().find(|object| object.id == id) else {
+            continue;
+        };
+        if record.destroyed {
+            gone.insert(id);
+            continue;
+        }
+        if let Some(pose) = record.pose.filter(|pose| pose.validate().is_ok()) {
+            object.transform = pose;
+        }
+        object.enabled = record.enabled.unwrap_or(object.enabled);
+        for component in &mut object.components {
+            let here = component.id.as_str();
+            match &mut component.kind {
+                Component::ForceVolume(volume) => {
+                    let saved = record.force_volumes.iter().find(|(id, _)| id == here);
+                    if let Some((_, saved)) = saved {
+                        component.enabled = saved.enabled;
+                        volume.force = saved.force;
+                        volume.drag = saved.drag;
+                    }
+                }
+                Component::LookAt(look) => {
+                    let saved = record.looks.iter().find(|(id, _)| id == here);
+                    if let Some((_, saved)) = saved {
+                        look.weight = saved.weight;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if record.velocity.is_some()
+            || !record.broken_joints.is_empty()
+            || !record.scripts.is_empty()
+        {
+            loads.push(ObjectLoad {
+                object: id,
+                velocity: record.velocity,
+                broken_joints: record.broken_joints,
+                scripts: record.scripts,
+            });
+        }
+    }
+    while !gone.is_empty() {
+        let before = objects.len();
+        objects.retain(|object| {
+            let goes = gone.contains(&object.id)
+                || object.parent.as_ref().is_some_and(|id| gone.contains(id));
+            if goes {
+                gone.insert(object.id.clone());
+            }
+            !goes
+        });
+        if objects.len() == before {
+            break;
+        }
+    }
+    loads
 }
 
 /// Who a saved record names.
 enum Who {
     Authored(String),
+    /// An object a World Part brings.
+    Part {
+        id: String,
+        part: String,
+    },
     Spawn {
         id: String,
         origin: SpawnOrigin,
@@ -613,6 +740,7 @@ impl SavedLook {
 
 const FIELDS: [&str; 17] = [
     "id",
+    "part",
     "destroyed",
     "spawn",
     "prefab",
@@ -674,8 +802,12 @@ impl Record {
             Some(Json::Bool(true)) => true,
             Some(_) => return Err("destroyed is not true".into()),
         };
+        let part = text(record, "part")?;
         let who = match (text(record, "id")?, text(record, "spawn")?) {
-            (Some(id), None) => Who::Authored(id),
+            (Some(id), None) => match part {
+                Some(part) => Who::Part { id, part },
+                None => Who::Authored(id),
+            },
             (None, Some(id)) if !destroyed => {
                 let origin = match (text(record, "prefab")?, text(record, "template")?) {
                     (Some(asset), None) => SpawnOrigin::Prefab(asset.into()),
@@ -691,7 +823,7 @@ impl Record {
             _ => return Err("an entry needs one id or spawn".into()),
         };
         if destroyed {
-            if record.len() > 2 {
+            if record.len() > 2 + usize::from(record.contains_key("part")) {
                 return Err("a destroyed entry holds only its id".into());
             }
             return Ok(Self {
@@ -794,7 +926,7 @@ impl Saved {
             return Err("it is not a saved object list".into());
         }
         match saved.get("version").and_then(Json::as_u64) {
-            Some(OBJECTS_VERSION) => {}
+            Some(VERSION_WITHOUT_PARTS..=OBJECTS_VERSION) => {}
             Some(version) if version > OBJECTS_VERSION => {
                 return Err(format!(
                     "it was saved by a newer version ({version}); this game reads {OBJECTS_VERSION}"
@@ -853,13 +985,13 @@ struct Set {
 /// Returns false when nothing is saved under it.
 pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
     let snapshot = current_callback(lua)?;
-    let Some(saved) = snapshot
+    let Some(held) = snapshot
         .scene
         .with_save_data(slot, |data| data.get(key).cloned())?
     else {
         return Ok(false);
     };
-    let saved = Saved::read(&saved)
+    let saved = Saved::read(&held)
         .map_err(|problem| refuse(format!("host.save.restore: {key:?}: {problem}")))?;
     let lookup = &snapshot.lookup;
     let session = &lookup.session;
@@ -882,7 +1014,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
             loose,
         } = record;
         let live = match &who {
-            Who::Authored(id) => lookup.ids.get(id).copied(),
+            Who::Authored(id) | Who::Part { id, .. } => lookup.ids.get(id).copied(),
             Who::Spawn { id, origin, .. } => lookup
                 .ids
                 .get(id)
@@ -891,7 +1023,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
                 .filter(|_| session.spawn_origin(id).as_ref() == Some(origin)),
         };
         if destroyed {
-            if let (Some(_), Who::Authored(id)) = (live, &who) {
+            if let (Some(_), Who::Authored(id) | Who::Part { id, .. }) = (live, &who) {
                 destroy.push(id.clone());
             }
             continue;
@@ -923,6 +1055,11 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
         match who {
             Who::Authored(id) if session.template_index(&id).is_some() => warnings.push(format!(
                 "host.save.restore: \"{id}\" was destroyed and does not come back"
+            )),
+            // It waits for its part, unless it went before the save.
+            Who::Part { part, .. } if !session.parts.is_placed(&part) => {}
+            Who::Part { id, .. } => warnings.push(format!(
+                "host.save.restore: \"{id}\" was destroyed and comes back with its World Part"
             )),
             Who::Authored(id) => warnings.push(format!(
                 "host.save.restore: saved object \"{id}\" is not in this scene"
@@ -1026,6 +1163,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
                 loads.push(ObjectLoad {
                     object: root,
                     velocity,
+                    broken_joints: Vec::new(),
                     scripts,
                 });
             }
@@ -1111,6 +1249,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
             loads.push(ObjectLoad {
                 object: lookup.scene.objects[index].id.clone(),
                 velocity: None,
+                broken_joints: Vec::new(),
                 scripts,
             });
         }
@@ -1118,6 +1257,11 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
     if !loads.is_empty() {
         snapshot.scene.stage_loads(loads);
     }
+    let of_parts = held.get("objects").and_then(Json::as_array);
+    session.parts.remember(
+        (slot.to_owned(), key.to_owned()),
+        part_records(of_parts.map_or(&[], Vec::as_slice)).into_iter(),
+    );
     drop(snapshot);
     for warning in warnings {
         push_script_log(
@@ -1145,6 +1289,13 @@ impl CallbackSnapshot {
         } else {
             writes.transforms.insert(index, transform);
         }
+    }
+
+    /// Let go of joints that had broken when their object was saved.
+    pub(crate) fn stage_broken_joints(&self, joints: &[String]) {
+        self.writes_dirty.set(true);
+        let broken = joints.iter().map(|id| (id.clone(), true));
+        self.writes.borrow_mut().joint_restores.extend(broken);
     }
 
     /// Stage a respawned body's saved velocity and spin, at the tick after

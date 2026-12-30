@@ -27,7 +27,7 @@ use rapier3d_f64::pipeline::{
 use rapier3d_f64::prelude::{ActiveCollisionTypes, SoftBodySet, SoftBodyTearEvent};
 use rot_assets::Mesh;
 use rot_scene::component_scene::{
-    Component, ComponentScene, JointKind, ObjectHierarchy, ObjectNode,
+    Component, ComponentScene, Geometry, JointKind, ObjectHierarchy, ObjectNode,
 };
 use rot_scene::path_mesh::PlannedPathMesh;
 use rot_scene::physics_material::{collider_surface, ColliderSurface, CombineRule};
@@ -36,7 +36,7 @@ use rot_scene::{ColliderRole, ResolvedShape, RigidBodyType, Transform};
 
 use super::navigation::NavSolid;
 use super::physics_debug::{Contact, Joint, Sensor, Shape as DebugShape, Snapshot};
-use super::physics_mesh::{collider_mesh, cook_mesh};
+use super::physics_mesh::{collider_mesh, cook_mesh, CookedShapes};
 use super::spatial::{world_collider_transform, ComponentColliderSlot};
 use super::{same_transform, CollisionMeshes, Diagnostic, DiagnosticCode, Phase};
 
@@ -336,6 +336,8 @@ pub(crate) struct PhysicsState {
     component_to_body: HashMap<String, usize>,
     static_colliders: Vec<StaticColliderSlot>,
     mesh_colliders: Vec<MeshColliderSlot>,
+    /// The shapes imported meshes and Path Meshes were cooked to.
+    pub(crate) cooked: Arc<CookedShapes>,
     collider_to_owner: HashMap<ColliderHandle, usize>,
     component_to_collider: HashMap<String, ColliderHandle>,
     cc_slots: Vec<CharacterControllerSlot>,
@@ -418,6 +420,7 @@ impl Clone for PhysicsState {
             component_to_body: self.component_to_body.clone(),
             static_colliders: self.static_colliders.clone(),
             mesh_colliders: self.mesh_colliders.clone(),
+            cooked: Arc::clone(&self.cooked),
             collider_to_owner: self.collider_to_owner.clone(),
             component_to_collider: self.component_to_collider.clone(),
             cc_slots: self.cc_slots.clone(),
@@ -509,6 +512,11 @@ fn pose_from_world(matrix: DMat4, rotation: DQuat) -> Result<Pose, String> {
         Vector::new(pos.x, pos.y, pos.z),
         Rotation::from_array([rot.x, rot.y, rot.z, rot.w]),
     ))
+}
+
+/// A mesh in the space its collider is cooked in.
+pub(crate) fn mesh_basis(world: DMat4, rotation: DQuat) -> DMat4 {
+    mesh_pose_and_transform(world, rotation, [0.0; 3]).1
 }
 
 fn mesh_pose_and_transform(world: DMat4, rotation: DQuat, offset: [f32; 3]) -> (Pose, DMat4) {
@@ -663,11 +671,13 @@ impl PhysicsState {
             collect_events,
             layers,
             false,
+            &[],
         )
     }
 
     /// `build`, which gives a scene without physics no world unless
-    /// `keep_empty` asks for one to remember broken joints in.
+    /// `keep_empty` asks for one to remember broken joints in, and takes the
+    /// shapes in `known` in place of cooking them again.
     #[allow(clippy::too_many_arguments)]
     fn build_or_empty(
         scene: &ComponentScene,
@@ -681,6 +691,7 @@ impl PhysicsState {
         collect_events: bool,
         layers: CollisionLayers<'_>,
         keep_empty: bool,
+        known: &[&CookedShapes],
     ) -> Result<Option<Self>, Diagnostic> {
         let mut authored_bodies = Vec::new();
         let mut authored_joints = Vec::new();
@@ -819,6 +830,7 @@ impl PhysicsState {
             }
         }
 
+        let mut cooked = CookedShapes::default();
         let mut cooked_meshes = HashMap::<usize, CookedMesh>::new();
         let mut non_sensor_counts = vec![0usize; authored_bodies.len()];
         for (index, slot) in colliders.iter().enumerate() {
@@ -836,13 +848,7 @@ impl PhysicsState {
                     let made = Arc::clone(&planned.made(world_matrices).mesh);
                     (planned, made)
                 });
-                let Some(mesh) = path.as_ref().map(|(_, made)| made.as_ref()).or_else(|| {
-                    scene.objects[owner]
-                        .collider_geometry()
-                        .and_then(|geometry| collider_mesh(geometry, meshes))
-                }) else {
-                    continue;
-                };
+                let geometry = scene.objects[owner].collider_geometry();
                 let convex = convex
                     || attached_owner_to_body[owner].is_some_and(|body| {
                         authored_bodies[body].body_type == RigidBodyType::Dynamic
@@ -852,7 +858,18 @@ impl PhysicsState {
                     world_rotations[owner],
                     slot.collider.offset,
                 );
-                let Some(shape) = cook_mesh(mesh, basis, convex) else {
+                let imported = match (&path, geometry) {
+                    (Some((_, made)), _) => Some(made),
+                    (None, Some(Geometry::Imported { asset })) => meshes.get(asset),
+                    _ => None,
+                };
+                let shape = match imported {
+                    Some(mesh) => cooked.cook(mesh, basis, convex, known.iter().copied()),
+                    None => geometry
+                        .and_then(|geometry| collider_mesh(geometry, meshes))
+                        .and_then(|mesh| cook_mesh(mesh, basis, convex)),
+                };
+                let Some(shape) = shape else {
                     continue;
                 };
                 cooked_meshes.insert(
@@ -1246,6 +1263,7 @@ impl PhysicsState {
             component_to_body,
             static_colliders,
             mesh_colliders,
+            cooked: Arc::new(cooked),
             collider_to_owner,
             component_to_collider,
             cc_slots,
@@ -1324,6 +1342,12 @@ impl PhysicsState {
 
     pub(crate) fn has_colliders(&self) -> bool {
         !self.world.colliders.is_empty()
+    }
+
+    /// How many bodies and colliders the world holds.
+    #[cfg(test)]
+    pub(crate) fn held(&self) -> [usize; 2] {
+        [self.body_slots.len(), self.component_to_collider.len()]
     }
 
     pub(crate) fn has_simulation(&self) -> bool {
@@ -1792,6 +1816,8 @@ impl PhysicsState {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// The next population's world. `made_ready` holds shapes cooked beside
+    /// the game.
     pub(crate) fn rebuild_preserving_velocities(
         previous: Option<&Self>,
         scene: &ComponentScene,
@@ -1804,7 +1830,13 @@ impl PhysicsState {
         fixed_dt: f64,
         collect_events: bool,
         layers: CollisionLayers<'_>,
+        made_ready: &[&CookedShapes],
     ) -> Result<Option<Self>, Diagnostic> {
+        let known: Vec<_> = previous
+            .map(|previous| &*previous.cooked)
+            .into_iter()
+            .chain(made_ready.iter().copied())
+            .collect();
         let Some(mut next) = Self::build_or_empty(
             scene,
             hierarchy,
@@ -1818,6 +1850,7 @@ impl PhysicsState {
             layers,
             previous
                 .is_some_and(|previous| previous.has_broken_joints() || previous.holds_breaks()),
+            &known,
         )?
         else {
             return Ok(None);

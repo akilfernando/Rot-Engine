@@ -2285,6 +2285,7 @@ impl ComponentDrawPlan {
                     | Component::Path(_)
                     | Component::PathMesh(_)
                     | Component::TargetGroup(_)
+                    | Component::WorldPart(_)
                     | Component::Script { .. } => {}
                 }
             }

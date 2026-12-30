@@ -41,7 +41,7 @@ fn rig(
     edit: impl FnOnce(&mut ComponentScene, &mut Timeline),
 ) -> (ComponentScene, Engine) {
     let (mut scene, mut engine) = crate::animation_tests::build_sm_scene(None, false);
-    let mut clips = engine.clips.clone();
+    let mut clips = crate::Clips::clone(&engine.clips);
     clips.insert("clip_wave".into(), Arc::new(wave()));
     engine.set_clips(clips);
     if !states {
@@ -226,7 +226,7 @@ fn the_stopped_preview_poses_a_timeline_clip_as_play_shows_it() {
             unreachable!()
         };
         let mut preview = TimelinePreview::new(&scene, timeline, 0.125).unwrap();
-        let clips = engine.clips.clone();
+        let clips = crate::Clips::clone(&engine.clips);
         preview.load_clips(&|id| clips.get(id).cloned());
         let arm = scene.objects.iter().position(|o| o.id == "arm").unwrap();
         let played = arm_run(&scene, &mut engine, 24);

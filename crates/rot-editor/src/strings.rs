@@ -5980,6 +5980,18 @@ editor_text! {
     TargetGroupAddTip => "Add the next object not yet in the group. Pick another in its row.",
     TargetGroupFull => "A group has at most 16 members, and only other objects.",
     TargetGroupPlayOnly => "In Play this object moves to its members' weighted centre.",
+    // World Part (P5B-297)
+    WorldPart => "World Part",
+    WorldPartScene => "Scene File",
+    WorldPartSceneTip => "The scene this part brings into the game when the player is near.",
+    WorldPartLoad => "Load Distance",
+    WorldPartLoadTip => "The scene comes when this near to the box, in world units.",
+    WorldPartUnload => "Unload Distance",
+    WorldPartUnloadTip => "The scene leaves when farther than this from the box. Always the longer one.",
+    WorldPartFrom => "Measure From",
+    WorldPartFromTip => "The object the distances are measured from. None is the active camera.",
+    WorldPartOpenTip => "Show the scene here to edit it. Play then uses it as it is shown.",
+    WorldPartPlayOnly => "The scene's own place is this object. The box says where it is.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

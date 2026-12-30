@@ -769,7 +769,7 @@ fresh session.
 
 | Signature | Behavior and limits |
 | --- | --- |
-| `host.load_additive(scene [, pose [, parent]])` | Queues the objects of the saved scene a `"scene"` property names, under one new root object named after the file, and returns that pending root. The pose defaults to the origin. The same scene can be loaded more than once; `host.destroy(root)` unloads it. The running scene keeps its own sky, lighting, camera choice, gravity and input; the loaded scene's are ignored. The scene and its assets are packed with the scene that refers to it, so loading is not streaming. A loaded scene cannot hold an Application script or Net Sync. Its UI Canvas is drawn and takes clicks while it is loaded, and its Timeline plays on that copy's own objects; both go when the root is destroyed. A cut to one of its own cameras takes the view from the gameplay camera until the scene is unloaded. |
+| `host.load_additive(scene [, pose [, parent]])` | Queues the objects of the saved scene a `"scene"` property names, under one new root object named after the file, and returns that pending root. The pose defaults to the origin. The same scene can be loaded more than once; `host.destroy(root)` unloads it. The running scene keeps its own sky, lighting, camera choice, gravity and input; the loaded scene's are ignored. The scene and its assets are packed with the scene that refers to it, so loading is not streaming; for that see [World Parts](#world-parts). A loaded scene cannot hold an Application script or Net Sync. Its UI Canvas is drawn and takes clicks while it is loaded, and its Timeline plays on that copy's own objects; both go when the root is destroyed. A cut to one of its own cameras takes the view from the gameplay camera until the scene is unloaded. |
 | `host.load_scene(name)` | Stages a scene load. Exact file paths are accepted. An unknown or ambiguous name errors with the configured names and files. |
 | `host.reload_scene()` | Stages a fresh copy of the running scene, keeping session time scale, audio mixer settings and globals. |
 | `host.load_scene_async(name [, options])` | Starts loading a listed scene, named as for `host.load_scene`, while the running scene keeps playing. With `{activate = false}` the game waits on a ready scene until `host.activate_scene()`. One load at a time: a second call warns and is ignored. `host.load_scene`, `host.reload_scene`, `host.quit` or a network load replace it. See [Loading screens](#loading-screens). |
@@ -803,6 +803,43 @@ at the end of a successful callback pass. The final load or reload in that
 pass wins. Quit takes priority. Object handles and coroutines belong to
 their scene. Keep shared scores and other plain data in `host.globals`.
 A global table can have up to 65,536 total entries and 8 MiB of string data.
+
+### World Parts
+
+A **World Part** component brings a scene when the active camera, or the
+object in **Measure From**, is near its box, and takes it away when far. No
+script is needed, and there is no `host` call for it: `Object:set_enabled(false)`
+on its object takes the scene away and `true` lets it come again.
+
+- **When.** The tick that finds the part nearer than Load Distance begins to
+  make it ready on another thread; 60 ticks later it is placed, all at once.
+  That tick waits if the part is not ready, so the same input gives the same
+  ticks on every machine and in a Play Check. A part the camera is already
+  inside is placed in the next tick, and all near parts are there before a
+  scene's first tick. At most one waiting part is placed in a tick.
+- **Scripts.** A part's `on_start` runs on the tick after it was placed, when
+  all of its objects can be found. When it leaves, `on_disable` and
+  `on_destroy` run as for `host.destroy`.
+- **Where.** The scene's objects are children of one new object, itself a
+  child of the World Part's object. They have the same IDs each time.
+- **An object moved away** from its part, or spawned below an object of it,
+  still leaves with it. One marked with `host.keep` or **Keep Across
+  Scenes** stays, as an object at the top, and its part comes back without
+  another. What a part's scripts spawned at the top stays too.
+- **What is kept.** A part that left starts again as its scene file has it.
+  Only objects in the last `host.save.objects` or `host.save.restore` come
+  back as that save has them: see
+  [Saving the objects in a level](#saving-the-objects-in-a-level).
+- **Assets.** A component a script adds can name the mesh, picture, sound or
+  material of a part only while that part is in the game, in Play as in a
+  build. The component keeps what it named when the part leaves.
+- **Problems.** A part that cannot be placed is named once in the Console,
+  the game goes on without it, and it is tried again after it was out of
+  reach.
+
+A part's scene has the limits of `host.load_additive`: no Application script
+and no Net Sync, and the running scene keeps its own sky, lighting and
+gravity.
 
 ### Loading screens
 
@@ -1121,10 +1158,18 @@ object the level no longer has is skipped; each logs a Console warning
 that starts `host.save.restore:`. Objects added to the level since the
 save are left as they are.
 
+Objects of a [World Part](#world-parts) are saved like authored ones, with
+the part they belong to. A save by tag also keeps what the last save or
+restore under the same key has of parts that are away, so a save in one
+corner of the world loses nothing of the others. Objects of a part that is
+away at a restore wait: they get their pose, switch, velocity, broken joints,
+Force Volume values, Look At weight and script tables when the part comes,
+each time it comes. A Look At then starts from its own turn.
+
 A call saves at most 10,000 objects and 4 MiB of JSON; more is an error
 that writes nothing. A save that is not an object list, is damaged, or
 was written by a newer version is refused with an error such as
-`host.save.restore: "level": it was saved by a newer version (2); this game reads 1`,
+`host.save.restore: "level": it was saved by a newer version (3); this game reads 2`,
 and nothing changes. `host.save.objects` cannot run inside `on_save`.
 
 ### Networking
