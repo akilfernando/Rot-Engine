@@ -896,6 +896,21 @@ impl TimelineRuntime {
         ))
     }
 
+    /// Where a Timeline is, for a run that draws it to pictures.
+    pub(crate) fn progress(&self, id: &str) -> Option<crate::TimelineProgress> {
+        let scene = self.scene.upgrade()?;
+        let slot = self.slots.iter().find(|slot| slot.id == id)?;
+        let timeline = timeline_of(&scene, slot)?;
+        let state = self.states.get(id)?;
+        Some(crate::TimelineProgress {
+            shown: state.posed.filter(|_| !state.stopped),
+            playing: state.playing,
+            looping: timeline.looping,
+            duration: f64::from(timeline.duration),
+            speed: f64::from(state.speed.unwrap_or(timeline.speed)),
+        })
+    }
+
     /// For each Timeline, the index of the one that plays it.
     #[cfg(test)]
     pub(crate) fn drivers(&self) -> Vec<Option<usize>> {

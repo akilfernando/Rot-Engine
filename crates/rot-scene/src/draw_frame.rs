@@ -1,4 +1,5 @@
 //! Immutable runtime scene data shared by simulation and viewport consumers.
+mod between;
 mod camera;
 use crate::camera_output::{ordered_outputs, CameraOutput, CameraOutputView};
 use crate::component_scene::{

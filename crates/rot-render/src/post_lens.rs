@@ -693,7 +693,7 @@ impl Lens {
         // --- Auto exposure ---
         let mut repaint = false;
         if let Some(settings) = input.auto_exposure.filter(|a| a.enabled) {
-            let now = Instant::now();
+            let now = rot_scene::presentation_clock::now();
             if self.exposure.is_none() {
                 let texture = device
                     .create_texture(&wgpu::TextureDescriptor {
@@ -767,10 +767,14 @@ impl Lens {
                 });
                 exposure.bind = Some((source_key, bind));
             }
+            // A held clock steps by the picture's own time, however long.
+            let most = if rot_scene::presentation_clock::is_held() {
+                f32::INFINITY
+            } else {
+                MAX_STEP_SECONDS
+            };
             let seconds = exposure.last_frame.map_or(0.0, |last| {
-                now.saturating_duration_since(last)
-                    .as_secs_f32()
-                    .min(MAX_STEP_SECONDS)
+                now.saturating_duration_since(last).as_secs_f32().min(most)
             });
             #[cfg(test)]
             let seconds = self.fixed_step.unwrap_or(seconds);

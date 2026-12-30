@@ -136,6 +136,28 @@ impl ResolvedSound {
         }
     }
 
+    /// The same audio with every frame decoded. A streamed voice is read by a
+    /// thread of its own, which a run that plays faster than real time gets
+    /// ahead of.
+    pub fn in_memory(&self) -> Result<Self, AssetError> {
+        let Self::Streaming(stream) = self else {
+            return Ok(self.clone());
+        };
+        let mut decoder = stream.decoder()?;
+        let count = stream.metadata.frame_count;
+        let mut frames = Vec::with_capacity(count);
+        while frames.len() < count {
+            frames.extend(decoder.decode()?);
+        }
+        frames.truncate(count);
+        Ok(Self::Decoded(Arc::new(AudioClip {
+            sample_rate: stream.metadata.sample_rate,
+            channels: stream.metadata.channels,
+            frames: frames.into(),
+            beat: stream.beat,
+        })))
+    }
+
     pub fn load_type(&self) -> SoundLoadType {
         match self {
             Self::Decoded(_) => SoundLoadType::DecompressOnLoad,
@@ -1036,6 +1058,13 @@ mod tests {
             stream.decoder().unwrap().decode().unwrap().next(),
             Some([1. / 32768.; 2])
         );
+        let whole = ResolvedSound::Streaming(stream.clone())
+            .in_memory()
+            .unwrap();
+        let clip = whole.decoded().expect("every frame in memory");
+        assert_eq!(clip.frames.len(), stream.metadata.frame_count);
+        assert_eq!(clip.frames[0], [1. / 32768.; 2]);
+        assert_eq!(whole.in_memory().unwrap(), whole);
     }
 
     #[test]

@@ -2729,7 +2729,10 @@ impl MaskBanks {
         let slot = match worker {
             Ok(worker) => {
                 self.workers.track(worker);
-                MaskSlot::Pending(cell)
+                match cell.get() {
+                    Some(pipelines) => MaskSlot::Ready(pipelines.clone()),
+                    None => MaskSlot::Pending(cell),
+                }
             }
             Err(_) => MaskSlot::Ready(
                 crate::material_shader::shadow_mask_shader(source)

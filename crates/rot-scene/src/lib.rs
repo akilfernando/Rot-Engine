@@ -122,6 +122,7 @@ pub mod path_mesh;
 mod path_mesh_build;
 pub mod post_effects;
 pub mod post_volume;
+pub mod presentation_clock;
 pub mod quality;
 pub mod ribbon;
 pub mod shadows;

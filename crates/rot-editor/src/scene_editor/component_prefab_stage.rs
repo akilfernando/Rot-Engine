@@ -127,6 +127,7 @@ impl ComponentWorkspace {
                     | Action::BakeLightProbes
                     | Action::BakeLighting
                     | Action::MusicComposer
+                    | Action::RenderSequence
                     | Action::ProjectSettings
                     | Action::InputActions
                     | Action::ClearPlaySaveData

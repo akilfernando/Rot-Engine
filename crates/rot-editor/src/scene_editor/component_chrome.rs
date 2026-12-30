@@ -370,6 +370,8 @@ impl ComponentWorkspace {
                     #[cfg(any(unix, windows))]
                     self.menu_action(ui, Action::AiConnection);
                     self.menu_action(ui, Action::MusicComposer);
+                    #[cfg(any(target_os = "linux", windows))]
+                    self.menu_action(ui, Action::RenderSequence);
                     self.menu_action(ui, Action::PlayChecks);
                     self.menu_action(ui, Action::RunAllPlayChecks);
                     self.menu_action(ui, Action::RecoveryCheckpoints);

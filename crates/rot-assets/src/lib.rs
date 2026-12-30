@@ -43,6 +43,7 @@ pub mod humanoid;
 #[cfg(test)]
 mod humanoid_tests;
 mod mutations;
+pub mod picture_sequence;
 mod probe_panorama;
 mod project_files;
 #[cfg(test)]
