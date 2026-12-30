@@ -366,7 +366,11 @@ impl BuildRequest {
             } else {
                 NO_AUDIO_VERSION
             },
-            title: self.scene.scene().id.clone(),
+            // Unkeyed manifests also use the root title for legacy saves.
+            title: match (game_name, &self.player.title) {
+                (Some(_), Some(title)) => title.clone(),
+                _ => self.scene.scene().id.clone(),
+            },
             game_name: game_name.map(str::to_owned),
             player: self.player,
             input: self.input,

@@ -128,7 +128,16 @@ fn play_players_cook_once_reuse_the_folder_and_cook_again_after_a_change() {
     );
     let manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(&first.descriptor).unwrap()).unwrap();
-    assert_eq!(manifest["title"], "net-session");
+    // The display title is project-wide; the packed scene, not the title,
+    // identifies which room starts the cooked game.
+    assert_eq!(manifest["title"], "Net Session");
+    let game_name = manifest["game_name"].as_str().unwrap().to_owned();
+    let resources = rot_app::ResourceRoot::new(first.descriptor.parent().unwrap()).unwrap();
+    let creation = CreationManifest::load(&resources).unwrap();
+    assert_eq!(
+        creation.load_runtime_scene(&resources).unwrap().scene().id,
+        "net-session"
+    );
     let catalog: serde_json::Value = serde_json::from_slice(
         &fs::read(first.descriptor.with_file_name(SCENE_CATALOG_NAME)).unwrap(),
     )
@@ -170,7 +179,14 @@ fn play_players_cook_once_reuse_the_folder_and_cook_again_after_a_change() {
     assert!(!fourth.reused);
     let manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(&fourth.descriptor).unwrap()).unwrap();
-    assert_eq!(manifest["title"], "net-session-room");
+    assert_eq!(manifest["title"], "Net Session");
+    assert_eq!(manifest["game_name"], game_name);
+    let resources = rot_app::ResourceRoot::new(fourth.descriptor.parent().unwrap()).unwrap();
+    let creation = CreationManifest::load(&resources).unwrap();
+    assert_eq!(
+        creation.load_runtime_scene(&resources).unwrap().scene().id,
+        "net-session-room"
+    );
 
     // Cooking wrote only inside .rot-cache.
     assert_eq!(project_files(&root), before);
