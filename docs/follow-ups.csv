@@ -1425,3 +1425,4 @@ Timeline and cinematics,left out,"A killed render leaves whole pictures and soun
 Timeline and cinematics,not verified,"Render Sequence ran on Linux with Intel graphics only; the window, its process and the FFmpeg command were not run on Windows",P5B-300,hardware,open
 Timeline and cinematics,not verified,"A render on a full disk or into a folder that goes away was tested in the file writer with a stand-in disk, not with a whole game on a real full disk",P5B-300,small,open
 Timeline and cinematics,not verified,"The comparison of two renders with TAA, auto exposure, water and foliage was done by hand on sample copies; the GPU probe repeats a plain scene only",P5B-300,small,open
+Build and platforms,flaw,"Hosted caches share 10 GB, so main's Linux cache is dropped and a pull request then builds from nothing; save caches only from main",P5B-300,small,open
