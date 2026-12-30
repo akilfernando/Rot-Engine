@@ -3,9 +3,90 @@ use std::time::Instant;
 
 use rot_scene::component_scene::ComponentScene;
 
-use super::agent;
+use super::{agent, last_log, level};
 use crate::physics::tests::{base_scene, box_object};
-use crate::{Engine, Limits};
+use crate::{Engine, Limits, Runtime};
+
+/// A script that runs `body` on every tick with `tick` counting from 1, and
+/// `walk(goal)` and `move(id, change)` to help.
+fn script(body: &str) -> String {
+    format!(
+        r#"return {{ on_update = function(_, _, _, host)
+            local tick = host.frame()
+            local nav = host.self:component("NavAgent")
+            local function move(id, change)
+                local object = host.find(id)
+                local pose = object.transform
+                change(pose)
+                object:set_transform(pose)
+            end
+            {body}
+        end }}"#
+    )
+}
+
+/// The level of [`level`] with a walker south of its wall.
+fn with_walker(body: &str) -> ComponentScene {
+    let mut scene = level();
+    let walker = agent(&mut scene, "walker", [0.0, 0.5, -5.0], &script(body));
+    scene.objects.push(walker);
+    scene
+}
+
+fn run(scene: &ComponentScene, ticks: usize) -> (Engine, Runtime, Vec<[f32; 3]>) {
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(scene, 0).unwrap();
+    let places = (0..ticks)
+        .map(|_| {
+            engine.step(&mut runtime).unwrap();
+            runtime.object_translation("walker").unwrap()
+        })
+        .collect();
+    (engine, runtime, places)
+}
+
+/// The brief's gap: a script lowers the wall through the floor after an
+/// agent has asked for a path, and the way straight on is open.
+#[test]
+fn a_wall_a_script_takes_away_is_no_longer_in_the_way() {
+    let scene = with_walker(
+        r#"if tick == 1 then nav:set_destination({0, 0, -4}) end
+        if tick == 60 then move("wall", function(pose) pose.translation[2] = -9 end) end
+        if tick == 120 then nav:set_destination({0, 0, 5}) end
+        if tick >= 120 then
+            local path = host.nav.path({0, 0, -4}, {0, 0, 5})
+            host.log(path.status .. string.format(" %.1f", path.length))
+        end"#,
+    );
+    let (_, runtime, places) = run(&scene, 420);
+    assert_eq!(last_log(&runtime), "complete 9.0");
+    let widest = places.iter().map(|at| at[0].abs()).fold(0.0, f32::max);
+    assert!(
+        widest < 0.5,
+        "went {widest} to the side of a wall that has gone"
+    );
+}
+
+/// The other way: a wall a script puts across the way is gone round.
+#[test]
+fn a_wall_a_script_puts_across_the_way_is_gone_round() {
+    let mut scene = with_walker(
+        r#"if tick == 1 then nav:set_destination({0, 0, 5}) end
+        if tick == 20 then move("wall", function(pose) pose.translation[2] = 1.5 end) end"#,
+    );
+    for object in &mut scene.objects {
+        if object.id == "wall" {
+            object.transform.translation[1] = -9.0;
+        }
+    }
+    let (_, _, places) = run(&scene, 600);
+    let inside = places
+        .iter()
+        .position(|at| at[0].abs() < 6.0 && at[2].abs() < 0.5);
+    assert_eq!(inside, None, "walked through the wall");
+    let last = places.last().unwrap();
+    assert!((last[0]).hypot(last[2] - 5.0) < 0.2, "{last:?}");
+}
 
 fn milliseconds(work: impl FnOnce()) -> f64 {
     let start = Instant::now();

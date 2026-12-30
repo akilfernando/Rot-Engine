@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use super::links::{horizontal_distance, Plan};
-use super::{skipped, Arc, GridKey, NavAgent, NavGrid, NavLinkSlot, NavRuntime, STEP};
+use super::{Arc, GridKey, Level, NavAgent, NavGrid, NavLinkSlot, NavRuntime, STEP};
 use crate::component_runtime::ComponentWorld;
 
 /// Cells one `path` call searches at most before it returns a partial path.
@@ -98,15 +98,19 @@ impl NavPath {
     }
 }
 
-type Bake = Box<dyn Fn(&NavAgent) -> Option<NavGrid>>;
+/// The level and the areas on it that ground is made from.
+type Made = (Level, Arc<[super::AreaBox]>);
+
+/// Reads both as they stand, for the first ground of a Play.
+type ReadLevel = Box<dyn Fn() -> Made>;
 
 /// The queries of one callback pass.
 pub(crate) struct NavQueries {
     grids: RefCell<Vec<Arc<NavGrid>>>,
     /// Grids baked by this pass, handed to the agents' cache on commit.
     baked: RefCell<Vec<Arc<NavGrid>>>,
-    /// Sizes whose ground was baked and found empty during this pass.
-    empty: RefCell<Vec<GridKey>>,
+    /// The level the ground is made from.
+    level: RefCell<Option<Made>>,
     /// By the kind of work the scripts do, so that none uses up another's.
     work: [Counter<usize>; Work::KINDS],
     kind: Counter<usize>,
@@ -114,7 +118,8 @@ pub(crate) struct NavQueries {
     pub(crate) warned: Rc<RefCell<BTreeSet<String>>>,
     /// Scripts' committed changes to Navigation Areas, for the NavArea handle.
     pub(crate) area_states: Arc<super::AreaStates>,
-    bake: Option<Bake>,
+    /// `None` before the first tick.
+    read: Option<ReadLevel>,
 }
 
 impl std::fmt::Debug for NavQueries {
@@ -132,66 +137,58 @@ impl NavQueries {
         Rc::new(Self {
             grids: RefCell::default(),
             baked: RefCell::default(),
-            empty: RefCell::default(),
+            level: RefCell::default(),
             work: Default::default(),
             kind: Counter::new(0),
             epoch: 0,
             warned: Rc::default(),
             area_states: Arc::default(),
-            bake: None,
+            read: None,
         })
     }
 
     /// Queries over a Play world's ground as it stands at the tick's start.
     pub(crate) fn for_world(world: &ComponentWorld) -> Rc<Self> {
+        let enabled = {
+            let hierarchy = Arc::clone(&world.hierarchy);
+            let overrides = Arc::clone(&world.visual_overrides);
+            move |owner: usize| {
+                overrides
+                    .object_enabled
+                    .get(&owner)
+                    .copied()
+                    .unwrap_or(hierarchy.effectively_enabled[owner])
+            }
+        };
+        let slots = world.nav.area_cache.slots(&world.scene);
         let physics = world.physics.clone();
         let scene = Arc::clone(&world.scene);
         let matrices = Arc::clone(&world.world_matrices);
-        let hierarchy = Arc::clone(&world.hierarchy);
-        let overrides = Arc::clone(&world.visual_overrides);
-        let agents = Arc::clone(&world.nav_agents);
-        let areas = world.nav.area_cache.slots(&world.scene);
         let area_states = Arc::clone(&world.nav.area_states);
-        let bake: Option<Bake> = physics.map(|physics| {
-            Box::new(move |agent: &NavAgent| {
-                let physics = physics.borrow();
-                let skip = skipped(
-                    agents
-                        .iter()
-                        .map(|slot| slot.owner)
-                        .chain(super::areas::obstacle_owners(&areas)),
-                    &hierarchy.parents,
-                );
-                let mut grid = NavGrid::bake_from(&physics, &skip, agent, None)?;
-                let enabled = |owner: usize| {
-                    overrides
-                        .object_enabled
-                        .get(&owner)
-                        .copied()
-                        .unwrap_or(hierarchy.effectively_enabled[owner])
-                };
-                if !areas.is_empty() {
-                    grid.apply_areas(&super::areas::area_boxes(
-                        &areas,
-                        &area_states,
-                        &matrices,
-                        enabled,
-                    ));
-                }
-                grid.bind_links(&NavLinkSlot::collect(&scene, &matrices, enabled));
-                Some(grid)
-            }) as Bake
+        let read: ReadLevel = Box::new(move || {
+            let level = Level::read(
+                physics.as_ref().map(|physics| physics.borrow()).as_deref(),
+                NavLinkSlot::collect(&scene, &matrices, &enabled),
+            );
+            let areas = super::areas::area_boxes(&slots, &area_states, &matrices, &enabled);
+            (level, areas.into())
         });
         Rc::new(Self {
             grids: RefCell::new(world.nav.grids.clone()),
             baked: RefCell::default(),
-            empty: RefCell::default(),
+            level: RefCell::new(
+                world
+                    .nav
+                    .level
+                    .clone()
+                    .map(|level| (level, Arc::clone(&world.nav.areas))),
+            ),
             work: Default::default(),
             kind: Counter::new(0),
             epoch: world.nav.epoch,
             warned: Rc::clone(&world.nav.warned),
             area_states: Arc::clone(&world.nav.area_states),
-            bake,
+            read: Some(read),
         })
     }
 
@@ -220,15 +217,16 @@ impl NavQueries {
         if let Some(grid) = self.grids.borrow().iter().find(|grid| grid.key == key) {
             return Ok(Some(Arc::clone(grid)));
         }
-        if self.empty.borrow().contains(&key) {
-            return Ok(None);
-        }
-        let bake = self.bake.as_ref().ok_or(Skipped::NotReady)?;
+        let read = self.read.as_ref().ok_or(Skipped::NotReady)?;
         if self.grids.borrow().len() >= MAX_SIZES {
             return Err(Skipped::Sizes);
         }
-        let Some(grid) = bake(agent) else {
-            self.empty.borrow_mut().push(key);
+        let grid = {
+            let mut made = self.level.borrow_mut();
+            let (level, areas) = made.get_or_insert_with(read);
+            level.grid(key, areas)
+        };
+        let Some(grid) = grid else {
             return Ok(None);
         };
         self.charge(grid.width * grid.depth);
@@ -293,9 +291,14 @@ impl NavQueries {
         Ok(grid.reaches(from, to).unwrap_or(false))
     }
 
-    /// Grids this pass baked, with the cache generation they were baked in.
-    pub(crate) fn take_baked(&self) -> (Vec<Arc<NavGrid>>, u64) {
-        (std::mem::take(&mut *self.baked.borrow_mut()), self.epoch)
+    /// Grids this pass baked, the level they were made from and the cache
+    /// generation they were baked in.
+    pub(crate) fn take_baked(&self) -> (Vec<Arc<NavGrid>>, Option<Level>, u64) {
+        (
+            std::mem::take(&mut *self.baked.borrow_mut()),
+            self.level.take().map(|(level, _)| level),
+            self.epoch,
+        )
     }
 
     #[cfg(test)]
@@ -395,11 +398,19 @@ impl NavGrid {
 }
 
 impl NavRuntime {
+    /// Whether any ground was asked for yet, so that it follows the level.
+    pub(crate) fn has_level(&self) -> bool {
+        self.level.is_some()
+    }
+
     /// Keep grids that queries baked in a tick that committed, unless the
     /// ground changed since and they no longer match.
-    pub(crate) fn adopt(&mut self, (grids, epoch): (Vec<Arc<NavGrid>>, u64)) {
+    pub(crate) fn adopt(&mut self, (grids, level, epoch): (Vec<Arc<NavGrid>>, Option<Level>, u64)) {
         if epoch != self.epoch {
             return;
+        }
+        if self.level.is_none() {
+            self.level = level;
         }
         for grid in grids {
             if self.grid(grid.key).is_none() {

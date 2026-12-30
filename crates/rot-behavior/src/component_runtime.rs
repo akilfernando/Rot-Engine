@@ -2860,19 +2860,6 @@ impl Engine {
         if let Some(next_overrides) = staged_overrides {
             world_mut.visual_overrides = Arc::new(next_overrides);
         }
-        if patch
-            .components
-            .iter()
-            .any(|(_, part)| matches!(part.kind, Component::NavLink(_)))
-            || transformed_owners.iter().any(|&index| {
-                world_mut.scene.objects[index]
-                    .components
-                    .iter()
-                    .any(|part| matches!(part.kind, Component::NavLink(_)))
-            })
-        {
-            world_mut.nav.invalidate_grids();
-        }
         let local_changed = staged_local.is_some();
         if let Some(next_local) = staged_local {
             let prev_local =
@@ -2892,7 +2879,6 @@ impl Engine {
         world_mut.layer_overrides = layers;
         if let Some(next_physics) = rebuilt_physics {
             world_mut.physics = next_physics;
-            world_mut.nav.invalidate_grids();
         } else if let Some(physics) = world_mut.physics.as_ref() {
             let mut physics = physics.borrow_mut();
             if !patch.object_layers.is_empty() {
@@ -6506,8 +6492,10 @@ impl Engine {
         // Explicit script destinations follow controller destinations.
         // Scenes with Navigation Areas keep them current for queries too.
         let span = self.system_span(System::Navigation);
-        let navigating =
-            !world.nav_agents.is_empty() || !world.nav.area_cache.slots(&world.scene).is_empty();
+        // Ground a script alone asks about follows the level too.
+        let navigating = !world.nav_agents.is_empty()
+            || !world.nav.area_cache.slots(&world.scene).is_empty()
+            || world.nav.has_level();
         let staged_nav = if !navigating || (modules.is_none() && !simulate) {
             None
         } else {
@@ -7150,7 +7138,6 @@ impl Engine {
                 &mut runtime.animation_starts,
             ));
             world_mut.physics = rebuilt_physics.expect("staged topology rebuilt physics");
-            world_mut.nav.invalidate_grids();
             let moves = world_mut.net_sync.refresh(&world_mut.scene);
             if let Some(writes) = &mut staged_net_sync {
                 writes.renumber(&moves);

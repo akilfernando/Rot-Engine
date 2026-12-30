@@ -11,8 +11,7 @@ use rot_scene::Transform;
 use super::component_runtime::validate_component_colliders;
 pub use super::navigation::NavLinkBindingStatus;
 use super::navigation::{
-    area_boxes, obstacle_owners, path_on, skipped, AreaStates, GridKey, NavAreaSlot, NavGrid,
-    NavLinkSlot,
+    area_boxes, path_on, AreaStates, GridKey, NavAreaSlot, NavGrid, NavLinkSlot,
 };
 use super::physics::{CollisionLayers, PhysicsState};
 use super::spatial::collider_slots;
@@ -63,14 +62,12 @@ pub fn walkable_outline(
         physics,
     } = authored(scene, meshes, &stopped)?;
 
-    let mut owners = Vec::new();
     let mut agents: Vec<(GridKey, NavAgent)> = Vec::new();
     for (owner, object) in scene.objects.iter().enumerate() {
         for component in &object.components {
             let Component::NavAgent(agent) = &component.kind else {
                 continue;
             };
-            owners.push(owner);
             let key = GridKey::new(agent);
             if component.enabled
                 && hierarchy.effectively_enabled[owner]
@@ -85,10 +82,6 @@ pub fn walkable_outline(
         agents.push((GridKey::new(&agent), agent));
     }
     let slots = NavAreaSlot::collect(scene);
-    let skip = skipped(
-        owners.into_iter().chain(obstacle_owners(&slots)),
-        &hierarchy.parents,
-    );
     let links = NavLinkSlot::collect(scene, &world, |owner| hierarchy.effectively_enabled[owner]);
     let areas = area_boxes(&slots, &AreaStates::new(), &world, |owner| {
         hierarchy.effectively_enabled[owner]
@@ -96,7 +89,7 @@ pub fn walkable_outline(
     let mut preview = WalkablePreview::default();
     for (_, agent) in &agents {
         let grid = physics.as_ref().and_then(|physics| {
-            let mut grid = NavGrid::bake_from(physics, &skip, agent, Some(cancel))?;
+            let mut grid = NavGrid::bake_from(physics, agent, Some(cancel))?;
             grid.apply_areas(&areas);
             Some(grid)
         });
@@ -104,7 +97,7 @@ pub fn walkable_outline(
         preview
             .link_bindings
             .extend(links.iter().map(|link| NavLinkBinding {
-                component_id: link.id.to_owned(),
+                component_id: link.id.to_string(),
                 radius: agent.radius,
                 max_slope_degrees: agent.max_slope_degrees,
                 status: link.status(grid.as_ref()),
@@ -233,20 +226,8 @@ pub fn authored_path(
     let Some(physics) = physics else {
         return Ok(unreachable);
     };
-    let owners = scene
-        .objects
-        .iter()
-        .enumerate()
-        .filter_map(|(owner, object)| {
-            object
-                .components
-                .iter()
-                .any(|component| matches!(component.kind, Component::NavAgent(_)))
-                .then_some(owner)
-        });
     let slots = NavAreaSlot::collect(scene);
-    let skip = skipped(owners.chain(obstacle_owners(&slots)), &hierarchy.parents);
-    let Some(mut grid) = NavGrid::bake_from(&physics, &skip, &settings, None) else {
+    let Some(mut grid) = NavGrid::bake_from(&physics, &settings, None) else {
         return Ok(unreachable);
     };
     let enabled = |owner: usize| hierarchy.effectively_enabled[owner];
@@ -712,28 +693,11 @@ mod tests {
             ("hills", read("terrain", "hills.scene.json"), hills_meshes()),
         ];
         for (name, scene, meshes) in scenes {
-            let Authored {
-                hierarchy, physics, ..
-            } = authored(&scene, &meshes, &|| Ok(())).unwrap();
+            let physics = authored(&scene, &meshes, &|| Ok(())).unwrap().physics;
             let physics = physics.unwrap();
-            let mut agents = vec![NavAgent::default()];
-            let mut owners = Vec::new();
-            for (owner, object) in scene.objects.iter().enumerate() {
-                for component in &object.components {
-                    if let Component::NavAgent(agent) = &component.kind {
-                        owners.push(owner);
-                        agents.push(agent.clone());
-                    }
-                }
-            }
-            let slots = NavAreaSlot::collect(&scene);
-            let skip = skipped(
-                owners.into_iter().chain(obstacle_owners(&slots)),
-                &hierarchy.parents,
-            );
-            for agent in &agents {
-                let single = NavGrid::bake_from_single_ray(&physics, &skip, agent).unwrap();
-                let layered = NavGrid::bake_from(&physics, &skip, agent, None).unwrap();
+            for agent in &agents_of(&scene) {
+                let single = NavGrid::bake_from_single_ray(&physics, agent).unwrap();
+                let layered = NavGrid::bake_from(&physics, agent, None).unwrap();
                 assert_eq!(layered.lower_spans(), 0, "{name}");
                 assert!(
                     single.same_ground(&layered),
@@ -742,6 +706,73 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The default agent and every one in the scene.
+    fn agents_of(scene: &ComponentScene) -> Vec<NavAgent> {
+        std::iter::once(NavAgent::default())
+            .chain(scene.objects.iter().flat_map(|object| {
+                object
+                    .components
+                    .iter()
+                    .filter_map(|part| match &part.kind {
+                        Component::NavAgent(agent) => Some(agent.clone()),
+                        _ => None,
+                    })
+            }))
+            .collect()
+    }
+
+    /// The bake that reads each collider by itself gives bit-equal ground,
+    /// lower floors included, to the rays through physics it replaced, on
+    /// every sample scene. So a level where nothing moves gives the paths
+    /// it always did.
+    #[test]
+    fn every_sample_has_the_ground_that_rays_through_physics_gave() {
+        fn scenes(folder: &Path, found: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    scenes(&path, found);
+                } else if path.to_string_lossy().ends_with("scene.json") {
+                    found.push(path);
+                }
+            }
+        }
+        let mut found = Vec::new();
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content");
+        scenes(&folder, &mut found);
+        let (mut compared, mut layered) = (0, 0);
+        for path in found {
+            let Ok(scene) = ComponentScene::read_project_scene(&path) else {
+                continue;
+            };
+            let Ok(Authored {
+                physics: Some(physics),
+                ..
+            }) = authored(&scene, &hills_meshes(), &|| Ok(()))
+            else {
+                continue;
+            };
+            for agent in &agents_of(&scene) {
+                let rays = NavGrid::bake_from_rays(&physics, agent);
+                let read = NavGrid::bake_from(&physics, agent, None);
+                let name = format!("{}, radius {}", path.display(), agent.radius);
+                match (rays, read) {
+                    (Some(rays), Some(read)) => {
+                        assert!(rays.same_ground(&read), "{name}");
+                        compared += 1;
+                        layered += usize::from(read.lower_spans() > 0);
+                    }
+                    (None, None) => {}
+                    _ => panic!("{name}: ground in only one"),
+                }
+            }
+        }
+        assert!(
+            compared > 60 && layered > 3,
+            "{compared}, {layered} layered"
+        );
     }
 
     #[test]
