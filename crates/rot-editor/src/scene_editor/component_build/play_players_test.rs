@@ -56,6 +56,52 @@ pub(in crate::scene_editor) fn net_session_copy() -> tempfile::TempDir {
     project
 }
 
+pub(in crate::scene_editor) fn unassigned_net_session_copy() -> tempfile::TempDir {
+    let project = net_session_copy();
+    let file = project.path().join(".rot-project.json");
+    let mut settings: serde_json::Value =
+        serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    settings
+        .as_object_mut()
+        .unwrap()
+        .remove("game_identity")
+        .unwrap();
+    fs::write(&file, serde_json::to_vec(&settings).unwrap()).unwrap();
+    project
+}
+
+#[test]
+fn play_players_cook_without_an_id_and_refresh_discovery_after_a_fork() {
+    use crate::scene_editor::project_startup::GameIdentity;
+    let project = unassigned_net_session_copy();
+    let root = project.path().canonicalize().unwrap();
+    let directory = ProjectDirectory::capture(&root).unwrap();
+    let (assets, issues) = AssetStore::open_project(&root).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let scene = "session.scene.json";
+    let session = ComponentSession::open(root.join(scene)).unwrap();
+    let cook = || {
+        let cooked = PlayCook::capture(&directory, &session, scene, Some(&assets))
+            .unwrap()
+            .run(&AtomicBool::new(false))
+            .unwrap();
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&fs::read(cooked.descriptor).unwrap()).unwrap();
+        (cooked.reused, manifest["game_name"].clone())
+    };
+    let before = project_files(&root);
+    assert_eq!(cook(), (false, serde_json::Value::Null));
+    assert_eq!(cook(), (true, serde_json::Value::Null));
+    assert_eq!(project_files(&root), before);
+    for _ in 0..2 {
+        let id = GameIdentity::fresh().unwrap();
+        let key = serde_json::Value::String(id.raw_key());
+        directory.observe().unwrap().set_game_identity(id).unwrap();
+        assert_eq!(cook(), (false, key.clone()));
+        assert_eq!(cook(), (true, key));
+    }
+}
+
 #[test]
 fn play_players_cook_once_reuse_the_folder_and_cook_again_after_a_change() {
     let project = net_session_copy();

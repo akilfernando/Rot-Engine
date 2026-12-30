@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "d0f4fc10d3a438cbb62560a3f470629e" },
   "startup_scene": {
     "file": "session.scene.json",
     "scene_id": "net-session"

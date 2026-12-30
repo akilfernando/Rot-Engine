@@ -363,6 +363,56 @@ mod tests {
     }
 
     #[test]
+    fn reviewed_build_requires_an_assigned_unchanged_game_identity() {
+        use crate::scene_editor::project_startup::{GameIdentity, Observation};
+        let project = project();
+        let path = project.path().join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("test")).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let session = ComponentSession::open(&path).unwrap();
+        let review = |id| {
+            let mut ui = BuildUi::default();
+            ui.open(&path, &scene.id, Observation::read(project.path()));
+            let mut requested = request(id, None);
+            requested.scene_revision = session.revision();
+            assert!(ui.attach_requested_build(requested));
+            ui
+        };
+        let ui = review(10);
+        let Err(failure) = ui.capture_project_request(&session, None) else {
+            panic!("An app request bypassed the Game ID check");
+        };
+        assert!(failure.diagnostic.contains("Game ID"), "{failure:?}");
+        assert!(!project.path().join(".rot-project.json").exists());
+        let assign = || {
+            Observation::read(project.path())
+                .unwrap()
+                .set_game_identity(GameIdentity::fresh().unwrap())
+                .unwrap();
+        };
+        assign();
+        let old = review(11);
+        let expected = old
+            .capture_project_request(&session, None)
+            .unwrap()
+            .game_name;
+        assign();
+        assert!(old.capture_project_request(&session, None).is_err());
+        let updated = review(12).capture_project_request(&session, None).unwrap();
+        assert_ne!(expected, updated.game_name);
+        assert_eq!(
+            updated.game_name,
+            Some(
+                Observation::read(project.path())
+                    .unwrap()
+                    .build_game_key()
+                    .unwrap()
+            )
+        );
+    }
+
+    #[test]
     fn requested_build_requires_the_exact_saved_source_and_catalog() {
         let project = project();
         let path = project.path().join("scene.json");

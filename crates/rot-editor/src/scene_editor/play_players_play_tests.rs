@@ -52,7 +52,8 @@ fn canvas_text(editor: &ComponentWorkspace, component: &str) -> String {
 // cooked and no extra player is asked for or spawned.
 #[test]
 fn play_with_one_player_cooks_nothing_and_starts_no_player() {
-    let project = crate::scene_editor::component_build::play_players_test::net_session_copy();
+    let project =
+        crate::scene_editor::component_build::play_players_test::unassigned_net_session_copy();
     let root = project.path().canonicalize().unwrap();
     let path = root.join("session.scene.json");
     let mut editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
@@ -107,7 +108,8 @@ fn play_with_two_players_hosts_in_the_editor_and_the_extra_player_joins() {
         .local_addr()
         .unwrap()
         .port();
-    let project = crate::scene_editor::component_build::play_players_test::net_session_copy();
+    let project =
+        crate::scene_editor::component_build::play_players_test::unassigned_net_session_copy();
     let root = project.path().canonicalize().unwrap();
     // Start "auto" on a port the OS just handed out.
     let path = root.join("session.scene.json");

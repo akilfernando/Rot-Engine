@@ -167,7 +167,18 @@ fn editor_play_upgrades_a_save_and_notices_one_changed_by_hand() {
     let second = play(&mut rig, &mut editor, "Coins 700 version 2");
     assert!(has(&second, "Upgraded default from 1"), "{second:?}");
     assert!(!has(&second, "Edited default"), "{second:?}");
+    // Assigning or forking a Game ID does not change Play's local save check.
+    editor
+        .startup_project
+        .as_ref()
+        .unwrap()
+        .observe()
+        .unwrap()
+        .set_game_identity(crate::scene_editor::project_startup::GameIdentity::fresh().unwrap())
+        .unwrap();
+    editor.player_settings_changed();
     let third = play(&mut rig, &mut editor, "Coins 700 version 2");
+    assert!(!has(&third, "Edited default"), "{third:?}");
     assert!(!has(&third, "Upgraded default from 1"), "{third:?}");
 
     let written = std::fs::read_to_string(&file).unwrap();

@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "205a53478ad0dd65e5ff3dc074b787c5" },
   "startup_scene": {
     "file": "world-canvas.scene.json",
     "scene_id": "world-canvas"

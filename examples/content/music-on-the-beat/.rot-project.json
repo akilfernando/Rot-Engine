@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "cab497bbe8fe2f2647bf1de0b0bccf60" },
   "startup_scene": {
     "file": "beat.scene.json",
     "scene_id": "music-on-the-beat"

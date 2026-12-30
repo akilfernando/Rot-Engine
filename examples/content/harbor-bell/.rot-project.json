@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "c6a8381942466827577eb748cc577a0f" },
   "actions": {
     "switch_mix": {
       "label": "Switch Mix",

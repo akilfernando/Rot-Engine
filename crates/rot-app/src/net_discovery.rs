@@ -43,13 +43,13 @@ const MAX_READS_PER_POLL: usize = 64;
 const WARNING_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Where a driver announces and searches: the game's key, the UDP port and
-/// the addresses a search sends to. The default searches nowhere, so a
-/// driver made without a game can never send a datagram; games use
+/// the addresses a search sends to. The default keeps discovery off until
+/// a driver has a game identity. Direct connections still work. Games use
 /// [`Discovery::for_game`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Discovery {
     key: u64,
-    port: u16,
+    port: Option<u16>,
     targets: Vec<SocketAddr>,
 }
 
@@ -57,7 +57,7 @@ impl Default for Discovery {
     fn default() -> Self {
         Self {
             key: game_key(""),
-            port: DISCOVERY_PORT,
+            port: None,
             targets: Vec::new(),
         }
     }
@@ -70,7 +70,7 @@ impl Discovery {
         let at = |ip| SocketAddr::V4(SocketAddrV4::new(ip, DISCOVERY_PORT));
         Self {
             key: game_key(game),
-            port: DISCOVERY_PORT,
+            port: Some(DISCOVERY_PORT),
             targets: vec![at(Ipv4Addr::BROADCAST), at(Ipv4Addr::LOCALHOST)],
         }
     }
@@ -80,7 +80,7 @@ impl Discovery {
     pub fn with_targets(game: &str, port: u16, targets: Vec<SocketAddr>) -> Self {
         Self {
             key: game_key(game),
-            port,
+            port: Some(port),
             targets,
         }
     }
@@ -486,7 +486,9 @@ impl super::NetDriver {
             .listener
             .local_addr()
             .is_ok_and(|addr| addr.ip().is_loopback());
-        let port = self.discovery.port;
+        let Some(port) = self.discovery.port else {
+            return;
+        };
         match Announcer::bind(loopback_only, port, name) {
             Ok(announcer) => host.announcer = Some(announcer),
             Err(error) => {
@@ -504,6 +506,10 @@ impl super::NetDriver {
 
     /// Starts a search, ending any under way.
     pub(super) fn search(&mut self, duration: Duration) {
+        if self.discovery.port.is_none() {
+            self.events.push(NetEvent::SearchDone);
+            return;
+        }
         match Search::start(&self.discovery, duration, Instant::now()) {
             Ok(search) => self.search = Some(search),
             Err(error) => {

@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "233acc00eef66196e91eb769652907e4" },
   "actions": {
     "hop": {
       "label": "Hop",

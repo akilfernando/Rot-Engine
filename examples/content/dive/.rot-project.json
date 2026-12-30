@@ -1,0 +1,15 @@
+{
+  "game_identity": {
+    "id": "e050cb0aa636fc34002804911fc748d3"
+  },
+  "startup_scene": {
+    "file": "dive.scene.json",
+    "scene_id": "dive"
+  },
+  "scenes_in_build": [
+    {
+      "file": "dive.scene.json",
+      "scene_id": "dive"
+    }
+  ]
+}

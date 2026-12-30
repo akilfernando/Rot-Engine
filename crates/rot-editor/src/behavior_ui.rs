@@ -3160,7 +3160,7 @@ impl RuntimeUi {
                             observation
                                 .player_window()?
                                 .saves
-                                .rules(&project.game_name()),
+                                .rules(&project.play_save_rule_name()),
                         );
                         let strings = match observation.string_table() {
                             Ok(found) => found.map(|(_, table)| table),

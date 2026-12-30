@@ -29,6 +29,7 @@ fn png(size: u32) -> Vec<u8> {
 fn project(scratch: &Path, name: &str) -> PathBuf {
     let root = scratch.join(name);
     fs::create_dir_all(root.join("Assets")).unwrap();
+    super::tests::keep_previous_saves(&root, name);
     for (id, size) in [
         ("sign", 16),
         ("sign-fr", 32),

@@ -64,7 +64,7 @@ impl PlayCook {
             }
         }
         let request = startup
-            .capture_request(open, assets)
+            .capture_request(open, assets, project_request::CapturePurpose::EditorPlay)
             .map_err(failure_message)?;
         let stamp = stamp(&request, project.root(), assets)?;
         Ok(Self {
@@ -145,7 +145,10 @@ fn stamp(
     assets: Option<&AssetStore>,
 ) -> Result<String, String> {
     let mut hash = Sha256::new();
-    hash.update(b"rot-play-players-v1");
+    hash.update(b"rot-play-players-v2");
+    // A fork between capture and reading the settings must not let the
+    // previous discovery key survive in the next Play's cached manifest.
+    hash.update(serde_json::to_vec(&request.game_name).map_err(|error| error.to_string())?);
     hash.update(env!("CARGO_PKG_VERSION").as_bytes());
     hash.update(root.as_os_str().as_encoded_bytes());
     request.hash_sources(&mut hash);
