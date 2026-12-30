@@ -143,6 +143,8 @@ mod component_physics_settings;
 mod component_player;
 #[path = "component_quality_levels.rs"]
 mod component_quality_levels;
+#[path = "component_reflections.rs"]
+mod component_reflections;
 #[path = "component_shader_values.rs"]
 mod component_shader_values;
 #[path = "component_sorting_layers.rs"]

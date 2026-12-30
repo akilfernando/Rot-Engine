@@ -281,7 +281,7 @@ fn choice_name<T: Serialize>(names: &'static [&'static str], value: &T) -> &'sta
 
 const ANTI_ALIASING: &[&str] = &["msaa4x", "msaa2x", "fxaa", "taa", "off"];
 const TONEMAPPERS: &[&str] = &["pbr_neutral", "aces_fitted", "reinhard", "none"];
-const MOTION_BLUR_QUALITIES: &[&str] = &["low", "medium", "high"];
+const EFFECT_QUALITIES: &[&str] = &["low", "medium", "high"];
 
 /// Every post-processing value by its name in the scene file, with its
 /// kind and range. Scene validation checks these ranges, `host.post` reads
@@ -371,9 +371,45 @@ pub const POST_FIELDS: &[PostField] = &[
     choice!(
         "motion_blur",
         "quality",
-        MOTION_BLUR_QUALITIES,
+        EFFECT_QUALITIES,
         MotionBlurQuality,
         motion_blur.quality
+    ),
+    toggle!("screen_reflections", screen_reflections.enabled),
+    number!(
+        "screen_reflections",
+        "intensity",
+        0.0,
+        1.0,
+        screen_reflections.intensity
+    ),
+    number!(
+        "screen_reflections",
+        "distance",
+        0.5,
+        500.0,
+        screen_reflections.distance
+    ),
+    number!(
+        "screen_reflections",
+        "roughness_limit",
+        0.1,
+        1.0,
+        screen_reflections.roughness_limit
+    ),
+    number!(
+        "screen_reflections",
+        "thickness",
+        0.01,
+        10.0,
+        screen_reflections.thickness
+    ),
+    choice!(
+        "screen_reflections",
+        "quality",
+        EFFECT_QUALITIES,
+        crate::ReflectionQuality,
+        screen_reflections.quality
     ),
 ];
 
