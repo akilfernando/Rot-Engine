@@ -36,6 +36,7 @@ fn history_edit_label(op: &str) -> Text {
         "project_animation_clip_edit" => Text::AnimationClip,
         "project_material_function_edit" => Text::MaterialFunctionEdit,
         "project_physics_material_edit" => Text::PhysicsMaterialEdit,
+        "project_sprite_atlas_edit" => Text::SpriteAtlasEdit,
         "project_sorting_layers_set" => Text::SortingLayers,
         "project_game_variables_set" => Text::GameVariablesPage,
         "project_shader_values_set" => Text::ShaderValuesPage,
@@ -123,6 +124,8 @@ impl ComponentWorkspace {
                     | "project_material_function_edit"
                     | "project_physics_material_create"
                     | "project_physics_material_edit"
+                    | "project_sprite_atlas_create"
+                    | "project_sprite_atlas_edit"
             )
         {
             if args["expected_session_token"].as_str() != Some(token) {
@@ -155,6 +158,8 @@ impl ComponentWorkspace {
             self.material_function_command(token, op, args)
         } else if super::physics_material_files::mcp::supported(op) {
             self.physics_material_command(token, op, args)
+        } else if super::sprite_atlas_files::mcp::supported(op) {
+            self.sprite_atlas_command(token, op, args)
         } else if matches!(
             op,
             "behavior_runtime_inspect"
@@ -3367,6 +3372,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::Water(_) => "water",
         Component::Decal(_) => "decal",
         Component::LensFlare(_) => "lens_flare",
+        Component::Light2d(_) => "light_2d",
         Component::LineRenderer(_) => "line_renderer",
         Component::TrailRenderer(_) => "trail_renderer",
         Component::TwoBoneIk(_) => "two_bone_ik",

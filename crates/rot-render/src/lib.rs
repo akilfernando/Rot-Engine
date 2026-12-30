@@ -56,6 +56,7 @@ mod light_probes;
 mod light_shapes;
 mod lighting_gpu;
 pub mod lightmap_layout;
+mod lights_2d;
 mod local_reflections;
 mod lod_fade;
 #[cfg(test)]
@@ -137,6 +138,7 @@ mod shader_switch_probe;
 mod shared_value_bench;
 #[cfg(test)]
 mod shared_value_probe;
+mod surface_layers;
 mod surface_pick;
 mod terrain_layers;
 mod terrain_normals;
@@ -1550,6 +1552,8 @@ impl Resources {
             });
             let (shadows, retiring_shadows) = view.shadows.bytes();
             targets.push((format!("{name} color and depth"), target + retiring));
+            let lights = view.lights_2d.as_ref().map_or(0, lights_2d::View::bytes);
+            targets.push((format!("{name} 2D lights"), lights));
             targets.push((format!("{name} shadow maps"), shadows + retiring_shadows));
         }
         named.retain(|(_, _, bytes)| *bytes != 0);
@@ -1668,6 +1672,9 @@ pub struct NavigationOptions {
     /// Paints the frame's Canvases in the world. Without it they are not
     /// drawn.
     pub world_ui: Option<world_ui::WorldUi>,
+    /// The project's packed pictures: sprites and tilemaps draw from these
+    /// pages instead of the textures they name.
+    pub atlases: Option<Arc<rot_assets::AtlasMap>>,
 }
 
 impl NavigationOptions {
@@ -1724,6 +1731,7 @@ impl Default for NavigationOptions {
             fixed_resolution: None,
             pixel_perfect: false,
             world_ui: None,
+            atlases: None,
         }
     }
 }
@@ -2029,6 +2037,9 @@ struct DrawScene<'a> {
     flares: &'a [rot_scene::lens_flare::DrawFlare],
     /// Waters with Underwater on.
     waters: &'a [rot_scene::water_volume::DrawWater],
+    /// The scene's Light 2Ds. None where nothing says what lights a Lit
+    /// sprite, which then shows its own colours.
+    lights_2d: Option<&'a [rot_scene::light_2d::DrawLight2d]>,
     /// Cameras whose Post-processing is not Scene, sorted by ID.
     camera_looks: &'a [rot_scene::camera_post::CameraLook],
     /// The Post-processing choice of the camera this view draws; None for
@@ -2054,6 +2065,8 @@ struct DrawScene<'a> {
     /// Canvases in the world, and what paints them.
     ui_world: Option<&'a Arc<rot_scene::game_ui::world::UiWorldFrame>>,
     world_ui: Option<&'a world_ui::WorldUi>,
+    /// Pages that hold pictures of sprites and tilemaps.
+    atlases: Option<&'a rot_assets::AtlasMap>,
 }
 
 impl<'a> From<&'a Scene> for DrawScene<'a> {
@@ -2089,6 +2102,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             post_volumes: &[],
             flares: &[],
             waters: &[],
+            lights_2d: None,
             camera_looks: &[],
             camera_post: None,
             camera_key: 0,
@@ -2100,6 +2114,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             snaps_to_pixels: false,
             ui_world: None,
             world_ui: None,
+            atlases: None,
         }
     }
 }
@@ -2149,6 +2164,7 @@ impl<'a> DrawScene<'a> {
             post_volumes: prepared.map_or(&[], rot_scene::HierarchyDraw::post_volumes),
             flares: prepared.map_or(&[], rot_scene::HierarchyDraw::flares),
             waters: prepared.map_or(&[], rot_scene::HierarchyDraw::waters),
+            lights_2d: prepared.map(rot_scene::HierarchyDraw::lights_2d),
             camera_looks: prepared.map_or(&[], rot_scene::HierarchyDraw::camera_looks),
             camera_culling: prepared.map_or(&[], rot_scene::HierarchyDraw::camera_culling),
             object_layers: frame.object_layers().map(Arc::as_ref),
@@ -3930,9 +3946,11 @@ fn render_draw_scene_to(
     let post = view_post.as_ref().or(draw.post_process);
     let view_screen_color = post_volumes::single_view_screen_color(draw, navigation, view);
     let world_ui = navigation.world_ui.clone();
+    let atlases = navigation.atlases.clone();
     let draw = DrawScene {
         motion_vectors: post_velocity::wanted(post, navigation),
         world_ui: world_ui.as_ref(),
+        atlases: atlases.as_deref(),
         ..draw
     };
     let lod_memory = lod_memory::begin(
@@ -3955,6 +3973,7 @@ fn render_draw_scene_to(
         baked_starts,
         velocity,
         shapes,
+        lights_2d,
     } = if navigation.frame_debugger.is_some() {
         build_draw_groups_for_capture(
             &remembering,
@@ -4053,6 +4072,7 @@ fn render_draw_scene_to(
         // rows. Scenes without one upload nothing new.
         let mut lighting = lighting;
         material_shader::set_view_values(&mut lighting, &groups, navigation, &draw);
+        lighting.lights_2d = lights_2d.map(Arc::new);
         let callback = Arc::new(SceneCallback {
             receipt: receipt.clone(),
             groups,
@@ -4251,6 +4271,8 @@ struct PreparedDraws {
     velocity: Option<Arc<post_velocity::Rows>>,
     /// The rows of active blend shapes, which follow the joints.
     shapes: Vec<Mat4>,
+    /// What lights the Lit draws; none without one.
+    lights_2d: Option<lights_2d::ViewLights2d>,
 }
 
 /// The transparent draws that are not meshes, and their order among those
@@ -4549,7 +4571,12 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                     f32::from(u8::from(selection_feedback && is_selected)),
                 ],
                 response => [
-                    if response == Some(rot_scene::MaterialResponse::Unlit) {
+                    if matches!(
+                        response,
+                        Some(
+                            rot_scene::MaterialResponse::Unlit | rot_scene::MaterialResponse::Lit2d
+                        )
+                    ) {
                         2.
                     } else {
                         0.
@@ -4575,7 +4602,13 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         primitive,
         texture: binding
             .texture
-            .and_then(|id| (!binding.missing).then(|| textures.get(id)).flatten())
+            .filter(|_| !binding.missing)
+            .and_then(
+                |id| match draw.atlases.and_then(|atlases| atlases.page(id)) {
+                    Some(page) => Some(&page.texture),
+                    None => textures.get(id),
+                },
+            )
             .cloned(),
         roughness: binding
             .roughness
@@ -4861,7 +4894,17 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             let is_leaving = fade.is_some_and(|(_, leaving)| leaving);
             // The level arrived at casts the pair's shadow.
             let casts = cast.casts() && !is_leaving;
-            let binding = draw_material_binding(imported, mesh, material);
+            let mut binding = draw_material_binding(imported, mesh, material);
+            let packed = draw.atlases.and_then(|atlases| {
+                let id = binding.texture.filter(|_| !binding.missing)?;
+                rot_scene::sprite::draws_picture(object.material.as_deref()?)
+                    .then(|| atlases.get(id, textures.get(id)))
+                    .flatten()
+            });
+            if let Some(packed) = packed {
+                binding.texture = Some(&packed.page.id);
+                binding.sampling = material_gpu::page_sampling(binding.sampling, &packed.page);
+            }
             let double_sided = material.is_some_and(|material| material.double_sided);
             let mut base_color = object.color;
             if let Some(material) = material {
@@ -4906,6 +4949,9 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 .and_then(|sprites| sprites.get(object.material.as_deref()?));
             if let Some(uv) = sprite.and_then(|sprite| sprite.uv_transform) {
                 instance.uv_transform = uv;
+            }
+            if let Some(packed) = packed {
+                instance.uv_transform = packed.compose(instance.uv_transform);
             }
             if alpha_mode == rot_scene::AlphaMode::Blend {
                 let world_pos = skinned_aabb.map_or_else(|| matrix.w_axis.truncate(), |(c, _)| c);
@@ -5210,6 +5256,13 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     let has_others = !others.is_empty();
     let mut transparent = Vec::new();
     let mut others = others.into_iter().peekable();
+    let lights_2d = lights_2d::Lanes::plan(
+        draw,
+        view_projection,
+        (blended.iter())
+            .filter(|(.., binding, _, _, _)| binding.lit_2d)
+            .map(|(order, ..)| *order),
+    );
     if !blended.is_empty() {
         // Sorting Order first, so a higher order draws later and on top;
         // then farther before nearer; then plan order.
@@ -5227,9 +5280,14 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             binding,
             double_sided,
             mesh,
-            instance,
+            mut instance,
         ) in blended
         {
+            if let Some(lights) = lights_2d.as_ref().filter(|_| binding.lit_2d) {
+                // A sprite has no emission; `lit_sprites.wgsl` reads its light
+                // there, so draws with different lights still share a batch.
+                instance.emission_color = lights.lane(sorting_order);
+            }
             if track {
                 source_order
                     .as_mut()
@@ -5343,6 +5401,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         baked_starts: (baked_starts, lightmaps),
         velocity,
         shapes: shape_rows,
+        lights_2d: lights_2d.map(|lanes| lanes.lights),
     }
 }
 
@@ -5463,6 +5522,7 @@ fn draw_material_binding<'a>(
             && !has_uvs,
         sampling: u8::from(material.filter == rot_scene::TextureFilter::Linear)
             | (u8::from(material.address == rot_scene::TextureAddress::Clamp) << 1),
+        lit_2d: material.response == rot_scene::MaterialResponse::Lit2d,
     }
 }
 
@@ -6006,6 +6066,8 @@ struct SharedResources {
     flares: Option<flares::FlareShared>,
     /// Made with the first view under water.
     underwater: Option<underwater::Shared>,
+    /// Made for the first Lit sprite or tilemap.
+    lights_2d: Option<lights_2d::Shared>,
     /// Made the first time a view draws motion vectors.
     velocity: post_velocity::Shared,
     output_format: wgpu::TextureFormat,
@@ -6272,6 +6334,7 @@ impl SharedResources {
             taa: None,
             flares: None,
             underwater: None,
+            lights_2d: None,
             velocity: Default::default(),
             output_format: output,
             builtins,
@@ -7659,6 +7722,23 @@ impl SceneCallback {
         {
             view.lighting.rebuild_bind(device, &view.ibl, &view.cluster);
         }
+        let lights_2d = (self.lighting.lights_2d.as_deref())
+            .filter(|_| r.builtin_appearance && effective_mode == ShadingMode::Lit);
+        let lights_2d_changed = lights_2d::prepare(
+            device,
+            queue,
+            r,
+            view,
+            lights_2d,
+            &self.groups,
+            lights_2d::Target {
+                size,
+                format,
+                samples,
+                view: Mat4::from_cols_array(&self.camera_view),
+                fog: applied_hdr,
+            },
+        );
         // Only the GPU camera and the particle camera take TAA's offset.
         // Culling, picking, occlusion, shadows, clusters, the sky, auto
         // exposure, motion blur, ambient occlusion and depth of field keep
@@ -7678,7 +7758,8 @@ impl SceneCallback {
                         || local_bind_changed
                         || light_bind_changed
                         || sky_bind_changed
-                        || shapes_changed,
+                        || shapes_changed
+                        || lights_2d_changed,
                     live: self
                         .groups
                         .iter()
@@ -7921,6 +8002,8 @@ impl SceneCallback {
                 debugger.event(event);
             }
         }
+        let light_draws =
+            lights_2d::render(device, encoder, r, view, debugger.as_mut(), &mut timer);
         let pipelines = if use_hw_wireframe {
             if applied_hdr {
                 &r.wireframe_hdr[&samples]
@@ -7959,8 +8042,12 @@ impl SceneCallback {
         use frame_debugger::replay::{
             bind_scene, bind_scene_lit, draw_grid, draw_mesh_range, ColorOp,
         };
+        // Whether the last draw left the 2D lights in the scene lighting's
+        // place.
+        let lit_bound = std::cell::Cell::new(false);
         let mut draw_group =
             |pass: &mut wgpu::RenderPass<'_>,
+             lighting: &wgpu::BindGroup,
              idx: usize,
              color_ops: &mut Option<frame_debugger::Trace<ColorOp>>| {
                 let group = &self.groups[idx];
@@ -7969,7 +8056,15 @@ impl SceneCallback {
                     return;
                 }
                 let instances = range.len();
-                let indices = draw_mesh_range(pass, r, pipelines, group, range);
+                let indices = if let Some(lights) = view.lights_for(group) {
+                    lit_bound.set(true);
+                    lights.draw(pass, r, group, range)
+                } else {
+                    if lit_bound.take() {
+                        bind_scene_lit(pass, view, lighting);
+                    }
+                    draw_mesh_range(pass, r, pipelines, group, range)
+                };
                 indexed_draws += 1;
                 color_instances += instances;
                 color_indices += u64::from(indices) * instances as u64;
@@ -8032,7 +8127,7 @@ impl SceneCallback {
                     .enumerate()
                     .filter(|(_, g)| g.alpha_mode != rot_scene::AlphaMode::Blend)
                 {
-                    draw_group(&mut pass, index, &mut color_ops);
+                    draw_group(&mut pass, lighting, index, &mut color_ops);
                 }
                 if draw_sky {
                     view.ibl.render_sky(&mut pass, &view.lighting.bind);
@@ -8063,7 +8158,7 @@ impl SceneCallback {
                                 bind_scene_lit(&mut pass, view, lighting);
                                 mesh_bound = true;
                             }
-                            draw_group(&mut pass, index, &mut color_ops);
+                            draw_group(&mut pass, lighting, index, &mut color_ops);
                         }
                         TransparentDraw::Particles(index) if particles_ready => {
                             view.particles
@@ -8114,7 +8209,7 @@ impl SceneCallback {
                     .enumerate()
                     .filter(|(_, g)| g.alpha_mode == rot_scene::AlphaMode::Blend)
                 {
-                    draw_group(&mut pass, index, &mut color_ops);
+                    draw_group(&mut pass, lighting, index, &mut color_ops);
                 }
             }
             // After every scene draw, before post-processing and Game UI.
@@ -8269,6 +8364,7 @@ impl SceneCallback {
                     changed: instance_uploads > 0
                         || lighting_uploaded
                         || sky_bind_changed
+                        || lights_2d_changed
                         || display_changed
                         || (self.particles.as_ref())
                             .is_some_and(|particles| particles.snapshot.is_some()),
@@ -8368,6 +8464,7 @@ impl SceneCallback {
         metrics.debug_line_pieces = debug_drawn.pieces;
         metrics.debug_line_upload_bytes = debug_upload.unwrap_or(0);
         metrics.draw_calls = indexed_draws
+            + light_draws
             + debug_drawn.draws
             + usize::from(self.show_editor_grid)
             + world_ui_draws

@@ -1,0 +1,670 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "torch-cellar",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            10.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_orthographic",
+              "vertical_size": 12.0,
+              "aspect_ratio": 1.7777778,
+              "clip": {
+                "near": 0.1,
+                "far": 100.0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "walls",
+        "name": "Walls",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -12.0,
+            -6.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "walls-tilemap",
+            "enabled": true,
+            "type": "tilemap",
+            "texture": "cellar-tiles",
+            "columns": 3,
+            "rows": 1,
+            "cell_size": 1.0,
+            "width": 24,
+            "height": 12,
+            "cells": "AwADAAMAAwADAAMAAwADAAMAAwADAAMAAwADAAMAAwADAAMAAwADAAMAAwADAAMAAwACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAMAAwABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAMAAwABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAMAAwABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAgACAAIAAgACAAIAAQABAAMAAwABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAMAAwABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAMAAwABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAMAAwABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAMAAwABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAMAAwABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAMAAwADAAMAAwADAAMAAwADAAMAAwADAAMAAwADAAMAAwADAAMAAwADAAMAAwADAAMA",
+            "lit": true
+          }
+        ]
+      },
+      {
+        "id": "moonlight",
+        "name": "Moonlight",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            5.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "moonlight-light-2d",
+            "enabled": true,
+            "type": "light_2d",
+            "color": [
+              0.45,
+              0.55,
+              1.0
+            ],
+            "intensity": 0.12,
+            "inner_radius": 0.0,
+            "outer_radius": 1.0,
+            "kind": "global"
+          }
+        ]
+      },
+      {
+        "id": "left-torch",
+        "name": "Left Torch",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -7.5,
+            -0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "left-torch-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "cellar-torch",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              0.7,
+              1.4
+            ],
+            "sorting_order": 1,
+            "lit": false,
+            "columns": 4,
+            "rows": 1,
+            "clips": [
+              {
+                "name": "burn",
+                "frames": [
+                  0,
+                  1,
+                  2,
+                  3
+                ],
+                "fps": 8.0,
+                "mode": "loop"
+              }
+            ],
+            "default_clip": "burn"
+          },
+          {
+            "id": "left-torch-light-2d",
+            "enabled": true,
+            "type": "light_2d",
+            "color": [
+              1.0,
+              0.62,
+              0.28
+            ],
+            "intensity": 1.2,
+            "inner_radius": 0.6,
+            "outer_radius": 5.0
+          }
+        ]
+      },
+      {
+        "id": "right-torch",
+        "name": "Right Torch",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            6.0,
+            1.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "right-torch-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "cellar-torch",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              0.7,
+              1.4
+            ],
+            "sorting_order": 1,
+            "lit": false,
+            "columns": 4,
+            "rows": 1,
+            "clips": [
+              {
+                "name": "burn",
+                "frames": [
+                  0,
+                  1,
+                  2,
+                  3
+                ],
+                "fps": 8.0,
+                "mode": "loop"
+              }
+            ],
+            "default_clip": "burn"
+          },
+          {
+            "id": "right-torch-light-2d",
+            "enabled": true,
+            "type": "light_2d",
+            "color": [
+              1.0,
+              0.62,
+              0.28
+            ],
+            "intensity": 1.2,
+            "inner_radius": 0.6,
+            "outer_radius": 5.0
+          }
+        ]
+      },
+      {
+        "id": "barrel",
+        "name": "Barrel",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -9.0,
+            -3.25,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "barrel-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "cellar-barrel",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.5,
+              1.5
+            ],
+            "sorting_order": 0,
+            "lit": true
+          }
+        ]
+      },
+      {
+        "id": "second-barrel",
+        "name": "Second Barrel",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -7.4,
+            -3.25,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "second-barrel-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "cellar-barrel",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.5,
+              1.5
+            ],
+            "sorting_order": 0,
+            "lit": true
+          }
+        ]
+      },
+      {
+        "id": "crate",
+        "name": "Crate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.0,
+            -3.25,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "cellar-crate",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.5,
+              1.5
+            ],
+            "sorting_order": 0,
+            "lit": true
+          }
+        ]
+      },
+      {
+        "id": "small-crate",
+        "name": "Small Crate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            5.4,
+            -3.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "small-crate-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "cellar-crate",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.0,
+              1.0
+            ],
+            "sorting_order": 0,
+            "lit": true
+          }
+        ]
+      },
+      {
+        "id": "key",
+        "name": "Key",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            7.5,
+            -0.4,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "key-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "cellar-key",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.2,
+              1.2
+            ],
+            "sorting_order": 0,
+            "lit": true
+          }
+        ]
+      },
+      {
+        "id": "mushroom",
+        "name": "Mushroom",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.2,
+            -3.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "mushroom-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "cellar-mushroom",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.0,
+              1.0
+            ],
+            "sorting_order": 0,
+            "lit": true
+          }
+        ]
+      },
+      {
+        "id": "far-mushroom",
+        "name": "Far Mushroom",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            9.0,
+            -3.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "far-mushroom-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "cellar-mushroom",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.0,
+              1.0
+            ],
+            "sorting_order": 0,
+            "lit": true
+          }
+        ]
+      },
+      {
+        "id": "keeper",
+        "name": "Keeper",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -3.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "keeper-sprite-renderer",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "cellar-keeper",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              2.0,
+              2.0
+            ],
+            "sorting_order": 2,
+            "lit": true
+          },
+          {
+            "id": "keeper-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "keeper",
+              "source_id": "cellar-keeper-lua",
+              "enabled": true,
+              "properties": {}
+            }
+          }
+        ]
+      },
+      {
+        "id": "lamp",
+        "name": "Lamp",
+        "enabled": true,
+        "parent": "keeper",
+        "transform": {
+          "translation": [
+            0.0,
+            0.1,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            -1.570796
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "lamp-light-2d",
+            "enabled": true,
+            "type": "light_2d",
+            "color": [
+              1.0,
+              0.92,
+              0.7
+            ],
+            "intensity": 1.3,
+            "inner_radius": 1.0,
+            "outer_radius": 6.0,
+            "angle": 70.0
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "gameplay_camera": "camera-camera"
+  }
+}

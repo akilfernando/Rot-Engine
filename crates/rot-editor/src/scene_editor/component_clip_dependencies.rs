@@ -215,6 +215,7 @@ fn unsupported(
         | Component::Water(_)
         | Component::Decal(_)
         | Component::LensFlare(_)
+        | Component::Light2d(_)
         | Component::LineRenderer(_)
         | Component::TrailRenderer(_)
         | Component::Timeline(_)

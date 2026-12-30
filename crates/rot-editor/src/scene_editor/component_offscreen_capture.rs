@@ -297,6 +297,7 @@ impl ComponentWorkspace {
                         }
                         canvases.painter(ui.ctx(), frame.draw.ui_world(), textures)
                     },
+                    atlases: self.sprite_atlases.map(),
                     ..Default::default()
                 },
             }

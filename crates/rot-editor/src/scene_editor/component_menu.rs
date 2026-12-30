@@ -149,6 +149,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::Water(_) => AddComponent::Water,
         Component::Decal(_) => AddComponent::Decal,
         Component::LensFlare(_) => AddComponent::LensFlare,
+        Component::Light2d(_) => AddComponent::Light2d,
         Component::LineRenderer(_) => AddComponent::LineRenderer,
         Component::TrailRenderer(_) => AddComponent::TrailRenderer,
         Component::TwoBoneIk(_) => AddComponent::TwoBoneIk,

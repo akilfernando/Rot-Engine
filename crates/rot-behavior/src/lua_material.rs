@@ -15,7 +15,7 @@ use rot_scene::{
 
 /// The value names besides the shader's own parameters, in the order an
 /// error lists them.
-const VALUE_NAMES: [&str; 10] = [
+const VALUE_NAMES: [&str; 13] = [
     "tint",
     "opacity",
     "emission_color",
@@ -24,9 +24,16 @@ const VALUE_NAMES: [&str; 10] = [
     "roughness",
     "normal_scale",
     "occlusion_strength",
+    "height",
+    "coat",
+    "coat_roughness",
     "uv_tiling",
     "uv_offset",
 ];
+
+/// Of those, the names that came after shaders had parameters: a shader's
+/// own parameter of the name keeps it.
+const PARAMETERS_KEEP: [&str; 3] = ["height", "coat", "coat_roughness"];
 
 /// The material a renderer draws after this session's committed writes.
 pub(super) fn committed_material<'a>(
@@ -98,7 +105,8 @@ enum ValueKind {
 }
 
 fn value_kind(material: &OpaqueMaterial, name: &str, method: &str) -> mlua::Result<ValueKind> {
-    if VALUE_NAMES.contains(&name) {
+    let kept = PARAMETERS_KEEP.contains(&name) && parameter_lanes(material, name).is_some();
+    if VALUE_NAMES.contains(&name) && !kept {
         let field = rot_scene::OverrideField::from_key(name).expect("value names are field keys");
         return Ok(ValueKind::Field(field));
     }
@@ -294,6 +302,32 @@ fn set_value(
         ValueKind::Field(F::OcclusionStrength) => {
             values.occlusion_strength = Some(ranged(METHOD, name, value, 0.0..=1.0)?);
         }
+        ValueKind::Field(F::Height) => {
+            if material.height_texture.is_none() {
+                return Err(mlua::Error::runtime(
+                    "set_material_value: height needs a material with a Height Map",
+                ));
+            }
+            values.height = Some(ranged(METHOD, name, value, 0.0..=rot_scene::MAX_HEIGHT)?);
+        }
+        ValueKind::Field(field @ (F::Coat | F::CoatRoughness)) => {
+            if !matches!(material.response, MaterialResponse::Dielectric { .. }) {
+                return Err(mlua::Error::runtime(format!(
+                    "set_material_value: {name} needs a material whose Surface is Nonmetallic"
+                )));
+            }
+            if !material.terrain_layers.is_empty() {
+                return Err(mlua::Error::runtime(format!(
+                    "set_material_value: {name} needs a material without Terrain Layers"
+                )));
+            }
+            let value = Some(ranged(METHOD, name, value, 0.0..=1.0)?);
+            if field == F::Coat {
+                values.coat = value;
+            } else {
+                values.coat_roughness = value;
+            }
+        }
         ValueKind::Field(F::UvTiling) => values.uv_tiling = Some(pair(METHOD, name, value)?),
         ValueKind::Field(F::UvOffset) => values.uv_offset = Some(pair(METHOD, name, value)?),
         ValueKind::Field(_) => unreachable!("maps are not in VALUE_NAMES"),
@@ -338,6 +372,9 @@ fn read_value(lua: &Lua, material: &OpaqueMaterial, name: &str) -> mlua::Result<
         },
         ValueKind::Field(F::NormalScale) => scalar(material.normal_scale),
         ValueKind::Field(F::OcclusionStrength) => scalar(material.occlusion_strength),
+        ValueKind::Field(F::Height) => scalar(material.height),
+        ValueKind::Field(F::Coat) => scalar(material.coat),
+        ValueKind::Field(F::CoatRoughness) => scalar(material.coat_roughness),
         ValueKind::Field(F::UvTiling) => table(&material.uv_tiling),
         ValueKind::Field(F::UvOffset) => table(&material.uv_offset),
         ValueKind::Field(_) => unreachable!("maps are not in VALUE_NAMES"),

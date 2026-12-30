@@ -425,7 +425,7 @@ pub fn plan_scene_move(
         }
         arrive.push(SceneChange::Material {
             id: new_materials.get(id),
-            value: Some(material),
+            value: Some(Box::new(material)),
         });
     }
     let mut new_sources = Renamed::default();
@@ -473,7 +473,7 @@ pub fn plan_scene_move(
             }
             leave.push(SceneChange::Material {
                 id: id.clone(),
-                value: Some(material),
+                value: Some(Box::new(material)),
             });
         }
     }

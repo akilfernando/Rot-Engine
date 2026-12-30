@@ -85,6 +85,30 @@ pub struct MaterialOverrides {
         skip_serializing_if = "Option::is_none"
     )]
     pub occlusion_texture: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coat: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coat_roughness: Option<f32>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub height_texture: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub coat_texture: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub coat_roughness_texture: Option<Option<String>>,
     /// Entries replace the parent's value of that parameter.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub shader_parameters: BTreeMap<String, [f32; 4]>,
@@ -112,10 +136,16 @@ pub enum OverrideField {
     NormalTexture,
     EmissiveTexture,
     OcclusionTexture,
+    Height,
+    Coat,
+    CoatRoughness,
+    HeightTexture,
+    CoatTexture,
+    CoatRoughnessTexture,
 }
 
 impl OverrideField {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 22] = [
         Self::Tint,
         Self::Opacity,
         Self::EmissionColor,
@@ -132,6 +162,12 @@ impl OverrideField {
         Self::NormalTexture,
         Self::EmissiveTexture,
         Self::OcclusionTexture,
+        Self::Height,
+        Self::Coat,
+        Self::CoatRoughness,
+        Self::HeightTexture,
+        Self::CoatTexture,
+        Self::CoatRoughnessTexture,
     ];
 
     /// The field's key in the file and on the MCP wire.
@@ -153,6 +189,12 @@ impl OverrideField {
             Self::NormalTexture => "normal_texture",
             Self::EmissiveTexture => "emissive_texture",
             Self::OcclusionTexture => "occlusion_texture",
+            Self::Height => "height",
+            Self::Coat => "coat",
+            Self::CoatRoughness => "coat_roughness",
+            Self::HeightTexture => "height_texture",
+            Self::CoatTexture => "coat_texture",
+            Self::CoatRoughnessTexture => "coat_roughness_texture",
         }
     }
 
@@ -185,7 +227,13 @@ macro_rules! for_each_field {
             MetallicTexture metallic_texture,
             NormalTexture normal_texture,
             EmissiveTexture emissive_texture,
-            OcclusionTexture occlusion_texture
+            OcclusionTexture occlusion_texture,
+            Height height,
+            Coat coat,
+            CoatRoughness coat_roughness,
+            HeightTexture height_texture,
+            CoatTexture coat_texture,
+            CoatRoughnessTexture coat_roughness_texture
         )
     };
 }

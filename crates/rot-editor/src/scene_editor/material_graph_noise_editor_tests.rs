@@ -33,7 +33,7 @@ fn material_graph_output_normal_is_wired_in_the_inspector_and_base_color_there_i
         .filter(|(shown, _)| shown == Text::MaterialGraphMaterialValue.plain())
         .map(|(_, rect)| rect.center())
         .collect();
-    assert_eq!(unset.len(), 6, "{:?}", ui.texts);
+    assert_eq!(unset.len(), 7, "{:?}", ui.texts);
     unset.sort_by(|a, b| a.y.total_cmp(&b.y));
     let normal = unset[3];
     let label_y = |ui: &Driver, text: &str| {

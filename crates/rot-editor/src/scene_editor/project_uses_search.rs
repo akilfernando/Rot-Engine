@@ -78,6 +78,9 @@ impl Matches<'_> {
                 rot_scene::component_scene::PrefabSource::read_json(bytes).map(drop)
             }
             FileKind::Material => rot_scene::MaterialDocument::read_json(bytes).map(drop),
+            FileKind::Atlas => rot_assets::SpriteAtlas::read_json(bytes)
+                .map(drop)
+                .map_err(|error| rot_scene::SceneError::Invalid(error.to_string())),
             FileKind::ProjectSettings => Ok(()), // parsed before selecting root files
             FileKind::LocalizedAssets => return self.check_table(result, file, bytes),
         };

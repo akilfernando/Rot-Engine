@@ -40,6 +40,8 @@ pub(crate) enum FileKind {
     Scene,
     Prefab,
     Material,
+    /// A Sprite Atlas file that lists the texture.
+    Atlas,
     ProjectSettings,
     /// `localized-assets.csv`, the pictures and sounds by language.
     LocalizedAssets,
@@ -89,6 +91,8 @@ fn kind_of(name: &str, at_root: bool) -> Option<FileKind> {
         Some(FileKind::Prefab)
     } else if !at_root && name.ends_with(".material.json") {
         Some(FileKind::Material)
+    } else if !at_root && name.ends_with(rot_assets::SPRITE_ATLAS_EXTENSION) {
+        Some(FileKind::Atlas)
     } else {
         None
     }

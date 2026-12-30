@@ -1087,6 +1087,7 @@ impl<A: Application> Host<A> {
                         surface.allow_solid_sdr();
                     }
                     let split = scene.has_screen_camera_outputs();
+                    self.navigation.atlases = content.atlases().cloned();
                     let viewport = rot_render::render_game_draw_frame(
                         ui,
                         scene,

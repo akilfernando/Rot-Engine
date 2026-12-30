@@ -368,6 +368,8 @@ impl ComponentWorkspace {
         let function_files = &self.material_function_files;
         let mut physics_material_published = None;
         let physics_material_files = &self.physics_material_files;
+        let mut atlas_published = None;
+        let atlas_files = &self.sprite_atlases.files;
         #[cfg(any(target_os = "linux", windows))]
         let terrain_busy = self.asset_worker_busy();
         #[cfg(not(any(target_os = "linux", windows)))]
@@ -597,6 +599,25 @@ impl ComponentWorkspace {
                             Some((asset.clone(), path.to_owned(), after.clone()));
                         Ok(())
                     }
+                    ProjectFileEdit::SpriteAtlas {
+                        asset,
+                        path,
+                        before,
+                        after,
+                    } => {
+                        let path =
+                            (atlas_files.get(asset)).map_or(path.as_str(), |file| &file.source);
+                        rot_assets::publish_project_sprite_atlas(
+                            root,
+                            path,
+                            asset,
+                            Some(before),
+                            Some(after),
+                        )
+                        .map_err(|error| invalid(error.to_string()))?;
+                        atlas_published = Some((asset.clone(), path.to_owned(), after.clone()));
+                        Ok(())
+                    }
                 }
             },
         )?;
@@ -645,6 +666,9 @@ impl ComponentWorkspace {
         if let Some((asset, path, bytes)) = physics_material_published {
             // A running Play session takes the restored values at once.
             self.accept_physics_material_bytes(asset, path, bytes);
+        }
+        if let Some((asset, path, bytes)) = atlas_published {
+            self.accept_sprite_atlas_bytes(asset, path, bytes);
         }
         Ok(revision)
     }

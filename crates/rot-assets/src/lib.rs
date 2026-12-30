@@ -22,6 +22,7 @@ const MAX_MESH_VERTICES: usize = MAX_MESH_TRIANGLES * 3;
 const MAX_MODEL_ITEMS: usize = 1024;
 pub const MAX_SKIN_JOINTS: usize = 256;
 pub const MAX_RESOLVED_BYTES: usize = 256 * 1024 * 1024;
+pub mod atlas;
 mod audio;
 pub mod audio_cook;
 pub mod cook_cache;
@@ -79,6 +80,9 @@ mod texture;
 #[cfg(test)]
 mod texture_settings_tests;
 pub mod visual_script;
+pub use atlas::{
+    AtlasMap, SpriteAtlas, ATLAS_PAGE_PREFIX, MAX_SPRITE_ATLAS_BYTES, SPRITE_ATLAS_EXTENSION,
+};
 pub use mutations::{
     AssetAdoption, AssetCompletion, AssetMutation, AssetOutcome, AssetRequest, AssetStateIdentity,
     PreparedAsset,
@@ -95,11 +99,12 @@ pub use project_files::{
 };
 pub use project_files::{
     publish_project_animation_clip, publish_project_material_function,
-    publish_project_physics_material, publish_project_timeline_file,
+    publish_project_physics_material, publish_project_sprite_atlas, publish_project_timeline_file,
     verify_project_animation_clip_sidecar, AnimationClipFile, MaterialFunctionFile,
-    PhysicsMaterialFile, TimelineFile, ANIMATION_CLIP_EXTENSION, MATERIAL_FUNCTION_EXTENSION,
-    MAX_ANIMATION_CLIP_BYTES, MAX_MATERIAL_FUNCTION_BYTES, MAX_PHYSICS_MATERIAL_BYTES,
-    MAX_TIMELINE_FILE_BYTES, PHYSICS_MATERIAL_EXTENSION, TIMELINE_FILE_EXTENSION,
+    PhysicsMaterialFile, SpriteAtlasFile, TimelineFile, ANIMATION_CLIP_EXTENSION,
+    MATERIAL_FUNCTION_EXTENSION, MAX_ANIMATION_CLIP_BYTES, MAX_MATERIAL_FUNCTION_BYTES,
+    MAX_PHYSICS_MATERIAL_BYTES, MAX_TIMELINE_FILE_BYTES, PHYSICS_MATERIAL_EXTENSION,
+    TIMELINE_FILE_EXTENSION,
 };
 pub use terrain::{
     publish_project_terrain, read_project_image, read_project_terrain, ShapedTerrain, Terrain,

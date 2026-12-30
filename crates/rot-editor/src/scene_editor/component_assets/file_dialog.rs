@@ -35,6 +35,9 @@ pub(super) enum FileDialog {
     /// The name of a new Physics Material file.
     #[cfg(target_os = "linux")]
     PhysicsMaterial { parent: PathBuf, name: String },
+    /// The name of a new Sprite Atlas file.
+    #[cfg(target_os = "linux")]
+    SpriteAtlas { parent: PathBuf, name: String },
     /// The name of a new Prefab Variant of `base`, whose file is `source`.
     #[cfg(target_os = "linux")]
     PrefabVariant {
@@ -211,6 +214,8 @@ impl Browser {
                     #[cfg(target_os = "linux")]
                     PhysicsMaterial(PathBuf),
                     #[cfg(target_os = "linux")]
+                    SpriteAtlas(PathBuf),
+                    #[cfg(target_os = "linux")]
                     PrefabVariant(String),
                 }
                 let name_format = match &dialog {
@@ -231,6 +236,10 @@ impl Browser {
                     #[cfg(target_os = "linux")]
                     FileDialog::PhysicsMaterial { parent, .. } => {
                         Some(NameFormat::PhysicsMaterial(parent.clone()))
+                    }
+                    #[cfg(target_os = "linux")]
+                    FileDialog::SpriteAtlas { parent, .. } => {
+                        Some(NameFormat::SpriteAtlas(parent.clone()))
                     }
                     #[cfg(target_os = "linux")]
                     FileDialog::PrefabVariant { source, .. } => {
@@ -276,6 +285,12 @@ impl Browser {
                     #[cfg(target_os = "linux")]
                     FileDialog::PhysicsMaterial { name, .. } => (
                         Text::PhysicsMaterialCreate.plain(),
+                        Text::ComponentCreate.plain(),
+                        Some(name),
+                    ),
+                    #[cfg(target_os = "linux")]
+                    FileDialog::SpriteAtlas { name, .. } => (
+                        Text::SpriteAtlasCreate.plain(),
                         Text::ComponentCreate.plain(),
                         Some(name),
                     ),
@@ -352,6 +367,24 @@ impl Browser {
                             match crate::scene_editor::project_assets::text_asset_filename(
                                 name,
                                 rot_assets::MATERIAL_FUNCTION_EXTENSION,
+                            ) {
+                                Ok(filename) => {
+                                    ui.label(parent.join(filename).display().to_string());
+                                    true
+                                }
+                                Err(error) => {
+                                    if !name.trim().is_empty() {
+                                        ui.colored_label(ui.visuals().error_fg_color, error);
+                                    }
+                                    false
+                                }
+                            }
+                        }
+                        #[cfg(target_os = "linux")]
+                        Some(NameFormat::SpriteAtlas(parent)) => {
+                            match crate::scene_editor::project_assets::text_asset_filename(
+                                name,
+                                rot_assets::SPRITE_ATLAS_EXTENSION,
                             ) {
                                 Ok(filename) => {
                                     ui.label(parent.join(filename).display().to_string());
@@ -517,6 +550,10 @@ impl Browser {
                 name: name.trim().to_owned(),
             },
             FileDialog::PhysicsMaterial { parent, name } => FileAction::CreatePhysicsMaterial {
+                parent,
+                name: name.trim().to_owned(),
+            },
+            FileDialog::SpriteAtlas { parent, name } => FileAction::CreateSpriteAtlas {
                 parent,
                 name: name.trim().to_owned(),
             },

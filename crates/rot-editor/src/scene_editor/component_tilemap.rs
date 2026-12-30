@@ -149,7 +149,7 @@ fn rule_tiles_field(ui: &mut egui::Ui, value: &mut Tilemap) {
 }
 
 /// Texture, sheet grid, cell size, map size, One Way Tiles, Rule Tiles,
-/// Sorting Order and Color. Animated Tiles are under the Tile Palette. A new map size keeps each painted cell where it
+/// Sorting Order, Color and Lit. Animated Tiles are under the Tile Palette. A new map size keeps each painted cell where it
 /// was, on every layer.
 pub(in crate::scene_editor) fn fields(
     ui: &mut egui::Ui,
@@ -233,4 +233,5 @@ pub(in crate::scene_editor) fn fields(
             component_field::note(ui, Text::UiColor);
         }
     });
+    crate::scene_editor::component_workspace::component_light_2d::lit_field(ui, &mut value.lit);
 }

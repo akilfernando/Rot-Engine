@@ -135,7 +135,14 @@ impl ColorReplay<'_> {
                     match *op {
                         ColorOp::Mesh(index) => {
                             bind_scene(&mut pass, view);
-                            draw_mesh(&mut pass, r, self.pipelines, &scene.groups[index]);
+                            let group = &scene.groups[index];
+                            match view.lights_for(group) {
+                                Some(lights) => {
+                                    let range = group.visible_range.clone();
+                                    lights.draw(&mut pass, r, group, range);
+                                }
+                                None => draw_mesh(&mut pass, r, self.pipelines, group),
+                            }
                         }
                         ColorOp::Sky => view.ibl.render_sky(&mut pass, &view.lighting.bind),
                         ColorOp::Grid => draw_grid(

@@ -31,6 +31,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+mod atlases;
 mod cook;
 mod language_assets;
 mod notice;
@@ -311,6 +312,8 @@ struct BuildRequest {
     language_file: Option<super::project_startup::language_assets::LanguageAssetsFile>,
     /// What other languages use instead of this scene's pictures and sounds.
     language_assets: language_assets::Packed,
+    /// The Sprite Atlas files with a picture that this scene draws.
+    atlases: atlases::Atlases,
 }
 
 impl BuildRequest {
@@ -395,9 +398,11 @@ impl BuildRequest {
                     store,
                 )
             });
+        let atlases = atlases::Atlases::collect(store, scene.scene(), &dependencies);
         let ids = dependencies
             .meshes
             .iter()
+            .chain(atlases.ids())
             .chain(dependencies.texture_roles.keys())
             .chain(&sounds.assets)
             .chain(language_assets.ids())
@@ -434,6 +439,7 @@ impl BuildRequest {
             strings: None,
             language_file: languages.cloned(),
             language_assets,
+            atlases,
             project_root,
             project_owner,
             source,
@@ -3986,6 +3992,9 @@ mod scene_part_test;
 #[path = "component_build/material_function_build_test.rs"]
 mod material_function_build_test;
 
+#[cfg(all(test, target_os = "linux"))]
+#[path = "component_build/atlas_build_test.rs"]
+mod atlas_build_test;
 #[cfg(test)]
 #[path = "component_build/physics_material_build_test.rs"]
 mod physics_material_build_test;

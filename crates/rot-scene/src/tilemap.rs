@@ -53,6 +53,8 @@ pub struct Tilemap {
     pub sorting_layer: u32,
     /// Multiplies the texture, alpha included.
     pub color: [f32; 4],
+    /// Light 2Ds light it; off shows the sheet's own colours.
+    pub lit: bool,
 }
 
 /// One layer of a Tilemap's grid.
@@ -140,6 +142,8 @@ struct TilemapFile {
     #[serde(skip_serializing_if = "crate::sorting_layers::is_default_layer")]
     sorting_layer: u32,
     color: [f32; 4],
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    lit: bool,
 }
 
 impl Default for TilemapFile {
@@ -174,6 +178,7 @@ impl From<Tilemap> for TilemapFile {
             sorting_order: map.sorting_order,
             sorting_layer: map.sorting_layer,
             color: map.color,
+            lit: map.lit,
         }
     }
 }
@@ -210,6 +215,7 @@ impl TryFrom<TilemapFile> for Tilemap {
             sorting_order: file.sorting_order,
             sorting_layer: file.sorting_layer,
             color: file.color,
+            lit: file.lit,
         })
     }
 }
@@ -230,6 +236,7 @@ impl Default for Tilemap {
             sorting_order: 0,
             sorting_layer: 0,
             color: [1.0; 4],
+            lit: false,
         }
     }
 }
@@ -645,7 +652,7 @@ impl Tilemap {
             .collect()
     }
 
-    /// Unlit, blended and seen from both sides, sampling texels as squares.
+    /// Unlit or lit by Light 2Ds, blended and seen from both sides, sampling texels as squares.
     pub fn material(&self) -> OpaqueMaterial {
         OpaqueMaterial {
             tint: [self.color[0], self.color[1], self.color[2]],
@@ -655,7 +662,7 @@ impl Tilemap {
             base_color_texture: self.texture.clone(),
             address: TextureAddress::Clamp,
             filter: TextureFilter::Nearest,
-            response: MaterialResponse::Unlit,
+            response: MaterialResponse::sprite(self.lit),
             ..OpaqueMaterial::default()
         }
     }

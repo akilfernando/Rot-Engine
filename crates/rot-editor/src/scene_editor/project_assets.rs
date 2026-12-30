@@ -58,8 +58,8 @@ pub(super) use terrain_files::{
     NEW_TERRAIN_HEIGHT,
 };
 
-/// Animation Clip files, Timeline files, Material Function files, then
-/// Physics Material files:
+/// Animation Clip files, Timeline files, Material Function files, Physics
+/// Material files, then Sprite Atlas files:
 /// JSON files with a sidecar ID, carried in one list and told apart by
 /// ending.
 fn read_motion_files(store: &AssetStore) -> (Vec<AnimationClipFile>, Vec<ProjectFileIssue>) {
@@ -73,6 +73,9 @@ fn read_motion_files(store: &AssetStore) -> (Vec<AnimationClipFile>, Vec<Project
     let (physics, physics_issues) = store.read_project_physics_materials();
     files.extend(physics);
     issues.extend(physics_issues);
+    let (atlases, atlas_issues) = store.read_project_sprite_atlases();
+    files.extend(atlases);
+    issues.extend(atlas_issues);
     (files, issues)
 }
 
@@ -212,6 +215,11 @@ pub(super) enum FileAction {
     },
     /// A Physics Material file with the plain Collider values.
     CreatePhysicsMaterial {
+        parent: PathBuf,
+        name: String,
+    },
+    /// A Sprite Atlas file that packs nothing yet.
+    CreateSpriteAtlas {
         parent: PathBuf,
         name: String,
     },
@@ -1712,6 +1720,18 @@ fn file_action(
                 active,
             )
         }
+        FileAction::CreateSpriteAtlas { parent, name } => {
+            let file_name = text_asset_filename(&name, rot_assets::SPRITE_ATLAS_EXTENSION)?;
+            let bytes = rot_assets::SpriteAtlas::default().to_json();
+            create_project_text_asset(
+                store,
+                held_root,
+                &parent,
+                &file_name,
+                bytes.as_bytes(),
+                active,
+            )
+        }
         FileAction::CreateMaterialInstance {
             parent,
             name,
@@ -1839,6 +1859,7 @@ pub(super) fn split_asset_filename(leaf: &str) -> Option<(&str, &str)> {
         rot_assets::TIMELINE_FILE_EXTENSION,
         rot_assets::MATERIAL_FUNCTION_EXTENSION,
         rot_assets::PHYSICS_MATERIAL_EXTENSION,
+        rot_assets::SPRITE_ATLAS_EXTENSION,
     ] {
         if let Some(stem) = leaf.strip_suffix(extension) {
             return (!stem.is_empty()).then_some((stem, &extension[1..]));
@@ -2345,6 +2366,7 @@ fn movable_identity(store: &AssetStore, id: &str, source: &Path) -> Result<Optio
         || relative.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
         || relative.ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION)
         || relative.ends_with(rot_assets::PHYSICS_MATERIAL_EXTENSION)
+        || relative.ends_with(rot_assets::SPRITE_ATLAS_EXTENSION)
     {
         return Ok(None);
     }

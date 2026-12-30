@@ -127,6 +127,8 @@ pub struct Content {
     scene: ContentScene,
     meshes: MeshMap,
     textures: TextureMap,
+    /// Pages that hold the pictures of sprites and tilemaps.
+    atlases: Option<Arc<rot_assets::AtlasMap>>,
     /// `textures` as the draw frame's language draws them.
     shown: language_textures::ShownTextures,
 }
@@ -152,6 +154,7 @@ impl Content {
             ContentScene::Behavior(rot_scene::SceneDrawFrame::new(scene, None)),
             meshes,
             textures,
+            None,
         )
     }
 
@@ -161,13 +164,25 @@ impl Content {
         meshes: MeshMap,
         textures: TextureMap,
     ) -> Result<Self, String> {
-        Self::with_scene(ContentScene::Behavior(frame), meshes, textures)
+        Self::from_packed_frame(frame, meshes, textures, None)
+    }
+
+    /// [`Self::from_component_frame`] with a build's atlas pages, which
+    /// stand in for the pictures that only sprites and tilemaps name.
+    pub fn from_packed_frame(
+        frame: rot_scene::SceneDrawFrame,
+        meshes: MeshMap,
+        textures: TextureMap,
+        atlases: Option<Arc<rot_assets::AtlasMap>>,
+    ) -> Result<Self, String> {
+        Self::with_scene(ContentScene::Behavior(frame), meshes, textures, atlases)
     }
 
     fn with_scene(
         scene: ContentScene,
         meshes: MeshMap,
         textures: TextureMap,
+        atlases: Option<Arc<rot_assets::AtlasMap>>,
     ) -> Result<Self, String> {
         if meshes.keys().any(|id| textures.contains_key(id)) {
             return Err("application mesh/texture asset IDs must be distinct".into());
@@ -183,18 +198,24 @@ impl Content {
             rot_assets::validate_texture(texture)
                 .map_err(|error| format!("texture {id}: {error}"))?;
         }
-        textures.values().try_fold(0, |bytes, texture| {
-            checked_texture_bytes(
-                bytes,
-                texture.payload_bytes().max(texture.fallback_upload_bytes()),
-            )
-        })?;
+        let pages = atlases.iter().flat_map(|atlases| atlases.pages());
+        let pages = pages.map(|page| &page.texture);
+        textures
+            .values()
+            .chain(pages)
+            .try_fold(0, |bytes, texture| {
+                checked_texture_bytes(
+                    bytes,
+                    texture.payload_bytes().max(texture.fallback_upload_bytes()),
+                )
+            })?;
         let content = Self {
             validation: Default::default(),
             transform_camera: None,
             scene,
             meshes,
             textures,
+            atlases,
             shown: Default::default(),
         };
         content.validate()?;
@@ -267,6 +288,11 @@ impl Content {
             .textures(&self.textures, self.draw_frame().language_assets())
     }
 
+    /// A build's atlas pages.
+    pub fn atlases(&self) -> Option<&Arc<rot_assets::AtlasMap>> {
+        self.atlases.as_ref()
+    }
+
     /// The textures as they were loaded, each under its own ID.
     pub fn loaded_textures(&self) -> &TextureMap {
         &self.textures
@@ -313,7 +339,16 @@ impl Content {
                         object.id, name.0
                     ));
                 }
+                let atlases = (self.atlases.as_deref()).filter(|_| {
+                    object
+                        .material
+                        .as_deref()
+                        .is_some_and(rot_scene::sprite::draws_picture)
+                });
                 for (texture, role) in creation::material_textures(material) {
+                    if atlases.is_some_and(|atlases| atlases.holds(texture)) {
+                        continue;
+                    }
                     let accepted = self.textures.get(texture).ok_or_else(|| format!("object {} requires missing texture {texture}; load accepted texture content before starting", object.id))?;
                     if accepted.role != role {
                         return Err(format!(

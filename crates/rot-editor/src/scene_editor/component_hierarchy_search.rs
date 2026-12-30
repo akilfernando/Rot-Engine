@@ -54,6 +54,7 @@ fn addable_components() -> impl Iterator<Item = Component> {
         A::Water,
         A::Decal,
         A::LensFlare,
+        A::Light2d,
         A::LineRenderer,
         A::TrailRenderer,
         A::TwoBoneIk,

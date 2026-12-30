@@ -163,7 +163,7 @@ fn mistakes_are_refused_with_the_path() {
     for (actions, expected) in [
         (
             r#"{ "do": "set_component_property", "component": "rigid_body", "field": "mass", "value": 1 }"#,
-            "events[0].actions[0].component: no properties of a component \"rigid_body\"; expected one of light, lens_flare, mesh_renderer, audio_source, ui_image, ui_text",
+            "events[0].actions[0].component: no properties of a component \"rigid_body\"; expected one of light, lens_flare, light_2d, mesh_renderer, audio_source, ui_image, ui_text",
         ),
         (
             r#"{ "do": "set_component_property", "component": "light", "field": "tint", "value": [1, 1, 1] }"#,

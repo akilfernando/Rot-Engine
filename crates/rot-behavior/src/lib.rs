@@ -2848,6 +2848,8 @@ mod kinematic_tests;
 #[cfg(test)]
 mod lens_flare_script_tests;
 #[cfg(test)]
+mod light_2d_script_tests;
+#[cfg(test)]
 mod lua_area_light_tests;
 #[cfg(test)]
 mod lua_cast_shadows_tests;

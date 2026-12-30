@@ -386,7 +386,7 @@ fn the_preview_equals_play_for_every_place_a_write_lands_and_the_new_fields() {
     }
     let lands: std::collections::BTreeSet<WriteLands> =
         chosen.iter().map(|entry| entry.lands).collect();
-    assert_eq!(lands.len(), 15, "{lands:?}");
+    assert_eq!(lands.len(), 16, "{lands:?}");
     let mut problems = Vec::new();
     for entry in chosen {
         let at = format!("{}.{}", entry.component, entry.field);
@@ -433,6 +433,13 @@ fn the_preview_equals_play_for_every_place_a_write_lands_and_the_new_fields() {
             }
             let frame = runtime.draw_frame();
             let mismatch = match entry.lands {
+                WriteLands::Light2dOverride => {
+                    let lights = |frame: &rot_scene::SceneDrawFrame| {
+                        frame.hierarchy().unwrap().lights_2d().to_vec()
+                    };
+                    (lights(&shown.frame) != lights(frame))
+                        .then(|| format!("{:?} vs {:?}", lights(&shown.frame), lights(frame)))
+                }
                 WriteLands::FlareOverride => {
                     let flares = |frame: &rot_scene::SceneDrawFrame| {
                         frame.hierarchy().unwrap().flares().to_vec()

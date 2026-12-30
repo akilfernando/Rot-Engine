@@ -23,6 +23,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "keep_across_scenes",
     "lens_flare",
     "light",
+    "light_2d",
     "light_probe",
     "light_probe_volume",
     "line_renderer",
@@ -249,6 +250,23 @@ fn lens_flare_entry() -> Value {
         "size": optional("number", flare.size, "0..10, multiplies every element's size."),
         "source_radius": optional("number", flare.source_radius, "0..1000 scene units, how wide the source is. The flare fades by how much of this disc opaque objects leave in view, easing over about a quarter of a second, and near the view's edge. Glass, particles and world canvases do not hide it. With a directional light on the object the source is the light's direction, any distance away, with a width of its own; it shows in perspective cameras only. Otherwise it is the object's place. The flare goes out with that light. One per object. Shows in the Surface HDR display only."),
         "elements": optional("array", &flare.elements, "0..16 {shape?:disc|ring|streak|texture (default disc), texture?:ID (Base Color, for shape texture), position?:-2..4 (default 0: at the source; 1 is the middle of the view, 2 as far again on the other side), size?:0.001..4 (default 0.2, width as a share of the view's height), color?:RGB channels 0..1, brightness?:0..100 (default 0.5), softness?:0..1 (default 1; 0 is a hard edge), angle?:-360..360 degrees counter-clockwise}. The default list is the Sun preset. A view draws at most 32 flares, the first in the Hierarchy.")
+    })
+}
+
+/// The Light 2D. Kept apart so the catalog's other entries stay as they
+/// were.
+fn light_2d_entry() -> Value {
+    let light = crate::light_2d::Light2d::default();
+    json!({
+        "kind": optional("enum", light.kind, "global or point. Global lights every Lit sprite and tilemap its orders reach the same; point is a disc or a cone in the object's XY plane."),
+        "color": optional("RGB", light.color, "Channels 0..1. Lights that overlap add up; a Lit picture is multiplied by the sum, so with no light on it a Lit sprite is black."),
+        "intensity": optional("number", light.intensity, "0..100, multiplies color. A white light at 1 shows a picture's own colors."),
+        "inner_radius": optional("number", light.inner_radius, "0..outer_radius scene units: full strength this far out. Point only."),
+        "outer_radius": optional("number", light.outer_radius, "0.01..10000 scene units: the light fades to nothing here. The object's scale does not change it. Point only. Lua Light2D:set_outer_radius."),
+        "angle": optional("number", light.angle, "1..360 degrees: the cone the light fills around the object's local +Y, soft at its sides. 360 is all round. Point only."),
+        "sorting_layers": optional("integer[]", light.sorting_layers, "Sorting Layer IDs it reaches, as sprite_renderer sorting_layer. Empty reaches every layer."),
+        "min_order": optional("integer", light.min_order, "-32768..32767: the lowest sorting_order it reaches on each of those layers"),
+        "max_order": optional("integer", light.max_order, "min_order..32767: the highest it reaches. The light reaches a sprite in front of or behind it alike, whatever covers it. It never lights meshes, particles, decals or UI, and light components never light a Lit sprite. A view draws at most 64 point lights: those that cover most of it, then the first in the Hierarchy.")
     })
 }
 
@@ -669,7 +687,7 @@ pub fn catalog() -> Value {
     catalog["sprite_renderer"] = json!({
         "texture": optional("ID or null", sprite.texture, "Base Color texture asset ID. Where it is transparent the sprite is too. null draws a plain rectangle."),
         "color": optional("RGBA", sprite.color, "Multiplies the texture, alpha included. Channels 0..1."),
-        "size": optional("number[2]", sprite.size, "Width and height in scene units, each above 0 and at most 10000, before the object's scale. The sprite lies in the object's XY plane, unlit; nearer sprites draw over farther ones. Unused once frames are cut: each frame draws at its pixels over pixels_per_unit."),
+        "size": optional("number[2]", sprite.size, "Width and height in scene units, each above 0 and at most 10000, before the object's scale. The sprite lies in the object's XY plane; nearer sprites draw over farther ones. Unused once frames are cut: each frame draws at its pixels over pixels_per_unit."),
         "flip_x": optional("boolean", sprite.flip_x, "Mirror left to right."),
         "flip_y": optional("boolean", sprite.flip_y, "Mirror top to bottom."),
         "columns": optional("integer", sprite.columns, "1..256: the texture is a grid sheet this many cells across"),
@@ -682,7 +700,8 @@ pub fn catalog() -> Value {
         "frames": optional("array", json!([]), "Up to 4096 {rect:[left,top,width,height] pixels from the sheet's top-left, inside sheet_size, pivot?:[x,y] default [0.5,0.5]}. The pivot is a fraction of the frame from its bottom-left, -10..10, placed on the object's origin. Empty uses the columns by rows grid."),
         "pixels_per_unit": optional("number", sprite.pixels_per_unit, "0.01..100000 sheet pixels per scene unit for cut frames"),
         "clips": optional("array", json!([]), "Up to 256 {name:1..64 bytes, unique, frames:[frame,...] 1..4096 in play order, fps?:0.1..240 default 12, mode?:loop|ping_pong|once default loop}. Lua play(name) plays one; once holds its last frame."),
-        "default_clip": optional("string or null", Value::Null, "A clip name that plays when Play starts, before any animation")
+        "default_clip": optional("string or null", Value::Null, "A clip name that plays when Play starts, before any animation"),
+        "lit": optional("boolean", sprite.lit, "true: light_2d components light it, and it is black where none reaches. false shows the picture's own colors. light components never change it.")
     });
     let tilemap = crate::tilemap::Tilemap::default();
     catalog["tilemap"] = json!({
@@ -700,7 +719,8 @@ pub fn catalog() -> Value {
         "animated_tiles": optional("array", tilemap.animated_tiles, "Up to 32 {tile:tile number painted in cells (1..columns*rows), each listed once, frames:1..64 tile numbers shown in turn, fps:0.1..240}. Cells keep tile and all show frames[floor(game time*fps) mod len] in step; editing shows frames[0]. Collision, one_way_tiles, rule_tiles, Lua get_cell and saves see tile, never a frame. A rule tile piece listed here animates."),
         "sorting_order": optional("integer", tilemap.sorting_order, "-32768..32767, as sprite_renderer"),
         "sorting_layer": optional("integer", tilemap.sorting_layer, "Sorting Layer ID, as sprite_renderer"),
-        "color": optional("RGBA", tilemap.color, "Multiplies the texture. Channels 0..1.")
+        "color": optional("RGBA", tilemap.color, "Multiplies the texture. Channels 0..1."),
+        "lit": optional("boolean", tilemap.lit, "As sprite_renderer: light_2d components light every layer of it.")
     });
     let decal = crate::decal::Decal::default();
     catalog["decal"] = json!({
@@ -920,6 +940,7 @@ pub fn catalog() -> Value {
     catalog["camera_area"] = camera_area_entry();
     catalog["force_volume"] = force_volume_entry();
     catalog["lens_flare"] = lens_flare_entry();
+    catalog["light_2d"] = light_2d_entry();
     catalog["breakable"] = breakable_entry();
     catalog["path"] = path_entry();
     catalog["path_mesh"] = path_mesh_entry();
@@ -994,6 +1015,7 @@ mod tests {
             Component::Water(_) => "water",
             Component::Decal(_) => "decal",
             Component::LensFlare(_) => "lens_flare",
+            Component::Light2d(_) => "light_2d",
             Component::LineRenderer(_) => "line_renderer",
             Component::TrailRenderer(_) => "trail_renderer",
             Component::ReflectionProbe(_) => "reflection_probe",
@@ -1144,6 +1166,7 @@ mod tests {
                     mode: crate::sprite_clip::ClipMode::PingPong,
                 }],
                 default_clip: Some("run".into()),
+                lit: true,
                 ..Default::default()
             }),
             Component::ReflectionProbe(crate::ReflectionProbe::default()),
@@ -1183,6 +1206,7 @@ mod tests {
                     fps: 6.0,
                 }],
                 sorting_order: 2,
+                lit: true,
                 sorting_layer: 3,
                 ..Default::default()
             }),
@@ -1236,6 +1260,17 @@ mod tests {
                     softness: 0.2,
                     angle: 45.0,
                 }],
+            }),
+            Component::Light2d(crate::light_2d::Light2d {
+                kind: crate::light_2d::Light2dKind::Point,
+                color: [0.5, 0.6, 0.7],
+                intensity: 2.0,
+                inner_radius: 0.5,
+                outer_radius: 3.0,
+                angle: 90.0,
+                sorting_layers: vec![1],
+                min_order: -2,
+                max_order: 5,
             }),
             Component::LineRenderer(crate::ribbon::LineRenderer {
                 points: vec![[0.0; 3], [1.0, 2.0, 3.0], [4.0, 0.0, 0.0]],

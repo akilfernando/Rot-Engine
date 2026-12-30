@@ -1,0 +1,15 @@
+{
+  "game_identity": {
+    "id": "e6b470f6c2f6beae9f2a98ee9eacbd19"
+  },
+  "startup_scene": {
+    "file": "layers.scene.json",
+    "scene_id": "surface-layers"
+  },
+  "scenes_in_build": [
+    {
+      "file": "layers.scene.json",
+      "scene_id": "surface-layers"
+    }
+  ]
+}

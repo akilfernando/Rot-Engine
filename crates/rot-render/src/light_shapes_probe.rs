@@ -18,7 +18,7 @@ pub(crate) type Floor = (MaterialResponse, f32);
 pub(crate) const SIZE: [u32; 2] = [240, 160];
 const FOV: f32 = 50.0;
 pub(crate) const EYE: Vec3 = Vec3::new(0.0, 1.6, 4.0);
-const RECTANGLE: AreaShape = AreaShape::Rectangle {
+pub(crate) const RECTANGLE: AreaShape = AreaShape::Rectangle {
     width: 2.0,
     height: 0.8,
 };
@@ -147,7 +147,7 @@ fn response(material: Floor, n: DVec3, view: DVec3, light: DVec3) -> DVec3 {
     let (roughness, metallic) = match material {
         (MaterialResponse::LegacyDiffuse, _) => return albedo * n.dot(light).max(0.0),
         (MaterialResponse::Dielectric { roughness }, metallic) => (roughness, f64::from(metallic)),
-        (MaterialResponse::Unlit, _) => unreachable!(),
+        (MaterialResponse::Unlit | MaterialResponse::Lit2d, _) => unreachable!(),
     };
     let (nl, nv) = (n.dot(light), n.dot(view));
     if nl <= 0.0 || nv <= 0.0 {
@@ -166,6 +166,20 @@ fn response(material: Floor, n: DVec3, view: DVec3, light: DVec3) -> DVec3 {
 
 /// `light` as `n * n` small points over its shape, without its range.
 fn reference(light: &Light, material: Floor, point: Vec3, eye: Vec3, n: u32) -> DVec3 {
+    gathered(light, point, eye, n, |view, direction| {
+        response(material, DVec3::Y, view, direction)
+    })
+}
+
+/// What a surface with this response to `(view, light)` directions gets
+/// from the shape.
+pub(crate) fn gathered(
+    light: &Light,
+    point: Vec3,
+    eye: Vec3,
+    n: u32,
+    respond: impl Fn(DVec3, DVec3) -> DVec3,
+) -> DVec3 {
     let LightKind::Area {
         shape, two_sided, ..
     } = &light.kind
@@ -196,12 +210,17 @@ fn reference(light: &Light, material: Floor, point: Vec3, eye: Vec3, n: u32) -> 
         } else {
             facing.max(0.0)
         };
-        sum += response(material, DVec3::Y, view, direction) * (facing / d2);
+        sum += respond(view, direction) * (facing / d2);
     }
     sum * f64::from(light.intensity) / f64::from(n * n)
 }
 
-fn placed(shape: AreaShape, translation: [f32; 3], rotation: [f32; 3], intensity: f32) -> Light {
+pub(crate) fn placed(
+    shape: AreaShape,
+    translation: [f32; 3],
+    rotation: [f32; 3],
+    intensity: f32,
+) -> Light {
     let mut light = area(shape, false, false);
     light.transform = Transform {
         translation,

@@ -766,7 +766,7 @@ fn decode_png_channel(
     build_texture(role, width, height, pixels)
 }
 
-fn build_texture(
+pub(crate) fn build_texture(
     role: TextureRole,
     width: u32,
     height: u32,
