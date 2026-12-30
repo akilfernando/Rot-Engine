@@ -1477,3 +1477,4 @@ Navigation and AI,left out,"An idle agent is not carried when its floor rises, s
 Navigation and AI,left out,"A change to the level's X or Z bounds bakes the whole grid again, on the worker; far-flung objects widen and coarsen every grid",P5B-302,package,open
 Navigation and AI,left out,"The first ground of a Play is still baked inside the tick that asks for it, as is an agent size first asked for later",P5B-302,package,open
 Navigation and AI,flaw,An agent takes a shorter way only when its own way passes near where ground opened; a new shortcut elsewhere is not noticed,P5B-302,small,open
+Navigation and AI,left out,"An agent inside a new block leaves by the nearest ground only; if its goal cannot be reached from there it stays in the block, unreachable, until ground opens",P5B-302,small,open

@@ -850,10 +850,22 @@ pub(crate) struct NavAgentState {
     pub(crate) lift: f64,
     /// Seconds the agent has made almost no progress on its path.
     pub(crate) stalled: f64,
-    /// The level changed where the agent is, or took its floor away: a new
-    /// route starts only if there still is ground at its feet, not on some
-    /// floor further down.
-    check_floor: bool,
+    footing: Footing,
+}
+
+/// What is known of the ground under an agent since the level changed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Footing {
+    /// A request starts on the ground under the agent's origin.
+    #[default]
+    Sure,
+    /// The level changed at the agent's place: the next route starts at its
+    /// feet, [`NavAgentState::lift`] below its origin. Not on top of what
+    /// stands there now, nor on some floor further down.
+    Check,
+    /// On a route out of something new. The agent stays at the height it
+    /// walked at until it is on ground it can step to.
+    Leaving,
 }
 
 impl NavAgentState {
@@ -1226,18 +1238,21 @@ impl NavRuntime {
                 state.controller_request = token;
                 let from = tick.position(staged, slot.owner);
                 let grid = self.baked(tick, &slot.agent, object_enabled);
-                state.check_floor &= grid
-                    .as_ref()
-                    .is_none_or(|grid| !grid.holds(from, from[1] - state.lift));
-                let route = grid.filter(|_| !state.check_floor).and_then(|grid| {
+                let route = grid.and_then(|grid| {
+                    if state.footing != Footing::Sure {
+                        let (route, footing) =
+                            grid.route_from_feet(from, from[1] - state.lift, goal)?;
+                        return Some((route, state.lift, footing));
+                    }
                     let route = grid.route(from, goal)?;
-                    Some((route, from[1] - grid.standing(from)?))
+                    Some((route, from[1] - grid.standing(from)?, Footing::Sure))
                 });
                 state.destination = Some(goal);
                 match route {
-                    Some((route, lift)) => {
+                    Some((route, lift, footing)) => {
                         state.set_route(route);
                         state.lift = lift;
+                        state.footing = footing;
                         state.status = NavStatus::Moving;
                     }
                     None => {
@@ -1316,25 +1331,7 @@ impl NavRuntime {
             next.changed = false;
         }
         next.follow(tick, links);
-        match reshaped {
-            areas::Change::None => {}
-            areas::Change::Areas(boxes) => {
-                let moving = tick
-                    .agents
-                    .iter()
-                    .filter(|slot| {
-                        self.states
-                            .get(&slot.id)
-                            .is_some_and(|state| state.status == NavStatus::Moving)
-                    })
-                    .map(|slot| slot.id.clone());
-                next.reshape(boxes, moving);
-            }
-            areas::Change::Obstacles { applied, left } => {
-                next.reshape(applied, std::iter::empty());
-                next.queue_after_obstacles(tick.agents, tick.world_matrices, &left);
-            }
-        }
+        next.rearrange(tick, reshaped);
         let pending = std::mem::take(&mut next.pending);
         let mut states = (*next.states).clone();
         if states.len() > tick.agents.len() {
@@ -1461,6 +1458,7 @@ impl NavRuntime {
             let grid = next.grid(key);
             // The ground the agent stood on at the start of the tick.
             let underfoot = from[1] - state.lift;
+            let sure = state.footing == Footing::Sure;
             // On ground with lower spans, an agent a headroom or more above
             // or below is on another floor.
             let layered = grid.is_some_and(|grid| grid.layered());
@@ -1486,6 +1484,12 @@ impl NavRuntime {
                             clear - (point[0] - theirs[0]).hypot(point[2] - theirs[2])
                         })
                         .fold(0.0, f64::max)
+                };
+                // Inside something new there is no ground to keep to.
+                let stands = |point: [f64; 3]| {
+                    !sure
+                        || grid
+                            .is_none_or(|grid| grid.follow(point[0], point[2], underfoot).is_some())
                 };
                 // The point pushed out of every overlap, on standable ground.
                 let cleared = |point: [f64; 3]| {
@@ -1518,8 +1522,7 @@ impl NavRuntime {
                         point[1],
                         point[2] + push[1] * limit,
                     ];
-                    grid.is_none_or(|grid| grid.follow(pushed[0], pushed[2], underfoot).is_some())
-                        .then_some(pushed)
+                    stands(pushed).then_some(pushed)
                 };
                 // Step forward and out of any overlap; but never end deeper
                 // inside another agent than the tick began. When forward is
@@ -1554,8 +1557,7 @@ impl NavRuntime {
                     let reach = rx.hypot(rz).max(1e-6);
                     let keep = clear.max(distance) / reach;
                     let point = [theirs[0] + rx * keep, from[1], theirs[2] + rz * keep];
-                    grid.is_none_or(|grid| grid.follow(point[0], point[2], underfoot).is_some())
-                        .then_some(point)
+                    stands(point).then_some(point)
                 };
                 at = cleared(at)
                     .filter(no_deeper)
@@ -1589,8 +1591,18 @@ impl NavRuntime {
                 state.stalled = 0.0;
             }
             if !crossing {
-                if let Some(ground) = grid.and_then(|grid| grid.follow(at[0], at[2], underfoot)) {
+                let ground = grid.and_then(|grid| {
+                    if sure {
+                        grid.follow(at[0], at[2], underfoot)
+                    } else {
+                        grid.step_at(at[0], at[2], underfoot)
+                    }
+                });
+                if let Some(ground) = ground {
                     at[1] = ground + state.lift;
+                    if state.footing == Footing::Leaving {
+                        state.footing = Footing::Sure;
+                    }
                 }
             }
             let mut pose = tick.local(staged, slot.owner).clone();
@@ -1832,7 +1844,7 @@ mod tests {
             speed: None,
             lift: 0.5,
             stalled: 0.0,
-            check_floor: false,
+            footing: Footing::Sure,
         };
         let start = [0.0, 0.5, 0.0];
         assert_eq!(agent.remaining(start), 7.0);

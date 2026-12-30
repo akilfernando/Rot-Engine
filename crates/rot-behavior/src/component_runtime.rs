@@ -2916,6 +2916,7 @@ impl Engine {
             world_mut.two_bone_ik = ik;
         }
         world_mut.prune_loose();
+        NavRuntime::settle(world_mut);
         let _ = animator_updates;
         for (object, &enabled) in &patch.object_enabled {
             world_mut.net_sync.set_hidden_enabled(object, enabled);
@@ -7376,6 +7377,8 @@ impl Engine {
             net_warnings.extend(world_mut.halt_lost(&lost));
         }
         drop(span);
+        // No profiler span: Navigation records once, in its step.
+        NavRuntime::settle(world_mut);
         if !topology_changed {
             for index in pressed {
                 runtime.animation_starts[index] = Some(next);

@@ -484,14 +484,20 @@ Lower a bridge, open a wall or drop a crate from a script or a Timeline,
 and the ground follows by itself. The object needs a **Collider** and no
 Rigid Body, or a **Static** one. Agents whose way is now blocked, or can be
 shorter, find a new one; an agent that found no way sets off when one
-opens; an agent whose floor is gone stops where it is.
+opens; an agent whose floor is gone stops where it is. An agent a block
+comes down on is not lifted onto it: it walks out by the nearest ground
+within 2 units at the height it stood at, or stops if there is none.
 
 The game does not wait for the new ground. It takes effect a few ticks
 after the change, up to half a second when much of a large level changes,
 and agents use the old ground until then. The number of ticks depends only
 on the level, so a Play Check gives the same result on every computer. A
-script can ask `host.nav.up_to_date()` and hear of a change with
-`on_nav_changed`; see [Ground that changes](../LUA-API.md#ground-that-changes).
+script hears of a change with `on_nav_changed`, and can ask
+`host.nav.up_to_date()`, which stays `false` for as long as any fixed
+collider keeps moving; see
+[Ground that changes](../LUA-API.md#ground-that-changes). Give what moves
+all the time a [Navigation Obstacle](#go-round-a-moving-door-or-crate)
+instead of leaving its collider to the ground.
 
 A Dynamic or Kinematic body is never ground or a wall. Give it a Navigation
 Obstacle to have agents go round it. Agents do not ride on moving

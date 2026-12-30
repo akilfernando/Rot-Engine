@@ -2,7 +2,9 @@
 use super::*;
 use glam::DMat4;
 use rapier3d_f64::math::Rotation;
-use rot_scene::navigation::NavAgent;
+use rot_scene::navigation::{NavAgent, NavLink};
+
+use super::super::links::NavLinkSlot;
 
 /// Numbers that are the same on every run (SplitMix64).
 struct Dice(u64);
@@ -92,8 +94,9 @@ fn floor(half: f64) -> NavSolid {
     NavSolid::new(shape, Pose::from_parts(at, Rotation::IDENTITY)).unwrap()
 }
 
-/// Make a few of the changes a script can make.
-fn change(dice: &mut Dice, solids: &mut Vec<NavSolid>) {
+/// Make a few of the changes a script can make to a level on a floor
+/// `half` as wide.
+fn change(dice: &mut Dice, solids: &mut Vec<NavSolid>, half: f64) {
     for _ in 0..=dice.below(3) {
         if solids.len() < 2 {
             solids.push(thing(dice));
@@ -131,7 +134,7 @@ fn change(dice: &mut Dice, solids: &mut Vec<NavSolid>) {
                 solids[index] = NavSolid::new(grown, held.pose).unwrap();
             }
             // The grid's own bounds change now and then.
-            _ => solids[0] = floor(HALF + [0.0, 0.7, 1.4][dice.below(3)]),
+            _ => solids[0] = floor(half + [0.0, 0.7, 1.4][dice.below(3)]),
         }
     }
 }
@@ -173,6 +176,28 @@ fn areas(dice: &mut Dice) -> Vec<super::super::AreaBox> {
     area_boxes(&slots, &Default::default(), &world, |_| true)
 }
 
+/// Navigation Links between places on the floor.
+fn links(dice: &mut Dice) -> Vec<NavLinkSlot> {
+    (0..6)
+        .map(|index| {
+            let mut place = || {
+                [
+                    dice.within(-HALF, HALF) as f32,
+                    0.0,
+                    dice.within(-HALF, HALF) as f32,
+                ]
+            };
+            let link = NavLink {
+                start: place(),
+                end: place(),
+                bidirectional: index % 2 == 0,
+                arc_height: 1.0,
+            };
+            NavLinkSlot::at(&format!("link-{index}"), link, DMat4::IDENTITY)
+        })
+        .collect()
+}
+
 fn bits(values: &[f32]) -> Vec<u32> {
     values.iter().map(|value| value.to_bits()).collect()
 }
@@ -203,7 +228,9 @@ fn assert_same_grid(made: &NavGrid, whole: &NavGrid, name: &str) {
 
 /// The heart of the package: over many random changes, each update made
 /// from the one before it is the whole bake, bit for bit: every surface,
-/// every cell of every agent size, every region, with areas and without.
+/// every cell of every agent size, every region and every link, with areas
+/// and without, on small cells and larger ones, also after the level had no
+/// collider at all.
 #[test]
 fn an_update_equals_a_whole_bake_over_random_changes() {
     let sizes = [(0.1, 45.0), (0.4, 45.0), (0.45, 15.0), (1.2, 60.0)].map(|(radius, slope)| {
@@ -214,9 +241,12 @@ fn an_update_equals_a_whole_bake_over_random_changes() {
         })
     });
     let (mut reframed, mut layered, mut untouched, mut opened, mut nothing) = (0, 0, 0, 0, 0);
+    let (mut emptied, mut coarse, mut linked) = (0, 0, 0);
     for seed in 0..40 {
         let dice = &mut Dice(seed);
-        let mut solids = vec![floor(HALF)];
+        // Every eighth level is more than 102 units wide.
+        let half = if seed % 8 == 5 { 90.0 } else { HALF };
+        let mut solids = vec![floor(half)];
         for _ in 0..4 + dice.below(8) {
             solids.push(thing(dice));
         }
@@ -225,12 +255,37 @@ fn an_update_equals_a_whole_bake_over_random_changes() {
         } else {
             Vec::new()
         };
+        let links = links(dice);
+        let linked_grid = |survey: &Survey, key| {
+            let mut grid = survey.grid(key, &areas);
+            grid.bind_links(&links);
+            grid
+        };
         let mut survey = Survey::of(&solids, None).map(Arc::new).unwrap();
-        let mut grids = sizes.map(|key| Arc::new(survey.grid(key, &areas))).to_vec();
+        let mut grids = sizes
+            .map(|key| Arc::new(linked_grid(&survey, key)))
+            .to_vec();
         for step in 0..12 {
             let name = format!("seed {seed}, change {step}");
             let old = solids.clone();
-            change(dice, &mut solids);
+            if dice.one_in(12) {
+                // The last fixed collider goes, and then there are others.
+                let gone = differences(&old, &[]);
+                let none = update(Some(&survey), &grids, &[], &gone, &areas, None).unwrap();
+                assert!(none.survey.is_none() && none.grids.is_empty(), "{name}");
+                change(dice, &mut solids, half);
+                let back = differences(&[], &solids);
+                let made = update(None, &[], &solids, &back, &areas, None).unwrap();
+                survey = made.survey.unwrap();
+                let whole = Survey::of(&solids, None).unwrap();
+                assert_same_survey(&survey, &whole, &name);
+                grids = sizes
+                    .map(|key| Arc::new(linked_grid(&survey, key)))
+                    .to_vec();
+                emptied += 1;
+                continue;
+            }
+            change(dice, &mut solids, half);
             if dice.one_in(4) {
                 // Physics made again hands out equal solids in any order.
                 solids[1..].reverse();
@@ -245,15 +300,27 @@ fn an_update_equals_a_whole_bake_over_random_changes() {
             assert_same_survey(&new, &whole, &name);
             reframed += usize::from(new.frame != survey.frame);
             layered += usize::from(!new.columns.is_empty());
+            coarse += usize::from(new.frame.cell > CELL);
             for ((held, made), key) in grids.iter_mut().zip(made.grids).zip(sizes) {
                 match made {
                     Some(made) => {
                         opened += usize::from(!made.opened.is_empty());
-                        *held = made.grid;
+                        // As when it lands.
+                        let mut grid = NavGrid::clone(&made.grid);
+                        grid.bind_links(&links);
+                        *held = Arc::new(grid);
                     }
+                    // This one keeps its links.
                     None => untouched += 1,
                 }
-                assert_same_grid(held, &whole.grid(key, &areas), &format!("{name}, {key:?}"));
+                let whole = linked_grid(&whole, key);
+                assert_same_grid(held, &whole, &format!("{name}, {key:?}"));
+                assert_eq!(
+                    format!("{:?}", held.links),
+                    format!("{:?}", whole.links),
+                    "links, {name}, {key:?}"
+                );
+                linked += usize::from(held.links.is_some());
             }
             survey = new;
         }
@@ -261,9 +328,11 @@ fn an_update_equals_a_whole_bake_over_random_changes() {
     // The changes cover what they are meant to.
     let seen = [reframed, layered, untouched, opened, nothing];
     assert!(
-        reframed > 20 && layered > 100 && untouched > 100 && opened > 300 && nothing > 3,
+        reframed > 20 && layered > 100 && untouched > 50 && opened > 300 && nothing > 3,
         "{seen:?}"
     );
+    let seen = [emptied, coarse, linked];
+    assert!(emptied > 20 && coarse > 40 && linked > 200, "{seen:?}");
 }
 
 #[test]

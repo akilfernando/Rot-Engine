@@ -687,6 +687,37 @@ impl Survey {
         })
     }
 
+    /// Whether every cell has the same surfaces in both.
+    pub(super) fn same(&self, other: &Self) -> bool {
+        self.frame == other.frame
+            && self.below == other.below
+            && self.columns == other.columns
+            && self.normals == other.normals
+            && self
+                .raw
+                .iter()
+                .zip(&other.raw)
+                .all(|(a, b)| a.to_bits() == b.to_bits())
+    }
+
+    /// The highest surface under a point or up to a step above it, whether
+    /// an agent can stand there or not.
+    pub(super) fn surface_under(&self, [x, y, z]: [f64; 3]) -> Option<f64> {
+        let Frame {
+            min,
+            cell,
+            width,
+            depth,
+        } = self.frame;
+        let (cx, cz) = ((x - min[0]) / cell, (z - min[1]) / cell);
+        if cx < 0.0 || cz < 0.0 || cx as usize >= width || cz as usize >= depth {
+            return None;
+        }
+        self.nodes(cz as usize * width + cx as usize)
+            .map(|node| f64::from(self.raw[node]))
+            .find(|&height| height <= y + STEP)
+    }
+
     /// Every node of a cell, highest first.
     fn nodes(&self, cell: usize) -> impl Iterator<Item = usize> + '_ {
         spans::chain(&self.below, cell)

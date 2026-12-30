@@ -538,9 +538,30 @@ impl NavRuntime {
         cut
     }
 
+    /// Take in areas and obstacles that changed, and queue the agents that
+    /// need a new route for it.
+    pub(super) fn rearrange(&mut self, tick: &super::NavTick<'_>, change: Change) {
+        match change {
+            Change::None => {}
+            Change::Areas(boxes) => {
+                let states = Arc::clone(&self.states);
+                let moving = tick.agents.iter().filter(|slot| {
+                    states
+                        .get(&slot.id)
+                        .is_some_and(|state| state.status == super::NavStatus::Moving)
+                });
+                self.reshape(boxes, moving.map(|slot| slot.id.clone()));
+            }
+            Change::Obstacles { applied, left } => {
+                self.reshape(applied, std::iter::empty());
+                self.queue_after_obstacles(tick.agents, tick.world_matrices, &left);
+            }
+        }
+    }
+
     /// Apply new areas to every baked grid, binding links again, and queue
     /// every moving agent to find its route again.
-    pub(super) fn reshape(&mut self, areas: Vec<AreaBox>, moving: impl Iterator<Item = String>) {
+    fn reshape(&mut self, areas: Vec<AreaBox>, moving: impl Iterator<Item = String>) {
         self.areas = areas.into();
         let links = self.level.as_ref().map_or(&[][..], |level| &level.links);
         self.grids = self
@@ -567,7 +588,7 @@ impl NavRuntime {
     /// agent whose way ahead comes within reach of ground an obstacle
     /// `left` (a shorter way may have opened), and an Unreachable agent
     /// with a destination when any ground opened. The rest keep their path.
-    pub(super) fn queue_after_obstacles(
+    fn queue_after_obstacles(
         &mut self,
         agents: &[super::NavAgentSlot],
         world: &[DMat4],
