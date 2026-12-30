@@ -151,6 +151,7 @@ fn build_component_scene(name: &str, model: &rot_assets::ModelInfo, sky: Sky) ->
                 },
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                 cookie: None,
+                light_shafts: false,
             },
         }],
     });

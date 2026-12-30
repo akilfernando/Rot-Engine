@@ -88,6 +88,7 @@ fn every_property_reads_the_saved_value_and_a_set_shows_on_the_next_tick_held_to
             },
             affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             cookie: None,
+            light_shafts: false,
         },
     );
     add(

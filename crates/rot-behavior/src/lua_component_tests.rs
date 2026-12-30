@@ -2317,6 +2317,7 @@ fn component_handles_and_logs_mutate_runtime_components_and_reflect_in_draw_fram
             },
             affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             cookie: None,
+            light_shafts: false,
         },
     });
     scene.objects.push(prop);
@@ -2844,6 +2845,7 @@ fn live_component_patch_updates_transforms_props_visuals_and_keeps_state() {
             kind: sun.kind,
             affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             cookie: None,
+            light_shafts: false,
         },
     });
     scene.objects.push(runner);

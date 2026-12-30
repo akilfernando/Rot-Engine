@@ -36,6 +36,8 @@ struct WaterPacket {
     corner: [f32; 4],
 }
 
+pub(super) const PACKET_BYTES: usize = size_of::<Packet>();
+
 /// `View` in `underwater.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
@@ -168,6 +170,11 @@ impl ViewWater {
         })))
     }
 
+    /// Whether the whole picture is deep under one water.
+    pub fn is_deep(&self) -> bool {
+        self.0.waters[0].by_x[3] > 0.5
+    }
+
     /// What makes a redraw of the same moment differ.
     pub fn hash(&self, hasher: &mut impl std::hash::Hasher) {
         hasher.write(bytemuck::bytes_of(&self.0));
@@ -253,6 +260,11 @@ pub(super) struct Underwater(Option<Targets>);
 impl Underwater {
     pub fn release(&mut self) {
         self.0 = None;
+    }
+
+    /// What the last run drew with, while the view is under water.
+    pub fn uniform(&self) -> Option<&wgpu::Buffer> {
+        self.0.as_ref().map(|targets| &targets.uniform)
     }
 
     #[cfg(test)]

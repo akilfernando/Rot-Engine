@@ -551,6 +551,7 @@ fn three_d_lights_and_two_d_lights_keep_apart_gpu_probe() {
             "sun",
             [0.0; 3],
             Component::Light {
+                light_shafts: false,
                 color: [1.0; 3],
                 intensity,
                 kind: rot_scene::LightKind::Directional {

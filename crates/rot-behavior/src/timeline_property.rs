@@ -97,6 +97,7 @@ impl Present<'_> {
                 match field {
                     "intensity" => number(light.and_then(|light| light.intensity)),
                     "color" => light.and_then(|light| light.color).map(TimelineValue::Rgb),
+                    "light_shafts" => toggle(light.and_then(|light| light.light_shafts)),
                     "kind.range" => number(light.and_then(|light| light.range)),
                     "kind.outer_degrees" => number(light.and_then(|light| light.spot_angle)),
                     "kind.shape.width" => number(light.and_then(|light| light.width)),
@@ -372,6 +373,7 @@ impl PropertyWrites {
             entry.range = entry.range.or(light.range);
             entry.spot_angle = entry.spot_angle.or(light.spot_angle);
             entry.affects_layers = entry.affects_layers.or(light.affects_layers);
+            entry.light_shafts = entry.light_shafts.or(light.light_shafts);
             entry.width = entry.width.or(light.width);
             entry.height = entry.height.or(light.height);
             entry.radius = entry.radius.or(light.radius);

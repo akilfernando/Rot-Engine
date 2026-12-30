@@ -294,6 +294,9 @@ pub struct Fog {
     pub max_opacity: f32,
     #[serde(default = "default_fog_sky_affect")]
     pub sky_affect: f32,
+    /// The sun and chosen lights seen in the fog.
+    #[serde(default, skip_serializing_if = "crate::LightShafts::is_default")]
+    pub light_shafts: crate::LightShafts,
 }
 
 impl Default for Fog {
@@ -314,6 +317,7 @@ impl Fog {
             height_falloff: 0.0,
             max_opacity: 1.0,
             sky_affect: 0.5,
+            light_shafts: Default::default(),
         }
     }
 
@@ -328,6 +332,7 @@ impl Fog {
             height_falloff: 0.35,
             max_opacity: 0.9,
             sky_affect: 0.65,
+            light_shafts: Default::default(),
         }
     }
 
@@ -342,6 +347,7 @@ impl Fog {
             height_falloff: 0.0,
             max_opacity: 1.0,
             sky_affect: 0.5,
+            light_shafts: Default::default(),
         }
     }
 
@@ -359,7 +365,7 @@ impl Fog {
         check_finite_range(self.height_falloff, 0.0, 10.0, "height_falloff")?;
         check_finite_range(self.max_opacity, 0.0, 1.0, "max_opacity")?;
         check_finite_range(self.sky_affect, 0.0, 1.0, "sky_affect")?;
-        Ok(())
+        self.light_shafts.validate()
     }
 }
 

@@ -147,6 +147,7 @@ fn lit_scene(layers: u32) -> ComponentScene {
             kind: light.kind,
             affects_layers: layers,
             cookie: None,
+            light_shafts: false,
         },
     }];
     scene.objects.push(lamp);
@@ -174,6 +175,39 @@ fn affects_layers_reaches_every_frame_with_the_objects_layers() {
     assert_eq!(lit(&runtime), (!(1 << WEAPON), Some(WEAPON)));
     engine.step(&mut runtime).unwrap();
     assert_eq!(lit(&runtime), (!(1 << WEAPON), Some(WEAPON)));
+}
+
+#[test]
+fn a_script_turns_a_lamps_light_shafts_on_and_off() {
+    let scene = with_script(
+        lit_scene(rot_scene::AFFECTS_ALL_LAYERS),
+        r#"return {
+    on_update = function(o, props, dt, host)
+        local light = host.find("lamp"):component("Light")
+        local tick = host.frame()
+        if tick == 1 then
+            assert(light.light_shafts == false)
+            light:set_light_shafts(true)
+        elseif tick == 2 then
+            assert(light.light_shafts == true)
+        elseif tick == 3 then
+            light:set_light_shafts(false)
+        end
+    end,
+}"#,
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = play(&mut engine, &scene);
+    let shows = |runtime: &Runtime| {
+        let frame = runtime.draw_frame();
+        let lighting = frame.hierarchy().unwrap().lighting();
+        lighting.light("bulb").unwrap().light_shafts
+    };
+    assert!(!shows(&runtime));
+    for expected in [true, true, false] {
+        engine.step(&mut runtime).unwrap();
+        assert_eq!(shows(&runtime), expected);
+    }
 }
 
 #[test]
@@ -230,6 +264,7 @@ fn a_script_sets_affects_layers_by_name_or_mask_and_reads_them_back() {
             Component::Light {
                 affects_layers: 1,
                 cookie: None,
+                light_shafts: false,
                 ..
             }
         )));

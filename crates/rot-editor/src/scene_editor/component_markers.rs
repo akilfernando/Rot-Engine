@@ -1064,6 +1064,7 @@ mod tests {
                             },
                             affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                             cookie: None,
+                            light_shafts: false,
                         },
                     ),
                     audio("disabled", false),

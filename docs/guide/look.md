@@ -102,8 +102,9 @@ texture. The pages take 2.8 MB of graphics memory each.
 
 **Bake Lighting** colours the bounce with the picture, read at 64 texels
 across. Reflection Probes and Light Probes see it as they see the room.
-Point and Area Lights take no Cookie, a render texture cannot be one, and
-fog and clear air do not show the beam. **Legacy SDR** leaves Cookies out. A
+Point and Area Lights take no Cookie, and a render texture cannot be one.
+Fog shows the beam where [Light Shafts](#light-shafts-in-fog) are on; clear
+air never does. **Legacy SDR** leaves Cookies out. A
 scene with a Cookie opens only in an editor that has them.
 
 The [light shapes sample](../../examples/content/light-shapes/README.md) has
@@ -184,7 +185,8 @@ In the [camera looks sample](../../examples/content/camera-looks/README.md),
    Open the [HDRI sky sample](../../examples/content/hdri-sky/sky.scene.json)
    as a project to try it. AI apps set the same thing as `sky_image`.
 3. Under **Fog**, choose **Exponential**, then try the **Mist** preset.
-   Change **Density** or **Fog Color** to tune the haze.
+   Change **Density** or **Fog Color** to tune the haze. Turn on
+   [**Light Shafts**](#light-shafts-in-fog) to see the sun's beams in it.
 4. Under **Post-Processing**, choose **Custom** and try **Cinematic**.
    **Cinematic** sets a complete look. **Performance AA** selects FXAA
    and keeps your current tonemapper, grading, bloom and SSAO. AI apps can
@@ -232,7 +234,7 @@ finished image. They apply to Surface HDR scenes in the Lit view.
   the view, from 0 to 1. The centre is unchanged.
 
 The image is finished in this order: the view
-[under water](#see-under-water); [TAA](#anti-aliasing) when it is
+[under water](#see-under-water); [light shafts](#light-shafts-in-fog); [TAA](#anti-aliasing) when it is
 chosen; depth of field, then
 [motion blur](#motion-blur); [lens flares](#lens-flares); chromatic
 aberration as the scene image is read; ambient occlusion, bloom and exposure; **Temperature**,
@@ -259,6 +261,74 @@ Open the [graded look sample](../../examples/content/graded-look/graded.scene.js
 as a project and enter Play. The hall is drawn with a warm lookup table,
 grain and a light fringe, and a script fades the colour out over three
 seconds; the HUD text keeps its colour.
+
+## Light shafts in fog
+
+**Light Shafts** show light on its way through the fog: the sun comes through
+a window as beams, broken where a pillar stands in the way, and a torch glows
+in the mist around it.
+
+1. Choose **Edit → Scene Display** and pick a **Fog**. The shafts are part of
+   the fog: where it is thicker they are brighter, and clear air shows none.
+   A dark **Fog Color** and a **Density** near 0.05 suit a room.
+2. Tick **Light Shafts**. The **Directional Light** shows at once. Turn on its
+   **Shadows**, or it shines through walls.
+3. For a **Point Light** or a **Spot Light**, select it and tick its own
+   **Light Shafts**. It is off on every light until you do.
+
+| Under Fog | Values | |
+| --- | --- | --- |
+| **Shaft Strength** | 0 to 16, 1 at first | Multiplies the light the fog shows. |
+| **Scattering** | 0 to 0.9, 0.3 at first | 0 glows the same from every side. Higher leans the glow towards someone who looks into the light, and dims it from the side. |
+| **Shaft Quality** | **Low**, **Medium**, **High** | Low draws at a quarter of the view's size each way, the others at half. High takes twice the steps of Medium. |
+
+**How much light.** The fog fades the picture by some share and adds its own
+colour, as it does without shafts. The shafts add the light each metre of fog
+turns towards the camera, in proportion to how much that metre fades, so fog
+that fades nothing shows nothing and **Max Opacity** limits both. Sunlight that
+nothing blocks brightens all of the fog, so an open view needs a lower **Shaft
+Strength** than a room.
+
+**Which lights.** A view shows the sun and up to 16 Point and Spot Lights: those
+whose **Range** is in the view, ranked by colour, **Intensity** and how large
+the range looks. Any past 16 do not glow, and still light the room. A light
+without **Shadows**, or one past the sixteen shadow tiles, glows through walls.
+**Cookies** colour the beam. Area Lights do not show in fog, and
+**Affects Layers** does not change what the fog shows.
+
+**Glass, particles, sprites, water and world UI** write no depth, so the shafts
+of the whole way to the solid surface behind them are drawn over them. They are
+not coloured by the glass. Cutout sprites and leaves count as solid.
+
+- The sky has no distance. Shafts in front of it count in full for the first
+  100 metres and by **Sky Affect** beyond, less and less above the horizon.
+- The sun's beams are cut within its shadows' reach
+  (**Shadow Distance**); beyond it the fog is lit as if nothing stood there.
+- Every view has its own: split screen, render textures, the Scene view and
+  orthographic cameras. **Legacy SDR**, the debug views, Reflection Probes and
+  baked light have none.
+- With [TAA](#anti-aliasing) the shafts settle over a few frames. Without it
+  they hold still, a little softer at the edges.
+- [Ambient occlusion](#post-processing) darkens them in corners as it does fog.
+- A [quality level](play-and-build.md#package-the-game-on-linux-or-windows)
+  can lower the **Shaft Quality** or turn the shafts off.
+
+A scene with Light Shafts off, no fog, or no light to show costs nothing.
+Turned on, they take GPU time that grows with the view's size; read it as
+**Light Shafts** in the Profiler's
+[GPU Passes](play-and-build.md#gpu-passes). On an Intel laptop GPU at 1920 by
+1080 the sun alone took 1.2, 4.4 and 7.9 ms at Low, Medium and High, and the
+sun with eight lights 2.1, 8.8 and 15.2 ms. MSAA 4× added 1 to 3 ms, as the
+scene's depth must then be kept.
+
+A script switches a lamp with `light:set_light_shafts(true)` and reads
+`light.light_shafts`; a Timeline and a Visual Script can set it too. AI apps
+set `light_shafts` on the light with `scene_components_edit`, and inside `fog`
+with `scene_display_set`. A scene with either setting opens only in an editor
+that has them.
+
+The [light shafts sample](../../examples/content/light-shafts/README.md) is a
+room with a window, a sliding door, a torch and a lamp.
 
 ## Lens flares
 
@@ -1338,7 +1408,7 @@ back up.
   there counts. A view looks through at most three waters in a row, of the
   eight nearest.
 - The scene's **Fog** stops where the water begins: the part of the view in
-  water has only the water's fog.
+  water has only the water's fog, and no [light shafts](#light-shafts-in-fog).
 - Glass, particles, sprites, world UI and the surface seen from below write
   no depth, so they fade by whatever is behind them. A near bubble in front of
   a far wall fades as much as the wall does.

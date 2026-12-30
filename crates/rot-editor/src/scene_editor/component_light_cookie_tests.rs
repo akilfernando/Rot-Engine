@@ -19,6 +19,7 @@ fn light(id: String, texture: Option<String>) -> ObjectNode {
             kind: light.kind,
             affects_layers: light.affects_layers,
             cookie: texture.map(LightCookie::new),
+            light_shafts: false,
         },
     });
     object

@@ -963,6 +963,7 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
             || ov.enabled.is_some()
             || ov.shapes()
             || ov.affects_layers.is_some()
+            || ov.light_shafts.is_some()
     });
     overrides.meshes.retain(|id, ov| {
         if !lookup.contains_mesh(id) {
@@ -1095,6 +1096,10 @@ fn build_trial_overrides(
                 }
                 if let Some(layers) = ov.affects_layers {
                     entry.affects_layers = Some(layers);
+                    visual_changed = true;
+                }
+                if let Some(on) = ov.light_shafts {
+                    entry.light_shafts = Some(on);
                     visual_changed = true;
                 }
                 for (set, slot) in [
@@ -8024,6 +8029,7 @@ mod tests {
                 kind,
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                 cookie: None,
+                light_shafts: false,
             },
         }
     }
@@ -9482,6 +9488,7 @@ mod tests {
                         },
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                         cookie: None,
+                        light_shafts: false,
                     },
                 },
                 ComponentInstance {
@@ -9730,6 +9737,7 @@ mod tests {
                         },
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                         cookie: None,
+                        light_shafts: false,
                     },
                 },
                 ComponentInstance {
@@ -9744,6 +9752,7 @@ mod tests {
                         },
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                         cookie: None,
+                        light_shafts: false,
                     },
                 },
                 ComponentInstance {

@@ -192,7 +192,7 @@ Lighting and shadows,Get real-time bounced light,Realtime Global Illumination,Lu
 Lighting and shadows,Light from a rectangle or disc,Area Light,Rect Light,advanced,done,Area Light as rectangle or disc; also baked; its shadow does not widen with distance (P5B-280)
 Lighting and shadows,Project a pattern through a light,Light Cookie,Light Function,advanced,done,Cookie on Spot and Directional Lights; none on Point Lights and not from scripts (P5B-280)
 Lighting and shadows,Limit which objects a light affects,Rendering Layers,Lighting Channels,advanced,done,Affects Layers on a Light; its shadows follow and Lua can set it; bakes and fog ignore it (P5B-269)
-Lighting and shadows,Show light shafts in fog,Volumetric Fog (HDRP),Volumetric Fog,advanced,none,P5B-291 planned
+Lighting and shadows,Show light shafts in fog,Volumetric Fog (HDRP),Volumetric Fog,advanced,done,Light Shafts on fog: sun and 16 Point or Spot Lights cut by shadows; costly at High (P5B-291)
 Post-processing,Add bloom around bright areas,Bloom,Bloom,common,done,guide/look.md
 Post-processing,Choose a tonemapper,Tonemapping,Tone Mapper,common,done,Four tonemappers
 Post-processing,Set exposure by hand,Exposure (Fixed),Exposure (Manual),common,done,Exposure (EV) in Scene Display

@@ -523,6 +523,7 @@ mod tests {
                 },
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                 cookie: None,
+                light_shafts: false,
             },
         }];
         ComponentWorkspace::new(path.to_path_buf(), ComponentSession::new(scene).unwrap())
@@ -653,6 +654,7 @@ mod tests {
             },
             affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             cookie: None,
+            light_shafts: false,
         };
         let revision = editor.session.put_object(0, lamp.clone()).unwrap();
         editor.refresh();

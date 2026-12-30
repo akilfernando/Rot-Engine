@@ -30,6 +30,7 @@ pub enum Pass {
     BloomDown(usize),
     BloomUp(usize),
     Underwater,
+    LightShafts,
     TemporalAa,
     DofPrefilter,
     DofBlur,

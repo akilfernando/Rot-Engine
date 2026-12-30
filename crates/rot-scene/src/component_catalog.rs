@@ -880,6 +880,11 @@ pub fn catalog() -> Value {
         Value::Null,
         "Spot and directional lights only: {texture: Base Color texture asset ID, size?: 0.01..10000 metres default 10}. The picture colours and masks the light: white passes it, black or transparent blocks it; its top is the object's local +Y. A spot fits it to its outer angle; a directional light repeats it every size metres from the object's position. Up to 16 different pictures draw at once, at 512 x 512; a light beyond that, or whose texture is missing, shines without one. Surface HDR only. Omit when replacing to keep it; null takes it off.",
     );
+    catalog["light"]["light_shafts"] = optional(
+        "boolean",
+        false,
+        "Light Shafts: a point or spot light shows in the scene's fog, where its fog.light_shafts are enabled (scene_display). Its Shadows cut the glow; without them it glows through walls. A view shows its 16 strongest. Directional and area lights ignore it: the sun follows the fog's switch alone. Surface HDR only.",
+    );
     catalog["light"]["affects_layers"] = optional(
         "integer",
         crate::AFFECTS_ALL_LAYERS,
@@ -1630,6 +1635,7 @@ mod tests {
                 },
                 affects_layers: 1 << 2,
                 cookie: Some(crate::LightCookie::new("blinds")),
+                light_shafts: true,
             },
             Component::MeshRenderer {
                 geometry: Geometry::Imported {

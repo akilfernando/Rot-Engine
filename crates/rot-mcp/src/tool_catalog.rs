@@ -1013,7 +1013,7 @@ mod tests {
             "expected_revision":"1",
             "expected_player_fingerprint":"a".repeat(64),
             "profile":{"initial_size":{"width":800,"height":620},"quality":"medium","render_scale":0.5,
-                "quality_levels":{"low":{"anti_aliasing":1,"render_scale":0.6,"shadow_resolution":256,"lod_bias":0.5}},
+                "quality_levels":{"low":{"anti_aliasing":1,"render_scale":0.6,"shadow_resolution":256,"lod_bias":0.5,"light_shafts":"off"}},
                 "pixel_size":{"width":320,"height":180},"saves":{"version":3,"notice_edits":true,"key":"blue"}}
         });
         assert_eq!(
@@ -1039,6 +1039,10 @@ mod tests {
                 json!({"quality_levels":{"low":{"shadow_resolution":300}}}),
             ),
             ("profile", json!({"quality_levels":{"high":{"lod_bias":9}}})),
+            (
+                "profile",
+                json!({"quality_levels":{"high":{"light_shafts":"ultra"}}}),
+            ),
             ("profile", json!({"pixel_size":{"width":8,"height":180}})),
             ("profile", json!({"pixel_size":{"width":320,"height":2161}})),
             ("profile", json!({"pixel_size":{"width":320}})),
