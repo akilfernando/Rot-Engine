@@ -86,6 +86,11 @@ The editor's Play and the shipped player run the same runtime.
   `SpriteFrame` side table only while a cell or flip differs; the draw
   plan's own table holds non-zero Sorting Orders. The renderer sorts
   blended draws by Sorting Order, then depth.
+- **2D Rigs:** a `.rig2d` file (`rot-assets/src/rig2d.rs`) is a mesh asset
+  in the space of the built-in Plane, so a sheet cell or an atlas page maps
+  it as it maps the Plane. The sprite's object carries an ordinary `skin`
+  whose joints are the bone objects, and `rot-scene/src/sprite_rig.rs`
+  makes its matrices: joint, inverse bind, then the sprite's own size.
 - **World Canvas:** `rot-scene/src/game_ui_world.rs` keeps Canvases in the
   world in a plan of their own, with each object's place in the draw frame.
   `rot-render/src/world_ui.rs` has egui's renderer paint each into a cell of

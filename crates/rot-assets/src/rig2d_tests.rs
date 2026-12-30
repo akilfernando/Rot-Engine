@@ -262,7 +262,7 @@ fn the_same_picture_makes_the_same_file_everywhere() {
     // Pinned: a change here means every creator's rigs change when remade.
     assert_eq!(
         (rig.points.len(), rig.triangles.len(), digest.as_str()),
-        (171, 228, "53d51ef40cbe2e12"),
+        (149, 208, "454b4cc63a42b4ac"),
     );
 }
 
@@ -536,4 +536,33 @@ fn a_rig_file_is_written_whole_and_imports_as_a_mesh() {
         .unwrap()
         .next()
         .is_none());
+}
+
+/// Slanted and round edges are steps of pixels. Their outline runs along the
+/// steps, not over each one.
+#[test]
+fn a_slanted_edge_does_not_keep_its_pixel_steps() {
+    let side = 96_i32;
+    let of = |solid: &dyn Fn(i32, i32) -> bool| -> Rig2d {
+        let rgba: Vec<u8> = (0..side * side)
+            .flat_map(|at| [255, 255, 255, 255 * u8::from(solid(at % side, at / side))])
+            .collect();
+        let picture = RigPicture {
+            size: [side as u32; 2],
+            rgba: &rgba,
+            rect: [0, 0, side as u32, side as u32],
+        };
+        let settings = RigSettings {
+            detail: 5,
+            alpha: 10,
+        };
+        let rig = Rig2d::from_picture(&picture, settings).unwrap();
+        covers(&rig, &picture);
+        rig
+    };
+    let disc = of(&|x, y| (x - 48).pow(2) + (y - 48).pow(2) < 40 * 40);
+    // Runs of 251 and 190 pixels, with a triangle's side a little over 3.
+    let limb = of(&|x, y| (10..86).contains(&x) && (y - 20 - x / 2).abs() < 8);
+    let found = [disc.outline[0].len(), limb.outline[0].len()];
+    assert!(found[0] < 100 && found[1] < 90, "{found:?}");
 }

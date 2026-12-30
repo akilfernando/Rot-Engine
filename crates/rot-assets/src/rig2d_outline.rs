@@ -88,7 +88,7 @@ pub(super) fn shape(picture: &RigPicture<'_>, settings: RigSettings) -> Result<S
     }
     let longest = f64::from((hi[0] - lo[0]).max(hi[1] - lo[1]));
     let spacing = (longest / ACROSS[settings.detail as usize - 1]).max(2.0);
-    let slack = (spacing / 8.0).max(0.75);
+    let slack = (spacing / 8.0).max(1.0);
     // Corners of the opaque pixels, which no edge may leave outside.
     let kept: Vec<[i32; 2]> = rings_of(&mask)
         .iter()
@@ -137,6 +137,7 @@ fn fill_small_holes(mask: &mut Mask, least: f64) {
 /// Add the empty pixels within `steps` of the shape, nearest first, except
 /// those that would join two parts of it or close a gap.
 fn grow(mask: &mut Mask, steps: i32) {
+    let narrow = narrow(mask, 2 * steps + 1);
     let touches = |mask: &Mask, x: i32, y: i32| {
         !mask.at(x, y)
             && (mask.at(x - 1, y) || mask.at(x + 1, y) || mask.at(x, y - 1) || mask.at(x, y + 1))
@@ -150,7 +151,7 @@ fn grow(mask: &mut Mask, steps: i32) {
     for _ in 0..steps {
         let mut next = Vec::new();
         for &(y, x) in &edge {
-            if joins_nothing(mask, x, y) {
+            if joins_nothing(mask, x, y, narrow[(y * mask.width + x) as usize]) {
                 mask.solid[(y * mask.width + x) as usize] = true;
                 next.extend([(y - 1, x), (y, x - 1), (y, x + 1), (y + 1, x)]);
             } else {
@@ -166,10 +167,33 @@ fn grow(mask: &mut Mask, steps: i32) {
     }
 }
 
+/// For each empty pixel, whether the shape is on both sides of it with at
+/// most `most` empty ones in between: along its row, and along its column.
+fn narrow(mask: &Mask, most: i32) -> Vec<[bool; 2]> {
+    let mut found = vec![[false; 2]; mask.solid.len()];
+    for (side, lines, length) in [(0, mask.height, mask.width), (1, mask.width, mask.height)] {
+        for line in 0..lines {
+            let at = |along: i32| match side {
+                0 => (line * mask.width + along) as usize,
+                _ => (along * mask.width + line) as usize,
+            };
+            let mut last = None;
+            for along in (0..length).filter(|&along| mask.solid[at(along)]) {
+                if let Some(last) = last.filter(|last| along - last - 1 <= most) {
+                    (last + 1..along).for_each(|gap| found[at(gap)][side] = true);
+                }
+                last = Some(along);
+            }
+        }
+    }
+    found
+}
+
 /// Whether filling an empty pixel leaves the parts and the holes around it
 /// as they are: its solid neighbours are one run and so are its empty ones.
-/// One with the shape on opposite sides is the last of a gap, and stays.
-fn joins_nothing(mask: &Mask, x: i32, y: i32) -> bool {
+/// One with the shape on opposite sides of a narrow gap is the last of the
+/// gap, and stays.
+fn joins_nothing(mask: &Mask, x: i32, y: i32, narrow: [bool; 2]) -> bool {
     const AROUND: [[i32; 2]; 8] = [
         [-1, -1],
         [0, -1],
@@ -181,7 +205,7 @@ fn joins_nothing(mask: &Mask, x: i32, y: i32) -> bool {
         [-1, 0],
     ];
     let solid = AROUND.map(|[dx, dy]| mask.at(x + dx, y + dy));
-    if (solid[1] && solid[5]) || (solid[3] && solid[7]) {
+    if (narrow[1] && solid[1] && solid[5]) || (narrow[0] && solid[3] && solid[7]) {
         return false;
     }
     let changes = (0..8).filter(|&i| solid[i] != solid[(i + 1) % 8]).count();
@@ -385,14 +409,20 @@ fn simplify(
         (most <= slack * slack).then_some(most)
     };
     // Costs are ordered by their bits, which order as non-negative floats do.
-    let mut heap: BinaryHeap<Reverse<(u64, usize, usize, usize)>> = BinaryHeap::new();
+    // Between equal ones the corner that points inwards goes first, so the
+    // steps of a slanted edge leave their outer corners, which lie in line.
+    let outward = |at: usize, [before, after]: [usize; 2]| {
+        turn(points[before], points[at], points[after]) > 0
+    };
+    type Next = Reverse<(u64, bool, usize, [usize; 2])>;
+    let mut heap: BinaryHeap<Next> = BinaryHeap::new();
     for at in 0..points.len() {
         if let Some(cost) = cost(at, &around) {
-            let [before, after] = around[at];
-            heap.push(Reverse((cost.to_bits(), at, before, after)));
+            let beside = around[at];
+            heap.push(Reverse((cost.to_bits(), outward(at, beside), at, beside)));
         }
     }
-    while let Some(Reverse((_, at, before, after))) = heap.pop() {
+    while let Some(Reverse((_, _, at, [before, after]))) = heap.pop() {
         let ring = ring_of(at);
         if gone[at] || around[at] != [before, after] || counts[ring] <= 3 {
             continue;
@@ -421,8 +451,13 @@ fn simplify(
         around[after][0] = before;
         for next in [before, after] {
             if let Some(cost) = cost(next, &around) {
-                let [before, after] = around[next];
-                heap.push(Reverse((cost.to_bits(), next, before, after)));
+                let beside = around[next];
+                heap.push(Reverse((
+                    cost.to_bits(),
+                    outward(next, beside),
+                    next,
+                    beside,
+                )));
             }
         }
     }

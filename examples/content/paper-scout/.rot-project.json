@@ -1,0 +1,33 @@
+{
+  "startup_scene": {
+    "file": "scout.scene.json",
+    "scene_id": "paper-scout"
+  },
+  "scenes_in_build": [
+    {
+      "file": "scout.scene.json",
+      "scene_id": "paper-scout"
+    }
+  ],
+  "player": {
+    "title": "Paper Scout",
+    "product_version": "1.0.0"
+  },
+  "actions": {
+    "move_x": {
+      "label": "Move X",
+      "kind": {
+        "type": "axis1d",
+        "negative": [
+          "a",
+          "arrow_left"
+        ],
+        "positive": [
+          "d",
+          "arrow_right"
+        ],
+        "gamepad": "left_x"
+      }
+    }
+  }
+}

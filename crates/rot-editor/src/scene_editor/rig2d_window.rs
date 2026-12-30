@@ -580,12 +580,20 @@ impl Window {
             rig.points.clone()
         };
         let [width, height] = [rig.rect[2] as f32, rig.rect[3] as f32];
-        let mesh = |texture, color: &dyn Fn(usize) -> egui::Color32| {
-            let mut mesh = egui::Mesh::with_texture(texture);
+        let mesh = |picture: bool, color: &dyn Fn(usize) -> egui::Color32| {
+            let mut mesh = if picture {
+                egui::Mesh::with_texture(image.id())
+            } else {
+                egui::Mesh::default()
+            };
             mesh.vertices = (points.iter().zip(&rig.points).enumerate())
                 .map(|(index, (&at, rest))| egui::epaint::Vertex {
                     pos: to_screen(at),
-                    uv: egui::pos2(rest[0] / width, rest[1] / height),
+                    uv: if picture {
+                        egui::pos2(rest[0] / width, rest[1] / height)
+                    } else {
+                        egui::epaint::WHITE_UV
+                    },
                     color: color(index),
                 })
                 .collect();
@@ -593,7 +601,7 @@ impl Window {
             mesh
         };
         if posed {
-            painter.add(mesh(image.id(), &|_| egui::Color32::WHITE));
+            painter.add(mesh(true, &|_| egui::Color32::WHITE));
         } else {
             // The whole picture, so that what the mesh leaves out shows.
             let whole = egui::Rect::from_min_max(to_screen([0.0; 2]), to_screen([width, height]));
@@ -602,7 +610,7 @@ impl Window {
         }
         let accent = ui.visuals().selection.stroke.color;
         if let Some(bone) = draft.selected.filter(|_| self.tab == Tab::Weights) {
-            painter.add(mesh(egui::TextureId::default(), &|index| {
+            painter.add(mesh(false, &|index| {
                 let share = (rig.weights[index].iter())
                     .find(|(held, _)| *held as usize == bone)
                     .map_or(0.0, |(_, share)| *share);

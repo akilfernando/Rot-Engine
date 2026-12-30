@@ -1380,3 +1380,12 @@ Materials,flaw,"The engine's nonmetallic response can give back more light than 
 2D,left out,"Sprite Atlas packing does not turn or trim pictures, so thin ones and ones with see-through edges leave room unused",P5B-287,small,open
 2D,left out,"A script that calls add_component keeps every packed picture in a build beside the page, whatever it adds",P5B-287,small,open
 2D,not verified,"Light 2D and Sprite Atlas cost was timed in debug builds on one integrated GPU under load; no release build or discrete GPU was timed",P5B-287,hardware,open
+2D,left out,"Look At on a bone of a 2D rig turns in space, not in the picture's plane; only Two Bone IK has a plane mode",P5B-294,small,open
+2D,left out,"An .anim.json clip moves one object, so a clip for a whole 2D rig must come from a .glb through an Animator; the editor cannot key several bones into one clip",P5B-294,package,open
+2D,left out,"Apply Rig updates sprites in the open scene only; other scenes and prefabs show The bones do not fit until Create Bones is chosen there, and nothing lists them",P5B-294,small,open
+2D,flaw,"Automatic rig weights cannot tell parts apart that touch in the picture (an arm against the body), and a joint bent past a right angle pinches",P5B-294,package,open
+2D,left out,"Flip X and Flip Y mirror a rigged picture but not its bones, so items in a hand stay behind; the guide says to turn the object about Y",P5B-294,package,open
+2D,left out,A rig's edit is refused while a prefab is open or in Play; edit it from a scene that has the prefab placed,P5B-294,small,open
+2D,not verified,"Nobody has rigged a picture by hand; open examples/content/paper-scout, select Scout, choose Edit Rig…, move a bone, paint weights and Apply Rig",P5B-294,user,open
+2D,not verified,2D rig cost was timed in a debug build on one integrated GPU under load; no release build or discrete GPU was timed,P5B-294,hardware,open
+2D,left out,A 2D rig fits one frame: Sprite Editor clips and pictures that change per clip do not switch rigs,P5B-294,package,open

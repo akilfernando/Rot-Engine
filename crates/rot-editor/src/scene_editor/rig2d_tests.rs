@@ -554,3 +554,32 @@ fn ai_tools_make_read_and_change_a_rig_in_shared_undo() {
     step(&mut editor, false);
     assert!(!root.join(RIG).exists() && rig_id(&editor, "one").is_none());
 }
+
+/// The sample's rig is what the engine makes of its picture and bones, on
+/// every computer. `ROT_BLESS=1` writes it after `make_scout.py` changed one.
+#[test]
+fn paper_scout_rig_is_the_one_its_picture_makes() {
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/paper-scout");
+    // A checkout on Windows may have given the file its own line ends.
+    let held = std::fs::read_to_string(example.join("Assets/scout.rig2d")).unwrap();
+    let held = held.replace("\r\n", "\n");
+    let rig = Rig2d::read_json(held.as_bytes()).unwrap();
+    let picture = std::fs::read(example.join("Assets/scout.png")).unwrap();
+    let texture = rot_assets::decode_texture_source(
+        rot_assets::TextureSourceFormat::Png,
+        &picture,
+        rot_assets::TextureRole::BaseColor,
+    )
+    .unwrap();
+    let picture = draft::Picture::of(&SpriteRenderer::default(), &texture).unwrap();
+    let settings = rig.settings;
+    let mut draft = draft::Draft::open(picture, Some(rig)).unwrap();
+    draft.make_mesh(settings).unwrap();
+    let made = draft.rig();
+    assert!(made.points.len() > 100, "{}", made.points.len());
+    if std::env::var_os("ROT_BLESS").is_some() {
+        std::fs::write(example.join("Assets/scout.rig2d"), made.to_json()).unwrap();
+    } else {
+        assert_eq!(made.to_json(), held, "run it with ROT_BLESS=1");
+    }
+}
