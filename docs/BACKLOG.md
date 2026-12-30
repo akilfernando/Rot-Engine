@@ -66,7 +66,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-235](briefs/P5B-235.md) | Assets: packages on Windows, with what the folder uses from outside | Play | in review — Codex draft PR #273 |
 | [P5B-244](briefs/P5B-244.md) | Windows system language; gamepad rumble in editor Play | Play | in review — Codex draft PRs #274 and #275 |
 | [P5B-245](briefs/P5B-245.md) | Visual scripting: edit a Visual Script as boxes and wires | Play | in review — Codex draft PR #276 |
-| [P5B-297](briefs/P5B-297.md) | Large worlds: parts that load and leave by distance | Play | ready |
+| [P5B-297](briefs/P5B-297.md) | Large worlds: parts that load and leave by distance | Play | in progress — Opus helper, 2026-12-30 |
 | [P5B-298](briefs/P5B-298.md) | Scene view: several views at once, and physics without a player | Play | in progress — Opus helper, 2026-12-30 |
 | [P5B-299](briefs/P5B-299.md) | Physics: partly loose ragdolls, and wind with a place | Play | in progress — Opus helper, 2026-12-30 |
 | [P5B-302](briefs/P5B-302.md) | Navigation: walkable ground that follows the level in Play | Play | ready |
