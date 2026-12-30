@@ -414,7 +414,7 @@ impl Git {
             cancelled,
         )?;
         let mut status = parse(&output, &repository.prefix);
-        status.busy = repository.busy();
+        status.busy = self.busy(project, repository, cancelled)?;
         self.only_named(project, &mut status, repository, cancelled)?;
         let mut moved = still_there(project, &mut status.changes);
         moved.extend(self.moved(project, &status.changes, cancelled)?);

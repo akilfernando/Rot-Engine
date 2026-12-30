@@ -173,6 +173,8 @@ pub(crate) enum Failure {
     Conflict(String),
     /// A link, a folder or a name that leads out of the project.
     Unsafe(String),
+    /// This file was staged and is gone: no commit can hold its text.
+    OnlyStaged(String),
     /// This file is below a ticked one and is not ticked.
     Below(String),
     /// Something else wrote this file while it was being replaced.
@@ -207,6 +209,9 @@ impl Failure {
                 .plain()
                 .replace("{file}", file),
             Self::Unsafe(file) => Text::VersionControlUnsafe.plain().replace("{file}", file),
+            Self::OnlyStaged(file) => Text::VersionControlOnlyStaged
+                .plain()
+                .replace("{file}", file),
             Self::Below(file) => Text::VersionControlBelow.plain().replace("{file}", file),
             Self::Moved(file) => Text::VersionControlMoved.plain().replace("{file}", file),
             Self::NotHere(file) => Text::VersionControlFileNotHere

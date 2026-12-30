@@ -2,7 +2,7 @@
 //! scene in words, and no work while nothing changes. Every repository is a
 //! new one in a temporary folder.
 use super::super::super::version_control::tests::{fed, isolated_git, printed, setup};
-use super::super::super::version_control::Git;
+use super::super::super::version_control::{Gate, Git};
 use super::super::ComponentWorkspace;
 use super::*;
 use crate::workspace::Workspace;
@@ -758,12 +758,14 @@ fn replacing(
     let (done, wait) = std::sync::mpsc::channel::<()>();
     let task = Task::start("test-files", &fixture.ctx, move |_| {
         let _ = wait.recv();
-        Ok(None)
+        let kept = serde_json::json!({"format_version": 1, "time": 0, "branch": "", "files": []});
+        Ok(Some(serde_json::from_value(kept).unwrap()))
     });
     fixture.editor.version_control_pane.working.work = Some(work::Work::Files {
         files: files.iter().map(|file| (*file).to_owned()).collect(),
         open,
-        done: Text::VersionControlDiscarded,
+        done: Text::VersionControlDiscarded.plain().into(),
+        nothing: Text::VersionControlNoCopy.plain().into(),
         task,
         gate: Default::default(),
         stopped: None,
@@ -1035,4 +1037,131 @@ fn a_command_that_cannot_be_watched_is_asked_about_each_time() {
         fixture.until("Nothing has changed");
         assert_eq!(fixture.head(), text);
     }
+}
+
+/// Starts a commit whose hook never ends.
+#[cfg(unix)]
+fn endless_commit(fixture: &mut Fixture) {
+    use std::os::unix::fs::PermissionsExt;
+    let hook = fixture.project().join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\nsleep 600\n").unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fixture.write("Assets/gate.lua", "return { 2 }\n");
+    fixture.read_again();
+    fixture.until("1 changed");
+    fixture.click("tick Assets/gate.lua");
+    fixture.click("message");
+    fixture.type_text("The gate");
+    fixture.click("commit");
+    fixture.until("runs these programs");
+    fixture.click("Run and Commit");
+    fixture.until("Committing.");
+}
+
+/// The list can be gone while a commit runs: on the other tab, after a read
+/// that failed, or with the marks turned off.
+#[cfg(unix)]
+#[test]
+fn a_commit_can_be_stopped_from_every_view_of_the_pane() {
+    for off in [false, true] {
+        let Some(mut fixture) = Fixture::new() else {
+            return;
+        };
+        endless_commit(&mut fixture);
+        if off {
+            fixture.editor.workspace.prefs.show_version_control = false;
+            fixture.until(Text::VersionControlTurnedOff.plain());
+        } else {
+            fixture.click(Text::VersionControlHistory.plain());
+        }
+        fixture.click("stop");
+        fixture.until("Stopped.");
+        assert_eq!(fixture.head(), "Start");
+    }
+}
+
+/// A drive that is gone can hold a commit for ever.
+#[test]
+fn a_commit_that_does_not_stop_is_left_behind() {
+    // The branch may be moving already, and then only leaving is possible.
+    for moving in [false, true] {
+        let Some(mut fixture) = Fixture::new() else {
+            return;
+        };
+        fixture.until("Nothing has changed");
+        let (_never, wait) = std::sync::mpsc::channel::<()>();
+        let task = Task::start("test-commit", &fixture.ctx, move |_| {
+            let _ = wait.recv();
+            Err(Failure::HeadMoved)
+        });
+        let gate = std::sync::Arc::new(Gate::default());
+        assert!(!moving || gate.enter());
+        let pane = &mut fixture.editor.version_control_pane;
+        pane.working.hold(task, gate);
+        fixture.until("Committing.");
+        fixture.editor.request_exit(false);
+        assert!(!fixture.editor.close_approved);
+        fixture.editor.error = None;
+        fixture.click("stop");
+        if moving {
+            let start = Instant::now();
+            while fixture.editor.commit_in_the_way().is_some() {
+                assert!(start.elapsed() < Duration::from_secs(120));
+                fixture.frame(vec![]);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        } else {
+            fixture.until("Stopped.");
+        }
+        fixture.editor.request_exit(false);
+        assert!(fixture.editor.close_approved);
+    }
+}
+
+/// Staged text has no place in the project to go back to.
+#[test]
+fn putting_back_says_what_it_did_not_put_back() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    let (git, project) = (fixture.git.clone(), fixture.project());
+    fixture.editor.version_control_pane.working.store = Some(fixture.folder.path().join("store"));
+    fixture.write("Assets/draft.lua", "return 'staged'\n");
+    assert!(setup(&git, &project, &["add", "Assets/draft.lua"]));
+    std::fs::remove_file(project.join("Assets/draft.lua")).unwrap();
+    fixture.read_again();
+    fixture.until("1 changed");
+    fixture.click("tick Assets/draft.lua");
+    fixture.click("discard");
+    fixture.until(Text::VersionControlDiscardTitle.plain());
+    fixture.click("Discard");
+    fixture.until(Text::VersionControlDiscarded.plain());
+    fixture.click("discarded files");
+    fixture.until("as it was staged");
+    fixture.click("restore 0");
+    let all = fixture.until(Text::VersionControlNothingBack.plain());
+    let all = all.replace('\n', " ");
+    assert!(all.contains("Open Folder"), "{all}");
+    assert!(!project.join("Assets/draft.lua").exists());
+}
+
+/// A tick stands for the change that was looked at.
+#[test]
+fn a_tick_goes_when_the_row_becomes_another_change() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    fixture.write("Assets/gate.lua", "return { 2 }\n");
+    fixture.read_again();
+    fixture.until("1 changed");
+    fixture.click("tick Assets/gate.lua");
+    fixture.write("Assets/gate.lua", "return { 3 }\n");
+    fixture.write("Assets/new.lua", "return 1\n");
+    fixture.read_again();
+    fixture.until("2 changed");
+    fixture.until("1 files ticked");
+    std::fs::remove_file(fixture.project().join("Assets/gate.lua")).unwrap();
+    fixture.read_again();
+    fixture.until("0 files ticked");
 }

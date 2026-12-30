@@ -256,7 +256,8 @@ impl ComponentWorkspace {
         self.version_control_pane.working.work = Some(Work::Files {
             files: question.files,
             open: self.open_revisions(),
-            done: Text::VersionControlDiscarded,
+            done: Text::VersionControlDiscarded.plain().into(),
+            nothing: Text::VersionControlNoCopy.plain().into(),
             task,
             gate,
             stopped: None,
@@ -386,6 +387,13 @@ impl ComponentWorkspace {
         let store = self.discarded_folder()?;
         let project = project_directory(&self.path).to_path_buf();
         let time = now();
+        // These have no place in the project to go back to.
+        let beside = !(kept.unsaved.is_empty() && kept.staged.is_empty());
+        let with_beside = |text: Text| {
+            let more = beside.then(|| Text::VersionControlBeside.plain());
+            let texts: Vec<&str> = std::iter::once(text.plain()).chain(more).collect();
+            texts.join(" ")
+        };
         let gate = Arc::new(Gate::default());
         let own = gate.clone();
         let task = Task::start("git-restore", ctx, move |cancelled| {
@@ -394,7 +402,8 @@ impl ComponentWorkspace {
         self.version_control_pane.working.work = Some(Work::Files {
             files,
             open: self.open_revisions(),
-            done: Text::VersionControlRestored,
+            done: with_beside(Text::VersionControlRestored),
+            nothing: with_beside(Text::VersionControlNothingBack),
             task,
             gate,
             stopped: None,

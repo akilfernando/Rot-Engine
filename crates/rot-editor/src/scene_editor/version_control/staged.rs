@@ -22,9 +22,14 @@ pub(super) type Differing = BTreeMap<Vec<u8>, (Option<Object>, Option<Object>)>;
 pub(super) struct Lock {
     index: PathBuf,
     path: PathBuf,
-    /// `None` once the lock became the list.
     file: Option<File>,
+    /// False once the lock became the list.
+    held: bool,
 }
+
+/// How often the list is put in place: on Windows it cannot take the place
+/// of one that another program is just reading.
+const TRIES: u32 = 20;
 
 impl Lock {
     pub fn take(repository: &Repository) -> Result<Self, Failure> {
@@ -34,6 +39,7 @@ impl Lock {
                 index: repository.git_dir.join("index"),
                 path,
                 file: Some(file),
+                held: true,
             }),
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {
                 Err(Failure::Locked(path.display().to_string()))
@@ -42,19 +48,33 @@ impl Lock {
         }
     }
 
-    /// Puts the list in `from` in the place of the staged files.
-    pub fn install(mut self, from: &Path) -> std::io::Result<()> {
-        let file = self.file.take().expect("a lock");
-        let done = copy_list(from, file).and_then(|()| {
-            if let Ok(before) = self.index.metadata() {
-                fs::set_permissions(&self.path, before.permissions())?;
-            }
-            fs::rename(&self.path, &self.index)
-        });
-        if done.is_err() {
-            let _ = fs::remove_file(&self.path);
+    /// Writes the list in `from` beside the staged files. Everything that
+    /// takes room or time is done then: `install` only gives it their name.
+    pub fn write(&mut self, from: &Path) -> std::io::Result<()> {
+        let file = self.file.take().expect("a lock written once");
+        copy_list(from, file)?;
+        if let Ok(before) = self.index.metadata() {
+            fs::set_permissions(&self.path, before.permissions())?;
         }
-        done
+        Ok(())
+    }
+
+    /// Puts what `write` wrote in the place of the staged files.
+    pub fn install(mut self) -> std::io::Result<()> {
+        let mut tries = 1;
+        loop {
+            match fs::rename(&self.path, &self.index) {
+                Ok(()) => {
+                    self.held = false;
+                    return Ok(());
+                }
+                Err(error) if !cfg!(windows) || tries == TRIES => return Err(error),
+                Err(_) => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            }
+        }
     }
 }
 
@@ -71,7 +91,9 @@ fn copy_list(from: &Path, mut to: File) -> std::io::Result<()> {
 
 impl Drop for Lock {
     fn drop(&mut self) {
-        if self.file.take().is_some() {
+        // Windows removes no file that is open.
+        drop(self.file.take());
+        if self.held {
             let _ = fs::remove_file(&self.path);
         }
     }

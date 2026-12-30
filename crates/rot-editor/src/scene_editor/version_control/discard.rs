@@ -319,13 +319,14 @@ impl Git {
             self.follow(&repository, &after, &base, &ticked, &quiet, cancelled)?;
             Ok((lock, Some((copies, after))))
         };
-        let last = |(lock, after): (Lock, Option<(Copies, PathBuf)>)| {
+        let last = |(mut lock, after): (Lock, Option<(Copies, PathBuf)>)| {
             let Some((_copies, after)) = after else {
                 return Ok(());
             };
             // It only saves Git a second look at the files.
             let _ = self.refresh(&repository, &after, &quiet, cancelled);
-            lock.install(&after)
+            lock.write(&after)
+                .and_then(|()| lock.install())
                 .map_err(|error| Failure::Failed(error.to_string()))
         };
         kept::replace(project, store, items, &note, first, last)

@@ -6,11 +6,11 @@ use super::super::{project_directory, ComponentWorkspace};
 use super::discard::{self, KeptList, Question};
 use super::{wrapped, VersionControlPane};
 use crate::scene_editor::version_control::{
-    Agreed, Committed, Failure, Gate, Hooks, Kept, Row, Status, Task, MAX_MESSAGE,
+    Agreed, Committed, Failure, FileStatus, Gate, Hooks, Kept, Row, Status, Task, MAX_MESSAGE,
 };
 use crate::{editor_theme, strings::Text, ui_kit};
 use eframe::egui;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -33,13 +33,22 @@ pub(super) enum Dialog {
 }
 
 pub(super) enum Work {
-    Commit(Wanted, Task<Result<Committed, Failure>>),
+    Commit {
+        wanted: Wanted,
+        task: Task<Result<Committed, Failure>>,
+        /// Closes when nobody waits for the commit any more.
+        gate: Arc<Gate>,
+        /// When Stop was pressed.
+        stopped: Option<Instant>,
+    },
     /// Files are taken back, or put back from a copy.
     Files {
         files: Vec<String>,
         /// The open scenes and their revisions when it began.
         open: Vec<(String, u64)>,
-        done: Text,
+        /// What is said when it is done, and when there was nothing to do.
+        done: String,
+        nothing: String,
         task: Task<Result<Option<Kept>, Failure>>,
         /// Closes when nobody waits for the copies any more.
         gate: Arc<Gate>,
@@ -51,11 +60,25 @@ pub(super) enum Work {
 /// How long a copy may take to notice that it was stopped. After that it is
 /// left alone: a drive that is gone can hold it for ever.
 const STOP_WAIT: Duration = Duration::from_secs(2);
+/// The same for a commit, whose hooks get some seconds to end by themselves.
+const COMMIT_STOP_WAIT: Duration = Duration::from_secs(6);
+
+fn waited(stopped: Option<Instant>, longest: Duration) -> bool {
+    stopped.is_some_and(|stopped| stopped.elapsed() >= longest)
+}
+
+/// What a tick was put on: the kind of change, the earlier name of a file
+/// that moved, and whether the file stays when Git lets go of it.
+type Seen = (FileStatus, Option<String>, bool);
+
+fn seen(row: &Row) -> Seen {
+    (row.kind, row.from.clone(), row.stays)
+}
 
 #[derive(Default)]
 pub(super) struct Working {
     /// The ticked rows, by path.
-    pub ticked: BTreeSet<String>,
+    pub ticked: BTreeMap<String, Seen>,
     pub message: String,
     pub dialog: Option<Dialog>,
     focused: bool,
@@ -74,17 +97,41 @@ impl Working {
         self.work.is_some()
     }
 
+    /// Stands for a commit that goes on until the test ends it.
+    #[cfg(test)]
+    pub fn hold(&mut self, task: Task<Result<Committed, Failure>>, gate: Arc<Gate>) {
+        self.work = Some(Work::Commit {
+            wanted: Wanted {
+                files: Vec::new(),
+                listed: Arc::default(),
+                message: String::new(),
+            },
+            task,
+            gate,
+            stopped: None,
+        });
+    }
+
     pub fn ask(&mut self, dialog: Dialog) {
         self.dialog = Some(dialog);
         self.focused = false;
     }
 
     /// Only a row on the list can be ticked: one that is gone does not come
-    /// back ticked.
+    /// back ticked. One that stands for another change by now is ticked
+    /// anew: a file that was only modified can be a deleted one.
     pub fn keep_listed(&mut self, status: &Status) {
         if !self.ticked.is_empty() {
-            let listed: BTreeSet<&str> = status.rows.iter().map(|row| row.path.as_str()).collect();
-            self.ticked.retain(|path| listed.contains(path.as_str()));
+            let listed: HashMap<&str, &Row> = status
+                .rows
+                .iter()
+                .map(|row| (row.path.as_str(), row))
+                .collect();
+            self.ticked.retain(|path, ticked| {
+                listed
+                    .get(path.as_str())
+                    .is_some_and(|row| seen(row) == *ticked)
+            });
         }
     }
 
@@ -92,7 +139,7 @@ impl Working {
         if !ticked || row.folder {
             self.ticked.remove(&row.path);
         } else {
-            self.ticked.insert(row.path.clone());
+            self.ticked.insert(row.path.clone(), seen(row));
         }
     }
 
@@ -101,7 +148,7 @@ impl Working {
         let ticked = status
             .rows
             .iter()
-            .filter(|row| self.ticked.contains(&row.path) && !row.folder);
+            .filter(|row| self.ticked.contains_key(&row.path) && !row.folder);
         let mut files: Vec<String> = ticked.flat_map(|row| row.files.clone()).collect();
         files.sort();
         files.dedup();
@@ -170,18 +217,15 @@ impl VersionControlPane {
         #[cfg(test)]
         self.drawn.insert("message".into(), edit.id);
         ui.horizontal_wrapped(|ui| {
-            if running {
-                ui.weak(Text::VersionControlWorking.plain());
-                let stop = ui_kit::button(ui, Text::VersionControlStop.plain())
-                    .on_hover_text(Text::VersionControlStopTip.plain());
-                #[cfg(test)]
-                self.drawn.insert("stop".into(), stop.id);
-                if stop.clicked() {
-                    pressed = Some(Pressed::Stop);
+            let needs = |text: Text| {
+                if running {
+                    Text::VersionControlWorking.plain()
+                } else {
+                    text.plain()
                 }
-                return;
-            }
+            };
             let ready = files > 0
+                && !running
                 && !self.working.message.trim().is_empty()
                 && status.busy.is_none()
                 && !blocked;
@@ -191,19 +235,20 @@ impl VersionControlPane {
                 })
                 .inner
                 .on_hover_text(Text::VersionControlCommitTip.plain())
-                .on_disabled_hover_text(Text::VersionControlCommitNeeds.plain());
+                .on_disabled_hover_text(needs(Text::VersionControlCommitNeeds));
             #[cfg(test)]
             self.drawn.insert("commit".into(), commit.id);
             if commit.clicked() {
                 pressed = Some(Pressed::Commit);
             }
             let discard = ui
-                .add_enabled_ui(files > 0 && status.busy.is_none() && !blocked, |ui| {
-                    ui_kit::button(ui, Text::VersionControlDiscard.plain())
-                })
+                .add_enabled_ui(
+                    files > 0 && !running && status.busy.is_none() && !blocked,
+                    |ui| ui_kit::button(ui, Text::VersionControlDiscard.plain()),
+                )
                 .inner
                 .on_hover_text(Text::VersionControlDiscardTip.plain())
-                .on_disabled_hover_text(Text::VersionControlDiscardNeeds.plain());
+                .on_disabled_hover_text(needs(Text::VersionControlDiscardNeeds));
             #[cfg(test)]
             self.drawn.insert("discard".into(), discard.id);
             if discard.clicked() {
@@ -215,6 +260,23 @@ impl VersionControlPane {
         }
         self.outcome(ui);
         pressed
+    }
+
+    /// Says that a commit runs, above everything else. True when the person
+    /// pressed Stop.
+    pub(super) fn commit_runs(&mut self, ui: &mut egui::Ui) -> bool {
+        if !matches!(self.working.work, Some(Work::Commit { .. })) {
+            return false;
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.weak(Text::VersionControlWorking.plain());
+            let stop = ui_kit::button(ui, Text::VersionControlStop.plain())
+                .on_hover_text(Text::VersionControlStopTip.plain());
+            #[cfg(test)]
+            self.drawn.insert("stop".into(), stop.id);
+            stop.clicked()
+        })
+        .inner
     }
 
     /// What came of the last commit or discard.
@@ -246,8 +308,10 @@ impl ComponentWorkspace {
             // Git and the hooks it started end; the task then says what
             // became of the commit.
             Pressed::Stop => {
-                if let Some(Work::Commit(_, task)) = &self.version_control_pane.working.work {
+                let work = &mut self.version_control_pane.working.work;
+                if let Some(Work::Commit { task, stopped, .. }) = work {
                     task.stop();
+                    stopped.get_or_insert_with(Instant::now);
                 }
             }
             Pressed::Commit => {
@@ -292,6 +356,8 @@ impl ComponentWorkspace {
         let project = project_directory(&self.path).to_path_buf();
         let before = self.workspace.approved_hooks(&project);
         let ask = wanted.clone();
+        let gate = Arc::new(Gate::default());
+        let own = gate.clone();
         let task = Task::start("git-commit", ctx, move |cancelled| {
             git.commit(
                 &project,
@@ -303,9 +369,15 @@ impl ComponentWorkspace {
                     now: agreed.as_deref(),
                 },
                 cancelled,
+                &own,
             )
         });
-        self.version_control_pane.working.work = Some(Work::Commit(wanted, task));
+        self.version_control_pane.working.work = Some(Work::Commit {
+            wanted,
+            task,
+            gate,
+            stopped: None,
+        });
     }
 
     /// Files of the project are being replaced. Nothing may edit, save or
@@ -321,11 +393,13 @@ impl ComponentWorkspace {
     }
 
     /// Why the project cannot be left now: that would end the commit half
-    /// way and drop its message. The pane with Stop is shown.
+    /// way and drop its message. The pane with Stop is shown. One that does
+    /// not stop, on a drive that is gone, holds nobody back.
     pub(in crate::scene_editor) fn commit_in_the_way(&mut self) -> Option<String> {
         let working = &self.version_control_pane.working;
-        if !matches!(working.work, Some(Work::Commit(..))) {
-            return None;
+        match working.work {
+            Some(Work::Commit { stopped, .. }) if !waited(stopped, COMMIT_STOP_WAIT) => {}
+            _ => return None,
         }
         self.show_pane(super::super::Pane::VersionControl, false);
         Some(Text::VersionControlCommitRuns.plain().into())
@@ -333,9 +407,12 @@ impl ComponentWorkspace {
 
     /// The editor ends: Git and its hooks must not go on without it.
     pub(in crate::scene_editor) fn end_version_control_work(&mut self) {
-        if let Some(Work::Commit(_, task)) = &mut self.version_control_pane.working.work {
+        let work = &mut self.version_control_pane.working.work;
+        if let Some(Work::Commit { task, stopped, .. }) = work {
             task.stop();
-            task.wait(Duration::from_secs(5));
+            if !waited(*stopped, COMMIT_STOP_WAIT) {
+                task.wait(Duration::from_secs(5));
+            }
         }
     }
 
@@ -346,8 +423,20 @@ impl ComponentWorkspace {
             return;
         };
         match work {
-            Work::Commit(wanted, task) => {
-                let Some(result) = task.poll() else { return };
+            Work::Commit {
+                wanted,
+                task,
+                gate,
+                stopped,
+            } => {
+                let Some(result) = task.poll() else {
+                    if waited(*stopped, COMMIT_STOP_WAIT) && gate.give_up() {
+                        working.work = None;
+                        working.outcome = Some(Err(Text::VersionControlStopped.plain().into()));
+                        self.version_control.request();
+                    }
+                    return;
+                };
                 let wanted = wanted.clone();
                 working.work = None;
                 match result.unwrap_or_else(|| {
@@ -377,25 +466,39 @@ impl ComponentWorkspace {
                 files,
                 open,
                 done,
+                nothing,
                 task,
                 gate,
                 stopped,
             } => {
                 let Some(result) = task.poll() else {
-                    let waited = stopped.is_some_and(|stopped| stopped.elapsed() >= STOP_WAIT);
-                    if waited && gate.give_up() {
+                    if waited(*stopped, STOP_WAIT) && gate.give_up() {
                         working.work = None;
                         working.outcome = Some(Err(Text::VersionControlStopped.plain().into()));
                         self.version_control.request();
                     }
                     return;
                 };
-                let (files, open, done) = (std::mem::take(files), std::mem::take(open), *done);
+                let (files, open) = (std::mem::take(files), std::mem::take(open));
+                let (done, nothing) = (std::mem::take(done), std::mem::take(nothing));
                 working.work = None;
                 match discard::ended(result) {
-                    Ok(_) => {
+                    // No file of the project was touched.
+                    Ok(None) => {
                         working.ticked.clear();
-                        working.outcome = Some(Ok(done.plain().into()));
+                        working.outcome = Some(Ok(nothing));
+                    }
+                    Ok(Some(kept)) => {
+                        working.ticked.clear();
+                        working.outcome = Some(match kept.left {
+                            None => Ok(done),
+                            Some(folder) => Err(format!(
+                                "{done}\n{}",
+                                Text::VersionControlLeft
+                                    .plain()
+                                    .replace("{folder}", &folder.display().to_string())
+                            )),
+                        });
                         self.files_replaced(&files, &open);
                     }
                     Err(failure) => working.outcome = Some(Err(failure.text())),
@@ -418,6 +521,12 @@ impl ComponentWorkspace {
                 ctx.request_repaint_after(STOP_WAIT / 4);
             }
             return;
+        }
+        if let Some(Work::Commit {
+            stopped: Some(_), ..
+        }) = &self.version_control_pane.working.work
+        {
+            ctx.request_repaint_after(COMMIT_STOP_WAIT / 8);
         }
         let Some(dialog) = self.version_control_pane.working.dialog.take() else {
             return;

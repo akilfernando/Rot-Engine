@@ -569,10 +569,14 @@ takes the whole file. Rot names scenes with unsaved changes first and offers
 A file you took out of Git with `git rm --cached` is listed as deleted. The
 commit takes it out and leaves your file in the folder. When a file took the
 place of a folder, or the other way round, tick both or neither. A link goes
-in as a link, never as the files it leads to.
+in as a link, never as the files it leads to. A file that you staged and then
+deleted cannot go in: discard it, or leave it out.
+
+A tick goes away when the line turns into another change, for example when a
+modified file is deleted.
 
 You cannot leave the project while a commit runs. Wait for it or press
-**Stop**.
+**Stop** at the top of the pane.
 
 Name and e-mail come from your Git settings. Without them Rot says so and
 commits nothing. It also commits nothing during a merge, a rebase or a
@@ -592,7 +596,10 @@ and asks before the first run. If you cancel, nothing is committed.
 
 **Stop** ends a hook that takes too long; Rot stops it after 10 minutes. On
 Windows, a stopped commit can leave `.git/index.lock` behind. Rot names the
-file; delete it when no Git program is running.
+file; delete it when no Git program is running. Then look at `git status`. If
+it lists files of the last commit as staged changes, run `git reset`, or the
+next commit undoes that one. `git reset` keeps your files and unstages
+everything.
 
 ### Discard changes
 
@@ -612,7 +619,8 @@ deletes these copies; delete them from the folder when you no longer need
 them.
 
 If the computer stops while files are replaced, use **Put Back**. A folder
-named `.rot-discard-…` that is left in the project can then be deleted.
+named `.rot-discard-…` can be left in the project. It can hold a file that
+another program was still writing to, so look into it before you delete it.
 
 ### Repositories Rot does not use
 

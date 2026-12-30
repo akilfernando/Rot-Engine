@@ -8,6 +8,7 @@
 use super::changes::{Change, Object};
 use super::content::inside;
 use super::hooks::Hooks;
+use super::kept::Gate;
 use super::repository::{find_key, Repository};
 use super::staged::{from_top, Copies, Lock, Ticked};
 use super::{run::Call, Failure, FileStatus, Git};
@@ -19,8 +20,9 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 /// The longest message, in bytes: Windows allows a command 32 KiB in all.
 pub(crate) const MAX_MESSAGE: usize = 8000;
-/// The most lines of a hook's output shown.
+/// The most lines of a hook's output shown, and characters of each.
 const MAX_LINES: usize = 20;
+const MAX_LINE: usize = 300;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Committed {
@@ -46,10 +48,11 @@ fn writing_key(config: &[u8]) -> Option<String> {
 
 /// The last lines a hook or Git wrote.
 fn said(messages: &str) -> String {
-    let lines: Vec<&str> = messages
+    let lines: Vec<String> = messages
         .lines()
         .map(str::trim_end)
         .filter(|line| !line.is_empty())
+        .map(|line| line.chars().take(MAX_LINE).collect())
         .collect();
     lines[lines.len().saturating_sub(MAX_LINES)..].join("\n")
 }
@@ -104,6 +107,14 @@ pub(super) fn chosen<'a>(
         if other {
             return Err(Failure::NotChanged(path.clone()));
         }
+        if names.insert(change.path.as_str()) {
+            chosen.push(change);
+        }
+        if change.kind == FileStatus::Deleted && change.old.is_none() {
+            // Only staged: neither the folder nor the commit has it, so that
+            // it is in nobody's way when it goes.
+            continue;
+        }
         // A file and a folder cannot have one name: where one took the
         // other's place, neither can go in, or back, without the other.
         let below = format!("{path}/");
@@ -117,9 +128,6 @@ pub(super) fn chosen<'a>(
             .filter(|folder| known.contains_key(folder));
         if let Some(other) = below.chain(above).find(|other| !ticked.contains(other)) {
             return Err(Failure::Below(other.to_owned()));
-        }
-        if names.insert(change.path.as_str()) {
-            chosen.push(change);
         }
     }
     Ok(chosen)
@@ -136,7 +144,7 @@ impl Git {
         if let Some(key) = writing_key(&repository.config) {
             return Err(Failure::Refused(key));
         }
-        if let Some(busy) = repository.busy() {
+        if let Some(busy) = self.busy(project, &repository, cancelled)? {
             return Err(Failure::Busy(busy));
         }
         if let Some(lock) = repository.lock() {
@@ -256,6 +264,8 @@ impl Git {
 
     /// Commits `files`, relative to the project, with `message`. `listed` is
     /// what the person saw, and `agreed` what they said about the hooks.
+    /// `gate` closes when the person stops waiting.
+    #[allow(clippy::too_many_arguments)]
     pub fn commit(
         &self,
         project: &Path,
@@ -264,6 +274,7 @@ impl Git {
         message: &str,
         agreed: Agreed<'_>,
         cancelled: &AtomicBool,
+        gate: &Gate,
     ) -> Result<Committed, Failure> {
         let message = message.replace('\0', "");
         if files.is_empty() || message.trim().is_empty() || message.len() > MAX_MESSAGE {
@@ -271,9 +282,15 @@ impl Git {
         }
         let repository = self.ready_to_write(project, cancelled)?;
         // From here to the end no other Git program changes what is staged.
-        let lock = Lock::take(&repository)?;
+        let mut lock = Lock::take(&repository)?;
         let status = self.status_of(project, &repository, cancelled)?;
         let changes = chosen(&status.changes, files, listed)?;
+        // No commit would hold its text, and nothing else does.
+        let only_staged =
+            |change: &&&Change| change.kind == FileStatus::Deleted && change.old.is_none();
+        if let Some(change) = changes.iter().find(only_staged) {
+            return Err(Failure::OnlyStaged(change.path.clone()));
+        }
         let Some(author) = self.author(project, cancelled)? else {
             return Err(Failure::NoIdentity);
         };
@@ -287,6 +304,14 @@ impl Git {
                 return Ok(Committed::Ask(hooks.clone()));
             }
         }
+
+        // One nobody was asked about does not run.
+        let still_agreed = |agreed: Option<&Hooks>| match agreed {
+            Some(_) if self.hooks(project, &repository, cancelled)?.as_ref() != agreed => Err(
+                Failure::Failed(Text::VersionControlHooksChanged.plain().into()),
+            ),
+            _ => Ok(()),
+        };
 
         // 1. The last commit with the ticked files as they are, and nothing
         // else, in a copy of the staged files.
@@ -348,12 +373,6 @@ impl Git {
         };
         if let Some(hooks) = &hooks {
             self.refresh(&repository, &entries, &quiet, cancelled)?;
-            // Building the commit took a while: they are still the same.
-            if self.hooks(project, &repository, cancelled)?.as_ref() != Some(hooks) {
-                return Err(Failure::Failed(
-                    Text::VersionControlHooksChanged.plain().into(),
-                ));
-            }
             let mut env = author.clone();
             env.push(("GIT_INDEX_FILE", entries.clone().into()));
             let failed = |error: std::io::Error| Failure::Failed(error.to_string());
@@ -365,6 +384,8 @@ impl Git {
                 ("prepare-commit-msg", &[&name, "message"]),
                 ("commit-msg", &[&name]),
             ] {
+                // A hook can take long, and even write another one.
+                still_agreed(Some(hooks))?;
                 self.run_hook(&repository, hook, &env, cancelled)?
                     .map_err(Failure::NotCommitted)?;
             }
@@ -392,8 +413,13 @@ impl Git {
             return Err(not_exact());
         }
 
-        // 5. The branch moves, if it still is where it was.
-        if cancelled.load(Relaxed) {
+        // 5. The branch moves, if it still is where it was. The staged files
+        // follow with a new name only: were they to stay behind, the next
+        // commit made elsewhere would undo this one.
+        lock.write(&after)
+            .map_err(|error| Failure::Failed(error.to_string()))?;
+        still_agreed(hooks.as_ref())?;
+        if cancelled.load(Relaxed) || !gate.enter() {
             return Err(Failure::Failed(Text::VersionControlStopped.plain().into()));
         }
         let kind = if head.is_some() { "" } else { " (initial)" };
@@ -434,7 +460,12 @@ impl Git {
 
         // 6. The commit is made. Nothing after it can make it look failed.
         let mut notes = Vec::new();
-        if let Err(error) = lock.install(&after) {
+        // What `git merge --squash` left for this commit's message. `git
+        // commit` takes it away too, or the next one would start with it.
+        for name in ["SQUASH_MSG", "MERGE_MSG"] {
+            let _ = std::fs::remove_file(repository.git_dir.join(name));
+        }
+        if let Err(error) = lock.install() {
             notes.push(format!(
                 "{} {error}",
                 Text::VersionControlStillStaged.plain()
@@ -444,6 +475,10 @@ impl Git {
             let mut env = author;
             env.push(("GIT_INDEX_FILE", repository.git_dir.join("index").into()));
             for hook in [("post-index-change", &["0", "0"][..]), ("post-commit", &[])] {
+                if still_agreed(hooks.as_ref()).is_err() {
+                    notes.push(Text::VersionControlHooksLeftOut.plain().into());
+                    break;
+                }
                 match self.run_hook(&repository, hook, &env, cancelled) {
                     Ok(Ok(())) => {}
                     Ok(Err(said)) => notes.push(said),

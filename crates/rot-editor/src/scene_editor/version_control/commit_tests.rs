@@ -110,8 +110,16 @@ impl Repo {
 
     fn commit_agreed(&self, files: &[&str], agreed: Agreed<'_>) -> Result<Committed, Failure> {
         let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
-        self.git
-            .commit(&self.project, &files, None, "The gate", agreed, &never())
+        let gate = Gate::default();
+        self.git.commit(
+            &self.project,
+            &files,
+            None,
+            "The gate",
+            agreed,
+            &never(),
+            &gate,
+        )
     }
 
     #[cfg(unix)]
@@ -618,7 +626,16 @@ mod hooks {
         }
         let files = ["Assets/a.lua".to_owned()];
         let agreed = Agreed::default();
-        let result = git.commit(&repo.project, &files, None, "The gate", agreed, &never());
+        let gate = Gate::default();
+        let result = git.commit(
+            &repo.project,
+            &files,
+            None,
+            "The gate",
+            agreed,
+            &never(),
+            &gate,
+        );
         assert!(
             matches!(result, Err(Failure::NotCommitted(_))),
             "{result:?}"
@@ -932,7 +949,13 @@ fn a_commit_that_fails_leaves_the_staged_files_as_they_were() {
     repo.write("Assets/doors", "a file\n");
     repo.hook("pre-commit", "exit 1");
     let before = repo.text(&["ls-files", "--stage"]);
-    let result = repo.commit_with_hooks(&["Assets/doors", "Assets/doors/gate.lua"]);
+    let both = ["Assets/doors", "Assets/doors/gate.lua"];
+    let only_staged = Err(Failure::OnlyStaged(both[1].into()));
+    assert_eq!(repo.commit(&both), only_staged);
+    assert_eq!(repo.text(&["ls-files", "--stage"]), before);
+    // A hook that fails, with another file staged and gone.
+    repo.write("Assets/a.lua", "return 2\n");
+    let result = repo.commit_with_hooks(&["Assets/a.lua"]);
     assert!(
         matches!(result, Err(Failure::NotCommitted(_))),
         "{result:?}"
@@ -1085,4 +1108,172 @@ fn a_change_in_the_same_moment_is_seen_and_stays_seen() {
     let left = status();
     assert_eq!(left.changes.len(), 1, "{left:?}");
     made(repo.commit(&["Assets/a.lua"]));
+}
+
+/// Were the staged files to stay behind the branch, the next commit made in
+/// another program would undo this one.
+#[cfg(unix)]
+#[test]
+fn staged_files_that_cannot_follow_the_commit_are_named() {
+    let Some(repo) = Repo::new() else { return };
+    let git = repo.top.join(".git");
+    // Nothing takes the place of a folder.
+    repo.hook(
+        "reference-transaction",
+        &format!(
+            "[ \"$1\" = committed ] || exit 0\ncd '{}' && mv index saved && mkdir index",
+            git.display()
+        ),
+    );
+    repo.write("Assets/a.lua", "return 2\n");
+    let Ok(Committed::Made { id, note }) = repo.commit_with_hooks(&["Assets/a.lua"]) else {
+        panic!("the commit is there")
+    };
+    let note = note.unwrap();
+    assert!(note.contains("git reset"), "{note}");
+    assert!(!git.join("index.lock").exists());
+    fs::remove_dir(git.join("index")).unwrap();
+    fs::rename(git.join("saved"), git.join("index")).unwrap();
+    fs::remove_file(git.join("hooks/reference-transaction")).unwrap();
+    assert_eq!(repo.head().trim(), id);
+    assert_eq!(repo.staged(), ["game/Assets/a.lua"]);
+    repo.run(&["reset", "-q"]);
+    assert_eq!(repo.text(&["status", "--porcelain"]), "");
+}
+
+/// A hook can write another one, or a program can while a hook runs.
+#[cfg(unix)]
+#[test]
+fn a_hook_that_appears_during_the_commit_does_not_run() {
+    let Some(repo) = Repo::new() else { return };
+    let ran = repo.root.path().join("ran");
+    let hooks = repo.top.join(".git/hooks");
+    let writes = |name: &str| {
+        let hook = hooks.join(name);
+        let (hook, ran) = (hook.display(), ran.display());
+        format!("printf '#!/bin/sh\\ntouch \"{ran}\"\\n' > '{hook}'; chmod +x '{hook}'")
+    };
+    repo.hook("pre-commit", &writes("commit-msg"));
+    repo.write("Assets/a.lua", "return 2\n");
+    let head = repo.head();
+    assert_eq!(
+        repo.commit_with_hooks(&["Assets/a.lua"]),
+        Err(Failure::Failed(
+            Text::VersionControlHooksChanged.plain().into()
+        ))
+    );
+    assert_eq!(repo.head(), head);
+    assert!(hooks.join("commit-msg").exists() && !ran.exists());
+    // One that comes with the commit itself.
+    fs::remove_file(hooks.join("commit-msg")).unwrap();
+    fs::remove_file(hooks.join("pre-commit")).unwrap();
+    let late = format!(
+        "[ \"$1\" = committed ] || exit 0\n{}",
+        writes("post-commit")
+    );
+    repo.hook("reference-transaction", &late);
+    let Ok(Committed::Made { note, .. }) = repo.commit_with_hooks(&["Assets/a.lua"]) else {
+        panic!("the commit is there")
+    };
+    assert_eq!(
+        note.as_deref(),
+        Some(Text::VersionControlHooksLeftOut.plain())
+    );
+    assert!(hooks.join("post-commit").exists() && !ran.exists());
+}
+
+/// Such a repository keeps no file for them.
+#[test]
+fn an_unfinished_step_stops_a_commit_where_branches_are_no_files() {
+    for (name, busy) in [
+        ("CHERRY_PICK_HEAD", Busy::CherryPick),
+        ("REVERT_HEAD", Busy::Revert),
+    ] {
+        let Some(repo) = Repo::new() else { return };
+        let to = ["refs", "migrate", "--ref-format=reftable"];
+        if !setup(&repo.git, &repo.top, &to) {
+            eprintln!("skipping: this Git keeps every branch in a file");
+            return;
+        }
+        repo.write("Assets/a.lua", "return 2\n");
+        repo.run(&["update-ref", name, "HEAD"]);
+        assert!(!repo.top.join(".git").join(name).exists());
+        assert_eq!(repo.commit(&["Assets/a.lua"]), Err(Failure::Busy(busy)));
+        repo.run(&["update-ref", "-d", name]);
+        made(repo.commit(&["Assets/a.lua"]));
+    }
+}
+
+/// A check that writes much says at the end why it failed.
+#[cfg(unix)]
+#[test]
+fn the_end_of_a_long_hooks_words_is_shown() {
+    let Some(repo) = Repo::new() else { return };
+    repo.hook(
+        "pre-commit",
+        "yes 'one more test' | head -c 300000\necho 'The gate has no hinge.'\nexit 1",
+    );
+    repo.write("Assets/a.lua", "return 2\n");
+    let Err(Failure::NotCommitted(said)) = repo.commit_with_hooks(&["Assets/a.lua"]) else {
+        panic!("the hook failed")
+    };
+    assert!(said.ends_with("The gate has no hinge."), "{said}");
+    assert_eq!(said.lines().count(), MAX_LINES);
+}
+
+/// Its text is in no file, and a commit would not hold it either.
+#[test]
+fn a_file_that_is_only_staged_is_not_dropped_by_a_commit() {
+    let Some(repo) = Repo::new() else { return };
+    repo.write("Assets/a.lua", "return 2\n");
+    repo.write("Assets/draft.lua", "return 'a day of work'\n");
+    repo.run(&["add", "game/Assets/draft.lua"]);
+    fs::remove_file(repo.project.join("Assets/draft.lua")).unwrap();
+    let index = repo.text(&["ls-files", "--stage"]);
+    assert_eq!(
+        repo.commit(&["Assets/a.lua", "Assets/draft.lua"]),
+        Err(Failure::OnlyStaged("Assets/draft.lua".into()))
+    );
+    assert_eq!(repo.text(&["ls-files", "--stage"]), index);
+    made(repo.commit(&["Assets/a.lua"]));
+    assert_eq!(repo.staged(), ["game/Assets/draft.lua"]);
+}
+
+/// The next message in another program would start with an old one.
+#[test]
+fn a_commit_takes_a_prepared_message_away_as_git_does() {
+    let Some(repo) = Repo::new() else { return };
+    repo.run(&["checkout", "-q", "-b", "side"]);
+    repo.write("Assets/a.lua", "return 2\n");
+    repo.run(&["commit", "-q", "-am", "side"]);
+    repo.run(&["checkout", "-q", "main"]);
+    repo.run(&["merge", "-q", "--squash", "side"]);
+    let left = repo.top.join(".git/SQUASH_MSG");
+    assert!(left.exists());
+    made(repo.commit(&["Assets/a.lua"]));
+    assert!(!left.exists());
+}
+
+/// Whoever left the commit alone finds nothing changed by it later.
+#[test]
+fn a_commit_that_was_given_up_moves_no_branch() {
+    let Some(repo) = Repo::new() else { return };
+    repo.write("Assets/a.lua", "return 2\n");
+    let (head, index) = (repo.head(), repo.text(&["ls-files", "--stage"]));
+    let gate = Gate::default();
+    assert!(gate.give_up());
+    let result = repo.git.commit(
+        &repo.project,
+        &["Assets/a.lua".to_owned()],
+        None,
+        "The gate",
+        Agreed::default(),
+        &never(),
+        &gate,
+    );
+    let stopped = Text::VersionControlStopped.plain().into();
+    assert_eq!(result, Err(Failure::Failed(stopped)));
+    assert_eq!(repo.head(), head);
+    assert_eq!(repo.text(&["ls-files", "--stage"]), index);
+    assert!(!repo.top.join(".git/index.lock").exists());
 }

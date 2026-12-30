@@ -1430,3 +1430,5 @@ Editor shell,flaw,"A drive that dies while Discard exchanges files holds the edi
 Editor shell,left out,"Hooks with Git older than 2.36, and hooks that add their own changes to a commit; both are refused with a message",P5B-304,small,open
 Editor shell,flaw,"Discard refuses when a folder of the project is on another drive, as files are exchanged by renaming",P5B-304,small,open
 Editor shell,not verified,"Names that differ only in case were tested on a Linux folder that ignores case, not on Windows or macOS",P5B-304,small,open
+Editor shell,flaw,"After Discard removes a new asset, the status bar says that asset imports need attention, as for any file that went missing",P5B-304,small,open
+Editor shell,left out,"Git's own tidying (git maintenance run --auto) does not run after a commit in the pane; loose objects pile up until Git runs",P5B-304,small,open

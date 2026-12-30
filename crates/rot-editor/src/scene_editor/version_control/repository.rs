@@ -1,7 +1,11 @@
 //! What is asked about a repository before anything else is done with it:
 //! where it is, and whether its own configuration could start a program.
-use super::{run::Git, Failure};
+use super::{
+    run::{Call, Git},
+    Failure,
+};
 use crate::strings::Text;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -84,8 +88,9 @@ pub(super) struct Repository {
 }
 
 impl Repository {
-    pub fn busy(&self) -> Option<Busy> {
-        [
+    /// What its files say is unfinished.
+    fn busy(&self) -> Option<Busy> {
+        let named = [
             ("rebase-merge", Busy::Rebase),
             ("rebase-apply", Busy::Rebase),
             ("MERGE_HEAD", Busy::Merge),
@@ -93,8 +98,19 @@ impl Repository {
             ("REVERT_HEAD", Busy::Revert),
         ]
         .into_iter()
-        .find(|(name, _)| self.git_dir.join(name).symlink_metadata().is_ok())
-        .map(|(_, busy)| busy)
+        .find(|(name, _)| self.git_dir.join(name).symlink_metadata().is_ok());
+        if let Some((_, busy)) = named {
+            return Some(busy);
+        }
+        // Between two commits of a series only its list is left.
+        let list = std::fs::File::open(self.git_dir.join("sequencer/todo")).ok()?;
+        let mut start = Vec::new();
+        let _ = list.take(6).read_to_end(&mut start);
+        Some(if start == b"revert" {
+            Busy::Revert
+        } else {
+            Busy::CherryPick
+        })
     }
 
     /// The lock another Git program holds on the staged files, or left.
@@ -125,6 +141,38 @@ impl Git {
     fn version(&self, project: &Path, cancelled: &AtomicBool) -> Result<(u32, u32), Failure> {
         let output = self.read(project, &["version"], cancelled)?;
         Ok(version(&String::from_utf8_lossy(&output)))
+    }
+
+    /// The step of the repository's own that is not finished.
+    pub(super) fn busy(
+        &self,
+        project: &Path,
+        repository: &Repository,
+        cancelled: &AtomicBool,
+    ) -> Result<Option<Busy>, Failure> {
+        if let Some(busy) = repository.busy() {
+            return Ok(Some(busy));
+        }
+        // Where branches are not files, these two are none either.
+        let elsewhere = find_key(&repository.config, |section, variable, _| {
+            section == "extensions" && variable == "refstorage"
+        });
+        if elsewhere.is_none() {
+            return Ok(None);
+        }
+        for (name, busy) in [
+            ("CHERRY_PICK_HEAD", Busy::CherryPick),
+            ("REVERT_HEAD", Busy::Revert),
+        ] {
+            let call = Call {
+                args: &["rev-parse", "--verify", "--quiet", name],
+                ..Call::default()
+            };
+            if self.call(project, call, cancelled)?.ok {
+                return Ok(Some(busy));
+            }
+        }
+        Ok(None)
     }
 
     /// Whether this Git has a command that runs a hook as a commit does.
@@ -296,6 +344,14 @@ mod tests {
             std::fs::write(folder.join(name), "").unwrap();
             assert_eq!(git.status(&project, &never()).unwrap().busy, Some(busy));
             std::fs::remove_file(folder.join(name)).unwrap();
+        }
+        std::fs::create_dir(folder.join("sequencer")).unwrap();
+        for (list, busy) in [
+            ("pick 0123456 x\n", Busy::CherryPick),
+            ("revert 0123456 x\n", Busy::Revert),
+        ] {
+            std::fs::write(folder.join("sequencer/todo"), list).unwrap();
+            assert_eq!(git.status(&project, &never()).unwrap().busy, Some(busy));
         }
     }
 

@@ -611,7 +611,7 @@ impl VersionControlPane {
             })
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Space));
         if let Some(row) = chosen.filter(|_| space).map(|at| &status.rows[at]) {
-            ticked = Some((row, !working.ticked.contains(&row.path)));
+            ticked = Some((row, !working.ticked.contains_key(&row.path)));
         }
         let now = list(
             ui,
@@ -622,7 +622,7 @@ impl VersionControlPane {
                 let row = &status.rows[index];
                 let response = ui
                     .horizontal(|ui| {
-                        let mut tick = working.ticked.contains(&row.path);
+                        let mut tick = working.ticked.contains_key(&row.path);
                         let mark = ui
                             .add_enabled(
                                 !blocked && !row.folder,
@@ -725,7 +725,12 @@ impl ComponentWorkspace {
             self.version_control.request();
             ui.ctx().request_repaint();
         }
+        // Whatever else the pane shows, a commit can be stopped.
+        if self.version_control_pane.commit_runs(ui) {
+            self.version_control_pressed(&ui.ctx().clone(), work::Pressed::Stop);
+        }
         if !self.workspace.prefs.show_version_control {
+            self.version_control_pane.outcome(ui);
             let line = Text::VersionControlTurnedOff.plain();
             let action = (!blocked).then(|| Text::VersionControlTurnOn.plain());
             if ui_kit::empty_state(ui, line, action).is_some_and(|button| {
@@ -749,6 +754,7 @@ impl ComponentWorkspace {
         }
         let pane = &mut self.version_control_pane;
         let Some(status) = status else {
+            pane.outcome(ui);
             let line = match self.version_control.failure() {
                 Some(failure) => failure.text(),
                 None => Text::VersionControlReading.plain().to_owned(),
@@ -757,6 +763,7 @@ impl ComponentWorkspace {
             return;
         };
         if pane.tab == Tab::History {
+            pane.outcome(ui);
             let git = self.version_control.git.as_ref();
             pane.history.ui(ui, git, &project, status.head.as_deref());
             return;

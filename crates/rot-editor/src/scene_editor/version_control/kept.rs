@@ -56,6 +56,10 @@ pub(crate) struct Kept {
     removed: Vec<String>,
     #[serde(skip)]
     pub folder: PathBuf,
+    /// A folder in the project with a file that another program wrote to
+    /// while it was replaced: neither the copy nor the project has that text.
+    #[serde(skip)]
+    pub left: Option<PathBuf>,
 }
 
 impl Kept {
@@ -227,8 +231,9 @@ pub(super) struct Item {
     pub becomes: Becomes,
 }
 
-/// Decides between the exchange and a person who waits no longer for the
-/// copies, which can hang on a drive that is gone. Only one of them happens.
+/// Decides between the step that changes the project or its branch and a
+/// person who waits no longer for the work before it, which can hang on a
+/// drive that is gone. Only one of them happens.
 #[derive(Default)]
 pub(crate) struct Gate(AtomicU8);
 
@@ -237,9 +242,9 @@ impl Gate {
         self.0.compare_exchange(0, one, SeqCst, SeqCst).is_ok()
     }
 
-    /// From now on files of the project are exchanged. False when the person
+    /// From now on the project or its branch changes. False when the person
     /// gave up before.
-    fn enter(&self) -> bool {
+    pub fn enter(&self) -> bool {
         self.choose(1)
     }
 
@@ -324,13 +329,18 @@ impl Replacement {
         }
     }
 
-    fn finish(mut self) {
+    /// The new files stay. Returns the work folder when it still holds one
+    /// that is not like its copy.
+    fn finish(mut self) -> Option<PathBuf> {
+        let mut left = None;
         for step in &mut self.steps {
             if let Some(aside) = step.aside.take() {
                 // A program that still had it open may have written to it.
                 let same = hash_file(&aside).ok().map(|(hash, _)| hash) == step.present;
                 if same {
                     let _ = fs::remove_file(aside);
+                } else {
+                    left = Some(self.work.clone());
                 }
             }
         }
@@ -339,6 +349,7 @@ impl Replacement {
         self.created.clear();
         self.removed.clear();
         self.keep = true;
+        left
     }
 }
 
@@ -413,11 +424,14 @@ pub(super) fn replace<T>(
     // Each file's place, and whether a file is there now.
     let mut targets = Vec::new();
     for item in &items {
-        let target = inside_past(project, &item.path, |name| going.contains(name))
+        // One that goes and is below a file by now is not there any more.
+        let goes = going.contains(item.path.as_str());
+        let target = inside_past(project, &item.path, |name| goes || going.contains(name))
             .ok_or_else(|| Failure::Unsafe(item.path.clone()))?;
         let present = match target.symlink_metadata() {
-            // Empty by the time the file comes, or the exchange ends there.
-            Ok(found) if found.is_dir() && !going.contains(item.path.as_str()) => false,
+            // Empty by the time a file comes, or the exchange ends there. One
+            // that goes leaves the folder alone.
+            Ok(found) if found.is_dir() => false,
             Ok(found) if !found.is_file() => return Err(Failure::Unsafe(item.path.clone())),
             // Where case does not matter this can be another item's file.
             Ok(_) => alike[&item.path.to_lowercase()] < 2 || names.hold(&item.path),
@@ -538,6 +552,7 @@ pub(super) fn replace<T>(
         created: Vec::new(),
         removed: Vec::new(),
         folder: folder.clone(),
+        left: None,
     };
     // 2. The new contents, on the drive of the project.
     fs::create_dir(&work.work).map_err(|error| Failure::Failed(error.to_string()))?;
@@ -660,7 +675,7 @@ pub(super) fn replace<T>(
         && kept.unsaved.is_empty()
         && kept.staged.is_empty()
         && kept.returned.is_empty();
-    work.finish();
+    kept.left = work.finish();
     if empty {
         let _ = fs::remove_dir_all(&folder);
         return Ok(None);

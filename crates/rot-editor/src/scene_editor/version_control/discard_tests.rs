@@ -799,3 +799,62 @@ fn a_name_without_a_file_does_not_come_back_as_an_empty_one() {
     assert_eq!(read(&repo, "Assets/empty.lua"), "");
     assert_eq!(repo.text(&["status", "--porcelain"]), "");
 }
+
+/// A program that had the file open can still write to it.
+#[test]
+fn text_written_to_a_replaced_file_is_not_dropped() {
+    let Some(repo) = Repo::new() else { return };
+    let store = repo.root.path().join("recovery/game");
+    let note = Note {
+        time: 5,
+        branch: "main",
+        unsaved: &[],
+        staged: &[],
+        write_staged: &|_, _| Ok(()),
+        cancelled: &never(),
+        gate: &Gate::default(),
+        undoes: None,
+    };
+    let items = vec![Item {
+        path: "Assets/a.lua".into(),
+        becomes: Becomes::Nothing,
+    }];
+    let replaced = || {
+        let folder = fs::read_dir(&repo.project)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| path.to_string_lossy().contains(".rot-discard-"))
+            .unwrap();
+        folder.join("0-before")
+    };
+    let last = |()| {
+        fs::write(replaced(), "written late").unwrap();
+        Ok(())
+    };
+    let kept = kept::replace(&repo.project, &store, items, &note, || Ok(()), last);
+    let left = kept.unwrap().unwrap().left.unwrap();
+    assert_eq!(left, replaced().parent().unwrap());
+    assert_eq!(fs::read_to_string(replaced()).unwrap(), "written late");
+}
+
+/// Discard is the way out that Commit names, also where something else has
+/// the name by now. That stays.
+#[test]
+fn a_file_that_is_only_staged_goes_alone_where_its_place_is_taken() {
+    let Some(repo) = Repo::new() else { return };
+    repo.write("Assets/doors/gate.lua", "return 'staged'\n");
+    repo.write("Assets/set", "staged too\n");
+    repo.run(&["add", "-A"]);
+    fs::remove_dir_all(repo.project.join("Assets/doors")).unwrap();
+    fs::remove_file(repo.project.join("Assets/set")).unwrap();
+    repo.write("Assets/doors", "a file\n");
+    repo.write("Assets/set/one.lua", "return 1\n");
+    let before = picture(&repo);
+    let gone = ["Assets/doors/gate.lua", "Assets/set"];
+    let kept = discard(&repo, &gone).unwrap().unwrap();
+    assert_eq!(kept.staged, gone);
+    let copy = kept.folder.join(kept::STAGED).join(gone[0]);
+    assert_eq!(fs::read_to_string(copy).unwrap(), "return 'staged'\n");
+    assert_eq!(picture(&repo), before);
+    assert_eq!(repo.staged(), Vec::<String>::new());
+}

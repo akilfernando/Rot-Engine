@@ -1,8 +1,8 @@
 # The Version Control pane
 
 Package P5B-304. `scene_editor/version_control/` works with the user's own
-`git` through one door, `run.rs`: file names after `--` or on standard input,
-no shell, a time limit, and a process group that ends as a whole.
+`git` through `run.rs`: names after `--` or on standard input, no shell, a
+time limit, and a process group that ends as a whole.
 
 **Programs a repository can name** (looked up in `git help config`):
 
@@ -24,17 +24,16 @@ index lock, builds the last commit plus the exact entries of the ticked files
 in a copy of the index, and runs the hooks there with `git hook run` (Git
 2.36; older ones refuse a repository with hooks). `commit-tree` writes the
 commit, and the branch moves only if its difference from its parent is that
-set of entries. A hook that adds to it stops the commit. A copy of the index
-keeps the original's time, or Git would miss changes of the same moment.
+set of entries. A hook that adds to it stops the commit, and so does one that
+changed since the answer. The new index is on disk before the branch moves. A
+copy keeps the original's time, or Git would miss changes of that moment.
 
-**Moves** are one row only when certain: the same asset ID, the same content,
-or one file whose name changed in case. Git's own guess is not used.
+**Moves** are one row only by the same asset ID, the same content or a name
+that changed in case; Git's own guess is not used.
 
 **Discard** copies each file to `discarded/` in the recovery folder and reads
-the copy back. Under the index lock all present files are set aside, then all
-new ones placed; any failure puts all back. When `.gitattributes` files are
-among them, Git gets a folder with the attributes as they will be, which
-works in every version, unlike `--attr-source` (2.41).
+it back. Under the index lock present files are set aside, then new ones
+placed; any failure puts all back. When `.gitattributes` files are among them,
+Git gets a folder with these as they will be: `--attr-source` needs Git 2.41.
 
-**Cost**, 5,000 changed files, 1,000 commits, debug build, load 18: status
-290 ms, pane shown after 562 ms, a frame 2.7 ms, history 434 ms.
+**Cost**, 5,000 files, 1,000 commits, load 18: pane 562 ms, a frame 2.7 ms (debug).

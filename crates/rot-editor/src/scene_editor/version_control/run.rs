@@ -133,12 +133,23 @@ struct Kept {
     longer: bool,
 }
 
-/// Reads `pipe` to its end on a thread of its own. Past `limit` it either
-/// goes on reading and drops what it reads, or closes the pipe.
+/// What happens to output past the limit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Past {
+    /// The pipe is closed.
+    Close,
+    /// It is read and dropped.
+    Drop,
+    /// It is kept, and the start is dropped: a program that fails says why
+    /// at the end.
+    KeepEnd,
+}
+
+/// Reads `pipe` to its end on a thread of its own.
 fn reader(
     mut pipe: impl Read + Send + 'static,
     limit: usize,
-    drain: bool,
+    past: Past,
     ended: mpsc::Sender<()>,
 ) -> Arc<Mutex<Kept>> {
     let kept = Arc::new(Mutex::new(Kept::default()));
@@ -155,11 +166,18 @@ fn reader(
                     Err(_) => break,
                 };
                 let mut kept = write.lock().unwrap();
+                if past == Past::KeepEnd {
+                    kept.bytes.extend_from_slice(&chunk[..read]);
+                    let over = kept.bytes.len().saturating_sub(limit);
+                    kept.bytes.drain(..over);
+                    kept.longer |= over > 0;
+                    continue;
+                }
                 let room = limit - kept.bytes.len();
                 kept.bytes.extend_from_slice(&chunk[..read.min(room)]);
                 if read > room {
                     kept.longer = true;
-                    if !drain {
+                    if past == Past::Close {
                         break;
                     }
                 }
@@ -202,6 +220,9 @@ impl Git {
         call: Call<'_>,
         cancelled: &AtomicBool,
     ) -> Result<Output, Failure> {
+        if cancelled.load(Relaxed) {
+            return Err(Failure::Failed(Text::VersionControlStopped.plain().into()));
+        }
         let mut command = Command::new(&self.program);
         command.args([
             "--no-optional-locks",
@@ -271,8 +292,13 @@ impl Git {
         }
         let (ended, readers) = mpsc::channel();
         let limit = call.limit.unwrap_or(MAX_OUTPUT);
-        let stdout = stdout.map(|pipe| reader(pipe, limit, call.hooks, ended.clone()));
-        let messages = stderr.map(|pipe| reader(pipe, MAX_MESSAGES, true, ended.clone()));
+        let (past, past_messages) = if call.hooks {
+            (Past::Drop, Past::KeepEnd)
+        } else {
+            (Past::Close, Past::Drop)
+        };
+        let stdout = stdout.map(|pipe| reader(pipe, limit, past, ended.clone()));
+        let messages = stderr.map(|pipe| reader(pipe, MAX_MESSAGES, past_messages, ended.clone()));
         let pipes = usize::from(stdout.is_some()) + usize::from(messages.is_some());
         drop(ended);
         let timeout = call.timeout.unwrap_or(self.timeout);
