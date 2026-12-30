@@ -7,11 +7,12 @@
 //! makes the new ground, and it takes the place of the old at a tick that
 //! follows from the level alone (see [`Update`]).
 use super::areas::{near_opened, way_meets};
+use super::links::Plan;
 use super::survey::{differences, NavSolid, NewGrid, Rect, Survey};
 use super::update::{Before, Update};
 use super::{
-    areas, Arc, GridKey, NavAgentSlot, NavGrid, NavLinkSlot, NavRuntime, NavStatus, NavTick,
-    PhysicsState, CELL, HEADROOM,
+    areas, Arc, Footing, GridKey, NavAgentSlot, NavGrid, NavLinkSlot, NavRoute, NavRuntime,
+    NavStatus, NavTick, Node, PhysicsState, CELL, HEADROOM,
 };
 use rot_scene::component_scene::Component;
 
@@ -246,7 +247,20 @@ impl NavRuntime {
         };
         level.version = before.version;
         level.solids = Arc::clone(&before.solids);
-        level.survey.clone_from(&ground.survey);
+        let old = std::mem::replace(&mut level.survey, ground.survey.clone());
+        let same = match (&old, &ground.survey) {
+            (Some(old), Some(new)) => old.same(new),
+            (old, new) => old.is_none() && new.is_none(),
+        };
+        if !same {
+            // A grid a query made from the old survey is not to be kept,
+            // also when none of those held changes.
+            self.epoch = self.epoch.wrapping_add(1);
+        }
+        let links = Arc::clone(&level.links);
+        if let Some(old) = &old {
+            self.unsettle(tick, old, ground.survey.as_deref());
+        }
         // Each size the change concerns, and where ground opened for it.
         let mut concerned: Vec<(GridKey, &[Rect])> = Vec::new();
         let mut grids = Vec::with_capacity(self.grids.len());
@@ -272,7 +286,7 @@ impl NavRuntime {
                 // A size first asked for meanwhile.
                 None => (survey.grid(key, &self.areas), changes),
             };
-            grid.bind_links(&level.links);
+            grid.bind_links(&links);
             grids.push(Arc::new(grid));
             concerned.push((key, opened));
         }
@@ -297,6 +311,32 @@ impl NavRuntime {
         }
     }
 
+    /// An agent that does not walk, and whose floor is no longer where it
+    /// was, remembers the height it stands at until it is asked to walk.
+    fn unsettle(&mut self, tick: &NavTick<'_>, old: &Survey, new: Option<&Survey>) {
+        for slot in tick.agents {
+            // One that walks is seen to with its route, and one that already
+            // remembers its height has no floor to go by.
+            if self.states.get(&slot.id).is_some_and(|state| {
+                state.status == NavStatus::Moving || state.footing != Footing::Sure
+            }) {
+                continue;
+            }
+            let from = tick.world_matrices[slot.owner].w_axis.truncate().to_array();
+            let Some(feet) = old.surface_under(from) else {
+                continue;
+            };
+            let now = new.and_then(|new| new.surface_under([from[0], feet, from[2]]));
+            if now.is_some_and(|now| (now - feet).abs() <= 1e-4) {
+                continue;
+            }
+            let states = Arc::make_mut(&mut self.states);
+            let state = states.entry(slot.id.clone()).or_default();
+            state.lift = from[1] - feet;
+            state.footing = Footing::Check;
+        }
+    }
+
     /// Whether an agent still wants to go somewhere it found no way to.
     fn waits(&self, slot: &NavAgentSlot) -> bool {
         self.states.get(&slot.id).is_some_and(|state| {
@@ -307,8 +347,9 @@ impl NavRuntime {
     /// Decide what new ground means for one agent. Its way changed when it
     /// passes over one of `changes` and is blocked there, crosses a link, or
     /// can be shorter where ground opened: the agent finds its route again.
-    /// An agent whose own floor is gone stops. The rest keep walking. With
-    /// no `changes` they may be anywhere.
+    /// So does one inside something new, which walks out of it. An agent
+    /// whose own floor is gone stops. The rest keep walking. With no
+    /// `changes` they may be anywhere.
     fn concern(
         &mut self,
         tick: &NavTick<'_>,
@@ -344,40 +385,80 @@ impl NavRuntime {
         if changes.is_some_and(|changes| !way_meets(from, &ahead, &near(changes))) {
             return;
         }
-        if state.is_crossing() {
-            // It lands first; the request waits until then.
-            let states = Arc::make_mut(&mut self.states);
-            states.get_mut(&slot.id).expect("found above").check_floor = true;
-            self.queue(&slot.id);
+        let feet = from[1] - state.lift;
+        let stands = grid.and_then(|grid| Some((grid, grid.footing(from, feet)?.1)));
+        // One that crosses a link lands first; the request waits until then.
+        let again = state.is_crossing()
+            || stands.is_none_or(|(grid, here)| {
+                !here
+                    || state.has_links()
+                    || !grid.passes(from, &ahead)
+                    || near_opened(from, state, &near(opened))
+            });
+        if !again {
             return;
         }
-        let stands = grid.filter(|grid| grid.holds(from, from[1] - state.lift));
-        let Some(grid) = stands else {
-            let states = Arc::make_mut(&mut self.states);
-            let state = states.get_mut(&slot.id).expect("found above");
+        let gone = stands.is_none() && !state.is_crossing();
+        let state = Arc::make_mut(&mut self.states)
+            .get_mut(&slot.id)
+            .expect("found above");
+        state.footing = Footing::Check;
+        if gone {
             state.status = NavStatus::Unreachable;
             state.clear_route();
             state.stalled = 0.0;
-            state.check_floor = true;
-            return;
-        };
-        if state.has_links()
-            || !grid.passes(from, &ahead)
-            || near_opened(from, state, &near(opened))
-        {
+        } else {
             self.queue(&slot.id);
         }
     }
 }
 
 impl NavGrid {
-    /// Whether an agent at `from`, whose ground was last at `underfoot`,
-    /// still has ground: within a headroom of that height, under it or
-    /// where it would step back onto the ground.
-    pub(super) fn holds(&self, from: [f64; 3], underfoot: f64) -> bool {
-        let near = |height: Option<f64>| {
-            height.is_some_and(|height| (height - underfoot).abs() < HEADROOM)
+    /// The ground in a cell for an agent with its feet at `feet`: what it
+    /// can step up to, or has sunk by less than a headroom. The top of
+    /// something that stands where the agent does is neither.
+    fn underfoot(&self, cell: usize, feet: f64) -> Option<Node> {
+        let highest = feet + self.climb * self.cell + 1e-6;
+        self.spans(cell).find(|&node| {
+            self.node_height(node)
+                .is_some_and(|height| height <= highest && height > feet - HEADROOM)
+        })
+    }
+
+    /// The height of that ground at a point.
+    pub(super) fn step_at(&self, x: f64, z: f64, feet: f64) -> Option<f64> {
+        let cell = self.index(self.cell_of(x, z)?);
+        self.node_height(self.underfoot(cell, feet)?)
+    }
+
+    /// The nearest such ground within 2 units of an agent, and whether the
+    /// agent is on it.
+    fn footing(&self, from: [f64; 3], feet: f64) -> Option<(Node, bool)> {
+        let node = self.nearest(from[0], from[2], |cell| self.underfoot(cell, feet))?;
+        let here = self.cell_of(from[0], from[2]) == Some(self.node_cell(node));
+        Some((node, here))
+    }
+
+    /// The route to `goal` of an agent at `from` with its feet at `feet`,
+    /// by the nearest ground it can step to, and its footing on the way.
+    pub(super) fn route_from_feet(
+        &self,
+        from: [f64; 3],
+        feet: f64,
+        goal: [f64; 3],
+    ) -> Option<(NavRoute, Footing)> {
+        let (node, here) = self.footing(from, feet)?;
+        let Plan::Route {
+            route,
+            complete: true,
+        } = self.plan_from(node, goal, usize::MAX, &mut 0)
+        else {
+            return None;
         };
-        near(self.follow(from[0], from[2], underfoot)) || near(self.standing(from))
+        Some(if here {
+            (route, Footing::Sure)
+        } else {
+            (route.starting_at(self.cell_point(node)), Footing::Leaving)
+        })
     }
 }

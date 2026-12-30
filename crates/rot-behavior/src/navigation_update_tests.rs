@@ -87,7 +87,8 @@ fn walker(scene: &mut ComponentScene, id: &str, at: [f32; 3], goal: [f32; 3]) {
 
 fn status(runtime: &Runtime, id: &str) -> NavStatus {
     let world = runtime.component_world.as_ref().unwrap();
-    world.nav.states[&format!("{id}-nav")].status
+    let state = world.nav.states.get(&format!("{id}-nav"));
+    state.map_or(NavStatus::Idle, |state| state.status)
 }
 
 struct Game {
@@ -414,7 +415,14 @@ fn a_play_check_replays_the_same_while_the_ground_changes() {
         end"#,
         "",
     );
-    let mut game = Game::new(&scene);
+    // The tick of the check, in whole nanoseconds.
+    let limits = Limits {
+        fixed_dt: std::time::Duration::from_nanos(16_666_667).as_secs_f64(),
+        ..Limits::default()
+    };
+    let mut engine = Engine::new(limits).unwrap();
+    let runtime = engine.reset_component(&scene, 0).unwrap();
+    let mut game = Game { engine, runtime };
     game.to(200);
     let end = game.at("walker");
     let identity =
@@ -831,3 +839,61 @@ fn what_a_timeline_moves_and_switches_off_is_followed() {
         assert!(ground(&game.runtime)[0].same_ground(&whole[0]));
     });
 }
+
+/// What `host.nav.up_to_date` promises: it is about fixed colliders, and
+/// false for as long as one keeps moving. An obstacle and a link that move
+/// do not count, and the ground follows them all the same.
+#[test]
+fn up_to_date_is_about_colliders_and_waits_for_them_to_rest() {
+    let play = |moves: &str| {
+        let mut scene = level();
+        part(
+            &mut scene,
+            "cart",
+            [4.0, 0.5, -4.0],
+            Component::NavObstacle(NavObstacle::default()),
+        );
+        part(
+            &mut scene,
+            "jump",
+            [0.0; 3],
+            Component::NavLink(NavLink {
+                start: [-1.0, 0.0, -1.5],
+                end: [-1.0, 0.0, 1.5],
+                bidirectional: true,
+                arc_height: 1.0,
+            }),
+        );
+        stagehand(
+            &mut scene,
+            &format!(
+                r#"host.nav.reachable({{0, 0, -5}}, {{0, 0, 5}})
+                if not host.nav.up_to_date() then host.log(tick .. " behind") end
+                if tick >= 10 and tick < 60 then {moves} end"#
+            ),
+            r#"host.log(tick .. " heard")"#,
+        );
+        let logs = at_every_pace(|| Game::new(&scene).to(100));
+        let ticks = |what: &str| -> Vec<u64> {
+            logs.iter()
+                .filter_map(|log| log.strip_suffix(what)?.trim().parse().ok())
+                .collect()
+        };
+        (ticks("behind"), ticks("heard"))
+    };
+    let (behind, heard) = play(r#"put(host, "wall", tick * 0.02, 1.5, 0)"#);
+    let rested = *behind.last().unwrap();
+    assert_eq!(behind, (11..=rested).collect::<Vec<_>>());
+    assert!((61..70).contains(&rested), "{rested}");
+    // Scripts still hear each time a cell changed: the wall goes one unit.
+    assert!(heard.len() >= 5 && heard[1] < 20, "{heard:?}");
+    let (behind, heard) = play(
+        r#"put(host, "cart", 4, 0.5, tick * 0.1)
+        put(host, "jump", tick * 0.02, 0, 0)"#,
+    );
+    assert!(behind.is_empty(), "{behind:?}");
+    assert!(heard.len() >= 49, "{heard:?}");
+}
+
+#[path = "navigation_footing_tests.rs"]
+mod footing_tests;

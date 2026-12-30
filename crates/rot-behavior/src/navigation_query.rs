@@ -437,6 +437,8 @@ impl NavRuntime {
     /// ground changed since and they no longer match.
     pub(crate) fn adopt(&mut self, (grids, level, epoch): (Vec<Arc<NavGrid>>, Option<Level>, u64)) {
         if epoch != self.epoch {
+            // The scripts that asked saw ground that has changed since.
+            self.changed |= !grids.is_empty();
             return;
         }
         if self.level.is_none() {
