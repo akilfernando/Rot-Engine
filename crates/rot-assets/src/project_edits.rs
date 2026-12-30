@@ -81,8 +81,18 @@ pub(super) fn checked_labels(labels: &[String]) -> Result<Vec<String>, AssetErro
 #[serde(rename_all = "snake_case")]
 pub enum ImportValue {
     Labels(Vec<String>),
+    /// Empty for none.
+    Address(String),
     Texture(TextureImportSettings),
     Sound(SoundImportSettings),
+}
+
+impl ImportValue {
+    /// Whether the file has to be imported again. Labels and addresses only
+    /// name it.
+    pub fn changes_import(&self) -> bool {
+        !matches!(self, Self::Labels(_) | Self::Address(_))
+    }
 }
 
 /// A guarded change to one import: `source`'s sidecar must still hold
@@ -119,22 +129,16 @@ impl AssetStore {
     /// Every labelled import in `Assets/`, by asset ID. A sidecar that does
     /// not read is left out; the scan that imports it reports why.
     pub fn read_project_labels(&self) -> BTreeMap<String, Vec<String>> {
-        let mut labels = BTreeMap::new();
-        for sidecar in project_paths(&self.root, METADATA_EXTENSION).unwrap_or_default() {
-            let Ok(bytes) = read_bounded(&self.root.join(sidecar), MAX_PROJECT_SIDECAR_BYTES)
-            else {
-                continue;
-            };
-            if !bytes.windows(8).any(|text| text == b"\"labels\"") {
-                continue;
-            }
-            for entry in parse_metadata(&bytes).unwrap_or_default() {
-                if !entry.labels.is_empty() {
-                    labels.insert(entry.id, entry.labels);
-                }
-            }
-        }
-        labels
+        self.read_project_notes().0
+    }
+
+    /// The labels of every labelled import and the addresses of the project,
+    /// from one reading of the sidecars.
+    pub fn read_project_notes(&self) -> (BTreeMap<String, Vec<String>>, ProjectAddresses) {
+        let entries = self.noted_entries();
+        let labelled = entries.iter().filter(|(_, entry)| !entry.labels.is_empty());
+        let labels = labelled.map(|(_, entry)| (entry.id.clone(), entry.labels.clone()));
+        (labels.collect(), ProjectAddresses::collect(entries))
     }
 
     /// Replace a value in every file of `edits`, or in none. `keep` is asked
@@ -166,6 +170,7 @@ impl AssetStore {
             by_source.entry(&edit.source).or_default().push(edit);
         }
         self.with_current_catalog(|| {
+            self.check_address_edits(edits)?;
             let sources: Vec<_> = by_source.into_iter().collect();
             let mut files = self.stage_sidecars(&sources, keep)?;
             let mut done = 0;
@@ -293,7 +298,7 @@ impl AssetStore {
                 .find(|entry| entry.id == edit.id)
                 .ok_or_else(|| named(changed_on_disk()))?;
             let kind = match edit.after {
-                ImportValue::Labels(_) => None,
+                ImportValue::Labels(_) | ImportValue::Address(_) => None,
                 ImportValue::Texture(_) => Some(AssetKind::Texture),
                 ImportValue::Sound(_) => Some(AssetKind::Sound),
             };
@@ -347,6 +352,7 @@ impl AssetStore {
 
     /// A material, prefab, clip or other JSON file has no catalog entry: its
     /// copy gets a new ID from the scan. Keep the labels of a labelled one.
+    /// The address stays with the original.
     pub(super) fn duplicate_labels(
         &self,
         source: &str,
@@ -366,6 +372,7 @@ impl AssetStore {
             .as_nanos();
         let hash = digest(format!("{stamp}/{target}").as_bytes());
         entry.id = format!("asset-{hash}");
+        entry.address.clear();
         let path = sidecar_path(&confined_path(&self.root, target, false)?);
         self.with_current_catalog(|| {
             if !active() {
@@ -391,6 +398,7 @@ fn apply_value(
 ) -> Result<(), AssetError> {
     let current = match before {
         ImportValue::Labels(before) => entry.labels == *before,
+        ImportValue::Address(before) => entry.address == *before,
         ImportValue::Texture(before) => entry.texture_settings() == before.normalized(),
         ImportValue::Sound(before) => entry.sound_settings() == *before,
     };
@@ -400,6 +408,12 @@ fn apply_value(
     match (before, after) {
         (ImportValue::Labels(_), ImportValue::Labels(after)) => {
             entry.labels = normalize_labels(after.iter().map(String::as_str))?;
+        }
+        (ImportValue::Address(_), ImportValue::Address(after)) => {
+            entry.address = match after.as_str() {
+                "" => String::new(),
+                address => checked_address(address)?,
+            };
         }
         (ImportValue::Texture(_), ImportValue::Texture(after)) => {
             after.validate()?;

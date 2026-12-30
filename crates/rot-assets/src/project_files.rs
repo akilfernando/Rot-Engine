@@ -34,6 +34,8 @@ fn move_recovery_name(name: &str) -> bool {
 
 pub const MAX_PROJECT_SIDECAR_BYTES: usize = 4096;
 
+#[path = "project_addresses.rs"]
+mod addresses;
 #[path = "project_clips.rs"]
 mod clips;
 #[path = "project_edits.rs"]
@@ -42,6 +44,9 @@ mod edits;
 mod materials;
 #[path = "project_prefabs.rs"]
 mod prefabs;
+pub use addresses::{
+    address_key, checked_address, AddressKind, AddressedAsset, ProjectAddresses, MAX_ADDRESS_BYTES,
+};
 pub use clips::{
     publish_project_animation_clip, publish_project_material_function,
     publish_project_physics_material, publish_project_sprite_atlas, publish_project_timeline_file,
@@ -133,6 +138,10 @@ struct Metadata {
     /// when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     labels: Vec<String>,
+    /// The name a script loads the asset by, and left out without one. One
+    /// that cannot be used is reported and stops nothing else.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    address: String,
 }
 
 fn is_default_value<T: Default + PartialEq>(value: &T) -> bool {
@@ -140,14 +149,16 @@ fn is_default_value<T: Default + PartialEq>(value: &T) -> bool {
 }
 
 impl Metadata {
-    /// Whether this entry holds the same settings as `other`. Labels change
-    /// nothing about how a file imports, so guards leave them out.
+    /// Whether this entry holds the same settings as `other`. Labels and the
+    /// address change nothing about how a file imports, so guards leave them
+    /// out.
     fn same_import(&self, other: &Self) -> bool {
-        let unlabelled = |entry: &Self| Self {
+        let settings = |entry: &Self| Self {
             labels: Vec::new(),
+            address: String::new(),
             ..entry.clone()
         };
-        unlabelled(self) == unlabelled(other)
+        settings(self) == settings(other)
     }
 
     fn sound_settings(&self) -> SoundImportSettings {
@@ -230,6 +241,7 @@ impl Importer {
             retarget_from: Vec::new(),
             humanoid: BTreeMap::new(),
             labels: Vec::new(),
+            address: String::new(),
         }
     }
 }
@@ -1367,6 +1379,7 @@ impl AssetStore {
                 retarget_from: Vec::new(),
                 humanoid: BTreeMap::new(),
                 labels: Vec::new(),
+                address: String::new(),
             })
             .chain(
                 self.registry
@@ -1725,6 +1738,7 @@ impl AssetStore {
                         retarget_from: entry.retarget_from.clone(),
                         humanoid: entry.humanoid.clone(),
                         labels: entry.labels.clone(),
+                        address: entry.address.clone(),
                         ..requested.clone()
                     } == *entry
                 }
@@ -1930,7 +1944,7 @@ fn existing_metadata(path: &Path) -> Result<Option<Vec<Metadata>>, AssetError> {
     }
 }
 
-/// Whether a sidecar holds only `entry`, whatever its labels.
+/// Whether a sidecar holds only `entry`, whatever its labels and address.
 fn is_only_import(entries: Option<&[Metadata]>, entry: &Metadata) -> bool {
     matches!(entries, Some([only]) if only.same_import(entry))
 }
@@ -2255,6 +2269,7 @@ mod tests {
             retarget_from: Vec::new(),
             humanoid: BTreeMap::new(),
             labels: Vec::new(),
+            address: String::new(),
         };
         write_metadata(&duplicate, None, &[metadata]).unwrap();
         let before = fs::read(root.path().join(REGISTRY)).unwrap();
@@ -2319,6 +2334,7 @@ mod tests {
             retarget_from: Vec::new(),
             humanoid: BTreeMap::new(),
             labels: Vec::new(),
+            address: String::new(),
         };
         write_metadata(&sidecar_path(&obj), None, std::slice::from_ref(&first)).unwrap();
         let before = fs::read(root.join(REGISTRY)).unwrap();

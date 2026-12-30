@@ -351,6 +351,8 @@ The same command takes `sound_load_type`, `sound_compression`,
 for any asset. Send `asset_ids` instead of `asset_id` to change up to 200
 assets in one Undo step: either every file is written or none is. Assets
 with labels list them in `asset_inspect`. [Labels](assets.md#label-assets-and-find-them)
+`address` gives one asset its [address](assets.md#give-an-asset-an-address),
+and an empty one removes it.
 
 To edit shipping settings, read `project_player` from the first
 `scene_inspect` page. Discover `project_player_edit` through `rot_tools`.

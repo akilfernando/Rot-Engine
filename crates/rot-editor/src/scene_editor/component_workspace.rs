@@ -251,6 +251,8 @@ pub(super) mod component_sensor;
 #[path = "component_animation_clip_mcp.rs"]
 pub(super) mod component_animation_clip_mcp;
 #[cfg(any(target_os = "linux", windows))]
+#[path = "component_asset_address.rs"]
+pub(super) mod component_asset_address;
 #[path = "component_asset_batch.rs"]
 pub(super) mod component_asset_batch;
 #[path = "component_asset_labels.rs"]
@@ -2214,6 +2216,10 @@ impl ComponentWorkspace {
         self.adopt_animation_clips(&mut snapshot.clips, &mut snapshot.issues);
         self.asset_browser.set_clips(&snapshot.clips);
         self.asset_browser.set_labels(snapshot.labels);
+        for problem in self.asset_browser.set_addresses(snapshot.addresses) {
+            self.console
+                .push(crate::console::Level::Error, "Assets", problem);
+        }
         self.asset_browser.refresh(
             &snapshot.store,
             snapshot.folders,
