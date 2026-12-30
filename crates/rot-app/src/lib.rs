@@ -128,7 +128,8 @@ fn checked_texture_bytes(current: usize, additional: usize) -> Result<usize, Str
 }
 
 /// Validated immutable mesh snapshots alongside application-owned scene state.
-/// Construct a new Content to replace meshes; this keeps retained GPU identities stable.
+/// Meshes and textures are replaced by whole maps, never changed in place; this
+/// keeps retained GPU identities stable.
 #[derive(Clone)]
 pub struct Content {
     validation: std::sync::OnceLock<Result<(), String>>,
@@ -292,6 +293,12 @@ impl Content {
         self.shown = Default::default();
         let ContentScene::Behavior(scene) = &self.scene;
         self.shown.follow(&self.textures, scene.language_assets());
+    }
+
+    /// Hold these meshes from now on.
+    pub fn set_meshes(&mut self, meshes: MeshMap) {
+        self.meshes = meshes;
+        self.validation.take();
     }
 
     pub fn set_transform_camera(

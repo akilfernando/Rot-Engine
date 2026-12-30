@@ -829,6 +829,9 @@ on its object takes the scene away and `true` lets it come again.
   Only objects in the last `host.save.objects` or `host.save.restore` come
   back as that save has them: see
   [Saving the objects in a level](#saving-the-objects-in-a-level).
+- **Assets.** A component a script adds can name the mesh, picture, sound or
+  material of a part only while that part is in the game, in Play as in a
+  build. The component keeps what it named when the part leaves.
 - **Problems.** A part that cannot be placed is named once in the Console,
   the game goes on without it, and it is tried again after it was out of
   reach.

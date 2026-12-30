@@ -1281,6 +1281,12 @@ impl PhysicsState {
         !self.world.colliders.is_empty()
     }
 
+    /// How many bodies and colliders the world holds.
+    #[cfg(test)]
+    pub(crate) fn held(&self) -> [usize; 2] {
+        [self.body_slots.len(), self.component_to_collider.len()]
+    }
+
     pub(crate) fn has_simulation(&self) -> bool {
         self.has_simulation
     }

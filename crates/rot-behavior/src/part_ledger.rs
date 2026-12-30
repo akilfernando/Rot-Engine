@@ -7,8 +7,12 @@
 //! comes back its objects stand as the last of them has it.
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
-use rot_scene::component_scene::ObjectNode;
+use rot_scene::component_edit::CarriedAssets;
+use rot_scene::component_scene::{
+    part_only_files, scene_part_key, Component, ComponentScene, ObjectNode,
+};
 use serde_json::Value as Json;
 
 /// The objects one part placed.
@@ -28,6 +32,66 @@ impl PlacedPart {
                 .map(|object| (object.id.clone(), object.tags.clone()))
                 .collect(),
         }
+    }
+}
+
+/// The assets a component a script adds can name: the game's own, and those
+/// of the World Parts that are in it.
+#[derive(Debug, Default)]
+pub(crate) struct Carried {
+    /// By scene file, for the scenes that only World Parts bring.
+    parts: BTreeMap<String, CarriedAssets>,
+    /// The files of the parts in the game last time, and what they and the
+    /// game itself have.
+    last: RefCell<(BTreeSet<String>, Rc<CarriedAssets>)>,
+    own: Rc<CarriedAssets>,
+}
+
+impl Carried {
+    pub(crate) fn of(scene: &ComponentScene) -> Self {
+        let mut rest = std::borrow::Cow::Borrowed(scene);
+        let mut parts = BTreeMap::new();
+        for file in part_only_files(scene) {
+            let key = scene_part_key(&file);
+            if let Some(part) = scene.runtime_prefabs.get(&key) {
+                parts.insert(file, CarriedAssets::of(part.scene()));
+                rest.to_mut().runtime_prefabs.remove(&key);
+            }
+        }
+        let own = Rc::new(CarriedAssets::of(&rest));
+        Self {
+            parts,
+            last: RefCell::new((BTreeSet::new(), Rc::clone(&own))),
+            own,
+        }
+    }
+
+    pub(crate) fn now(&self, scene: &ComponentScene, ledger: &PartLedger) -> Rc<CarriedAssets> {
+        if self.parts.is_empty() {
+            return Rc::clone(&self.own);
+        }
+        let components = scene.objects.iter().flat_map(|object| &object.components);
+        let files: BTreeSet<String> = components
+            .filter_map(|component| match &component.kind {
+                Component::WorldPart(part) if ledger.is_placed(&component.id) => part.scene.clone(),
+                _ => None,
+            })
+            .collect();
+        let mut last = self.last.borrow_mut();
+        if last.0 != files {
+            let mut all = CarriedAssets::clone(&self.own);
+            for part in files.iter().filter_map(|file| self.parts.get(file)) {
+                all.extend(part);
+            }
+            *last = (files, Rc::new(all));
+        }
+        Rc::clone(&last.1)
+    }
+
+    /// Whether some World Part has all that `component` names.
+    pub(crate) fn in_a_part(&self, component: &Component) -> bool {
+        let mut parts = self.parts.values();
+        parts.any(|part| part.missing(component).is_none())
     }
 }
 

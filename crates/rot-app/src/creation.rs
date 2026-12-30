@@ -21,10 +21,10 @@ use std::{
 mod catalog;
 mod clips;
 pub mod component_play_check;
-mod part_textures;
+mod part_files;
 pub use catalog::{BuildScene, SceneCatalog, SCENE_CATALOG_NAME};
 pub use clips::{ClipCost, LoadedClips};
-pub use part_textures::PartTextures;
+pub use part_files::{PartFiles, PartMedia};
 
 pub const DESCRIPTOR_NAME: &str = "app.json";
 pub const FORMAT: &str = "rot-application";
@@ -1667,38 +1667,61 @@ impl CreationManifest {
 
     pub fn load_sounds(&self, root: &ResourceRoot) -> Result<crate::audio::Sounds, String> {
         self.validate()?;
+        self.load_sound_files(root, |_| true)
+    }
+
+    /// The sounds whose ID is `wanted`, within the limit for one scene.
+    fn load_sound_files(
+        &self,
+        root: &ResourceRoot,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Result<crate::audio::Sounds, String> {
         let mut sounds = BTreeMap::new();
         let mut total_bytes = 0;
-        for (id, path) in self.sounds.iter().flatten() {
-            let cooked = self.cooked_sounds.get(id).copied();
-            let clip = if self.streamed_sounds.contains(id) {
-                rot_assets::ResolvedSound::Streaming(root.sound_stream(path, cooked)?)
-            } else {
-                let source = root.read(path, rot_assets::MAX_SOUND_SOURCE_BYTES)?;
-                if cooked.is_some_and(|pin| {
-                    !pin.matches_header(&source)
-                        || rot_assets::ResourcePin::sound(&source).source_sha256()
-                            != pin.encoded_sha256
-                }) {
-                    return Err(format!("Cooked sound {id} differs from its package pin"));
-                }
-                let clip = rot_assets::decode_sound_source(path, &source)
-                    .map_err(|error| format!("sound {id}: {error}"))?;
-                rot_assets::ResolvedSound::Decoded(Arc::new(clip))
-            };
-            if cooked.is_some_and(|pin| pin.metadata != clip.metadata()) {
-                return Err(format!(
-                    "Cooked sound {id} differs from its accepted metadata"
-                ));
-            }
-            total_bytes += clip.payload_bytes();
+        let all = self.sounds.iter().flat_map(BTreeMap::keys);
+        for id in all.filter(|id| wanted(id)) {
+            let sound = self.load_sound(root, id)?;
+            total_bytes += sound.payload_bytes();
             if total_bytes > rot_assets::MAX_SOUND_RESOLVED_BYTES {
                 return Err("Application samples exceed MAX_SOUND_RESOLVED_BYTES".into());
             }
-            let beat = self.sound_beats.get(id).copied();
-            sounds.insert(id.clone(), Arc::new(clip.with_beat(beat)));
+            sounds.insert(id.clone(), sound);
         }
         Ok(sounds)
+    }
+
+    fn load_sound(
+        &self,
+        root: &ResourceRoot,
+        id: &str,
+    ) -> Result<Arc<rot_assets::ResolvedSound>, String> {
+        let path = self
+            .sounds
+            .as_ref()
+            .and_then(|sounds| sounds.get(id))
+            .ok_or_else(|| format!("sound {id} is not in this build"))?;
+        let cooked = self.cooked_sounds.get(id).copied();
+        let clip = if self.streamed_sounds.contains(id) {
+            rot_assets::ResolvedSound::Streaming(root.sound_stream(path, cooked)?)
+        } else {
+            let source = root.read(path, rot_assets::MAX_SOUND_SOURCE_BYTES)?;
+            if cooked.is_some_and(|pin| {
+                !pin.matches_header(&source)
+                    || rot_assets::ResourcePin::sound(&source).source_sha256() != pin.encoded_sha256
+            }) {
+                return Err(format!("Cooked sound {id} differs from its package pin"));
+            }
+            let clip = rot_assets::decode_sound_source(path, &source)
+                .map_err(|error| format!("sound {id}: {error}"))?;
+            rot_assets::ResolvedSound::Decoded(Arc::new(clip))
+        };
+        if cooked.is_some_and(|pin| pin.metadata != clip.metadata()) {
+            return Err(format!(
+                "Cooked sound {id} differs from its accepted metadata"
+            ));
+        }
+        let beat = self.sound_beats.get(id).copied();
+        Ok(Arc::new(clip.with_beat(beat)))
     }
 
     pub fn load_textures(&self, root: &ResourceRoot) -> Result<TextureMap, String> {
@@ -1784,16 +1807,28 @@ impl CreationManifest {
 
     pub fn load_meshes(&self, root: &ResourceRoot) -> Result<MeshMap, String> {
         self.validate()?;
+        self.load_mesh_files(root, |_| true)
+    }
+
+    fn load_mesh(&self, root: &ResourceRoot, id: &str) -> Result<Arc<rot_assets::Mesh>, String> {
+        let path = self
+            .meshes
+            .get(id)
+            .ok_or_else(|| format!("mesh {id} is not in this build"))?;
+        let policy = self.mesh_normal_policies.get(id).copied();
+        root.mesh_with_normal_policy(path, policy.unwrap_or(rot_assets::MeshNormalPolicy::Flat))
+    }
+
+    /// The meshes whose ID is `wanted`, within the limit for one scene.
+    fn load_mesh_files(
+        &self,
+        root: &ResourceRoot,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Result<MeshMap, String> {
         let mut meshes = MeshMap::new();
         let mut bytes = 0;
-        for (id, path) in &self.meshes {
-            let mesh = root.mesh_with_normal_policy(
-                path,
-                self.mesh_normal_policies
-                    .get(id)
-                    .copied()
-                    .unwrap_or(rot_assets::MeshNormalPolicy::Flat),
-            )?;
+        for id in self.meshes.keys().filter(|id| wanted(id)) {
+            let mesh = self.load_mesh(root, id)?;
             bytes = super::checked_mesh_bytes(bytes, mesh.payload_bytes()).map_err(|error| {
                 format!("mesh {id}: {error}; reduce the creation's mesh content")
             })?;

@@ -126,6 +126,7 @@ pub(crate) struct ComponentWorld {
     pose_scratch: RefCell<BlendedPoseScratch>,
     pub(crate) colliders: Arc<Vec<ComponentColliderSlot>>,
     pub(super) collision_meshes: super::CollisionMeshes,
+    pub(super) clips: Arc<super::Clips>,
     pub(crate) physics: Option<Rc<RefCell<PhysicsState>>>,
     pub(crate) layer_overrides: Option<Arc<LayerOverrides>>,
     pub(crate) draw_plan: Arc<ComponentDrawPlan>,
@@ -732,14 +733,20 @@ impl ComponentWorld {
             .first()
             .map_or(scene.objects.len(), |(range, _)| range.start);
         let added = first_added..scene.objects.len();
+        let held = (&self.collision_meshes, self.clips.as_ref());
         let (mut spawned_animations, mut spawned_animator_states, new_animated) =
-            engine.resolve_animators(&scene, &hierarchy, &object_indices, added.clone())?;
+            engine.resolve_animators(held, &scene, &hierarchy, &object_indices, added.clone())?;
         animated_objects.extend(new_animated);
         // Animators a script switched back on start again from their start.
         let switched_on = switched_on_animators(&self.scene, &scene, &self.animations);
         for owner in switched_on.iter().map(|(owner, _)| *owner) {
-            let (animations, states, animated) =
-                engine.resolve_animators(&scene, &hierarchy, &object_indices, owner..owner + 1)?;
+            let (animations, states, animated) = engine.resolve_animators(
+                held,
+                &scene,
+                &hierarchy,
+                &object_indices,
+                owner..owner + 1,
+            )?;
             for (animation, state) in animations.into_iter().zip(states) {
                 if switched_on.contains(&(owner, animation.component_id.clone())) {
                     spawned_animations.push(animation);
@@ -3811,8 +3818,13 @@ impl Engine {
                 })?;
         }
 
-        let (animations, mut animator_states, animated_objects) =
-            self.resolve_animators(scene, &hierarchy, &object_indices, 0..scene.objects.len())?;
+        let (animations, mut animator_states, animated_objects) = self.resolve_animators(
+            (&self.collision_meshes, &self.clips),
+            scene,
+            &hierarchy,
+            &object_indices,
+            0..scene.objects.len(),
+        )?;
         let animations = Arc::new(animations);
         let two_bone_ik = TwoBoneIkRuntime::new(scene, &hierarchy, &object_indices);
 
@@ -4508,6 +4520,7 @@ impl Engine {
                 pose_scratch: RefCell::new(pose_scratch),
                 colliders,
                 collision_meshes: Arc::clone(&self.collision_meshes),
+                clips: Arc::clone(&self.clips),
                 physics: None,
                 layer_overrides: stage_layer_overrides(scene, None, reset_writes.as_ref()),
                 draw_plan,

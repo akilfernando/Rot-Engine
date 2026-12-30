@@ -41,11 +41,11 @@ pub(super) struct ObjectSession {
     /// they have a limit of their own. By ID, with all parts below a root.
     for_others: RefCell<HashSet<String>>,
     /// The assets an added component can name, found on first use.
-    carried: OnceCell<CarriedAssets>,
+    carried: OnceCell<crate::part_ledger::Carried>,
     /// What World Parts placed and what saves hold of it.
     pub(super) parts: crate::part_ledger::PartLedger,
     /// The meshes Play holds, to tell whether one can take a texture.
-    pub(super) meshes: crate::CollisionMeshes,
+    pub(super) meshes: RefCell<crate::CollisionMeshes>,
 }
 
 impl ObjectSession {
@@ -72,12 +72,25 @@ impl ObjectSession {
     }
 
     pub(super) fn with_meshes(self, meshes: crate::CollisionMeshes) -> Self {
-        Self { meshes, ..self }
+        Self {
+            meshes: RefCell::new(meshes),
+            ..self
+        }
     }
 
-    pub(super) fn carried_assets(&self) -> &CarriedAssets {
+    /// What the game holds now that `scene` runs, whether or not it reads
+    /// World Parts' assets when they come: so Play and a build agree.
+    pub(super) fn carried_assets(&self, scene: &ComponentScene) -> std::rc::Rc<CarriedAssets> {
         self.carried
-            .get_or_init(|| CarriedAssets::of(&self.authored.borrow()))
+            .get_or_init(|| crate::part_ledger::Carried::of(&self.authored.borrow()))
+            .now(scene, &self.parts)
+    }
+
+    /// Whether a World Part that is away has what `component` names.
+    pub(super) fn a_part_carries(&self, component: &Component) -> bool {
+        self.carried
+            .get()
+            .is_some_and(|carried| carried.in_a_part(component))
     }
 
     /// An ID for a component a script adds: no authored, spawned or earlier

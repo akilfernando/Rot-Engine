@@ -31,7 +31,8 @@ walker needs to cross a few metres of Load Distance, and what the work has.
 what it keeps, as it does for its levels. An object belongs to the part it
 came with, wherever a script moves it; `host.keep` takes it out for good.
 
-**Textures come with the part, the rest does not.** A tick reads meshes and
-clips, and sounds have voices that outlive an object, so freeing those needs
-rules of their own. A texture changes no tick. `PartAssets` is the place to
-add the others and, for P5B-307, assets by address.
+**A part's assets come with it, in a build.** Meshes, textures, sounds and
+clips that only World Parts use are read on the part's thread. A tick reads
+meshes and clips, so the runtime takes them in before the placing tick; how
+long every sound is, a tick knows from the start. What an object that stayed
+names is kept. `PartAssets` is where P5B-307 can add assets by address.

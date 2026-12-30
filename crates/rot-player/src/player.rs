@@ -41,6 +41,7 @@ mod decal_sample_tests;
 mod dive_sample_tests;
 #[cfg(test)]
 mod force_volume_sample_tests;
+mod held_parts;
 #[cfg(test)]
 mod hill_road_sample_tests;
 #[cfg(test)]
@@ -79,7 +80,6 @@ mod net_scene_load_tests;
 mod net_session_tests;
 #[cfg(test)]
 mod paper_scout_sample_tests;
-mod part_textures;
 #[cfg(test)]
 mod platformer_2d_tests;
 mod recording;
@@ -135,7 +135,7 @@ struct StartTarget {
     content: Content,
     sounds: rot_app::audio::Sounds,
     clips: rot_app::creation::LoadedClips,
-    parts: Option<Arc<rot_app::creation::PartTextures>>,
+    parts: Option<Arc<rot_app::creation::PartFiles>>,
     title: String,
 }
 
@@ -170,14 +170,16 @@ impl StartTarget {
             return Err("Start Transition scenes require the same fixed tick duration.".into());
         }
         done();
-        let meshes = manifest.load_meshes(&resources)?;
+        let parts = manifest.part_files(&resources, runtime_scene.scene())?;
+        let own = parts.as_deref();
+        let meshes = manifest.load_meshes_without(&resources, own)?;
         done();
-        let (textures, parts) = manifest.load_textures_for(&resources, runtime_scene.scene())?;
+        let textures = manifest.load_textures_without(&resources, own)?;
         let atlases = manifest.load_atlases(&resources, &textures)?;
         done();
-        let sounds = manifest.load_sounds(&resources)?;
+        let sounds = manifest.load_sounds_without(&resources, own)?;
         done();
-        let clips = manifest.load_clips(&resources, previous)?;
+        let clips = manifest.load_clips_without(&resources, previous, own)?;
         done();
         let prepared = PreparedComponentScene::new(Arc::from(runtime_scene.into_scene()), 0)
             .map_err(|error| error.to_string())?;
@@ -222,8 +224,8 @@ pub struct PlayerApp {
     title: String,
     prepared: PreparedComponentScene,
     content: Content,
-    /// The textures that come and go with World Parts.
-    parts: part_textures::HeldTextures,
+    /// What comes and goes with World Parts.
+    parts: held_parts::HeldParts,
     fixed_dt: Duration,
     engine: Option<Engine>,
     runtime: Option<Runtime>,
@@ -686,7 +688,7 @@ impl PlayerApp {
         self.finish_saves();
         let mut candidate =
             Self::with_content(target.title, target.prepared, target.content, self.fixed_dt)?;
-        candidate.set_part_textures(target.parts);
+        candidate.set_part_files(target.parts);
         candidate.save_publication = SavePublication::Candidate;
         candidate.save_store.clone_from(&self.save_store);
         // A load the session's host chose keeps the session; any other
@@ -1229,7 +1231,9 @@ impl PlayerApp {
             self.rumble = Some(command);
         }
         emit_script_logs(runtime, self.script_logs_to_stderr);
-        self.parts.show(&mut self.content, runtime)?;
+        if self.parts.show(&mut self.content, runtime)? {
+            self.audio.set_sounds(self.held_sounds());
+        }
         self.validate_save_boundary()?;
         self.collect_scene_request();
         self.live_step_committed();
@@ -1497,7 +1501,7 @@ impl Application for PlayerApp {
             .as_ref()
             .map(rot_app::memory_snapshot::engine_rows)
             .unwrap_or_default();
-        rows.extend(rot_app::memory_snapshot::sound_rows(&self.sounds));
+        rows.extend(rot_app::memory_snapshot::sound_rows(&self.held_sounds()));
         rows
     }
 
@@ -1622,11 +1626,13 @@ impl Application for PlayerApp {
                 None => session,
             }
         });
+        let meshes = self.starting_meshes();
+        let (durations, beats) = self.sound_facts();
         let engine = self.engine.as_mut().expect("initialized engine");
         engine.set_clips(self.clips.clips());
-        engine.set_sound_durations(rot_app::audio::sound_durations(&self.sounds));
-        engine.set_sound_beats(rot_app::audio::sound_beats(&self.sounds));
-        engine.set_collision_meshes(Arc::new(self.content.meshes().clone()));
+        engine.set_sound_durations(durations);
+        engine.set_sound_beats(beats);
+        engine.set_collision_meshes(Arc::new(meshes));
         engine.set_part_assets(self.parts.reader());
         let result =
             engine.reset_prepared_component(&self.prepared, self.gamepad_connected, Some(session));
@@ -1651,7 +1657,7 @@ impl Application for PlayerApp {
         self.hud_cache.clear();
         self.runtime = Some(candidate);
         self.collect_scene_request();
-        self.audio.reset(self.sounds.clone());
+        self.audio.reset(self.held_sounds());
         self.audio.pause(true);
         if let Some(runtime) = &self.runtime {
             self.audio.set_mixer(
@@ -2167,7 +2173,9 @@ impl Application for PlayerApp {
         if !typed.is_empty() {
             self.commands.note_output(runtime.script_logs());
         }
-        self.parts.show(&mut self.content, runtime)?;
+        if self.parts.show(&mut self.content, runtime)? {
+            self.audio.set_sounds(self.held_sounds());
+        }
         self.validate_save_boundary()?;
         self.diagnostic = None;
         self.consume_scene_request(step.tick)?;

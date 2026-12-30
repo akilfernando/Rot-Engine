@@ -1,10 +1,10 @@
 //! Making a World Part ready beside the game.
 //!
-//! What takes long (its objects with their own IDs, the collision shapes of
-//! its meshes, what its host holds for it) is done on another thread from the tick that finds the part
-//! near. The tick that places it is fixed beforehand, so a slow machine
-//! changes no result: that tick takes over work nobody has begun, and waits
-//! for work that is under way.
+//! What takes long (its assets, its objects with their own IDs, the collision
+//! shapes of its meshes) is done on another thread from the tick that finds
+//! the part near. The tick that places it is fixed beforehand, so a slow
+//! machine changes no result: that tick takes over work nobody has begun, and
+//! waits for work that is under way.
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use glam::{DMat4, DQuat, EulerRot};
@@ -41,7 +41,7 @@ pub(crate) struct Order {
 pub(crate) struct Prepared {
     pub(crate) instance: RuntimePrefabInstance,
     pub(crate) cooked: Arc<CookedShapes>,
-    pub(crate) content: Option<PartContent>,
+    pub(crate) content: Option<Arc<PartContent>>,
 }
 
 enum State {
@@ -142,7 +142,7 @@ fn prepare(order: Order) -> Result<Prepared, String> {
         )
         .map_err(|error| error.to_string())?;
     let mut cooked = CookedShapes::default();
-    cook(&instance.objects, &order, &mut cooked);
+    cook(&instance.objects, &order, content.as_deref(), &mut cooked);
     Ok(Prepared {
         instance,
         cooked: Arc::new(cooked),
@@ -152,7 +152,12 @@ fn prepare(order: Order) -> Result<Prepared, String> {
 
 /// The shapes of the part's own meshes as they will stand. What is not
 /// foreseen here is cooked by the tick that places the part.
-fn cook(objects: &[ObjectNode], order: &Order, cooked: &mut CookedShapes) {
+fn cook(
+    objects: &[ObjectNode],
+    order: &Order,
+    content: Option<&PartContent>,
+    cooked: &mut CookedShapes,
+) {
     let row: std::collections::HashMap<&str, usize> = objects
         .iter()
         .enumerate()
@@ -174,7 +179,8 @@ fn cook(objects: &[ObjectNode], order: &Order, cooked: &mut CookedShapes) {
             else {
                 continue;
             };
-            let Some(mesh) = order.meshes.get(asset) else {
+            let own = content.and_then(|content| content.meshes.get(asset));
+            let Some(mesh) = order.meshes.get(asset).or(own) else {
                 continue;
             };
             // From the object up to the part's root.

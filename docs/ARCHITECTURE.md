@@ -60,8 +60,10 @@ The editor's Play and the shipped player run the same runtime.
   without it. `part_ledger.rs` knows which part an object came with and what
   saves hold of it. A part's scene is baked as for `host.load_additive`. The
   host's `PartAssets` (`part_assets.rs`) reads what only that part uses on the
-  same thread; `PartTextures` in `rot-app/src/creation/part_textures.rs` does
-  so for a build's textures and `rot-player` holds them while the part is there.
+  same thread. The runtime takes in the meshes and clips before the placing
+  tick and drops them once unused; `PartFiles` (`rot-app/src/creation/part_files.rs`)
+  reads a build's files and `rot-player/src/player/held_parts.rs` holds the
+  textures and sounds.
 - **Changing and applying prefabs:** `component_prefab_swap.rs` plans Change
   Prefab and `component_prefab_apply.rs` applies a value to a chosen prefab.
   Children an instance added or removed are listed on its link

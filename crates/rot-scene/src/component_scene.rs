@@ -54,7 +54,8 @@ mod references;
 #[path = "component_scene_part.rs"]
 mod scene_part;
 pub use scene_part::{
-    check_scene_part_chains, scene_part, scene_part_document, scene_part_key, scene_part_name,
+    check_scene_part_chains, part_only_files, scene_part, scene_part_document, scene_part_key,
+    scene_part_name,
 };
 
 pub const FORMAT_VERSION: u32 = 23;
@@ -1826,6 +1827,17 @@ impl ComponentScene {
 
     /// Collect all WAV sound asset IDs referenced by Audio Sources and Script bindings.
     pub fn sound_asset_references(&self) -> SoundAssetReferences {
+        let mut refs = self.object_sound_references();
+        for prefab in self.runtime_prefabs.values() {
+            let nested = prefab.scene().sound_asset_references();
+            refs.uses_sound |= nested.uses_sound;
+            refs.assets.extend(nested.assets);
+        }
+        refs
+    }
+
+    /// The same of the scene's own objects, without what is baked in it.
+    pub fn object_sound_references(&self) -> SoundAssetReferences {
         let mut refs = SoundAssetReferences::default();
         for component in self.objects.iter().flat_map(|object| &object.components) {
             if let Component::AudioSource(source) = &component.kind {
@@ -1843,11 +1855,6 @@ impl ComponentScene {
                     }
                 }
             }
-        }
-        for prefab in self.runtime_prefabs.values() {
-            let nested = prefab.scene().sound_asset_references();
-            refs.uses_sound |= nested.uses_sound;
-            refs.assets.extend(nested.assets);
         }
         refs
     }
@@ -1889,6 +1896,17 @@ impl ComponentScene {
     /// Clip IDs referenced by any Animator or Timeline component in the scene
     /// (including disabled ones).
     pub fn all_animation_clip_ids(&self) -> BTreeSet<&str> {
+        let mut clips = self.object_animation_clip_ids();
+        clips.extend(
+            self.runtime_prefabs
+                .values()
+                .flat_map(|prefab| prefab.scene().all_animation_clip_ids()),
+        );
+        clips
+    }
+
+    /// The same of the scene's own objects, without what is baked in it.
+    pub fn object_animation_clip_ids(&self) -> BTreeSet<&str> {
         let mut clips = BTreeSet::new();
         for component in self.objects.iter().flat_map(|object| &object.components) {
             if let Component::Animator {
@@ -1909,11 +1927,6 @@ impl ComponentScene {
                 ));
             }
         }
-        clips.extend(
-            self.runtime_prefabs
-                .values()
-                .flat_map(|prefab| prefab.scene().all_animation_clip_ids()),
-        );
         clips
     }
 

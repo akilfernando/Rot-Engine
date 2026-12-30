@@ -567,14 +567,181 @@ fn play_ends_and_starts_again_while_a_part_is_made_ready() {
     assert_eq!(game.states(), [WorldPartState::Placed]);
 }
 
+/// Paused by a script after a part came near and before it is there: it
+/// comes on its tick, and falls only when time goes on.
 #[test]
 fn a_paused_game_brings_its_parts_and_moves_nothing_in_them() {
-    let mut game = Game::new(&world(
-        "function place(f) return 100 end
-         function tick(host, f) if f == 1 then host.set_time_scale(0) end end",
+    let mut yard = yard();
+    yard.objects.push(box_object(
+        "crate",
+        [0.0, 50.0, 0.0],
+        [0.25; 3],
+        Some(rb_component("crate-rb", RigidBodyType::Dynamic)),
     ));
-    game.steps(5);
+    let mut scene = world(
+        "function place(f) return f < 5 and 0 or 86 end
+         function tick(host, f)
+            if f == 20 then
+                host.start_coroutine(function()
+                    host.set_time_scale(0)
+                    host.wait_unscaled(1.7)
+                    host.set_time_scale(1)
+                end)
+            end
+         end",
+    );
+    scene.gravity = Some([0.0, -9.81, 0.0]);
+    scene
+        .runtime_prefabs
+        .insert(scene_part_key(FILE), scene_part(FILE, yard).unwrap());
+    let mut game = Game::new(&scene);
+    let height = |game: &Game| {
+        let world = game.run.component_world.as_ref().unwrap();
+        world.world_matrices[world.object_indices[&game.names("crate")[0]]]
+            .w_axis
+            .y
+    };
+    game.steps(30);
+    assert!(matches!(game.states()[..], [WorldPartState::Coming { .. }]));
+    game.steps(60);
     assert_eq!(game.states(), [WorldPartState::Placed]);
+    assert_eq!(height(&game), 50.0);
+    game.steps(25);
+    assert_eq!(height(&game), 50.0);
+    game.steps(35);
+    assert!(height(&game) < 49.0, "{}", height(&game));
+}
+
+#[test]
+fn what_a_restore_says_of_a_part_that_is_coming_is_there_when_it_comes() {
+    let (_temp, store) = store();
+    let mut game = Game::with(
+        &world(
+            "function place(f) return 100 end
+             function tick(host, f)
+                if f == 8 then host.save.objects('level', 'keep') end
+             end",
+        ),
+        Duration::ZERO,
+        Some(&store),
+    );
+    game.steps(10);
+    assert!(game.run.flush_saves().is_empty());
+    // Restored while another thread makes the part ready from its file.
+    let scene = world(
+        "function place(f) return f < 5 and 0 or 86 end
+         function tick(host, f)
+            if f == 30 then host.save.restore('level') end
+         end",
+    );
+    let logs = [Duration::ZERO, Duration::from_millis(600)].map(|delay| {
+        let mut game = Game::with(&scene, delay, Some(&store));
+        let mut logs = game.steps(40);
+        assert!(matches!(game.states()[..], [WorldPartState::Coming { .. }]));
+        assert!(logs.is_empty(), "{logs:?}");
+        logs.extend(game.steps(40));
+        assert_eq!(game.names("coin").len(), 1);
+        logs
+    });
+    let own: Vec<_> = logs[0]
+        .iter()
+        .filter(|log| log.starts_with("coin"))
+        .collect();
+    assert_eq!(own, ["coin starts", "coin has 5"], "{logs:?}");
+    assert_eq!(logs[0], logs[1]);
+}
+
+/// A walker who turns round in the middle of everything: at the box, between
+/// the distances and beyond, with a disk that is quick and one that is slow.
+#[test]
+fn a_walk_back_and_forth_is_the_same_on_a_slow_disk() {
+    let scene = world(
+        "local at, by = 60, 1
+         function place(f)
+            at = at + by * 0.75
+            if at > 101 or (at < 72 and by < 0) or f % 97 == 0 then by = -by end
+            return at
+         end",
+    );
+    let quick = history(&scene, Duration::ZERO, 900);
+    let came = |seen: &Vec<(u64, usize, Vec<String>)>| {
+        let counts = seen.windows(2).filter(|two| two[0].1 < two[1].1);
+        counts.count()
+    };
+    assert!(came(&quick) >= 3, "{quick:?}");
+    assert_eq!(history(&scene, Duration::from_millis(120), 900), quick);
+}
+
+/// What a part's scripts and sounds left running ends when the part leaves.
+#[test]
+fn the_waits_sounds_and_bodies_of_a_part_end_with_it() {
+    use rot_scene::component_audio::{AudioSource, SourceAction};
+    let mut yard = base_scene();
+    yard.id = "yard".into();
+    let mut bell = box_object(
+        "bell",
+        [0.0, 5.0, 0.0],
+        [0.25; 3],
+        Some(rb_component("bell-rb", RigidBodyType::Dynamic)),
+    );
+    bell.components.push(ComponentInstance {
+        id: "hum".into(),
+        enabled: true,
+        kind: Component::AudioSource(AudioSource {
+            clip: Some("hum".into()),
+            looping: true,
+            ..AudioSource::default()
+        }),
+    });
+    yard.objects.push(bell);
+    attach_file_script(
+        &mut yard,
+        "bell",
+        "bell-script",
+        "bell-src",
+        "Assets/Bell.lua",
+        "return { on_start = function(_, _, host)
+            host.start_coroutine(function()
+                while true do host.wait_frames(10) host.log('ding') end
+            end)
+        end }",
+        BTreeMap::new(),
+    );
+    let mut scene = world("function place(f) return f < 60 and 100 or 0 end");
+    scene
+        .runtime_prefabs
+        .insert(scene_part_key(FILE), scene_part(FILE, yard).unwrap());
+    let mut game = Game::new(&scene);
+    game.engine
+        .set_sound_durations([("hum".to_owned(), 0.25)].into());
+    game.run = game.engine.reset_component(&scene, 0).unwrap();
+    let bodies = |game: &Game| {
+        let world = game.run.component_world.as_ref().unwrap();
+        (world.physics.as_ref()).map_or([0; 2], |physics| physics.borrow().held())
+    };
+    let mut commands = Vec::new();
+    let mut run = |game: &mut Game, ticks| {
+        let mut logs = Vec::new();
+        for _ in 0..ticks {
+            logs.extend(game.step());
+            let batch = game.run.audio_batch();
+            commands.extend(batch.into_iter().flat_map(|batch| {
+                let commands = batch.commands.iter();
+                commands.map(|command| (command.source_id.clone(), command.action))
+            }));
+        }
+        logs
+    };
+    let logs = run(&mut game, 50);
+    assert!(logs.iter().filter(|log| *log == "ding").count() >= 4);
+    assert_eq!(bodies(&game), [1, 1]);
+    run(&mut game, 20);
+    assert_eq!(game.states(), [WorldPartState::Away]);
+    assert!(run(&mut game, 60).is_empty(), "nothing rings on");
+    assert_eq!(bodies(&game), [0, 0]);
+    let source = &commands[0].0;
+    let of: Vec<_> = commands.iter().filter(|(id, _)| id == source).collect();
+    assert_eq!(of.last().unwrap().1, SourceAction::Stop, "{of:?}");
 }
 
 #[test]
@@ -697,13 +864,16 @@ struct Shelf {
 }
 
 impl PartAssets for Shelf {
-    fn load(&self, scene: &str) -> Result<PartContent, String> {
+    fn load(&self, scene: &str) -> Result<Arc<PartContent>, String> {
         if self.missing {
             return Err("ground.png is missing".into());
         }
         let thing = Arc::new(scene.to_owned());
         self.handed.lock().unwrap().push(Arc::downgrade(&thing));
-        Ok(thing)
+        Ok(Arc::new(PartContent {
+            host: Some(thing),
+            ..PartContent::default()
+        }))
     }
 }
 
@@ -715,7 +885,8 @@ fn the_content_of_a_part_is_read_before_it_comes_and_let_go_when_it_leaves() {
     game.engine.set_part_assets(Some(shelf.clone()));
     let held = |game: &Game| {
         let content = game.run.world_part_content();
-        let files = content.map(|content| content.downcast_ref::<String>().unwrap().clone());
+        let things = content.map(|content| content.host.as_ref().unwrap());
+        let files = things.map(|thing| thing.downcast_ref::<String>().unwrap().clone());
         files.collect::<Vec<_>>()
     };
     game.steps(50);
@@ -745,4 +916,169 @@ fn a_part_whose_content_cannot_be_read_is_left_out() {
         ["World Part \"east\" left out yard.scene.json: ground.png is missing"]
     );
     assert_eq!(game.states(), [WorldPartState::Failed]);
+}
+
+/// Hands out a part's own mesh and clip, as a build does.
+struct Models(PartContent);
+
+impl PartAssets for Models {
+    fn load(&self, _: &str) -> Result<Arc<PartContent>, String> {
+        Ok(Arc::new(PartContent {
+            meshes: self.0.meshes.clone(),
+            clips: self.0.clips.clone(),
+            host: None,
+        }))
+    }
+}
+
+/// A sloping plate as an imported mesh, and a clip that lifts a node.
+fn models() -> PartContent {
+    let mut plate = rot_scene::builtin_cube().clone();
+    for vertex in &mut plate.vertices {
+        vertex.position[0] *= 8.0;
+        vertex.position[1] = vertex.position[1] * 0.5 + vertex.position[0] * 0.2;
+        vertex.position[2] *= 8.0;
+    }
+    let clip = serde_json::json!({
+        "format": "rot-clip", "version": 1, "duration": 2.0,
+        "tracks": [{"node": "Arm", "property": "translation", "interpolation": "linear",
+            "times": [0.0, 2.0], "values": [[0.0, 0.0, 0.0], [0.0, 4.0, 0.0]]}]
+    });
+    let clip = rot_scene::Clip::decode(&serde_json::to_vec(&clip).unwrap()).unwrap();
+    PartContent {
+        meshes: BTreeMap::from([("plate".to_owned(), Arc::new(plate))]),
+        clips: BTreeMap::from([("lift".to_owned(), Arc::new(clip))]),
+        host: None,
+    }
+}
+
+/// A yard with a plate that is also its own collider, a crate above it and
+/// an animated arm.
+fn model_yard() -> ComponentScene {
+    let mut yard = base_scene();
+    yard.id = "yard".into();
+    let mut plate = simple_object("plate", None);
+    for component in [
+        serde_json::json!({"id": "plate-mesh", "enabled": true, "type": "mesh_renderer",
+            "geometry": {"type": "imported", "asset": "plate"}, "material": null, "tint": [1.0, 1.0, 1.0, 1.0]}),
+        serde_json::json!({"id": "plate-collider", "enabled": true, "type": "collider",
+            "role": "blocker", "offset": [0.0, 0.0, 0.0],
+            "shape": {"type": "mesh", "convex": false}}),
+    ] {
+        plate
+            .components
+            .push(serde_json::from_value(component).unwrap());
+    }
+    yard.objects.push(plate);
+    yard.objects.push(box_object(
+        "crate",
+        [0.0, 3.0, 0.0],
+        [0.25; 3],
+        Some(rb_component("crate-rb", RigidBodyType::Dynamic)),
+    ));
+    let mut rig = simple_object("rig", None);
+    rig.components.push(
+        serde_json::from_value(serde_json::json!({
+            "id": "arm-animator", "enabled": true, "type": "animator",
+            "binding": {"clip": "lift", "looping": true, "targets": {"Arm": "arm"}},
+            "start_playback": {"type": "on_play"}, "playback_speed": 1.0
+        }))
+        .unwrap(),
+    );
+    yard.objects.push(rig);
+    yard.objects.push(simple_object("arm", Some("rig".into())));
+    yard
+}
+
+fn model_world(code: &str) -> ComponentScene {
+    let mut scene = world(code);
+    scene.gravity = Some([0.0, -9.81, 0.0]);
+    scene.runtime_prefabs.insert(
+        scene_part_key(FILE),
+        scene_part(FILE, model_yard()).unwrap(),
+    );
+    scene
+}
+
+/// `scene` with the models in the engine from the start, as editor Play has
+/// them, or read when their part comes.
+fn model_game(scene: &ComponentScene, at_all_times: bool, delay: Duration) -> Game {
+    let mut game = Game::with(&world("function place(f) return 0 end"), delay, None);
+    if at_all_times {
+        let models = models();
+        game.engine.set_collision_meshes(Arc::new(models.meshes));
+        game.engine.set_clips(models.clips);
+    } else {
+        game.engine
+            .set_part_assets(Some(Arc::new(Models(models()))));
+    }
+    game.run = game.engine.reset_component(scene, 0).unwrap();
+    game
+}
+
+#[test]
+fn a_part_plays_the_same_with_its_meshes_and_clips_read_when_it_comes() {
+    let scene = model_world("function place(f) return (f // 150) % 2 == 0 and 88 or 0 end");
+    let played = |at_all_times, delay| {
+        let mut game = model_game(&scene, at_all_times, delay);
+        let mut seen = Vec::new();
+        for tick in 1..=460 {
+            game.step();
+            let world = game.run.component_world.as_ref().unwrap();
+            for name in ["crate", "arm"] {
+                for id in game.names(name) {
+                    let place = world.world_matrices[world.object_indices[&id]].w_axis;
+                    seen.push((tick, name, id, place.to_array()));
+                }
+            }
+            if !at_all_times {
+                let placed = game.states() == [WorldPartState::Placed];
+                assert_eq!(game.run.meshes().unwrap().len(), usize::from(placed));
+                assert_eq!(game.run.clips().unwrap().len(), usize::from(placed));
+            }
+        }
+        seen
+    };
+    let whole = played(true, Duration::ZERO);
+    let heights = |of: &str| {
+        let of: Vec<_> = whole.iter().filter(|seen| seen.1 == of).collect();
+        assert!(of.len() > 150, "{of:?}");
+        of.into_iter().map(|seen| seen.3[1]).collect::<Vec<f64>>()
+    };
+    let lowest = heights("crate").into_iter().fold(f64::MAX, f64::min);
+    assert!(lowest > -2.0, "the plate holds the crate: {lowest}");
+    assert!(heights("arm").into_iter().fold(0.0, f64::max) > 1.0);
+    assert_eq!(played(false, Duration::ZERO), whole);
+    assert_eq!(played(false, Duration::from_millis(150)), whole);
+}
+
+#[test]
+fn a_script_adds_the_mesh_of_a_part_while_the_part_is_there_and_keeps_it() {
+    let scene = model_world(
+        "function place(f) return f < 60 and 100 or 0 end
+         function tick(host, f)
+            if f == 5 or f == 80 then
+                local added, message = pcall(function()
+                    host.self:add_component('MeshRenderer',
+                        { geometry = { type = 'imported', asset = 'plate' } })
+                end)
+                host.log(f .. ' ' .. tostring(added) .. ' ' .. tostring(message))
+            end
+         end",
+    );
+    // Play in the editor holds everything and says the same.
+    for at_all_times in [true, false] {
+        let mut game = model_game(&scene, at_all_times, Duration::ZERO);
+        let logs = game.steps(100);
+        assert_eq!(logs[0], "5 true nil", "{logs:?}");
+        assert!(logs[1].starts_with("80 false"), "{logs:?}");
+        assert!(
+            logs[1].contains("it comes with a World Part that is not in the game now"),
+            "{logs:?}"
+        );
+        assert_eq!(game.states(), [WorldPartState::Away]);
+        let meshes = game.run.meshes().unwrap();
+        assert!(meshes.contains_key("plate"), "the runner still draws it");
+        assert_eq!(game.run.clips().unwrap().len(), usize::from(at_all_times));
+    }
 }

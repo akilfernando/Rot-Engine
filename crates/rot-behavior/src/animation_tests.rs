@@ -617,7 +617,7 @@ fn button_animators_wait_restart_per_placement_and_keep_the_clock_on_rejection()
                 });
         }
     }
-    engine.clips.insert("fault".into(), Arc::new(Clip::decode(br#"{"format":"rot-clip","version":1,"duration":0.25,"tracks":[
+    Arc::make_mut(&mut engine.clips).insert("fault".into(), Arc::new(Clip::decode(br#"{"format":"rot-clip","version":1,"duration":0.25,"tracks":[
         {"node":"Rig/Arm","property":"translation","interpolation":"linear","times":[0.0,0.25],"values":[[1.0,0.0,0.0],[8000.0,0.0,0.0]]}]}"#).unwrap()));
     let mut rollback = engine.reset_component(&rejected, 0).unwrap();
     engine

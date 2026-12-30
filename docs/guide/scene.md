@@ -1091,12 +1091,15 @@ as it is shown, and it still comes and goes with the distance. It is drawn at
 its own coordinates, so a part whose object was moved or turned is shown
 elsewhere than in Play.
 
-A built game reads the textures that only a part uses when the part comes
-near, and frees them when it leaves. The meshes, sounds and clips of all
-parts are in memory from the start, so a world has to fit there.
+A built game reads the meshes, textures, sounds and animation clips that only
+a part uses when the part comes near, and frees them when it leaves. An
+object that stays when its part leaves keeps its own. What the world, a prefab
+or a scene in a Script property uses too is in memory from the start. The
+part's objects are always in memory, and Play in the editor holds everything.
 
-Play starts with everything near the camera. Move to another place in the
-Scene view and choose **Edit → Play From Scene View** to start there.
+Play starts with everything near the camera. To start in another part, select
+its object, use **Frame Selected** to move the view to its box, and choose
+**Edit → Play From Scene View**.
 
 A part that left starts again as its file when it comes back. To keep what
 the player did there, save those objects with `host.save.objects`: they come

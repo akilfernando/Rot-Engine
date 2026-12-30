@@ -321,6 +321,22 @@ impl CarriedAssets {
         carried
     }
 
+    /// Take in what another holds.
+    pub fn extend(&mut self, other: &Self) {
+        let Self {
+            meshes,
+            pictures,
+            normal_maps,
+            materials,
+            sounds,
+        } = other;
+        self.meshes.extend(meshes.iter().cloned());
+        self.pictures.extend(pictures.iter().cloned());
+        self.normal_maps.extend(normal_maps.iter().cloned());
+        self.materials.extend(materials.iter().cloned());
+        self.sounds.extend(sounds.iter().cloned());
+    }
+
     /// Why `component` cannot be drawn or heard, if it names an asset the
     /// game does not hold. A material or Physics Material is the caller's
     /// to check.

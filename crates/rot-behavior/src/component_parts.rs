@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 
 use super::*;
 use crate::lua_save::ObjectLoad;
-use crate::part_assets::PartContent;
+use crate::part_assets::{HeldAssets, PartContent};
 use crate::part_ledger::PlacedPart;
 use crate::physics_mesh::CookedShapes;
 use crate::world_part_job::{begin, Job, Order, Prepared};
@@ -43,7 +43,7 @@ enum Stage {
         job: Arc<Job>,
     },
     /// With what the host holds for it.
-    Placed(Option<PartContent>),
+    Placed(Option<Arc<PartContent>>),
     Failed,
 }
 
@@ -71,6 +71,17 @@ struct Part {
 pub(crate) struct WorldParts {
     parts: Vec<Part>,
     due: Option<Rc<Due>>,
+    held: HeldAssets,
+}
+
+impl WorldParts {
+    /// What the host read for each part that is in the game.
+    fn content(&self) -> impl Iterator<Item = &Arc<PartContent>> {
+        self.parts.iter().filter_map(|part| match &part.stage {
+            Stage::Placed(content) => content.as_ref(),
+            _ => None,
+        })
+    }
 }
 
 /// What one tick places and takes away. Parts are named by their World
@@ -95,7 +106,7 @@ struct Arrival {
     instance: RefCell<Option<RuntimePrefabInstance>>,
     loads: Vec<ObjectLoad>,
     cooked: Arc<CookedShapes>,
-    content: Option<PartContent>,
+    content: Option<Arc<PartContent>>,
 }
 
 impl std::fmt::Debug for Due {
@@ -213,6 +224,31 @@ impl ComponentWorld {
             unreachable!("synced with the scene");
         };
         (object, component, settings)
+    }
+
+    /// Have the meshes and clips of the parts `due` brings, as the tick that
+    /// places them reads both.
+    fn take_in(&mut self, due: &Due) {
+        for content in due.arrivals.iter().filter_map(|part| part.content.as_ref()) {
+            let (meshes, clips) = (&mut self.collision_meshes, &mut self.clips);
+            self.parts.held.take_in(content, meshes, clips);
+        }
+        self.share_meshes();
+    }
+
+    /// Drop the meshes and clips that nothing in the game uses any more.
+    fn let_go(&mut self) {
+        let mut held = std::mem::take(&mut self.parts.held);
+        let (meshes, clips) = (&mut self.collision_meshes, &mut self.clips);
+        held.let_go(self.parts.content(), &self.scene, meshes, clips);
+        self.parts.held = held;
+        self.share_meshes();
+    }
+
+    fn share_meshes(&self) {
+        if let Some(session) = self.part_session() {
+            session.meshes.replace(Arc::clone(&self.collision_meshes));
+        }
     }
 
     fn part_session(&self) -> Option<Rc<ObjectSession>> {
@@ -462,6 +498,7 @@ impl Engine {
         }
         let plan = world.plan_parts(&runtime.draw_frame, runtime.tick + 1, false);
         let due = world.due_parts(plan, self, &runtime.scene_flow.kept.marked);
+        world.take_in(&due);
         world.parts.due = (!due.is_empty()).then(|| Rc::new(due));
     }
 
@@ -479,6 +516,7 @@ impl Engine {
         }
         let plan = world.plan_parts(draw, 0, true);
         let due = Rc::new(world.due_parts(plan, self, &BTreeSet::new()));
+        world.take_in(&due);
         due.queue(topology);
         world.parts.due = Some(due);
     }
@@ -514,6 +552,9 @@ impl Engine {
                 session.parts.placed(&arrival.placed);
             }
             runtime.scene_flow.add_loads(&arrival.loads);
+        }
+        if !due.moves_nothing() {
+            world.let_go();
         }
         let mut jobs = Vec::new();
         for component in &due.begin {
@@ -557,12 +598,21 @@ impl Engine {
 impl Runtime {
     /// What the host's [`crate::part_assets::PartAssets`] read for each part
     /// that is in the game.
-    pub fn world_part_content(&self) -> impl Iterator<Item = &PartContent> {
-        let parts = self.component_world.iter().flat_map(|w| &w.parts.parts);
-        parts.filter_map(|part| match &part.stage {
-            Stage::Placed(content) => content.as_ref(),
-            _ => None,
-        })
+    pub fn world_part_content(&self) -> impl Iterator<Item = &Arc<PartContent>> {
+        let worlds = self.component_world.iter();
+        worlds.flat_map(|world| world.parts.content())
+    }
+
+    /// The imported meshes the run holds: the engine's, those of the parts in
+    /// the game, and those that an object which stayed names.
+    pub fn meshes(&self) -> Option<&crate::CollisionMeshes> {
+        let world = self.component_world.as_ref()?;
+        Some(&world.collision_meshes)
+    }
+
+    /// The clips the run holds, by the same rule.
+    pub fn clips(&self) -> Option<&crate::Clips> {
+        Some(&self.component_world.as_ref()?.clips)
     }
 
     /// The World Parts of the running scene by component ID, in scene order.

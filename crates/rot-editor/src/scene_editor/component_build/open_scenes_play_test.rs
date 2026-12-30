@@ -315,7 +315,7 @@ fn a_world_part_plays_as_it_is_built_and_as_its_open_scene_is_shown() {
 /// start.
 #[test]
 fn a_built_game_reads_the_pictures_of_a_world_part_when_it_comes() {
-    use rot_app::creation::PartTextures;
+    use rot_app::creation::PartMedia;
     use rot_behavior::part_assets::PartAssets;
     for named in [false, true] {
         let directory = folder();
@@ -340,7 +340,9 @@ fn a_built_game_reads_the_pictures_of_a_world_part_when_it_comes() {
         let all = manifest.load_textures(&resources).unwrap();
         let floor = floor_texture(&store);
         assert!(all.contains_key(&floor));
-        let (textures, parts) = manifest.load_textures_for(&resources, &game).unwrap();
+        let parts = manifest.part_files(&resources, &game).unwrap();
+        let own = parts.as_deref();
+        let textures = manifest.load_textures_without(&resources, own).unwrap();
         if named {
             assert!(parts.is_none(), "the Script may load the room at any time");
             assert_eq!(textures, all);
@@ -348,10 +350,13 @@ fn a_built_game_reads_the_pictures_of_a_world_part_when_it_comes() {
         }
         let parts = parts.unwrap();
         assert!(!textures.contains_key(&floor));
-        assert_eq!(parts.ids().into_iter().collect::<Vec<_>>(), [floor.clone()]);
+        assert_eq!(
+            parts.textures().into_iter().collect::<Vec<_>>(),
+            [floor.clone()]
+        );
         let first = parts.load("room.scene.json").unwrap();
         let second = parts.load("room.scene.json").unwrap();
-        let picture = |content| Arc::clone(&PartTextures::textures(content).unwrap()[&floor]);
+        let picture = |content| Arc::clone(&PartMedia::of(content).unwrap().textures[&floor]);
         assert_eq!(picture(&first), all[&floor]);
         assert!(
             Arc::ptr_eq(&picture(&first), &picture(&second)),

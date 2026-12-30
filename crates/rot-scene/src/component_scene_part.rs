@@ -2,7 +2,7 @@
 //! can add it beside the current scene with `host.load_additive`. The bake
 //! reuses the runtime prefab route; nothing is loaded mid-run.
 use super::{Component, ComponentScene, ObjectNode, PrefabSource, RuntimePrefab};
-use crate::{BindingTarget, SceneError, Transform};
+use crate::{BindingTarget, PropertyValue, SceneError, Transform};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -133,6 +133,36 @@ pub fn scene_part_document(
 /// `scene.script_files`.
 pub fn scene_part(file: &str, scene: ComponentScene) -> Result<RuntimePrefab, SceneError> {
     RuntimePrefab::new(&scene_part_key(file), scene_part_document(file, scene)?)
+}
+
+/// The scene files that only World Parts bring into `scene`. One that a
+/// script may add too can come at any time, so it is not among them.
+pub fn part_only_files(scene: &ComponentScene) -> BTreeSet<String> {
+    let documents =
+        std::iter::once(scene).chain(scene.runtime_prefabs.values().map(|prefab| prefab.scene()));
+    let (mut parts, mut added) = (BTreeSet::new(), BTreeSet::new());
+    for component in documents
+        .flat_map(|scene| &scene.objects)
+        .flat_map(|object| &object.components)
+    {
+        match &component.kind {
+            Component::WorldPart(part) => parts.extend(part.scene.clone()),
+            Component::Script { binding, .. } => {
+                for value in binding.properties.values() {
+                    match value {
+                        PropertyValue::SceneRef(file) => added.extend(file.clone()),
+                        PropertyValue::SceneList(files) => {
+                            added.extend(files.iter().flatten().cloned());
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    parts.retain(|file| !added.contains(file));
+    parts
 }
 
 /// Refuse a chain of scene references that returns to a scene already in

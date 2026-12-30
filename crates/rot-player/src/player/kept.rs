@@ -53,14 +53,20 @@ impl PlayerApp {
         let sounds = prepared.scene().sound_asset_references().assets;
         let mut wanted: Vec<_> = sounds.into_iter().collect();
         self.with_language_assets(&mut wanted);
+        let held = self.held_sounds();
         for id in &wanted {
-            if let (false, Some(sound)) = (target.sounds.contains_key(id), self.sounds.get(id)) {
+            if let (false, Some(sound)) = (target.sounds.contains_key(id), held.get(id)) {
                 target.sounds.insert(id.clone(), sound.clone());
             }
         }
         let clips = RuntimeScene::from_components(Box::new(prepared.scene().as_ref().clone()))?
             .active_animation_clip_ids()?;
         target.clips.adopt_missing(&self.clips, &clips);
+        // A World Part's, when a kept object came with one.
+        if let Some(held) = self.runtime.as_ref().and_then(|runtime| runtime.clips()) {
+            let held = rot_behavior::Clips::clone(held);
+            target.clips.adopt_missing(&held.into(), &clips);
+        }
         target.content = Content::from_packed_frame(
             prepared.initial_frame().clone(),
             meshes,

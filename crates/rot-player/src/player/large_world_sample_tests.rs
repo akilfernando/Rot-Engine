@@ -95,7 +95,9 @@ fn sample(whole: bool, speed: f64, extra: &str) -> rot_app::Runtime<PlayerApp> {
     }))
     .unwrap();
     let root = rot_app::ResourceRoot::new(&example).unwrap();
-    let (textures, parts) = manifest.load_textures_for(&root, &world).unwrap();
+    let parts = manifest.part_files(&root, &world).unwrap();
+    let own = parts.as_deref();
+    let textures = manifest.load_textures_without(&root, own).unwrap();
     assert!(textures.is_empty(), "each picture belongs to a part");
     let mut app = PlayerApp::from_component_scene(
         "large-world".into(),
@@ -105,7 +107,7 @@ fn sample(whole: bool, speed: f64, extra: &str) -> rot_app::Runtime<PlayerApp> {
         DT,
     )
     .unwrap();
-    app.set_part_textures(parts);
+    app.set_part_files(parts);
     let mut run = rot_app::Runtime::new(app, DT).unwrap();
     run.reset().unwrap();
     run

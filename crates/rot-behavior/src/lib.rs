@@ -953,7 +953,7 @@ pub struct Engine {
     batch_state: Rc<RefCell<Option<Table>>>,
     batch_active: Rc<Cell<bool>>,
     batch_last_cursor: Rc<Cell<usize>>,
-    clips: Clips,
+    clips: Arc<Clips>,
     sound_durations: SoundDurations,
     sound_beats: Arc<SoundBeats>,
     collision_meshes: CollisionMeshes,
@@ -1051,7 +1051,7 @@ impl Engine {
     /// Supply the accepted clip payloads by resource ID. A scene animation whose
     /// clip is absent fails Reset; clips never change inside a Runtime.
     pub fn set_clips(&mut self, clips: Clips) {
-        self.clips = clips;
+        self.clips = Arc::new(clips);
     }
     fn resolve_animations(
         &self,
@@ -1163,7 +1163,7 @@ impl Engine {
             hook_ready: Cell::new(false),
             binding_count,
             tick_count,
-            clips: BTreeMap::new(),
+            clips: Arc::default(),
             sound_durations: SoundDurations::new(),
             sound_beats: Arc::default(),
             collision_meshes: Arc::default(),
