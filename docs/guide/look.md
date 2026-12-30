@@ -233,7 +233,9 @@ finished image. They apply to Surface HDR scenes in the Lit view.
 - **Chromatic Aberration** draws red and blue apart towards the edges of
   the view, from 0 to 1. The centre is unchanged.
 
-The image is finished in this order: the view
+The image is finished in this order:
+[screen reflections](#screen-reflections), before glass and particles are
+drawn; the view
 [under water](#see-under-water); [light shafts](#light-shafts-in-fog); [TAA](#anti-aliasing) when it is
 chosen; depth of field, then
 [motion blur](#motion-blur); [lens flares](#lens-flares); chromatic
@@ -261,6 +263,57 @@ Open the [graded look sample](../../examples/content/graded-look/graded.scene.js
 as a project and enter Play. The hall is drawn with a warm lookup table,
 grain and a light fringe, and a script fades the colour out over three
 seconds; the HUD text keeps its colour.
+
+## Screen reflections
+
+With **Screen Reflections** a wet floor or polished metal mirrors what stands
+on it, also while it moves. The engine looks each reflection up in the picture
+it has just drawn. Where the picture does not show it, the surface keeps its
+reflection of the sky or of a
+[Reflection Probe](#reflect-a-room-with-a-reflection-probe).
+
+1. Choose **Edit → Scene Display**, set **Post-Processing** to **Custom** and
+   tick **Screen Reflections**. It is off until you do.
+2. Give the floor's **Material** a low **Roughness**, such as 0.1. Only a
+   surface smoother than the **Roughness Limit** mirrors.
+
+| Setting | Values | |
+| --- | --- | --- |
+| **Mirror Intensity** | 0 to 1, 1 at first | How far the mirror replaces the baked reflection. |
+| **Mirror Distance** | 0.5 to 500 metres, 20 at first | How far a mirrored thing may be from the surface. Things fade out over the last third. |
+| **Roughness Limit** | 0.1 to 1, 0.5 at first | Rougher surfaces mirror nothing. Reflections soften and fade towards the limit. |
+| **Thickness** | 0.01 to 10 metres, 0.3 at first | How deep things are taken to be. Lower it when a thin rail smears; raise it when mirrors have gaps. |
+| **Mirror Quality** | **Low**, **Medium**, **High** | Low and Medium follow one ray for four pixels, High one for each. Each follows it more closely than the last. |
+
+**What a mirror cannot show.** It holds only what is in the picture: nothing
+beyond its edges, behind the camera, hidden behind something else, or on the
+far side of a thing. Towards the edges a mirror fades into the baked
+reflection, so a **Reflection Probe** in the room hides the change. Glass,
+water, particles, sprites that blend and world UI are not seen in a mirror and
+do not mirror; they are drawn over it.
+
+- **Unlit** materials, **Lit** sprites and tilemaps mirror nothing, and are
+  seen in mirrors.
+- Every view has its own: split screen, render textures, the Scene view and
+  orthographic cameras. **Legacy SDR**, the debug views, Reflection Probes and
+  baked light have none.
+- Each frame is worked out from that frame alone, so a cut to another camera
+  shows the right mirror at once. [TAA](#anti-aliasing) smooths its edges.
+- [Fog](#set-the-atmosphere-and-post-processing) covers a mirror as it covers its surface.
+- A [Post Process Volume](#post-process-volumes) can fade the first four settings.
+- A [quality level](play-and-build.md#package-the-game-on-linux-or-windows)
+  can lower the **Mirror Quality** or turn mirrors off.
+
+A view with Screen Reflections off, or with nothing smooth enough in it, costs
+nothing. Read what a mirror costs as **Screen Reflections** in the Profiler's
+[GPU Passes](play-and-build.md#gpu-passes).
+
+A script changes the settings with `host.post.set({screen_reflections = {intensity = 0.5}})`;
+AI apps set `screen_reflections` in `post_process` with `scene_display_set`. A
+scene with one of these settings opens only in an editor that has them.
+
+The [screen reflections sample](../../examples/content/screen-reflections/README.md)
+is a room with a wet floor, a thing that moves over it and a Reflection Probe.
 
 ## Light shafts in fog
 

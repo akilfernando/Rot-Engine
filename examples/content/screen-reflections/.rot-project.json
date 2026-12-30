@@ -1,0 +1,15 @@
+{
+  "game_identity": {
+    "id": "dfd0bc07df3729e2cc95c5457dd4a363"
+  },
+  "startup_scene": {
+    "file": "screen-reflections.scene.json",
+    "scene_id": "screen-reflections"
+  },
+  "scenes_in_build": [
+    {
+      "file": "screen-reflections.scene.json",
+      "scene_id": "screen-reflections"
+    }
+  ]
+}
