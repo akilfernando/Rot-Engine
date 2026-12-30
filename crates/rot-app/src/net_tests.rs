@@ -1541,7 +1541,9 @@ fn a_search_skips_other_games_other_protocols_and_bad_answers() {
 fn a_loopback_host_answers_only_loopback_and_at_most_20_a_second() {
     let mut announcer = Announcer::bind(true, 0, "Room".into()).unwrap();
     let key = game_key("Game");
-    let now = Instant::now();
+    // Past the window that began with the host, so that the first answer
+    // begins one at exactly this moment.
+    let now = Instant::now() + Duration::from_secs(1);
     let ask = |announcer: &mut Announcer, bytes: &[u8], from: SocketAddr, at: Instant| {
         announcer.answer(bytes, from, key, 7777, 3, at)
     };
