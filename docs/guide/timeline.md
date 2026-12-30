@@ -482,6 +482,45 @@ ID and its `bindings` (slot name to object ID) with
 A scene that uses `sequence` or `bindings` cannot be opened by an editor
 from before Timeline files: that editor refuses fields it does not know.
 
+## Save a Timeline as pictures and sound
+
+**Window → Render Sequence** plays the saved scene unseen and saves every
+picture of a Timeline as a PNG file, with one WAV of the same length. Each
+picture gets the time it needs, so a slow computer gives the same film.
+
+1. Save the scene. The run uses the saved files.
+2. Choose **Window → Render Sequence** and pick the **Timeline**. Clear
+   **Whole Timeline** to set **From** and **To**.
+3. Choose the **Size**, the **Pictures per s** and the **Samples**. More
+   samples give smoother edges and motion and take that much longer.
+4. Clear **Game UI** to leave out the Canvas on screen and the HUD.
+5. Check the **Folder** and press **Render**. When it holds files, the window
+   asks first. Only the files of an earlier run are replaced.
+
+You can go on working. The window shows the newest picture and the time left.
+**Cancel** keeps the pictures so far, with sound of the same length. The game
+starts with no saved data, and its own saves are gone after the run. It has no
+network and plays no sound aloud.
+
+The files are `frame_000000.png` and on, and `sound.wav`. When FFmpeg is on the
+computer, the window shows the command that joins them into a video. Rot does
+not run it.
+
+The run plays the game from its start. A Timeline without **Play On Start** is
+started with it, and does not wait for the script that starts it in the game.
+The pictures end early when the Timeline loops, the game loads another scene,
+or it stops the Timeline. When a script pauses the Timeline, pictures go on
+until it plays again, for up to ten seconds.
+
+A built game does the same from a terminal:
+
+```sh
+./application --render-sequence Director --output ~/film --size 1920x1080 --rate 24 --samples 8
+```
+
+`Director` is the name of the Timeline's object. `./application --help` lists
+every option.
+
 ## Limits
 
 - Property tracks key the numbers, whole numbers, toggles and colours a

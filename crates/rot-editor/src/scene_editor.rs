@@ -78,6 +78,8 @@ mod palette;
 #[cfg(unix)]
 mod persistence_commands;
 mod play_checks;
+#[cfg(any(target_os = "linux", windows))]
+mod render_sequence;
 pub(crate) use component_workspace::editor_scripts::headless::{
     run_project_script, ScriptReport, ScriptRequest,
 };
@@ -952,6 +954,8 @@ impl SceneEditor {
             component.set_screen_color_renderer(self.render.clone());
             if let Some(previous) = &mut self.component {
                 component.adopt_screen_color_cache(previous);
+                #[cfg(any(target_os = "linux", windows))]
+                component.adopt_render_sequence(previous);
             }
             component.set_game_metrics(
                 self.render

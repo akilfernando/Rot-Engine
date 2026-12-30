@@ -1389,3 +1389,10 @@ Lighting and shadows,left out,"Beyond Shadow Distance the fog is lit by the sun 
 Lighting and shadows,left out,"Reflection Probes and baked light hold no light shafts, as their pictures hold no fog",P5B-291,small,open
 Lighting and shadows,not verified,"The light shafts shaders were not compiled through HLSL for DX12; only Vulkan on Intel ran them",P5B-291,small,open
 Lighting and shadows,not verified,"Light Shafts were not looked at in a built game, and no real AI client set them; the sample ran in the player without a window and MCP in process",P5B-291,small,open
+Timeline and cinematics,not verified,"Nobody has used Window > Render Sequence by hand, picked its folder in the system's dialog, or watched and heard a film made from its files",P5B-300,user,open
+Timeline and cinematics,left out,"Render Sequence saves no video file, EXR, layers or object masks (brief: not now)",P5B-300,package,open
+Timeline and cinematics,left out,"Render Sequence has no tool for AI apps: the tool list has 83 bytes left, so an app must use the command line",P5B-300,small,open
+Timeline and cinematics,flaw,"In a render, particles hold still between two ticks: they carry no identity to blend by, so 24 or 25 pictures a second step slightly",P5B-300,small,open
+Timeline and cinematics,left out,"A render starts its Timeline with the game; it does not wait for the script or trigger that starts it in play, nor press input",P5B-300,small,open
+Timeline and cinematics,left out,"A killed render leaves whole pictures and sound.wav.part, whose length is in no header; no tool repairs it",P5B-300,small,open
+Timeline and cinematics,not verified,"Render Sequence ran on Linux with Intel graphics only; the window, its process and the FFmpeg command were not run on Windows",P5B-300,hardware,open
