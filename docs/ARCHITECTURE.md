@@ -49,6 +49,12 @@ The editor's Play and the shipped player run the same runtime.
   player and the network from the run, `behavior_ui/simulate.rs` says which
   kind of run it is, and `scene_editor/apply_play_values.rs` copies running
   values to the scene.
+- **Version control:** `scene_editor/version_control/` runs the user's `git`
+  through one door (`run.rs`), on threads of its own; `repository.rs` refuses
+  a repository whose own settings run programs, `commit.rs` and `discard.rs`
+  write, `staged.rs` works on copies of Git's index, `kept.rs` exchanges
+  files without losing one. The pane is
+  `scene_editor/version_control_pane.rs` and the files named after it.
 - **Prefab Mode:** `scene_editor/component_prefab_stage.rs` parks the host
   session while the draft uses the normal editing tools. Publishing commits the
   asset and its linked instances together. `component_build/placed_prefabs.rs`

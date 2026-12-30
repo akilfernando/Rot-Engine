@@ -162,7 +162,7 @@ fn object_rows(
 }
 
 /// `kind.range` reads `Range`; `shape.half_extents` reads `Half Extents`.
-pub(super) fn field_name(path: &str) -> String {
+pub(in crate::scene_editor) fn field_name(path: &str) -> String {
     let last = path.rsplit('.').next().unwrap_or(path);
     last.split('_')
         .filter(|word| !word.is_empty())

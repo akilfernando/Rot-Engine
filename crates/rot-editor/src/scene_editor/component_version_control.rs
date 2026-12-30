@@ -9,6 +9,7 @@ impl ComponentWorkspace {
     /// Requests a read when the project opens, after saves, when Project
     /// Settings close and when the window regains focus; adopts results.
     pub(super) fn poll_version_control(&mut self, ctx: &egui::Context) {
+        self.poll_version_control_work();
         if !self.workspace.prefs.show_version_control {
             if self.version_control.clear() {
                 self.asset_browser.set_version_control(None);
@@ -33,6 +34,7 @@ impl ComponentWorkspace {
         let Some(update) = self.version_control.poll(ctx) else {
             return;
         };
+        self.listed_changes_changed();
         self.asset_browser
             .set_version_control(self.version_control.status().cloned());
         if let Update::Note(note) = update {

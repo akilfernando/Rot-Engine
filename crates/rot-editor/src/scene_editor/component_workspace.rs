@@ -233,6 +233,8 @@ mod scene_view;
 mod scene_view_move;
 #[path = "scene_views.rs"]
 mod scene_views;
+#[path = "version_control_pane.rs"]
+mod version_control_pane;
 use component_commands::{Handled, ObjectClipboard};
 
 #[path = "component_material.rs"]
@@ -424,6 +426,7 @@ mod prefab_levels;
 mod prefab_marks;
 #[path = "prefab_overrides.rs"]
 mod prefab_overrides;
+pub(super) use prefab_overrides::field_name;
 #[path = "component_prefab_stage.rs"]
 mod prefab_stage;
 #[path = "prefab_variants.rs"]
@@ -924,6 +927,7 @@ pub(super) struct ComponentWorkspace {
     start_target: Option<(super::project_startup::ScenePin, String)>,
     scene_picker: Option<ScenesPicker>,
     version_control: super::version_control::Tracker,
+    version_control_pane: version_control_pane::VersionControlPane,
     startup_project: Result<super::project_startup::ProjectDirectory, String>,
     #[cfg(any(unix, windows))]
     startup_context_cache: std::cell::RefCell<Option<super::project_startup::Observation>>,
@@ -1449,6 +1453,7 @@ impl ComponentWorkspace {
             start_target: None,
             scene_picker: None,
             version_control: Default::default(),
+            version_control_pane: Default::default(),
             startup_project,
             #[cfg(any(unix, windows))]
             startup_context_cache: Default::default(),
@@ -2582,6 +2587,7 @@ impl ComponentWorkspace {
             return true;
         }
         self.native_close == Some(NativeClose::Ready)
+            || self.version_control_holds_the_project()
             || self.close_pending
             || self.close_approved
             || self.project_switch.is_some()
@@ -2640,6 +2646,10 @@ impl ComponentWorkspace {
     }
 
     fn open_document(&mut self, path: &std::path::Path, save: bool) -> Option<OpenedScene> {
+        if let Some(error) = self.commit_in_the_way() {
+            self.error = Some(error);
+            return None;
+        }
         if save && !self.save_open_scenes() {
             return None;
         }
@@ -4839,6 +4849,10 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::BehaviorTree);
                 return Handled::Done;
             }
+            Action::ToggleVersionControl => {
+                self.toggle_pane(Pane::VersionControl);
+                return Handled::Done;
+            }
             Action::ToggleFrameDebugger => {
                 self.toggle_pane(Pane::FrameDebugger);
                 return Handled::Done;
@@ -4885,7 +4899,10 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::RecoveryCheckpoints => {
-                self.recovery_requested = true;
+                match self.commit_in_the_way() {
+                    Some(error) => self.error = Some(error),
+                    None => self.recovery_requested = true,
+                }
                 return Handled::Done;
             }
             Action::Save => {
@@ -6877,6 +6894,7 @@ impl ComponentWorkspace {
             || self.music_composer.is_open()
             || self.asset_uses_dialog.is_some()
             || self.play_checks.open
+            || self.version_control_asks()
             || crate::branding::is_about_open(&ctx);
         #[cfg(any(target_os = "linux", windows))]
         self.asset_import_frame(&ctx, blocked);
@@ -7087,6 +7105,7 @@ impl ComponentWorkspace {
                             | Action::ToggleAudioMixer
                             | Action::ToggleAnimator
                             | Action::ToggleBehaviorTree
+                            | Action::ToggleVersionControl
                             | Action::ToggleFrameDebugger
                             | Action::ToggleUndoHistory
                             | Action::Preferences
@@ -7325,6 +7344,18 @@ impl ComponentWorkspace {
         }
         if let Some(document) = self.show_new_scene(&ctx) {
             return Some(document);
+        }
+        self.version_control_dialogs(&ctx);
+        if self.version_control_reopens() {
+            let path = self.path.clone();
+            if let Some(document) = self.open_document(&path, false) {
+                #[cfg(any(unix, windows))]
+                {
+                    self.finish_capture_frame(&ctx, [None, None]);
+                    self.revoke_ai_connection = true;
+                }
+                return Some(document);
+            }
         }
         self.show_save_layout(&ctx, escape_pressed);
         self.show_view_dialog(&ctx, escape_pressed);
