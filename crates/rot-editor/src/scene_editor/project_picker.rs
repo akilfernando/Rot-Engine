@@ -640,7 +640,7 @@ impl ProjectForm {
                         }
                         let location = Path::new(self.path.trim());
                         let result = match &self.name {
-                            Some(name) => create_project(location, name.trim(), self.template),
+                            Some(name) => create_project(location, name, self.template),
                             None => open_project(location),
                         };
                         match result {
@@ -812,7 +812,13 @@ pub(super) const PROJECT_GITIGNORE: &str = "\
 .rot-editor-debugger.json
 ";
 
+#[cfg(test)]
+pub(super) fn create_basic_project(location: &Path, name: &str) {
+    create_project(location, name, Template::Basic3d).unwrap();
+}
+
 fn create_project(location: &Path, name: &str, template: Template) -> Result<OpenedScene, String> {
+    let name = name.trim();
     if name.is_empty()
         || name == "."
         || name == ".."
@@ -854,7 +860,7 @@ fn create_project(location: &Path, name: &str, template: Template) -> Result<Ope
             .open(&gitignore)?
             .write_all(PROJECT_GITIGNORE.as_bytes())?;
         created_gitignore = true;
-        let bytes = super::project_startup::new_project_settings()
+        let bytes = super::project_startup::new_project_settings(name)
             .map_err(rot_scene::SceneError::Invalid)?;
         let mut file = fs::OpenOptions::new()
             .write(true)
@@ -1092,6 +1098,7 @@ mod tests {
             let config = project.join(".rot-project.json");
             let raw = fs::read(&config).expect("New Project needs a persistent Game ID");
             let settings: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+            assert_eq!(settings["player"]["title"], "Demo");
             let id = settings["game_identity"]["id"].as_str().unwrap().to_owned();
             assert_eq!(id.len(), 32);
             assert!(id
@@ -1171,6 +1178,7 @@ mod tests {
         let bytes = fs::read(&path).unwrap();
         assert!(create_project(parent.path(), "My Project – 夜", Template::Empty).is_err());
         assert!(create_project(parent.path(), "../escape", Template::Empty).is_err());
+        assert!(create_project(parent.path(), "   ", Template::Empty).is_err());
         let OpenedScene::Components(reopened_path, reopened) = open_project(&root).unwrap() else {
             panic!("component project")
         };

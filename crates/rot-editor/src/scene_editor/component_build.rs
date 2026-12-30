@@ -2496,6 +2496,11 @@ mod tests {
         let single = rot_app::ResourceRoot::new(&legacy).unwrap();
         let manifest = CreationManifest::load(&single).unwrap();
         assert_eq!(manifest.version, NO_AUDIO_VERSION);
+        assert_eq!(manifest.title, "title");
+        assert_eq!(
+            manifest.player.effective_title(&manifest.title),
+            "Rot Engine | title"
+        );
         assert!(serde_json::to_value(&manifest)
             .unwrap()
             .get("player")
@@ -2577,6 +2582,7 @@ mod tests {
         );
         let mut expected = serde_json::to_value(&manifest).unwrap();
         assert!(expected.get("game_name").is_none());
+        expected["title"] = json!("Night Rail — 夕方");
         expected["game_name"] = json!("project");
         assert_eq!(configured, expected);
         fs::write(&icon_source, b"invalid replacement").unwrap();
@@ -2629,6 +2635,7 @@ mod tests {
         assert_eq!(startup.save_game_name(), "project");
         assert_eq!(target.save_game_name(), startup.save_game_name());
         assert_eq!(scene.scene().id, "rail");
+        assert_eq!(target.title, startup.title);
         assert_eq!(target.player, packaged);
         assert_eq!(
             target.player.read_icon(&resources).unwrap().unwrap().0,
