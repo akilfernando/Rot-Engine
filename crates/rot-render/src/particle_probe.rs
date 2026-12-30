@@ -14,6 +14,9 @@ pub(super) struct Harness {
     pub metrics: MetricsHandle,
     pub context: egui::Context,
     pub size: [u32; 2],
+    /// Drop the next frame's commands once they are encoded, as egui-wgpu
+    /// does when the window has no image to show it in.
+    pub drop_next: std::cell::Cell<bool>,
     target: wgpu::Texture,
     view: wgpu::TextureView,
 }
@@ -74,6 +77,7 @@ impl Harness {
             metrics,
             context: egui::Context::default(),
             size,
+            drop_next: Default::default(),
             target,
             view,
         }
@@ -186,6 +190,11 @@ impl Harness {
             }
         }
         let extra = renderer.update_buffers(device, queue, &mut encoder, &jobs, &screen);
+        if self.drop_next.take() {
+            output.textures_delta.clear();
+            queue.submit([]);
+            return Vec::new();
+        }
         {
             let mut pass = encoder
                 .begin_render_pass(&wgpu::RenderPassDescriptor {

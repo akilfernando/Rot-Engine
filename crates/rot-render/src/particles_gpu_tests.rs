@@ -140,71 +140,124 @@ fn the_particle_shader_reads_what_is_written() {
 
 /// Runs plans over a ring as [`Sim`] and the shader do.
 struct Machine {
-    cursor: Cursor,
-    held: Held,
-    places: Vec<gpu_rule::GpuParticle>,
+    record: Record<Ring>,
+    /// Every set of buffers made, as the card holds it: only commands that
+    /// are submitted write to one.
+    card: Vec<Vec<gpu_rule::GpuParticle>>,
+    /// Steps run, and starts from the oldest step, by submitted commands.
     steps: u64,
     fresh: u32,
+}
+
+/// Where the particles are, and which of the card's buffers they are in.
+#[derive(Clone, Copy)]
+struct Ring {
+    held: Held,
+    buffer: usize,
+}
+
+/// One frame's encoded commands.
+struct Commands {
+    plan: Plan,
+    system: DrawGpuSystem,
+    from: Option<Ring>,
+    to: Ring,
+    done: Box<dyn FnOnce()>,
 }
 
 impl Machine {
     fn new() -> Self {
         Self {
-            cursor: Cursor::default(),
-            held: Held {
-                tail: 0,
-                head: 0,
-                capacity: 4,
-            },
-            places: vec![Default::default(); 4],
+            record: Record::default(),
+            card: Vec::new(),
             steps: 0,
             fresh: 0,
         }
     }
 
-    /// Whether every step has run.
-    fn draw(&mut self, system: &DrawGpuSystem, work: u64) -> bool {
-        let plan = self.cursor.plan(system, work);
-        let mut held = Held {
-            tail: plan.tail,
-            head: plan.head,
-            capacity: self.held.capacity,
+    fn encode(&mut self, system: &DrawGpuSystem, work: u64) -> Commands {
+        self.record.settle();
+        let before = self.record.state.clone();
+        let plan = before.cursor.plan(system, work);
+        let mut to = Ring {
+            held: Held {
+                tail: plan.tail,
+                head: plan.head,
+                capacity: before.buffers.map_or(4, |ring| ring.held.capacity),
+            },
+            buffer: before.buffers.map_or(0, |ring| ring.buffer),
         };
-        if held.count() > held.capacity {
-            held.capacity = held.count().next_power_of_two();
-            let mut places = vec![Default::default(); held.capacity as usize];
-            if !plan.fresh {
-                let kept = held.tail.max(self.held.tail)..held.head.min(self.held.head);
-                for (from, to, count) in self.held.moves(held, kept) {
-                    let (from, to, count) = (from as usize, to as usize, count as usize);
-                    places[to..to + count].copy_from_slice(&self.places[from..from + count]);
+        if before.buffers.is_none() || to.held.count() > to.held.capacity {
+            to.held.capacity = to.held.count().next_power_of_two().max(4);
+            to.buffer = self.card.len();
+            self.card
+                .push(vec![Default::default(); to.held.capacity as usize]);
+        }
+        let from = before.buffers;
+        let state = &mut self.record.state;
+        state.buffers = Some(to);
+        state.cursor.follow(&plan, system);
+        let sent = Sent::default();
+        self.record.went_on(&sent, before);
+        Commands {
+            plan,
+            system: system.clone(),
+            from,
+            to,
+            done: Box::new(sent.when_done()),
+        }
+    }
+
+    fn submit(&mut self, commands: Commands) {
+        let Commands {
+            plan,
+            system,
+            from,
+            to: Ring { held, buffer },
+            done,
+        } = commands;
+        if let Some(from) = from.filter(|from| from.buffer != buffer && !plan.fresh) {
+            let kept = held.tail.max(from.held.tail)..held.head.min(from.held.head);
+            for (start, to, count) in from.held.moves(held, kept) {
+                for at in 0..count {
+                    self.card[buffer][(to + at) as usize] =
+                        self.card[from.buffer][(start + at) as usize];
                 }
             }
-            self.places = places;
         }
-        self.held = held;
-        self.cursor.follow(&plan, system);
         self.fresh += u32::from(plan.fresh);
         self.steps += plan.steps.end - plan.steps.start;
         for index in 0..held.count() {
             let place = ((held.slot(held.tail) + index) % held.capacity) as usize;
+            let place = &mut self.card[buffer][place];
             for step in system.steps.iter(plan.steps.clone()) {
                 let first = before(step.first, held.tail);
                 if (index as i32) < first {
-                    self.places[place] = gpu_rule::stepped(self.places[place], step);
+                    *place = gpu_rule::stepped(*place, step);
                 } else if (index as i32) < first + step.count as i32 {
                     let number = held.tail + u64::from(index);
-                    self.places[place] =
-                        gpu_rule::born(&step.settings, system.seed, number, &step.pose);
+                    *place = gpu_rule::born(&step.settings, system.seed, number, &step.pose);
                 }
             }
         }
-        self.cursor.next >= system.steps.range().end
+        done();
+    }
+
+    /// Whether every step has run.
+    fn draw(&mut self, system: &DrawGpuSystem, work: u64) -> bool {
+        let commands = self.encode(system, work);
+        self.submit(commands);
+        self.record.state.cursor.next >= system.steps.range().end
+    }
+
+    fn held(&self) -> Held {
+        self.record.state.buffers.unwrap().held
     }
 
     fn particles(&self) -> Vec<gpu_rule::GpuParticle> {
-        (self.held.places().into_iter())
-            .flat_map(|places| places.map(|place| self.places[place as usize]))
+        let Ring { held, buffer } = self.record.state.buffers.unwrap();
+        (held.places().into_iter())
+            .flat_map(|places| places.map(|place| self.card[buffer][place as usize]))
             .collect()
     }
 }
@@ -251,8 +304,184 @@ fn every_step_runs_once_however_frames_fall() {
         assert_eq!(machine.particles(), gpu_rule::particles(&frame), "{turn}");
     }
     assert_eq!(machine.fresh, 1, "it only ever started once");
-    assert!(machine.held.capacity >= 128, "the ring grew");
+    assert!(machine.held().capacity >= 128, "the ring grew");
     assert!(system.held() > 0);
+}
+
+/// Commands that are dropped, as while a window is resized, moved nothing.
+/// The next frame runs their steps, in the buffers there were, and does not
+/// start over for it.
+#[test]
+fn a_dropped_frame_runs_again() {
+    let mut system = GpuSystem::new(9, &settings());
+    let mut machine = Machine::new();
+    let mut grown = 0;
+    for turn in 0..400_u32 {
+        tick(&mut system, turn / 20 + turn % 3);
+        let Some(frame) = frame(&system) else {
+            continue;
+        };
+        // One dropped now and then, the very first among them, and at times
+        // twenty in a row.
+        if turn < 3 || turn % 4 == 0 || turn % 100 > 80 {
+            let before = machine.card.len();
+            drop(machine.encode(&frame, WORK));
+            grown += machine.card.len() - before;
+            continue;
+        }
+        assert!(machine.draw(&frame, WORK));
+        assert_eq!(machine.particles(), gpu_rule::particles(&frame), "{turn}");
+    }
+    assert!(grown > 1, "a dropped frame made larger buffers");
+    assert_eq!(machine.fresh, 1, "no other frame started over");
+    assert!(machine.steps <= 401, "no step ran twice: {}", machine.steps);
+}
+
+/// Dropped when the game is paused, a frame is drawn again all the same.
+#[test]
+fn a_paused_game_shows_what_a_dropped_frame_did_not() {
+    let mut system = GpuSystem::new(9, &settings());
+    let mut machine = Machine::new();
+    tick(&mut system, 300);
+    let paused = frame(&system).unwrap();
+    drop(machine.encode(&paused, WORK));
+    machine.draw(&paused, WORK);
+    assert_eq!(machine.particles(), gpu_rule::particles(&paused));
+}
+
+/// Two frames may be encoded before either is submitted. The second rests
+/// on the first, so with the first dropped it is not to be trusted.
+#[test]
+fn a_frame_after_a_dropped_one_does_not_count() {
+    let mut system = GpuSystem::new(9, &settings());
+    let mut machine = Machine::new();
+    tick(&mut system, 3);
+    machine.draw(&frame(&system).unwrap(), WORK);
+    tick(&mut system, 3);
+    let first = machine.encode(&frame(&system).unwrap(), WORK);
+    tick(&mut system, 3);
+    let second = machine.encode(&frame(&system).unwrap(), WORK);
+    drop(first);
+    machine.submit(second);
+    tick(&mut system, 3);
+    let last = frame(&system).unwrap();
+    machine.draw(&last, WORK);
+    assert_eq!(machine.particles(), gpu_rule::particles(&last));
+
+    // Both submitted, or both dropped, start nothing over.
+    let fresh = machine.fresh;
+    for submitted in [true, false] {
+        tick(&mut system, 3);
+        let first = machine.encode(&frame(&system).unwrap(), WORK);
+        tick(&mut system, 3);
+        let second = machine.encode(&frame(&system).unwrap(), WORK);
+        if submitted {
+            machine.submit(first);
+            machine.submit(second);
+        } else {
+            drop((first, second));
+        }
+        tick(&mut system, 3);
+        let last = frame(&system).unwrap();
+        machine.draw(&last, WORK);
+        assert_eq!(machine.particles(), gpu_rule::particles(&last));
+    }
+    assert_eq!(machine.fresh, fresh);
+}
+
+/// A particle with each number moved by a few units in its last place, up or
+/// down, as another card's rounding may.
+fn rounded(mut particle: gpu_rule::GpuParticle, seed: [u32; 3]) -> gpu_rule::GpuParticle {
+    let [a, b, c] = seed;
+    let by = |value: Vec3, draw: u32| {
+        let [x, y, z, _] = gpu_rule::pcg4d([a, b, c, draw]);
+        let turn =
+            Vec3::from_array([x, y, z].map(|bits| (bits as f64 / 2f64.powi(31) - 1.0) as f32));
+        value + turn * (1.0 + value.abs()) * (4.0 * f32::EPSILON)
+    };
+    particle.position = by(particle.position, 0);
+    particle.velocity = by(particle.velocity, 1);
+    particle
+}
+
+/// What the graphics tests allow is more than rounding does in 600 ticks,
+/// and less than a mistake that moves every particle a little.
+#[test]
+fn rounding_stays_within_what_a_card_is_allowed() {
+    use super::probe::{judge, kinds};
+    for (name, mut game) in kinds() {
+        (0..600).for_each(|_| game.tick());
+        let frame = game.frame();
+        let rule = gpu_rule::particles(&frame);
+        for seed in 0..3 {
+            let card: Vec<_> = (frame.first_known()..frame.head)
+                .map(|number| {
+                    let mut particle = None;
+                    for (tick, step) in (0..).zip(frame.steps.iter(frame.steps.range())) {
+                        if let Some(live) = particle {
+                            let next = gpu_rule::stepped(live, step);
+                            particle = Some(rounded(next, [number as u32, tick, seed]));
+                        } else if (step.first..step.first + u64::from(step.count)).contains(&number)
+                        {
+                            let born =
+                                gpu_rule::born(&step.settings, frame.seed, number, &step.pose);
+                            particle = Some(born);
+                        }
+                    }
+                    particle.unwrap()
+                })
+                .collect();
+            let off = judge(name, &card, &rule).unwrap();
+            eprintln!("{name}: {off:?}");
+            let caught = |change: &dyn Fn(usize, &mut gpu_rule::GpuParticle)| {
+                let mut wrong = card.clone();
+                (wrong.iter_mut().enumerate()).for_each(|(at, particle)| change(at, particle));
+                judge(name, &wrong, &rule).is_err()
+            };
+            assert!(caught(&|_, particle| particle.position *= 1.001));
+            assert!(caught(&|at, particle| if at % 20 == 0 {
+                particle.velocity.y += 0.01;
+            }));
+            assert!(caught(&|at, particle| if at == 7 {
+                particle.position.z += 9.0;
+            }));
+        }
+    }
+}
+
+/// All systems and views of a frame share one allowance, and each system
+/// still gets on.
+#[test]
+fn a_frame_has_one_allowance() {
+    let long = ParticleSystem {
+        start_lifetime: [90.0, 90.0],
+        max_particles: 1_000_000,
+        ..settings()
+    };
+    let mut system = GpuSystem::new(9, &long);
+    system.emit(500_000, Mat4::IDENTITY);
+    for _ in 0..1_000 {
+        tick(&mut system, 0);
+    }
+    let shown = self::frame(&system).unwrap();
+    let mut frame = Frame::default();
+    let mut frames = [0_u64; 2];
+    // Four systems in each of two views of a frame.
+    for (number, steps) in (0..).zip(&mut frames) {
+        for _ in 0..2 {
+            frame.begin(number);
+            for _ in 0..4 {
+                let plan = Cursor::default().plan(&shown, frame.work);
+                frame.spend(&plan);
+                let run = plan.steps.end - plan.steps.start;
+                assert!(run >= LEAST_STEPS);
+                *steps += run;
+            }
+        }
+        assert_eq!(frame.work, 0);
+    }
+    let alone = WORK / 500_000;
+    assert_eq!(frames, [alone + 7 * LEAST_STEPS; 2]);
 }
 
 /// A second view of a frame, and a paused game, run nothing.
