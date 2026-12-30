@@ -38,7 +38,7 @@ Hierarchy,Expand or collapse a whole branch at once,Alt-click foldout,,common,do
 Hierarchy,See objects created while the game runs,Hierarchy in Play Mode,Outliner during PIE,common,done,Play lists spawned and loaded objects as read-only Runtime rows; search and Inspector reach them (P5B-226)
 Hierarchy,Keep very large hierarchies responsive,,,advanced,partial,Rows are virtualized; large production scenes are listed as missing
 Hierarchy,Edit several scenes loaded side by side,Multi-Scene editing,Levels window (sublevels),advanced,done,One scene is active and a click edits another; Save All Scenes and Undo for each (P5B-290)
-Hierarchy,Organize objects in folders that are not objects,,Outliner folders,advanced,none,P5B-305 planned
+Hierarchy,Organize objects in folders that are not objects,,Outliner folders,advanced,done,New Folder and Folder from Selection with eye and lock; the game has no folders (P5B-305)
 Hierarchy,Sort the list alphabetically,Alphabetical sorting,Outliner column sort,advanced,done,A Hierarchy Order menu lists siblings by name with numbers in order; display only (P5B-260)
 Inspector,See and edit the selected object's components,Inspector,Details panel,common,done,
 Inspector,Rename an object and set its tags and layer,Inspector header,Details (Tags),common,done,

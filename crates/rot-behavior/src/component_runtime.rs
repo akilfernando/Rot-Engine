@@ -7904,6 +7904,7 @@ mod tests {
 
     fn base_scene(id: &str) -> ComponentScene {
         ComponentScene {
+            folders: Default::default(),
             id: id.into(),
             objects: Vec::new(),
             prefabs: BTreeMap::new(),

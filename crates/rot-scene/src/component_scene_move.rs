@@ -551,6 +551,23 @@ pub fn plan_scene_move(
             .map(|(at, object)| (end + at, object))
             .collect(),
     ));
+    // An object at the top keeps its folder: one of the same name is used,
+    // or made.
+    let mut across = super::folders::FoldersAcross::new(scene, target);
+    let in_folders: Vec<_> = roots
+        .iter()
+        .filter_map(|&index| {
+            let id = &scene.objects[index].id;
+            let folder = across.folder(scene.folders.folder_of(id)?)?;
+            Some((renamed.get(id), Some(folder)))
+        })
+        .collect();
+    if !in_folders.is_empty() {
+        if across.list != target.folders.list {
+            arrive.push(SceneChange::FolderList(across.list));
+        }
+        arrive.push(SceneChange::InFolder(in_folders));
+    }
     leave.push(SceneChange::RemoveObjects(
         moves
             .iter()

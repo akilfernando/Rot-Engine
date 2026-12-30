@@ -207,6 +207,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "scene_model_place",
     "scene_prefab",
     "scene_group_create",
+    "scene_folder_edit",
     "scene_place_on_ground",
     "scene_copy_local_transform",
     "scene_reparent",

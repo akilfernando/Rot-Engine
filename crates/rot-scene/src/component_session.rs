@@ -3,6 +3,9 @@ mod ai_activity;
 #[cfg(test)]
 #[path = "component_session_bulk_tests.rs"]
 mod bulk_tests;
+#[path = "component_session_folders.rs"]
+mod folders;
+pub use folders::FolderPlace;
 #[path = "component_session_history.rs"]
 mod history_runs;
 #[path = "component_prefab_apply.rs"]
@@ -24,7 +27,7 @@ pub use scene_move::{plan_scene_move, step_scene_move, Crossing, MoveStep, Scene
 use super::references::{visit, Named};
 use super::{
     prefab::Materialization, Component, ComponentScene, ObjectHierarchy, ObjectNode,
-    PrefabInstance, PrefabLibrary, PrefabProperty, PrefabSource,
+    PrefabInstance, PrefabLibrary, PrefabProperty, PrefabSource, SceneFolder,
 };
 use crate::input;
 use crate::{
@@ -465,6 +468,9 @@ enum SceneChange {
     Wind(Option<crate::wind::Wind>),
     BakedLighting(Option<crate::baked_lighting::BakedLighting>),
     LightmapTexelsPerMetre(Option<u32>),
+    FolderList(Vec<SceneFolder>),
+    /// Put each object in a folder, or in none.
+    InFolder(Vec<(String, Option<String>)>),
 }
 
 impl SceneChange {
@@ -567,6 +573,24 @@ impl SceneChange {
                 &mut scene.lightmap_texels_per_metre,
                 value,
             )),
+            Self::FolderList(list) => {
+                Self::FolderList(std::mem::replace(&mut scene.folders.list, list))
+            }
+            Self::InFolder(objects) => {
+                let held = &mut scene.folders.objects;
+                let mut before: Vec<_> = objects
+                    .into_iter()
+                    .map(|(object, folder)| {
+                        let before = match folder {
+                            Some(folder) => held.insert(object.clone(), folder),
+                            None => held.remove(&object),
+                        };
+                        (object, before)
+                    })
+                    .collect();
+                before.reverse();
+                Self::InFolder(before)
+            }
             Self::Material { id, value } => {
                 let previous = match value {
                     Some(material) => scene.materials.insert(id.clone(), *material),
@@ -1559,7 +1583,22 @@ impl ComponentSession {
             .map(|&(index, _)| index)
             .zip(copies)
             .collect::<Vec<_>>();
-        self.commit([SceneChange::InsertCopies(copies)])?;
+        // A copy is beside its original, in the same folder.
+        let folders: Vec<_> = plan
+            .iter()
+            .filter(|&&(_, root)| root)
+            .filter_map(|&(index, _)| {
+                let id = &objects[index].id;
+                let folder = self.scene.folders.folder_of(id)?;
+                Some((result.object_ids[id].clone(), Some(folder.to_owned())))
+            })
+            .collect();
+        let folders = (!folders.is_empty()).then_some(SceneChange::InFolder(folders));
+        self.commit(
+            [SceneChange::InsertCopies(copies)]
+                .into_iter()
+                .chain(folders),
+        )?;
         Ok(result)
     }
 
@@ -1586,13 +1625,40 @@ impl ComponentSession {
 
     /// Insert a copied clip with new identities as one history entry. The
     /// copies' top objects become children of `parent` (the scene root when
-    /// `None`) and follow `after` in file order, or go last.
+    /// `None`) and follow `after` in file order, or go last. At the root
+    /// they are in the folder `after` is in.
     pub fn paste_objects(
         &mut self,
         expected: u64,
         clip: &ObjectClip,
         parent: Option<&str>,
         after: Option<&str>,
+    ) -> Result<DuplicatedObjects, SceneError> {
+        let folder = after
+            .filter(|_| parent.is_none())
+            .and_then(|after| self.scene.folders.folder_of(after))
+            .map(str::to_owned);
+        self.paste(expected, clip, parent, after, folder.as_deref())
+    }
+
+    /// As [`Self::paste_objects`], at the root and in `folder`.
+    pub fn paste_in_folder(
+        &mut self,
+        expected: u64,
+        clip: &ObjectClip,
+        after: Option<&str>,
+        folder: &str,
+    ) -> Result<DuplicatedObjects, SceneError> {
+        self.paste(expected, clip, None, after, Some(folder))
+    }
+
+    fn paste(
+        &mut self,
+        expected: u64,
+        clip: &ObjectClip,
+        parent: Option<&str>,
+        after: Option<&str>,
+        folder: Option<&str>,
     ) -> Result<DuplicatedObjects, SceneError> {
         self.check_revision(expected)?;
         if clip.objects.is_empty() {
@@ -1616,6 +1682,13 @@ impl ComponentSession {
                 copy.parent = parent.map(str::to_owned);
             }
         }
+        let folders = folder.map(|folder| {
+            let ids = result.root_ids.iter();
+            SceneChange::InFolder(
+                ids.map(|id| (id.clone(), Some(folder.to_owned())))
+                    .collect(),
+            )
+        });
         self.commit(
             copies
                 .into_iter()
@@ -1623,7 +1696,8 @@ impl ComponentSession {
                 .map(|(n, object)| SceneChange::Insert {
                     index: start + n,
                     object,
-                }),
+                })
+                .chain(folders),
         )?;
         Ok(result)
     }
@@ -1853,6 +1927,7 @@ impl ComponentSession {
                 changed[index] = true;
             }
         }
+        let from = indices.clone();
         let changes = indices.into_iter().zip(moved).map(|(index, mut object)| {
             object.parent = Some(id.into());
             SceneChange::Replace { index, object }
@@ -1868,14 +1943,25 @@ impl ComponentSession {
             transform: Transform::default(),
             components: Vec::new(),
         };
-        self.commit(changes.chain([SceneChange::Insert {
-            index: first,
-            object: group,
-        }]))
+        // The group takes the place of its objects, their folder included.
+        let folder = parent
+            .is_none()
+            .then(|| self.scene.common_folder(&from))
+            .flatten()
+            .map(|folder| SceneChange::InFolder(vec![(id.into(), Some(folder.to_owned()))]));
+        self.commit(
+            changes
+                .chain([SceneChange::Insert {
+                    index: first,
+                    object: group,
+                }])
+                .chain(folder),
+        )
     }
 
     /// Place an object immediately before or after a sibling in file order.
-    /// If needed, adopt the sibling's parent while preserving the world pose.
+    /// If needed, adopt the sibling's parent while preserving the world pose,
+    /// or its folder at the top of the scene.
     pub fn place_next_to(
         &mut self,
         expected: u64,
@@ -1902,18 +1988,21 @@ impl ComponentSession {
         }
         let objects = &self.scene.objects;
         let parent = objects[anchor].parent.as_deref();
+        let folder = self.scene.folders.folder_of(sibling);
+        // At the top, siblings are the objects of one folder.
+        let sibling = |index: usize| {
+            objects[index].parent.as_deref() == parent
+                && self.scene.folders.folder_of(&objects[index].id) == folder
+        };
         // A group already beside the anchor in the requested order is a no-op.
         let adjacent = if before {
-            let mut siblings = (0..anchor)
-                .rev()
-                .filter(|&index| objects[index].parent.as_deref() == parent);
+            let mut siblings = (0..anchor).rev().filter(|&index| sibling(index));
             indices
                 .iter()
                 .rev()
                 .all(|&index| siblings.next() == Some(index))
         } else {
-            let mut siblings = (anchor + 1..objects.len())
-                .filter(|&index| objects[index].parent.as_deref() == parent);
+            let mut siblings = (anchor + 1..objects.len()).filter(|&index| sibling(index));
             indices.iter().all(|&index| siblings.next() == Some(index))
         };
         if adjacent {
@@ -1921,6 +2010,10 @@ impl ComponentSession {
         }
 
         let moved = self.with_parent(&indices, parent)?;
+        let folders = parent
+            .is_none()
+            .then(|| self.scene.to_folder(&indices, folder))
+            .flatten();
         let destination =
             anchor + usize::from(!before) - indices.iter().filter(|&&index| index < anchor).count();
         let mut from_indices = indices;
@@ -1936,7 +2029,7 @@ impl ComponentSession {
                 index: destination + offset,
                 object,
             });
-        self.commit(remove.chain(insert))
+        self.commit(remove.chain(insert).chain(folders))
     }
 
     fn selection_roots(&self, ids: &[&str]) -> Result<Vec<usize>, SceneError> {
@@ -2898,6 +2991,7 @@ impl ComponentSession {
                 SceneChange::GameplayCamera(Arc::make_mut(&mut self.scene).gameplay_camera.take()),
             );
         }
+        self.leave_folders(&mut inverse);
         let validity = match self.prefab_root() {
             Some(root) => self.validate_prefab_draft(root),
             None => self.scene.validate().map(|_| ()),

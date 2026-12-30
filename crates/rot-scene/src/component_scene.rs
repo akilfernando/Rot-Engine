@@ -28,8 +28,8 @@ use crate::{
 mod session;
 pub use session::{
     plan_scene_move, step_scene_move, CommittedAiEdit, ComponentSession, Crossing,
-    DuplicatedObjects, HistoryAction, HistoryOrigin, MoveStep, ObjectClip, PrefabApplyLevel,
-    PrefabChange, PrefabDrop, PrefabDropChange, PrefabFileEdit, ProjectFileEdit,
+    DuplicatedObjects, FolderPlace, HistoryAction, HistoryOrigin, MoveStep, ObjectClip,
+    PrefabApplyLevel, PrefabChange, PrefabDrop, PrefabDropChange, PrefabFileEdit, ProjectFileEdit,
     ProjectMaterialEdit, ProjectPlayerEdit, ProjectStringsEdit, SavedComponentPin,
     SavedComponentScene, SceneMove,
 };
@@ -49,6 +49,9 @@ mod beside;
 #[path = "component_prefab_variant.rs"]
 mod prefab_variant;
 pub use beside::SceneBeside;
+#[path = "component_folders.rs"]
+mod folders;
+pub use folders::{SceneFolder, SceneFolders};
 #[path = "component_references.rs"]
 mod references;
 #[path = "component_scene_part.rs"]
@@ -64,6 +67,9 @@ pub const FORMAT_VERSION: u32 = 23;
 pub struct ComponentScene {
     pub id: String,
     pub objects: Vec<ObjectNode>,
+    /// The Hierarchy's folders, for the editor alone.
+    #[serde(default, skip_serializing_if = "SceneFolders::is_empty")]
+    pub folders: SceneFolders,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub prefabs: BTreeMap<String, PrefabInstance>,
     /// Prefab hierarchies baked by the project snapshot for runtime spawning.
@@ -899,6 +905,7 @@ impl ComponentScene {
             .enumerate()
             .map(|(index, object)| (object.id.as_str(), index))
             .collect();
+        self.folders.validate(&self.objects, &object_indices)?;
         prefab::validate_instances(self, &object_indices)?;
         crate::particles::validate_sub_emitters(&self.objects, &object_indices)?;
         for (id, prefab) in &self.runtime_prefabs {
@@ -1763,6 +1770,7 @@ impl ComponentScene {
         let converted = Self {
             id: scene.id.clone(),
             objects,
+            folders: SceneFolders::default(),
             prefabs: BTreeMap::new(),
             runtime_prefabs: BTreeMap::new(),
             open_parts: Vec::new(),
@@ -5241,6 +5249,7 @@ mod tests {
             },
         });
         let scene = ComponentScene {
+            folders: Default::default(),
             id: "demo".into(),
             objects: vec![cube, object("root".into(), None, true)],
             prefabs: BTreeMap::new(),
@@ -5321,6 +5330,7 @@ mod tests {
             .all(|enabled| !enabled));
         assert_eq!(tree.parents[0], Some(1));
         let scene = ComponentScene {
+            folders: Default::default(),
             id: "deep".into(),
             objects,
             prefabs: BTreeMap::new(),

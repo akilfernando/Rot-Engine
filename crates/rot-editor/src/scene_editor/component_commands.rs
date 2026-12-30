@@ -180,12 +180,17 @@ impl ComponentWorkspace {
             (None, Some(root)) => (Some(root.to_owned()), None),
             (parent, _) => (parent, after),
         };
-        match self.session.paste_objects(
-            self.session.revision(),
-            clip,
-            parent.as_deref(),
-            after.as_deref(),
-        ) {
+        let revision = self.session.revision();
+        let after = after.as_deref();
+        // Into the folder a click chose, whatever inner folder the last of
+        // its objects is in.
+        let pasted = match &self.current_folder {
+            Some(folder) => self.session.paste_in_folder(revision, clip, after, folder),
+            None => self
+                .session
+                .paste_objects(revision, clip, parent.as_deref(), after),
+        };
+        match pasted {
             Ok(pasted) => {
                 self.asset_browser.selected = None;
                 self.selection = pasted.root_ids.iter().cloned().collect();
@@ -214,6 +219,7 @@ impl ComponentWorkspace {
         if ids.is_empty() {
             return;
         }
+        self.current_folder = None;
         self.asset_browser.selected = None;
         self.selection_anchor = ids.first().cloned();
         self.selection = ids.into_iter().collect();
@@ -832,6 +838,11 @@ mod tests {
                 "let open: Vec<Pane>",
             ),
             slice(chrome, "const TOOL_ACTIONS:", "impl ComponentWorkspace"),
+            slice(
+                include_str!("component_hierarchy_folders.rs"),
+                "fn folder_menu(",
+                "fn new_folder_from_ui(",
+            ),
             slice(
                 chrome,
                 "fn viewport_tool_menu(",

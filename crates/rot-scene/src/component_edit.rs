@@ -225,6 +225,7 @@ fn without_material(component: &ComponentInstance) -> ComponentInstance {
 
 fn check_scene(objects: Vec<ObjectNode>) -> ComponentScene {
     ComponentScene {
+        folders: Default::default(),
         id: "edited".into(),
         objects,
         prefabs: BTreeMap::new(),

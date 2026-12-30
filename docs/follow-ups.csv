@@ -1444,3 +1444,8 @@ Physics,left out,"A Wind Zone has no Lua handle: a script switches or turns its 
 Physics,left out,"Wind Zones do not move water, Character Controllers, vehicles' own air drag or sound",P5B-299,package,open
 "Terrain, foliage, water",left out,"A plant leans at once with a Wind Zone's gusts; it has no spring of its own, and Temporal AA gets no motion for it",P5B-299,package,open
 Physics,not verified,"Nobody has used loose bones, Wind Zones or the Windy Yard sample by hand: how a hit arm swings and comes back, and how the fan's wind looks and feels",P5B-299,user,open
+Hierarchy,not verified,"Nobody has used folders by hand: New Folder, Folder from Selection, dragging in and out, eye, lock and search",P5B-305,user,open
+Hierarchy,left out,"An asset dropped on a folder row does nothing; drop it in the Scene view or on an object, then sort the new object into the folder",P5B-305,small,open
+Hierarchy,left out,"Editor scripts and script panels cannot read or change folders; MCP can, with scene_folder_edit",P5B-305,small,open
+Hierarchy,flaw,"An older editor refuses a scene with folders by naming the unknown field, not the version that is needed",P5B-305,small,open
+Networking,flaw,a_loopback_host_answers_only_loopback_and_at_most_20_a_second failed once in a loaded full run and passed 3 of 3 alone,P5B-305,small,done

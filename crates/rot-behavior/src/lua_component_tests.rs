@@ -14,6 +14,7 @@ use crate::{DiagnosticCode, Engine, Limits, LiveComponentPatch, ScriptLogLevel};
 
 pub(super) fn empty_component_scene(id: &str) -> ComponentScene {
     ComponentScene {
+        folders: Default::default(),
         open_parts: Vec::new(),
         id: id.into(),
         objects: Vec::new(),
