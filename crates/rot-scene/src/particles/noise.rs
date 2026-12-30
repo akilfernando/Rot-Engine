@@ -2,9 +2,9 @@
 //! fields on one lattice, from integer hashes, are a vector potential; its
 //! curl is a smooth flow that neither gathers nor spreads particles. The
 //! floats use only add, multiply and floor, so a run repeats exactly on every
-//! machine.
+//! machine. The shader of Simulate on GPU works out the same field.
+use super::ParticleNoise;
 use glam::Vec3;
-use rot_scene::particles::ParticleNoise;
 
 /// The scroll offset wraps after this many swirls, keeping it precise.
 const SCROLL_PERIOD: f64 = 4_096.0;
@@ -13,17 +13,17 @@ const SCROLL_PERIOD: f64 = 4_096.0;
 const NORMALIZE: f32 = 0.6;
 
 /// The field for one tick of one system.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct NoiseField {
-    strength: f32,
-    frequency: f32,
-    scroll: Vec3,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NoiseField {
+    pub strength: f32,
+    pub frequency: f32,
+    pub scroll: Vec3,
 }
 
 impl NoiseField {
     /// `None` when the system has no noise or its strength is 0, so such a
     /// system does no noise work at all.
-    pub(super) fn new(settings: Option<ParticleNoise>, clock: f64) -> Option<Self> {
+    pub fn new(settings: Option<ParticleNoise>, clock: f64) -> Option<Self> {
         let settings = settings.filter(|noise| noise.strength > 0.0)?;
         let scroll = (f64::from(settings.scroll_speed) * clock).rem_euclid(SCROLL_PERIOD) as f32;
         Some(Self {
@@ -35,13 +35,15 @@ impl NoiseField {
     }
 
     /// The drift at a point, in scene units per second.
-    pub(super) fn drift(&self, position: Vec3) -> Vec3 {
+    #[inline]
+    pub fn drift(&self, position: Vec3) -> Vec3 {
         curl(position * self.frequency - self.scroll) * self.strength
     }
 }
 
 /// The curl of the three potentials at a point in lattice units.
-pub(super) fn curl(point: Vec3) -> Vec3 {
+#[inline]
+fn curl(point: Vec3) -> Vec3 {
     let [gx, gy, gz] = potentials(point).1;
     // Component n of each is potential n's derivative along that axis.
     Vec3::new(gy.z - gz.y, gz.x - gx.z, gx.y - gy.x)
@@ -49,6 +51,7 @@ pub(super) fn curl(point: Vec3) -> Vec3 {
 
 /// Three values in -1..1 at a lattice corner, from one hash. Each value is
 /// a whole number of 2^-23 steps, so the floats are exact.
+#[inline]
 fn corner(x: i32, y: i32, z: i32) -> Vec3 {
     let mut hash = (x as u32).wrapping_mul(0x8da6_b343)
         ^ (y as u32).wrapping_mul(0xd816_3841)
@@ -68,6 +71,7 @@ fn corner(x: i32, y: i32, z: i32) -> Vec3 {
 
 /// The three smoothly blended potentials at a point, one per component, and
 /// their derivatives along x, y and z.
+#[inline]
 fn potentials(point: Vec3) -> (Vec3, [Vec3; 3]) {
     let cell = point.floor();
     let w = point - cell;

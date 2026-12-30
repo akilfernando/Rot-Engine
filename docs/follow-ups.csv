@@ -1489,3 +1489,11 @@ Scenes and game flow,not verified,"Frame times of the streamed walk come from a 
 Networking,left out,"World Parts follow one camera in each game: a host or server brings no ground where only a client is, and split screen counts one camera; measure from every player",P5B-297,package,open
 Rendering at scale,left out,"Levels of detail for a whole World Part, so that far parts are seen before they come",P5B-297,package,open
 Physics,flaw,"A Character Controller pushed down hard (4 m/s) sinks 0.05 at the seam of two floor boxes and stops for up to 18 ticks; seen in the large-world sample, with and without parts",P5B-297,small,open
+Particles and effects,left out,"Simulate on GPU leaves out Collision, Trails, Sub Emitters and Render As Mesh; no collision with the scene's depth and no sorting inside a system",P5B-306,package,open
+Particles and effects,flaw,"A Simulate on GPU particle counts toward Max Particles for the longest Start Lifetime, so a wide range holds births back sooner than on the CPU",P5B-306,small,open
+Particles and effects,flaw,"After a lost graphics device, Simulate on GPU particles born more than 4,096 ticks ago do not come back; the count still includes them until they end",P5B-306,small,open
+Particles and effects,flaw,A rollback or a rewound game replays each Simulate on GPU system from its oldest step in the next drawn frame; its cost with long lifetimes was not measured,P5B-306,small,open
+Particles and effects,flaw,"A Simulate on GPU system the card had no memory for is not tried again until it starts over, and only the log says so, not the Console",P5B-306,small,open
+Particles and effects,not verified,"Simulate on GPU's graphics probes, pixel comparison and cost at 100,000 and 1,000,000 have not run yet; they wait for the night's --gpu run on the Intel adapter",P5B-306,small,open
+Particles and effects,not verified,"Nobody has used Simulate on GPU by hand: turn it on in Main, look at the snow storm sample, and judge its look and speed",P5B-306,user,open
+Particles and effects,not verified,"Simulate on GPU was not tried on a discrete, AMD or NVIDIA graphics card, whose rounding may differ",P5B-306,hardware,open

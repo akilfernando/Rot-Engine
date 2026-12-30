@@ -1,5 +1,6 @@
 # Architecture and project decisions
 
+- [Particles on the graphics card](2026-12-30-gpu-particles.md) records how P5B-306 counts particles in the game, moves them on the card and gives them back after a lost device.
 - [Folders in the Hierarchy](2026-12-30-hierarchy-folders.md) records where P5B-305 keeps folders, what an older editor says to them, and why a game never sees one.
 - [Walkable ground that follows the level](2026-12-30-ground-that-follows-the-level.md) records how P5B-302 bakes only what changed on a worker, and keeps every run the same.
 - [Large worlds in parts](2026-12-30-large-worlds.md) records how P5B-297 brings and removes scenes by distance, on which tick, and what is kept of them.

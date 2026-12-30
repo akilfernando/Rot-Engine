@@ -17,6 +17,7 @@ use std::sync::{
 /// A timed pass or group of passes, in the order a frame encodes them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GpuPass {
+    Particles,
     Shadows,
     Cluster,
     Lights2d,
@@ -35,7 +36,8 @@ pub enum GpuPass {
 }
 
 impl GpuPass {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
+        Self::Particles,
         Self::Shadows,
         Self::Cluster,
         Self::Lights2d,
@@ -56,6 +58,7 @@ impl GpuPass {
     /// The name the Profiler shows, matching the Frame Debugger's.
     pub fn label(self) -> &'static str {
         match self {
+            Self::Particles => "Particles",
             Self::Shadows => "Shadows",
             Self::Cluster => "Light Clusters",
             Self::Lights2d => "2D Lights",
@@ -77,6 +80,7 @@ impl GpuPass {
     /// A stable name for saved captures and AI apps.
     pub fn key(self) -> &'static str {
         match self {
+            Self::Particles => "particles",
             Self::Shadows => "shadows",
             Self::Cluster => "light_clusters",
             Self::Lights2d => "lights_2d",
@@ -124,9 +128,9 @@ impl GpuPass {
 }
 
 /// More groups than a frame has; a group seen twice apart takes a second row.
-pub const MAX_PASSES: usize = 16;
+pub const MAX_PASSES: usize = 18;
 /// Queries in each slot's set: a group's first pass takes two, each later
-/// pass of it one. A frame with every effect on uses 47.
+/// pass of it one. A frame with every effect on uses 49.
 const MAX_QUERIES: u32 = 64;
 /// Readbacks a view may have in flight before a frame goes untimed.
 const RING: usize = 3;

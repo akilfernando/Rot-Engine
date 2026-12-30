@@ -2319,7 +2319,10 @@ draw meshes also share a limit of 20,000 live particles a scene. Emission
 time and particle ages use scaled simulation time. Explicit calls can
 emit during a paused UI callback. Particles a script emits fire the
 system's sub emitters like any others. Scripts get no callback when a
-particle dies.
+particle dies. A system with **Simulate on GPU** on counts toward a limit of
+its own, 2,000,000 live particles a scene; its object hears no
+`on_particle_hit`, and see [what else it leaves
+out](guide/particles.md#use-hundreds-of-thousands).
 
 A script on the object of a Particle System with **Collide With World**
 on may define `on_particle_hit(transform, properties, hit, host)`. It runs

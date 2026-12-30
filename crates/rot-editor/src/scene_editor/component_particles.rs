@@ -44,7 +44,7 @@ property_list! {
     SizeCurve => size_curve, Texture => texture, Blend => blend, Collision => collision,
     StartRotation => start_rotation, Spin => spin, SpinDirection => random_spin_direction,
     SheetColumns => sheet_columns, SheetRows => sheet_rows, Frames => sheet_mode,
-    FrameRate => sheet_frame_rate, Trail => trail,
+    FrameRate => sheet_frame_rate, Trail => trail, OnGpu => simulate_on_gpu,
 }
 
 impl Property {
@@ -383,6 +383,7 @@ fn draw_fields(
         );
         value.max_particles = count as u32;
         record(MaxParticles, changed);
+        record(OnGpu, simulate_on_gpu(ui, value, mixed(OnGpu)));
         for (property, label, values, floor, unit) in [
             (
                 Lifetime,
@@ -590,6 +591,11 @@ fn draw_fields(
             sheet(ui, value, &mixed, &mut record);
         }
         trail(ui, value, &mixed, &mut record);
+        let on_gpu = value.simulate_on_gpu && !mixed(OnGpu);
+        unused_on_gpu(
+            ui,
+            on_gpu && (value.trail.is_some() || value.mesh.is_some()),
+        );
     });
     ui_kit::section(ui, Text::ParticleCollision.plain(), false, |ui| {
         let mut on = value.collision.is_some();
@@ -614,6 +620,7 @@ fn draw_fields(
                 );
             }
             ui.label(egui::RichText::new(Text::ParticleCollisionHint.plain()).weak());
+            unused_on_gpu(ui, value.simulate_on_gpu && !mixed(OnGpu));
         }
     });
     if let Some(owner) = owner {
@@ -621,10 +628,44 @@ fn draw_fields(
             noise(ui, value, 0);
         });
         ui_kit::section(ui, Text::ParticleSubEmitters.plain(), false, |ui| {
-            sub_emitters(ui, &mut value.sub_emitters, owner)
+            sub_emitters(ui, &mut value.sub_emitters, owner);
+            unused_on_gpu(ui, value.simulate_on_gpu && !value.sub_emitters.is_empty());
         });
     }
     (edits, parts)
+}
+
+/// Simulate on GPU, and while it is on what that changes: the settings it
+/// never uses, and by name those this system has set.
+fn simulate_on_gpu(ui: &mut egui::Ui, value: &mut ParticleSystem, mixed: bool) -> bool {
+    let changed = hinted(ui, Text::ParticleGpuHint, |ui| {
+        checkbox(ui, Text::ParticleGpu, &mut value.simulate_on_gpu, mixed)
+    });
+    if value.simulate_on_gpu && !mixed {
+        let left_out = value.left_out_on_gpu();
+        if left_out.is_empty() {
+            ui.label(egui::RichText::new(Text::ParticleGpuTakes.plain()).weak());
+        } else {
+            let text = Text::ParticleGpuLeftOut
+                .plain()
+                .replace("{settings}", &left_out.join(", "));
+            ui.horizontal_top(|ui| {
+                ui.colored_label(ui.visuals().warn_fg_color, "⚠");
+                ui.colored_label(ui.visuals().warn_fg_color, text);
+            });
+        }
+        if value.start_lifetime[0] != value.start_lifetime[1] {
+            ui.label(egui::RichText::new(Text::ParticleGpuCount.plain()).weak());
+        }
+    }
+    changed
+}
+
+/// Under a setting that is on but not used while Simulate on GPU is.
+fn unused_on_gpu(ui: &mut egui::Ui, on_gpu: bool) {
+    if on_gpu {
+        ui.colored_label(ui.visuals().warn_fg_color, Text::ParticleGpuUnused.plain());
+    }
 }
 
 /// Render As and, for meshes, what they draw. `mixed` holds the [`Part`]s
@@ -1804,8 +1845,8 @@ mod tests {
         assert_eq!(second.spin, [-30.0, 30.0]);
         assert_eq!([second.sheet_columns, second.sheet_rows], [2, 2]);
         assert_eq!(second.trail, None);
-        // All 30 fields fit the edit mask.
-        assert!((Property::Trail as u32) < 32);
+        // All 31 fields fit the edit mask.
+        assert!((Property::OnGpu as u32) < 32);
     }
 
     #[test]

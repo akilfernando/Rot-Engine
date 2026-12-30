@@ -5,7 +5,7 @@ use rot_scene::{SceneError, Session};
 use serde_json::{json, Value};
 use std::path::Path;
 
-const HELP: &str = "Rot Engine behavior — provisional Lua 5.5 runtime\n\nUsage:\n  rot-behavior check SCENE.json\n  rot-behavior run SCENE.json TICKS [DT]\n\nTICKS:0..10000. DT:finite seconds in(0,1], default1/60.\nCheck performs versioned initialization and dt0 update validation. Run resets,\nthen completes atomic fixed steps. Disabled bindings are skipped. Both commands\nread legacy scenes and supported v23 component scenes and emit JSON; authored files are never changed.\nErrors include source version/binding/object context where available.";
+const HELP: &str = "Rot Engine behavior — provisional Lua 5.5 runtime\n\nUsage:\n  rot-behavior check SCENE.json\n  rot-behavior run SCENE.json TICKS [DT]\n\nTICKS:0..10000. DT:finite seconds in(0,1], default1/60.\nCheck performs versioned initialization and dt0 update validation. Run resets,\nthen completes atomic fixed steps. Disabled bindings are skipped. Both commands\nread legacy scenes and supported v23 component scenes and emit JSON, with\nwarnings for settings a scene cannot use; authored files are never changed.\nErrors include source version/binding/object context where available.";
 
 enum Failure {
     Input(String),
@@ -54,10 +54,15 @@ fn run(args: &[String]) -> Result<Option<Value>, Failure> {
     })
     .map_err(Failure::Behavior)?;
     let file = Path::new(path);
+    let mut warnings = Vec::new();
     let mut runtime = match ComponentScene::open(file) {
-        Ok(components) => engine
-            .reset_component(&components, 0)
-            .map_err(Failure::Behavior)?,
+        Ok(components) => {
+            let named = rot_scene::particles::gpu::gpu_warnings(&components);
+            warnings.extend(named.into_iter().map(|(_, line)| line));
+            engine
+                .reset_component(&components, 0)
+                .map_err(Failure::Behavior)?
+        }
         Err(SceneError::UnsupportedVersion(version))
             if version < u64::from(component_scene::FORMAT_VERSION) =>
         {
@@ -78,9 +83,11 @@ fn run(args: &[String]) -> Result<Option<Value>, Failure> {
         .values()
         .filter(|binding| binding.enabled)
         .count();
-    Ok(Some(
-        json!({"scene_id":scene.id,"authored_revision":scene.revision.to_string(),"tick":runtime.tick().to_string(),"commit_revision":runtime.commit_revision().to_string(),"last_step_commit_revision":runtime.last_step_commit_revision().map(|value|value.to_string()),"fixed_dt":dt,"enabled_bindings":enabled_bindings,"fingerprint":scene.fingerprint(),"scene":scene,"runtime_state":runtime.state_report()}),
-    ))
+    let mut report = json!({"scene_id":scene.id,"authored_revision":scene.revision.to_string(),"tick":runtime.tick().to_string(),"commit_revision":runtime.commit_revision().to_string(),"last_step_commit_revision":runtime.last_step_commit_revision().map(|value|value.to_string()),"fixed_dt":dt,"enabled_bindings":enabled_bindings,"fingerprint":scene.fingerprint(),"scene":scene,"runtime_state":runtime.state_report()});
+    if !warnings.is_empty() {
+        report["warnings"] = json!(warnings);
+    }
+    Ok(Some(report))
 }
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();

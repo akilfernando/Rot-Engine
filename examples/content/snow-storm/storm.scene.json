@@ -1,0 +1,2168 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "snow-storm",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            1.9,
+            13.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 60.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "moon",
+        "name": "Moon",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            10.0,
+            0.0
+          ],
+          "rotation": [
+            -0.8,
+            -0.6,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "moon-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              0.6,
+              0.72,
+              1.0
+            ],
+            "intensity": 0.7,
+            "kind": {
+              "type": "directional",
+              "shadow": {
+                "enabled": true,
+                "quality": "standard",
+                "depth_bias_texels": 1.5,
+                "normal_bias_texels": 2.0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "ground",
+        "name": "Ground",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            90.0,
+            1.0,
+            90.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "snow"
+          }
+        ]
+      },
+      {
+        "id": "post",
+        "name": "Lamp Post",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.6,
+            1.6,
+            3.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.14,
+            3.2,
+            0.14
+          ]
+        },
+        "components": [
+          {
+            "id": "post-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "bark"
+          }
+        ]
+      },
+      {
+        "id": "lantern",
+        "name": "Lantern",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.6,
+            3.3,
+            3.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.4,
+            0.4,
+            0.4
+          ]
+        },
+        "components": [
+          {
+            "id": "lantern-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "glow"
+          }
+        ]
+      },
+      {
+        "id": "lamp",
+        "name": "Lamp",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.6,
+            3.3,
+            3.6
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "lamp-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.72,
+              0.4
+            ],
+            "intensity": 14.0,
+            "kind": {
+              "type": "point",
+              "range": 14.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "storm",
+        "name": "Snow Storm",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            11.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "storm-snow",
+            "enabled": true,
+            "type": "particle_system",
+            "simulate_on_gpu": true,
+            "max_particles": 400000,
+            "emission_rate": 0.0,
+            "start_lifetime": [
+              8.0,
+              8.0
+            ],
+            "start_speed": [
+              0.0,
+              0.6
+            ],
+            "start_size": [
+              0.025,
+              0.06
+            ],
+            "start_color": [
+              0.92,
+              0.95,
+              1.0,
+              0.85
+            ],
+            "simulation_space": "world",
+            "shape": {
+              "type": "box",
+              "size": [
+                60.0,
+                24.0,
+                60.0
+              ]
+            },
+            "gravity_modifier": 0.12,
+            "drag": 0.9,
+            "wind": 0.35,
+            "color_over_lifetime": [
+              {
+                "time": 0.0,
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  0.0
+                ]
+              },
+              {
+                "time": 0.08,
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              },
+              {
+                "time": 0.9,
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              },
+              {
+                "time": 1.0,
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  0.0
+                ]
+              }
+            ],
+            "size_over_lifetime": [
+              1.0,
+              1.0
+            ],
+            "noise": {
+              "strength": 0.7,
+              "frequency": 0.25,
+              "scroll_speed": 0.3
+            }
+          },
+          {
+            "id": "storm-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "storm",
+              "source_id": "snow-storm-lua",
+              "enabled": true,
+              "properties": {}
+            }
+          }
+        ]
+      },
+      {
+        "id": "trunk-1",
+        "name": "Trunk 1",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -15.259269340536305,
+            0.5,
+            7.199208969863551
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "components": [
+          {
+            "id": "trunk-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "bark"
+          }
+        ]
+      },
+      {
+        "id": "pine-1",
+        "name": "Pine 1",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -15.259269340536305,
+            2.2492537438272446,
+            7.199208969863551
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.082089573045408,
+            2.4985074876544893,
+            2.082089573045408
+          ]
+        },
+        "components": [
+          {
+            "id": "pine-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "top-1",
+        "name": "Pine Top 1",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -15.259269340536305,
+            3.9149254022635707,
+            7.199208969863551
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.2492537438272446,
+            2.082089573045408,
+            1.2492537438272446
+          ]
+        },
+        "components": [
+          {
+            "id": "top-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "trunk-2",
+        "name": "Trunk 2",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.0310538323019756,
+            0.5,
+            -12.086795303445594
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "components": [
+          {
+            "id": "trunk-2-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "bark"
+          }
+        ]
+      },
+      {
+        "id": "pine-2",
+        "name": "Pine 2",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.0310538323019756,
+            2.809975881453132,
+            -12.086795303445594
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.0166264690885534,
+            3.619951762906264,
+            3.0166264690885534
+          ]
+        },
+        "components": [
+          {
+            "id": "pine-2-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "top-2",
+        "name": "Pine Top 2",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.0310538323019756,
+            5.223277056723974,
+            -12.086795303445594
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.809975881453132,
+            3.0166264690885534,
+            1.809975881453132
+          ]
+        },
+        "components": [
+          {
+            "id": "top-2-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "trunk-3",
+        "name": "Trunk 3",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -13.843033457127456,
+            0.5,
+            13.17372137514098
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "components": [
+          {
+            "id": "trunk-3-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "bark"
+          }
+        ]
+      },
+      {
+        "id": "pine-3",
+        "name": "Pine 3",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -13.843033457127456,
+            2.8694593081958564,
+            13.17372137514098
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.1157655136597606,
+            3.7389186163917127,
+            3.1157655136597606
+          ]
+        },
+        "components": [
+          {
+            "id": "pine-3-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "top-3",
+        "name": "Pine Top 3",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -13.843033457127456,
+            5.362071719123665,
+            13.17372137514098
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.8694593081958564,
+            3.1157655136597606,
+            1.8694593081958564
+          ]
+        },
+        "components": [
+          {
+            "id": "top-3-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "trunk-4",
+        "name": "Trunk 4",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            22.55936219600656,
+            0.5,
+            5.193087908995915
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "components": [
+          {
+            "id": "trunk-4-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "bark"
+          }
+        ]
+      },
+      {
+        "id": "pine-4",
+        "name": "Pine 4",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            22.55936219600656,
+            2.1095179040701852,
+            5.193087908995915
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.849196506783642,
+            2.2190358081403705,
+            1.849196506783642
+          ]
+        },
+        "components": [
+          {
+            "id": "pine-4-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "top-4",
+        "name": "Pine Top 4",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            22.55936219600656,
+            3.5888751094970988,
+            5.193087908995915
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.1095179040701852,
+            1.849196506783642,
+            1.1095179040701852
+          ]
+        },
+        "components": [
+          {
+            "id": "top-4-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "trunk-5",
+        "name": "Trunk 5",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            8.205292678372274,
+            0.5,
+            -5.905089346119603
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "components": [
+          {
+            "id": "trunk-5-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "bark"
+          }
+        ]
+      },
+      {
+        "id": "pine-5",
+        "name": "Pine 5",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            8.205292678372274,
+            2.958834792808896,
+            -5.905089346119603
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.264724654681493,
+            3.9176695856177917,
+            3.264724654681493
+          ]
+        },
+        "components": [
+          {
+            "id": "pine-5-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "top-5",
+        "name": "Pine Top 5",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            8.205292678372274,
+            5.57061451655409,
+            -5.905089346119603
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.9588347928088958,
+            3.264724654681493,
+            1.9588347928088958
+          ]
+        },
+        "components": [
+          {
+            "id": "top-5-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "trunk-6",
+        "name": "Trunk 6",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -15.924199354532337,
+            0.5,
+            -8.349687037895695
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "components": [
+          {
+            "id": "trunk-6-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "bark"
+          }
+        ]
+      },
+      {
+        "id": "pine-6",
+        "name": "Pine 6",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -15.924199354532337,
+            2.739887284609461,
+            -8.349687037895695
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.8998121410157682,
+            3.4797745692189217,
+            2.8998121410157682
+          ]
+        },
+        "components": [
+          {
+            "id": "pine-6-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "top-6",
+        "name": "Pine Top 6",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -15.924199354532337,
+            5.059736997422076,
+            -8.349687037895695
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.7398872846094608,
+            2.8998121410157682,
+            1.7398872846094608
+          ]
+        },
+        "components": [
+          {
+            "id": "top-6-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "trunk-7",
+        "name": "Trunk 7",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            15.027485783433711,
+            0.5,
+            -2.4206744460844267
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "components": [
+          {
+            "id": "trunk-7-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "bark"
+          }
+        ]
+      },
+      {
+        "id": "pine-7",
+        "name": "Pine 7",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            15.027485783433711,
+            3.0199127177551914,
+            -2.4206744460844267
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.3665211962586525,
+            4.039825435510383,
+            3.3665211962586525
+          ]
+        },
+        "components": [
+          {
+            "id": "pine-7-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "top-7",
+        "name": "Pine Top 7",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            15.027485783433711,
+            5.713129674762113,
+            -2.4206744460844267
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.0199127177551914,
+            3.3665211962586525,
+            2.0199127177551914
+          ]
+        },
+        "components": [
+          {
+            "id": "top-7-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "trunk-8",
+        "name": "Trunk 8",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            12.002519149523831,
+            0.5,
+            4.933298265673909
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "components": [
+          {
+            "id": "trunk-8-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "bark"
+          }
+        ]
+      },
+      {
+        "id": "pine-8",
+        "name": "Pine 8",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            12.002519149523831,
+            2.6816414077077457,
+            4.933298265673909
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.80273567951291,
+            3.363282815415492,
+            2.80273567951291
+          ]
+        },
+        "components": [
+          {
+            "id": "pine-8-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "top-8",
+        "name": "Pine Top 8",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            12.002519149523831,
+            4.9238299513180745,
+            4.933298265673909
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.681641407707746,
+            2.80273567951291,
+            1.681641407707746
+          ]
+        },
+        "components": [
+          {
+            "id": "top-8-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "trunk-9",
+        "name": "Trunk 9",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -16.345819868983586,
+            0.5,
+            -13.741029075159261
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "components": [
+          {
+            "id": "trunk-9-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "bark"
+          }
+        ]
+      },
+      {
+        "id": "pine-9",
+        "name": "Pine 9",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -16.345819868983586,
+            2.843036833700248,
+            -13.741029075159261
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.07172805616708,
+            3.686073667400496,
+            3.07172805616708
+          ]
+        },
+        "components": [
+          {
+            "id": "pine-9-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "top-9",
+        "name": "Pine Top 9",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -16.345819868983586,
+            5.300419278633912,
+            -13.741029075159261
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.843036833700248,
+            3.07172805616708,
+            1.843036833700248
+          ]
+        },
+        "components": [
+          {
+            "id": "top-9-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "trunk-10",
+        "name": "Trunk 10",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -10.013646084072109,
+            0.5,
+            7.24038385934973
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "components": [
+          {
+            "id": "trunk-10-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "bark"
+          }
+        ]
+      },
+      {
+        "id": "pine-10",
+        "name": "Pine 10",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -10.013646084072109,
+            2.9755208120716334,
+            7.24038385934973
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.2925346867860563,
+            3.9510416241432673,
+            3.2925346867860563
+          ]
+        },
+        "components": [
+          {
+            "id": "pine-10-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "top-10",
+        "name": "Pine Top 10",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -10.013646084072109,
+            5.609548561500478,
+            7.24038385934973
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.9755208120716337,
+            3.2925346867860563,
+            1.9755208120716337
+          ]
+        },
+        "components": [
+          {
+            "id": "top-10-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "trunk-11",
+        "name": "Trunk 11",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            12.449168821460088,
+            0.5,
+            -11.67551415921243
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "components": [
+          {
+            "id": "trunk-11-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "bark"
+          }
+        ]
+      },
+      {
+        "id": "pine-11",
+        "name": "Pine 11",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            12.449168821460088,
+            2.6026855935199578,
+            -11.67551415921243
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.6711426558665963,
+            3.2053711870399155,
+            2.6711426558665963
+          ]
+        },
+        "components": [
+          {
+            "id": "pine-11-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "top-11",
+        "name": "Pine Top 11",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            12.449168821460088,
+            4.739599718213235,
+            -11.67551415921243
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.6026855935199578,
+            2.6711426558665963,
+            1.6026855935199578
+          ]
+        },
+        "components": [
+          {
+            "id": "top-11-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "trunk-12",
+        "name": "Trunk 12",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            21.523614497257284,
+            0.5,
+            1.1242134210534123
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "components": [
+          {
+            "id": "trunk-12-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "bark"
+          }
+        ]
+      },
+      {
+        "id": "pine-12",
+        "name": "Pine 12",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            21.523614497257284,
+            2.5937924728151835,
+            1.1242134210534123
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.656320788025306,
+            3.187584945630367,
+            2.656320788025306
+          ]
+        },
+        "components": [
+          {
+            "id": "pine-12-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "top-12",
+        "name": "Pine Top 12",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            21.523614497257284,
+            4.718849103235428,
+            1.1242134210534123
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.5937924728151835,
+            2.656320788025306,
+            1.5937924728151835
+          ]
+        },
+        "components": [
+          {
+            "id": "top-12-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "trunk-13",
+        "name": "Trunk 13",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            6.938095967277186,
+            0.5,
+            19.874157025231117
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "components": [
+          {
+            "id": "trunk-13-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "bark"
+          }
+        ]
+      },
+      {
+        "id": "pine-13",
+        "name": "Pine 13",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            6.938095967277186,
+            2.624446769774333,
+            19.874157025231117
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.707411282957221,
+            3.2488935395486656,
+            2.707411282957221
+          ]
+        },
+        "components": [
+          {
+            "id": "pine-13-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "top-13",
+        "name": "Pine Top 13",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            6.938095967277186,
+            4.790375796140109,
+            19.874157025231117
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.6244467697743328,
+            2.707411282957221,
+            1.6244467697743328
+          ]
+        },
+        "components": [
+          {
+            "id": "top-13-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "trunk-14",
+        "name": "Trunk 14",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            15.403415696600877,
+            0.5,
+            6.0869821224240015
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "components": [
+          {
+            "id": "trunk-14-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "bark"
+          }
+        ]
+      },
+      {
+        "id": "pine-14",
+        "name": "Pine 14",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            15.403415696600877,
+            2.254580441562939,
+            6.0869821224240015
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.0909674026048983,
+            2.509160883125878,
+            2.0909674026048983
+          ]
+        },
+        "components": [
+          {
+            "id": "pine-14-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      },
+      {
+        "id": "top-14",
+        "name": "Pine Top 14",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            15.403415696600877,
+            3.9273543636468573,
+            6.0869821224240015
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.254580441562939,
+            2.0909674026048983,
+            1.254580441562939
+          ]
+        },
+        "components": [
+          {
+            "id": "top-14-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "needles"
+          }
+        ]
+      }
+    ],
+    "materials": {
+      "snow": {
+        "name": "Snow",
+        "tint": [
+          0.8,
+          0.85,
+          0.92
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.9
+        }
+      },
+      "bark": {
+        "name": "Bark",
+        "tint": [
+          0.16,
+          0.11,
+          0.08
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.9
+        }
+      },
+      "needles": {
+        "name": "Needles",
+        "tint": [
+          0.12,
+          0.2,
+          0.17
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.9
+        }
+      },
+      "glow": {
+        "name": "Lantern Glow",
+        "tint": [
+          1.0,
+          0.75,
+          0.45
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "unlit"
+        }
+      }
+    },
+    "display": {
+      "type": "surface_hdr",
+      "exposure_stops": 0.0
+    },
+    "background": [
+      0.05,
+      0.07,
+      0.11
+    ],
+    "ambient": {
+      "color": [
+        0.55,
+        0.65,
+        0.9
+      ],
+      "intensity": 0.18
+    },
+    "fog": {
+      "mode": "exponential",
+      "color": [
+        0.09,
+        0.12,
+        0.18
+      ],
+      "density": 0.035
+    },
+    "wind": {
+      "direction": 70.0,
+      "strength": 0.8,
+      "speed": 0.15
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

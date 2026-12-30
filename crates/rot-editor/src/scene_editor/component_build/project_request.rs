@@ -270,8 +270,9 @@ impl BuildRequest {
         }
     }
 
-    /// One line per missing inner prefab, and per picture or sound a
-    /// language cannot use, naming the scene that holds it.
+    /// One line per missing inner prefab, per picture or sound a language
+    /// cannot use, and per Particle System whose Simulate on GPU leaves a
+    /// setting out, naming the scene that holds it.
     pub(super) fn prefab_warnings(&self) -> Vec<String> {
         let mut lines = Vec::new();
         self.collect_prefab_warnings(&mut lines);
@@ -284,13 +285,20 @@ impl BuildRequest {
             |name| name.to_string_lossy().into_owned(),
         );
         let net = net_parts_warning(self.scene.scene());
+        // Settings a game's Simulate on GPU systems do without.
+        let gpu_particles: Vec<String> =
+            rot_scene::particles::gpu::gpu_warnings(self.scene.scene())
+                .into_iter()
+                .map(|(_, line)| line)
+                .collect();
         let warnings = self
             .placed_prefabs
             .warnings()
             .iter()
             .chain(&net)
             .chain(self.script_prefabs.warnings())
-            .chain(&self.language_assets.warnings);
+            .chain(&self.language_assets.warnings)
+            .chain(&gpu_particles);
         for warning in warnings {
             let line = Text::BuildSceneWarning
                 .plain()

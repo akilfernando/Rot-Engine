@@ -84,6 +84,7 @@ mod particle_meshes;
 #[cfg(test)]
 mod particle_probe;
 mod particles;
+mod particles_gpu;
 #[cfg(test)]
 mod pass_time_probe;
 mod pixel_size;
@@ -1553,6 +1554,11 @@ impl Resources {
                 MemoryKind::RenderTarget,
                 "Reflection probes",
                 r.ibl_shared.local.bytes(),
+            ),
+            (
+                MemoryKind::BuiltIn,
+                "Simulated particles",
+                (r.particle_pipelines.as_ref()).map_or(0, |shared| shared.simulated.bytes()),
             ),
             (
                 MemoryKind::RenderTarget,
@@ -8061,6 +8067,16 @@ impl SceneCallback {
         let timestamps = view.timestamps.as_ref().filter(|_| debugger.is_none());
         let slot = timestamps.and_then(|t| t.free().map(|slot| (t, slot)));
         let mut timer = slot.map_or_else(profiler::PassTimer::off, |(t, slot)| t.timer(slot));
+        if let Some(shared) = &mut r.particle_pipelines {
+            shared.simulated.sweep();
+            let snapshot = self.particles.as_ref().and_then(|p| p.snapshot.as_ref());
+            if let Some(snapshot) = snapshot.filter(|frame| !frame.gpu.is_empty()) {
+                let particles = &mut shared.simulated;
+                if particles.simulate(device, encoder, snapshot, &mut timer) {
+                    self.context.request_repaint();
+                }
+            }
+        }
         let captured = debugger.is_some();
         let mut updated_local_lights = if self.lighting.local_shadow_casters.is_empty() {
             Vec::new()

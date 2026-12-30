@@ -501,6 +501,7 @@ Emits and draws many small particles for smoke, sparks, dust and similar effects
 | Looping (when the Main section is open) | `looping` | boolean | Restart emission at the end of Duration. | `true` |
 | Play on Start (when the Main section is open) | `play_on_start` | boolean | Play when the system becomes active. | `true` |
 | Max Particles (when the Main section is open) | `max_particles` | integer | 1..1000000 live particles | `1000` |
+| Simulate on GPU (when the Main section is open) | `simulate_on_gpu` | boolean | Simulate on GPU: the graphics card moves the particles, for hundreds of thousands at little cost to the game. Leaves out collision (and on_particle_hit), trail, sub_emitters and mesh, and another system's sub_emitters cannot fire this one; the Console names what a playing scene leaves out. Particles take other random values from the same ranges, and each counts towards max_particles until the longest start_lifetime has passed. is_playing, play, stop and emit work as before. | `false` |
 | Start Lifetime (when the Main section is open) | `start_lifetime` | number[2] | Ordered [min,max] in 0.001..1000000 seconds | `[5.0,5.0]` |
 | Start Speed (when the Main section is open) | `start_speed` | number[2] | Ordered [min,max] in 0..1000000 scene units per second | `[5.0,5.0]` |
 | Start Size (when the Main section is open) | `start_size` | number[2] | Ordered [min,max] in 0..1000000 scene units | `[1.0,1.0]` |

@@ -148,3 +148,38 @@ fn migrated_motion_lab_keeps_the_runtime_observation() {
     assert_eq!(actual["tick"], expected["tick"]);
     assert_eq!(fs::read(&component_path).unwrap(), before);
 }
+
+/// `check` names what Simulate on GPU leaves out, and says nothing otherwise.
+#[test]
+fn check_names_each_setting_simulate_on_gpu_leaves_out() {
+    use rot_scene::component_scene::{Component, ComponentInstance, ComponentScene};
+    use rot_scene::particles::ParticleSystem;
+    let dir = tempfile::tempdir().unwrap();
+    let mut scene = Scene::empty("snow");
+    scene.objects.push(Object::cube("cloud", None));
+    let mut scene = ComponentScene::from_legacy(&Session::new(scene).unwrap()).unwrap();
+    scene.objects[0].name = "Cloud".into();
+    let mut system = ParticleSystem {
+        trail: Some(Default::default()),
+        ..ParticleSystem::default()
+    };
+    for on in [false, true] {
+        system.simulate_on_gpu = on;
+        scene.objects[0].components = vec![ComponentInstance {
+            id: "flakes".into(),
+            enabled: true,
+            kind: Component::ParticleSystem(system.clone()),
+        }];
+        let path = dir.path().join(format!("{on}.json"));
+        scene.save_new(&path).unwrap();
+        let checked = cli(&["check", path.to_str().unwrap()]);
+        assert!(
+            checked.status.success(),
+            "{}",
+            String::from_utf8_lossy(&checked.stderr)
+        );
+        let checked: serde_json::Value = serde_json::from_slice(&checked.stdout).unwrap();
+        let expected = on.then(|| serde_json::json!(["Cloud: Simulate on GPU leaves out Trails."]));
+        assert_eq!(checked.get("warnings"), expected.as_ref());
+    }
+}

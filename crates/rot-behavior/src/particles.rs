@@ -3,6 +3,8 @@ use glam::{DMat4, Mat4, Vec3};
 use rot_scene::{
     component_scene::{Component, ComponentInstance, ComponentScene, ObjectHierarchy},
     particles::{
+        gpu_run::{GpuSystem, Moment},
+        noise::NoiseField,
         DrawLook, DrawParticle, DrawParticleSystem, ParticleFrame, ParticleShape, ParticleSystem,
         SheetMode, SimulationSpace, SubEmitterTrigger,
     },
@@ -14,15 +16,14 @@ use std::{
     sync::{Arc, Weak},
 };
 
+mod gpu;
 pub(crate) mod hits;
 mod meshes;
-mod noise;
 mod ribbons;
 mod sub_emitters;
 mod trails;
 use hits::HitLog;
 use meshes::{Budget, LimitWarning, Meshes};
-use noise::NoiseField;
 pub(super) use ribbons::RibbonStates;
 use sub_emitters::{Recorder, SubEmitters};
 use trails::Trails;
@@ -246,6 +247,9 @@ struct Emitter {
     noise_clock: f64,
     /// The sub emitters' targets, resolved when the scene changes.
     subs: SubEmitters,
+    /// Present while the system Simulates on GPU. It then has no
+    /// `particles`: only how many there are is known here.
+    gpu: Option<GpuSystem>,
 }
 
 impl Emitter {
@@ -270,6 +274,7 @@ impl Emitter {
             size: SizeOverLife::of(authored),
             noise_clock: 0.0,
             subs: SubEmitters::default(),
+            gpu: None,
         };
         emitter.refresh_cached_fields(id);
         if authored.play_on_start {
@@ -283,6 +288,23 @@ impl Emitter {
         self.frames = self.authored.sheet_frames();
         self.rotates = self.authored.rotates();
         self.size = SizeOverLife::of(&self.authored);
+        let keys = &self.authored.color_over_lifetime;
+        self.constant_color = keys.first().and_then(|first| {
+            keys.iter()
+                .all(|key| key.color == first.color)
+                .then(|| multiply_color(self.authored.start_color, first.color))
+        });
+        if self.authored.simulate_on_gpu {
+            match &mut self.gpu {
+                Some(gpu) => gpu.set(&self.authored),
+                slot => *slot = Some(GpuSystem::new(Random::seed(id), &self.authored)),
+            }
+            // What it leaves out is kept in the scene and does nothing.
+            self.particles.clear();
+            (self.trails, self.meshes) = (None, None);
+            return;
+        }
+        self.gpu = None;
         // A system turned to meshes in Play keeps what the limit allows.
         if self.authored.mesh.is_some() {
             self.particles
@@ -290,12 +312,6 @@ impl Emitter {
         }
         self.sync_trails();
         self.meshes = Meshes::sync(self.meshes.take(), id, &self.authored, self.particles.len());
-        let keys = &self.authored.color_over_lifetime;
-        self.constant_color = keys.first().and_then(|first| {
-            keys.iter()
-                .all(|key| key.color == first.color)
-                .then(|| multiply_color(self.authored.start_color, first.color))
-        });
     }
 
     fn update_authored(&mut self, id: &str, owner: usize, authored: &ParticleSystem) {
@@ -305,6 +321,9 @@ impl Emitter {
         }
         if self.authored.simulation_space != authored.simulation_space {
             self.particles.clear();
+            if let Some(gpu) = &mut self.gpu {
+                gpu.clear();
+            }
         }
         self.particles.truncate(authored.max_particles as usize);
         self.time = self.time.min(f64::from(authored.duration));
@@ -345,6 +364,40 @@ impl Emitter {
         if let Some(meshes) = &mut self.meshes {
             meshes.clear();
         }
+        if let Some(gpu) = &mut self.gpu {
+            gpu.clear();
+        }
+    }
+
+    /// Particles that count as alive.
+    fn live(&self) -> usize {
+        self.gpu
+            .as_ref()
+            .map_or(self.particles.len(), |gpu| gpu.held() as usize)
+    }
+
+    /// Gravity and the system's own force on each particle, in its
+    /// simulation space.
+    fn acceleration(&self, gravity: Vec3, pose: Mat4) -> Vec3 {
+        let gravity = gravity * self.authored.gravity_modifier;
+        let gravity = match self.authored.simulation_space {
+            SimulationSpace::Local if gravity != Vec3::ZERO => {
+                let determinant = pose.determinant();
+                if determinant.is_finite() && determinant != 0.0 {
+                    let local = pose.inverse().transform_vector3(gravity);
+                    if local.is_finite() {
+                        local
+                    } else {
+                        Vec3::ZERO
+                    }
+                } else {
+                    Vec3::ZERO
+                }
+            }
+            SimulationSpace::Local | SimulationSpace::World => gravity,
+        };
+        // The system's own force is already in its simulation space.
+        gravity + Vec3::from_array(self.authored.force)
     }
 
     fn play(&mut self) {
@@ -441,6 +494,10 @@ impl Emitter {
     ) {
         let clock = self.noise_clock;
         self.noise_clock += dt;
+        if self.gpu.is_some() {
+            self.integrate_on_gpu(dt, clock, (gravity, air), pose);
+            return;
+        }
         if self.particles.is_empty() || dt == 0.0 {
             return;
         }
@@ -476,25 +533,7 @@ impl Emitter {
             .then(|| pose.inverse())
             .filter(|inverse| inverse.is_finite());
         let motion_dt = dt.min(f64::from(f32::MAX)) as f32;
-        let gravity = gravity * self.authored.gravity_modifier;
-        let gravity = match self.authored.simulation_space {
-            SimulationSpace::Local if gravity != Vec3::ZERO => {
-                let determinant = pose.determinant();
-                if determinant.is_finite() && determinant != 0.0 {
-                    let local = pose.inverse().transform_vector3(gravity);
-                    if local.is_finite() {
-                        local
-                    } else {
-                        Vec3::ZERO
-                    }
-                } else {
-                    Vec3::ZERO
-                }
-            }
-            SimulationSpace::Local | SimulationSpace::World => gravity,
-        };
-        // The system's own force is already in its simulation space.
-        let gravity = gravity + Vec3::from_array(self.authored.force);
+        let gravity = self.acceleration(gravity, pose);
         let velocity_delta = gravity * motion_dt;
         // With drag a tick is solved exactly, so an effect looks the same at
         // any tick rate: speed decays towards the fall speed gravity allows,
@@ -557,6 +596,13 @@ impl Emitter {
     /// Emits from the system's shape, placed at `at` (a world point) when
     /// given and at the system's object otherwise.
     fn emit_at(&mut self, count: u32, available: usize, pose: Mat4, at: Option<Vec3>) -> usize {
+        if self.gpu.is_some() {
+            // The scene check names a sub emitter that would fire this.
+            return match at {
+                None => self.emit_on_gpu(count, available, pose),
+                Some(_) => 0,
+            };
+        }
         let count = (count as usize)
             .min(available)
             .min(self.authored.max_particles as usize - self.particles.len());
@@ -631,6 +677,11 @@ impl Emitter {
     }
 
     fn extract(&self, pose: Mat4, frame: &mut ParticleFrame) {
+        if let Some(gpu) = &self.gpu {
+            let (owner_id, texture) = (self.owner_id.clone(), self.texture.clone());
+            frame.gpu.extend(gpu.frame(owner_id, texture, pose));
+            return;
+        }
         if self.particles.is_empty() {
             return;
         }
@@ -799,7 +850,6 @@ fn retain_stepped(
     }
 }
 
-/// One tick's settings for every particle of a system.
 /// The wind on one system's particles.
 struct Blown<'a> {
     air: &'a WindField,
@@ -820,6 +870,7 @@ impl Blown<'_> {
     }
 }
 
+/// One tick's settings for every particle of a system.
 struct Stepper<'a> {
     wind: Option<Blown<'a>>,
     dt: f64,
@@ -956,6 +1007,8 @@ pub(super) struct ParticleRuntime {
     sub_events: Recorder,
     hits: HitLog,
     mesh_limit: LimitWarning,
+    left_out: gpu::LeftOut,
+    gpu_limit: gpu::LimitWarning,
 }
 
 impl ParticleRuntime {
@@ -981,6 +1034,8 @@ impl ParticleRuntime {
             .or_else(|| self.sub_events.take_warning())
             .or_else(|| self.hits.take_warning())
             .or_else(|| self.mesh_limit.take())
+            .or_else(|| self.left_out.take())
+            .or_else(|| self.gpu_limit.take())
     }
 
     fn sync(&mut self, scene: &Arc<ComponentScene>, hierarchy: &ObjectHierarchy) -> bool {
@@ -1030,6 +1085,7 @@ impl ParticleRuntime {
         sub_emitters::resolve(&mut self.emitters, scene, |index| {
             hierarchy.effectively_enabled[index]
         });
+        self.left_out.sync(scene, &self.emitters);
         true
     }
 
@@ -1062,6 +1118,15 @@ impl ParticleRuntime {
         )
     }
 
+    /// Lets go of the published frame. A frame nobody shows does not keep an
+    /// ended system's particles on the graphics card either.
+    fn drop_frame(&mut self) {
+        self.frame = None;
+        for frame in self.frames.iter_mut().filter_map(Arc::get_mut) {
+            frame.gpu.clear();
+        }
+    }
+
     /// Whether a system the next [`Self::advance`] steps takes wind.
     pub(super) fn feels_wind(
         &mut self,
@@ -1082,7 +1147,7 @@ impl ParticleRuntime {
     pub(super) fn collides(&self) -> bool {
         self.emitters
             .values()
-            .any(|emitter| emitter.authored.collision.is_some())
+            .any(|emitter| emitter.authored.collision.is_some() && emitter.gpu.is_none())
     }
 
     /// The hits scripts hear next, and how many were dropped this Play.
@@ -1105,7 +1170,7 @@ impl ParticleRuntime {
         listeners: &[usize],
     ) -> Option<Arc<ParticleFrame>> {
         if self.emitters.is_empty() && self.ribbons.is_empty() {
-            self.frame = None;
+            self.drop_frame();
             return None;
         }
         let gravity = Vec3::from_array(gravity.unwrap_or([0.0, -9.81, 0.0]));
@@ -1116,9 +1181,13 @@ impl ParticleRuntime {
             self.hits.begin_tick();
         }
         for emitter in self.emitters.values_mut() {
+            if let Some(gpu) = &mut emitter.gpu {
+                gpu.begin();
+            }
             if dt > 0.0 {
                 let pose = poses[emitter.owner].as_mat4();
-                let heard = collide.is_some()
+                let heard = emitter.gpu.is_none()
+                    && collide.is_some()
                     && emitter.authored.collision.is_some()
                     && listeners.binary_search(&emitter.owner).is_ok();
                 emitter.integrate_recording(
@@ -1203,10 +1272,11 @@ impl ParticleRuntime {
         }
 
         self.mesh_limit.reached |= budget.full;
+        self.gpu_limit.reached |= budget.gpu_full;
         if budget.live() == 0 && self.ribbons.is_empty() {
-            self.frame = None;
+            self.drop_frame();
         } else if emitted || redraw || dt > 0.0 || ribbons_changed || trailing {
-            self.frame = None;
+            self.drop_frame();
             let available = self
                 .frames
                 .iter_mut()
@@ -1236,6 +1306,7 @@ impl ParticleRuntime {
             if !buffer.particles.is_empty()
                 || !buffer.systems.is_empty()
                 || !buffer.mesh_systems.is_empty()
+                || !buffer.gpu.is_empty()
             {
                 self.frame = Some(Arc::clone(frame));
             }
@@ -1437,6 +1508,9 @@ impl ParticlePreview {
             emitter.noise_clock = 0.0;
             if let Some(meshes) = &mut emitter.meshes {
                 meshes.restart();
+            }
+            if let Some(gpu) = &mut emitter.gpu {
+                gpu.restart();
             }
             emitter.stop();
             if emitter.owner == 0 || emitter.authored.play_on_start {
