@@ -75,7 +75,9 @@ jobs:
   windows-check:
     name: Windows workspace check
     runs-on: windows-latest
-    timeout-minutes: 75
+    # Two slower hosted runs exhausted 75 minutes during the final Vulkan probes.
+    # Keep every check and allow bounded runner variation while profiling #323.
+    timeout-minutes: 90
     # Retain debug assertions. Discard symbols and incremental objects in
     # the disposable check job so cache compression fits the job budget.
     env:
