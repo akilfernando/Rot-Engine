@@ -46,7 +46,9 @@ files is refused unless the user agrees, and only an earlier run's own files
 are replaced. A script error, a full disk or Cancel keeps whole pictures with
 their sound. A killed process leaves whole pictures and `sound.wav.part`.
 
-**Same again.** Two runs on one machine give the same bytes. Another adapter or
+**Same again.** Two runs on one machine give the same bytes, with 1 and with 8
+samples. Copies of the timeline, lens, dive, foliage and graded-look samples were
+compared, the last four with TAA, auto exposure and Motion Blur on. Another adapter or
 driver may round pictures differently; their times and the sound's length are
 the same everywhere.
 

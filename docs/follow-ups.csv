@@ -1396,3 +1396,5 @@ Timeline and cinematics,flaw,"In a render, particles hold still between two tick
 Timeline and cinematics,left out,"A render starts its Timeline with the game; it does not wait for the script or trigger that starts it in play, nor press input",P5B-300,small,open
 Timeline and cinematics,left out,"A killed render leaves whole pictures and sound.wav.part, whose length is in no header; no tool repairs it",P5B-300,small,open
 Timeline and cinematics,not verified,"Render Sequence ran on Linux with Intel graphics only; the window, its process and the FFmpeg command were not run on Windows",P5B-300,hardware,open
+Timeline and cinematics,not verified,"A render on a full disk or into a folder that goes away was tested in the file writer with a stand-in disk, not with a whole game on a real full disk",P5B-300,small,open
+Timeline and cinematics,not verified,"The comparison of two renders with TAA, auto exposure, water and foliage was done by hand on sample copies; the GPU probe repeats a plain scene only",P5B-300,small,open
