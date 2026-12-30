@@ -232,8 +232,10 @@ frame costs.
   is idle. A new recording interval starts with its first successful
   present, so that frame has no prior interval.
 - **GPU Scene (ms)** uses GPU timestamps from the start of the shadow pass
-  through the end of the color pass, or the color pass by itself. UI, post
-  effects, composite and presentation are outside that span. Some frames
+  through the end of the last color pass, or the color passes by themselves.
+  With Screen Reflections the span includes them, as they lie between the
+  opaque and the transparent draws. UI, post effects, composite and
+  presentation are outside it. Some frames
   wait for results, skip timing while three earlier readbacks are still
   busy, or draw without a scene callback. A frame the Frame Debugger
   captures is not timed and shows **Frame Debugger Capture**. A device
@@ -266,7 +268,8 @@ before Underwater when both run), **Depth of Field**, **Motion Blur**, **Auto
 Exposure**, **Lens Flares** and **Bloom**. A pass the frame did not
 run is not listed. The names match the Frame Debugger's. Each time runs
 from the pass's first GPU timestamp to its last, so the list adds up to
-about the frame's GPU span, not to GPU Scene, which stops at Scene Color.
+about the frame's GPU span, not to GPU Scene, which stops at the last Scene
+Color.
 
 **Composite and UI** is always **Not Measured**: the final composite and
 the editor or game UI are drawn in the UI's own pass, which has no
