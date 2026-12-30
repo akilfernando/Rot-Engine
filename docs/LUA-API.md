@@ -850,6 +850,65 @@ A part's scene has the limits of `host.load_additive`: no Application script
 and no Net Sync, and the running scene keeps its own sky, lighting and
 gravity.
 
+### Assets by address
+
+`host.assets` loads a prefab, mesh, texture, material, sound or Animation Clip
+that has an [address](guide/assets.md#give-an-asset-an-address), while the game
+runs, and lets it go again. A scene that does not name the asset does not hold
+its files until a script asks.
+
+| Call or field | Notes |
+| --- | --- |
+| `host.assets` | Read-only namespace for assets with an address. |
+| `host.assets.load(address, done [, options])` | Starts to load the asset and returns an `Asset` handle. `done(asset, problem)` runs once: with the handle, or with `nil` and a text when the address is on no asset or a file is damaged. It runs 30 ticks after this one, or the number in `{ticks = n}`, 1 to 36,000. An asset that is loaded already, or an address nobody has, is answered on the next tick. `done` runs as a coroutine, so it can call `host.wait`. |
+| `host.assets.list([prefix])` | The addresses that begin with `prefix`, in order, or all of them. Ignores case. |
+| `Asset.address` | The address the script asked for. |
+| `Asset.kind` | `"prefab"`, `"mesh"`, `"texture"`, `"material"`, `"sound"` or `"clip"`; `nil` when no asset has the address. |
+| `Asset.ready` | `true` from the tick `done` runs until the handle is released. |
+| `Asset.id` | The asset ID while ready, for a component field or a call that takes one, such as `MeshRenderer:set_material`; otherwise `nil`. |
+| `Asset.prefab` | For a prefab, what `host.spawn` takes, while ready; otherwise `nil`. |
+| `Asset:release()` | Lets go. A second call does nothing. When `done` has not run yet, it does not run. |
+| `Asset:keep()` | Holds the asset through the next scene change too. |
+
+```lua
+local ogre
+
+host.assets.load("enemies/ogre", function(asset, problem)
+    if problem then return host.log(problem) end
+    ogre = asset
+    host.spawn(asset.prefab, {
+        translation = { 4, 0, 0 }, rotation = { 0, 0, 0 }, scale = { 1, 1, 1 },
+    })
+end)
+
+-- Later, when no more will come:
+ogre:release()
+```
+
+- **When.** The files are read and decoded on another thread. When the tick for
+  `done` comes and they are not ready, that tick waits. So recorded input and a
+  Play Check give the same result whatever the speed of the disk. Give a large
+  asset more ticks if the game stands still for a moment.
+  Loads that are due on one tick are answered in the order they were asked for.
+- **How long.** An asset stays while a handle holds it. After the last release
+  its files stay while an object of the scene uses them, and leave memory at
+  most 15 ticks after the last one went. Two loads of one address read it once
+  and have a handle each, and each needs its own release.
+- **Scenes.** A scene that ends releases its handles. `Asset:keep()` holds an
+  asset for the next scene, where a load of its address is answered on the next
+  tick. It goes with the scene after that unless it was loaded and kept again.
+  An object kept with `host.keep` takes its own files along.
+- **A script that goes** before its `done` ran lets go of that load. One that
+  goes later leaves the asset to the scene, so release it in `on_destroy` if
+  nothing else needs it.
+- **Saves.** `host.save.objects` holds the prefab, not its address. A restore
+  places the object also when nothing has loaded its prefab; its files are read
+  in that tick. The same goes for an object another player spawned.
+- **Before it is loaded** a script cannot name the asset in a component or in
+  `set_material`; the error says so, in Play as in a build.
+- **Limit.** A scene can hold 4,096 handles. A load over that is an error at the
+  call.
+
 ### Loading screens
 
 `host.load_scene_async` is Unity's `LoadSceneAsync` with

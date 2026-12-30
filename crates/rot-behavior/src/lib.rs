@@ -115,7 +115,11 @@ pub use editor_script::{
     EditorScriptReportLine, EditorScriptShortcut, EDITOR_SCRIPT_OPERATIONS,
     MAX_EDITOR_SCRIPT_ARGUMENTS, MAX_EDITOR_SCRIPT_BUTTONS, MAX_EDITOR_SCRIPT_REPORT_LINES,
 };
+pub mod addressed;
+mod asset_loads;
+pub use asset_loads::{LoadedAsset, LoadedState};
 mod game_vars;
+mod lua_assets;
 pub use game_vars::GameVars;
 mod kept;
 pub use kept::{KeptArrival, KeptObjects};
@@ -977,6 +981,7 @@ pub struct Engine {
     commands_enabled: bool,
     /// Reads what only World Parts use.
     part_assets: Option<Arc<dyn part_assets::PartAssets>>,
+    addressed: Option<Arc<addressed::Addressed>>,
     /// Stands for a slow disk while a World Part is made ready.
     #[cfg(test)]
     part_delay: std::time::Duration,
@@ -1182,6 +1187,7 @@ impl Engine {
             predict_programs: Rc::default(),
             predicts: Cell::new(false),
             part_assets: None,
+            addressed: None,
             #[cfg(test)]
             part_delay: Default::default(),
             closing_play: Rc::default(),
@@ -2852,6 +2858,8 @@ fn read_transform(table: &Table) -> mlua::Result<Transform> {
 
 #[cfg(test)]
 mod additive_scene_tests;
+#[cfg(test)]
+mod addressed_tests;
 #[cfg(test)]
 mod animation_player_tests;
 #[cfg(test)]

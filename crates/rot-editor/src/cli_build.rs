@@ -229,6 +229,13 @@ fn report(
         report["language_files"] = json!(files);
         report["language_bytes"] = json!(bytes);
     }
+    if let Some(addressed) = &sizes.addressed {
+        report["addressed_files"] = json!(addressed.files);
+        report["addressed_bytes"] = json!(addressed.bytes);
+        report["addressed"] = (addressed.assets.iter())
+            .map(|(address, bytes)| json!({"address": address, "bytes": bytes}))
+            .collect();
+    }
     if let Some(name) = &build.configuration {
         report["configuration"] = json!(name);
     }
@@ -266,6 +273,26 @@ fn text(report: &serde_json::Value) -> String {
             number("language_files"),
             size(bytes)
         ));
+    }
+    if let Some(bytes) = report["addressed_bytes"].as_u64() {
+        text.push_str(&format!(
+            "  Address  {} files ({}) only by address\n",
+            number("addressed_files"),
+            size(bytes)
+        ));
+        let assets = report["addressed"]
+            .as_array()
+            .map_or(&[][..], Vec::as_slice);
+        for asset in assets.iter().take(crate::build_size::LARGEST) {
+            text.push_str(&format!(
+                "           {:>9}  {}\n",
+                size(asset["bytes"].as_u64().unwrap_or_default()),
+                asset["address"].as_str().unwrap_or_default()
+            ));
+        }
+        if let more @ 1.. = assets.len().saturating_sub(crate::build_size::LARGEST) {
+            text.push_str(&format!("           and {more} more\n"));
+        }
     }
     if let Some(bytes) = report["archive_bytes"].as_u64() {
         text.push_str(&format!("  Archive  {}\n", size(bytes)));

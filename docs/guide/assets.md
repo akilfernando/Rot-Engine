@@ -163,6 +163,46 @@ that has them, and shows the asset as failing to import. Update every copy
 of Rot that opens the project before you add labels. A file whose labels
 are all removed reads in older editors again.
 
+## Give an asset an address
+
+An address is a name by which a script finds an asset while the game runs. On
+Linux or Windows, select a prefab, mesh, texture, material, sound or Animation
+Clip in **Assets**, type a name such as `enemies/ogre` in **Address** in the
+Inspector and press Enter. Clear the field to remove it. Each change is one
+step in **Edit → Undo**. A model file cannot have an address; make a prefab
+from it.
+
+An address is at most 128 bytes. Slashes divide it into parts, and each part
+needs a name without spaces around it; spaces inside a part are fine. Quotes
+and backslashes are refused. Addresses ignore case: `Enemies/Ogre` and
+`enemies/ogre` are the same address.
+
+One address belongs to one asset. The Inspector refuses an address that
+another asset has and names that asset. When a file you edit or merge gives
+two assets the same address, the Console names both and neither can be found
+by it until you change one.
+
+The address is kept in the asset's `.rotmeta` file and follows it when you
+move or rename it. A duplicate starts without one. Play uses the addresses
+the project has when it starts. An editor from before addresses refuses a
+`.rotmeta` file that has one, as with [labels](#label-assets-and-find-them).
+
+A build holds every asset with an address and what it uses, also when no
+scene names it. The build's report has a line for each one that came in only
+for its address, with its size.
+
+A script loads an asset by its address with
+[`host.assets.load`](../LUA-API.md#assets-by-address), and lets it go when it
+is done with it.
+
+To see what a game has loaded by address, open **Memory** in the Profiler and
+take a snapshot: each has a **By Address** row with the size of its files. A
+file that two of them use counts in both rows. The editor has the whole
+project in memory, so in Play the rows show what a build would hold.
+
+The [model gallery sample](../../examples/content/model-gallery/README.md)
+shows twenty models one after another with two in memory.
+
 ## Select several assets
 
 In **Assets**, click one asset, then **Ctrl**-click others to add or remove

@@ -691,7 +691,9 @@ before building.
    and **Cancel Build**. You can keep editing while Rot builds.
    When the build finishes, choose **Build Details** in the status bar.
    The report includes the destination, file count, total size and five
-   largest files. A **Development Build** is marked in the report.
+   largest files. A line for each asset that came in only for its
+   [address](assets.md#give-an-asset-an-address) gives its size.
+   A **Development Build** is marked in the report.
    Warnings name omitted scenes and missing prefabs inside placed prefabs.
    The game still uses the prefab’s saved objects.
    Use **Page Down** and **Page Up** to read a long report.

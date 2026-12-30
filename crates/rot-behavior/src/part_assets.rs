@@ -7,16 +7,75 @@
 //! rest is the host's: it asks after each tick what to hold with
 //! [`crate::Runtime::world_part_content`].
 use std::any::Any;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
+
 use crate::{Clips, CollisionMeshes};
+
+/// The files a set of assets is in, by asset ID.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AssetFiles {
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub meshes: BTreeSet<String>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub textures: BTreeSet<String>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub sounds: BTreeSet<String>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub clips: BTreeSet<String>,
+}
+
+impl AssetFiles {
+    pub fn is_empty(&self) -> bool {
+        let ids = [&self.meshes, &self.textures, &self.sounds, &self.clips];
+        ids.iter().all(|ids| ids.is_empty())
+    }
+
+    pub fn ids(&self) -> impl Iterator<Item = &String> {
+        let drawn = self.meshes.iter().chain(&self.textures);
+        drawn.chain(&self.sounds).chain(&self.clips)
+    }
+
+    /// Those that `other` does not have.
+    pub fn without(&self, other: &Self) -> Self {
+        Self {
+            meshes: &self.meshes - &other.meshes,
+            textures: &self.textures - &other.textures,
+            sounds: &self.sounds - &other.sounds,
+            clips: &self.clips - &other.clips,
+        }
+    }
+
+    /// Those that `other` has too.
+    pub fn within(&self, other: &Self) -> Self {
+        Self {
+            meshes: &self.meshes & &other.meshes,
+            textures: &self.textures & &other.textures,
+            sounds: &self.sounds & &other.sounds,
+            clips: &self.clips & &other.clips,
+        }
+    }
+
+    pub fn extend(&mut self, other: &Self) {
+        self.meshes.extend(other.meshes.iter().cloned());
+        self.textures.extend(other.textures.iter().cloned());
+        self.sounds.extend(other.sounds.iter().cloned());
+        self.clips.extend(other.clips.iter().cloned());
+    }
+}
 
 /// What a host read for one part, dropped when the part leaves.
 #[derive(Default)]
 pub struct PartContent {
     pub meshes: BTreeMap<String, Arc<rot_assets::Mesh>>,
     pub clips: Clips,
+    /// The files it was read from.
+    pub files: AssetFiles,
+    /// Bytes in memory, pictures and samples too.
+    pub bytes: u64,
     /// What no tick reads, such as pictures and samples.
     pub host: Option<Arc<dyn Any + Send + Sync>>,
 }
@@ -46,6 +105,22 @@ impl crate::Engine {
     }
 }
 
+/// Add the meshes and clips of `content` that are not there.
+pub(crate) fn add(content: &PartContent, meshes: &mut CollisionMeshes, clips: &mut Arc<Clips>) {
+    if content.meshes.keys().any(|id| !meshes.contains_key(id)) {
+        let held = Arc::make_mut(meshes);
+        for (id, mesh) in &content.meshes {
+            held.entry(id.clone()).or_insert_with(|| Arc::clone(mesh));
+        }
+    }
+    if content.clips.keys().any(|id| !clips.contains_key(id)) {
+        let held = Arc::make_mut(clips);
+        for (id, clip) in &content.clips {
+            held.entry(id.clone()).or_insert_with(|| Arc::clone(clip));
+        }
+    }
+}
+
 /// The meshes and clips a run holds, and what of them it has at all times
 /// once a part added to them.
 #[derive(Clone, Debug, Default)]
@@ -66,14 +141,7 @@ impl HeldAssets {
         }
         self.always
             .get_or_insert_with(|| (Arc::clone(meshes), Arc::clone(clips)));
-        let held = Arc::make_mut(meshes);
-        for (id, mesh) in &content.meshes {
-            held.entry(id.clone()).or_insert_with(|| Arc::clone(mesh));
-        }
-        let held = Arc::make_mut(clips);
-        for (id, clip) in &content.clips {
-            held.entry(id.clone()).or_insert_with(|| Arc::clone(clip));
-        }
+        add(content, meshes, clips);
     }
 
     /// Drop what is not there at all times, in none of `parts` and named by

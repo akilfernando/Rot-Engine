@@ -2569,7 +2569,7 @@ fn process(
     match command {
         Command::ResetComponent {
             scene,
-            sounds,
+            mut sounds,
             clips,
             meshes,
             physics,
@@ -2580,9 +2580,6 @@ fn process(
                     std::ops::ControlFlow::Continue(candidate) => candidate,
                     std::ops::ControlFlow::Break(event) => return event,
                 };
-            engine.set_collision_meshes(meshes);
-            engine.set_sound_durations(rot_app::audio::sound_durations(&sounds));
-            engine.set_sound_beats(rot_app::audio::sound_beats(&sounds));
             execution.play_scenes = shared
                 .play_scenes
                 .lock()
@@ -2590,6 +2587,12 @@ fn process(
                 .take()
                 .filter(|(run, _)| *run == key)
                 .map(|(_, scenes)| scenes);
+            if let Some(scenes) = &execution.play_scenes {
+                scenes.give_addressed(&mut engine, &mut sounds);
+            }
+            engine.set_collision_meshes(meshes);
+            engine.set_sound_durations(rot_app::audio::sound_durations(&sounds));
+            engine.set_sound_beats(rot_app::audio::sound_beats(&sounds));
             let connected = shared.gamepad_connected();
             let settings = shared
                 .audio_settings
@@ -3718,11 +3721,16 @@ fn run(
         let memory_request = shared.memory_request.load(Ordering::Acquire);
         if memory_request != memory_answered {
             memory_answered = memory_request;
-            let rows = execution
+            let mut rows = execution
                 .engine
                 .as_ref()
                 .map(rot_app::memory_snapshot::engine_rows)
                 .unwrap_or_default();
+            let run = execution.runtime.as_ref();
+            rows.extend(
+                run.into_iter()
+                    .flat_map(rot_app::memory_snapshot::address_rows),
+            );
             *shared
                 .memory_reply
                 .lock()

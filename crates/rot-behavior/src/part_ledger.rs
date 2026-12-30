@@ -48,8 +48,14 @@ pub(crate) struct Carried {
 }
 
 impl Carried {
-    pub(crate) fn of(scene: &ComponentScene) -> Self {
+    /// `on_demand` are prefabs that only an address brings: what they use is
+    /// not there at all times.
+    pub(crate) fn of(scene: &ComponentScene, on_demand: &BTreeSet<String>) -> Self {
         let mut rest = std::borrow::Cow::Borrowed(scene);
+        if !on_demand.is_empty() {
+            let prefabs = &mut rest.to_mut().runtime_prefabs;
+            prefabs.retain(|key, _| !on_demand.contains(key));
+        }
         let mut parts = BTreeMap::new();
         for file in part_only_files(scene) {
             let key = scene_part_key(&file);

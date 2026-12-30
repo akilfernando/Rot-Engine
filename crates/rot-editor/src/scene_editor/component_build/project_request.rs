@@ -52,6 +52,7 @@ pub(crate) fn installed_player() -> Result<PathBuf, ProjectBuildError> {
     Ok(player_beside_editor()?)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum CapturePurpose {
     Export,
     EditorPlay,
@@ -93,6 +94,10 @@ impl BuildStartup {
                     BuildRequest::capture_with(scene, assets, languages.as_ref())
                 };
                 let request = capture(source).and_then(|mut request| {
+                    request.addressed = assets
+                        .map(|assets| addressed::AddressedBuild::capture(assets, purpose))
+                        .transpose()?
+                        .flatten();
                     request.project_root = observation.observed.project_root().to_owned();
                     request.game_name = game_key;
                     request.player = player;
@@ -262,6 +267,9 @@ impl BuildRequest {
     /// additive parts: the same parts the build cooks.
     fn scene_parts<'a>(&'a self, parts: &mut BTreeSet<&'a str>) {
         parts.extend(self.script_prefabs.scene_parts());
+        if let Some(addressed) = &self.addressed {
+            parts.extend(addressed.scene_parts());
+        }
         if let Some((_, target)) = &self.transition {
             target.scene_parts(parts);
         }
@@ -276,6 +284,9 @@ impl BuildRequest {
     pub(super) fn prefab_warnings(&self) -> Vec<String> {
         let mut lines = Vec::new();
         self.collect_prefab_warnings(&mut lines);
+        if let Some(addressed) = &self.addressed {
+            lines.extend(addressed.warnings().iter().cloned());
+        }
         lines
     }
 

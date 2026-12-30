@@ -154,8 +154,9 @@ impl StartTarget {
         route: &Destination,
         dt: Duration,
         previous: &rot_app::creation::LoadedClips,
+        addressed: Option<&rot_app::creation::AddressedGame>,
     ) -> Result<Self, String> {
-        Self::load_counting(root, route, dt, previous, &Default::default())
+        Self::load_counting(root, route, dt, previous, addressed, &Default::default())
     }
 
     /// [`Self::load`], adding one to `stages` as each of its
@@ -165,6 +166,7 @@ impl StartTarget {
         route: &Destination,
         dt: Duration,
         previous: &rot_app::creation::LoadedClips,
+        addressed: Option<&rot_app::creation::AddressedGame>,
         stages: &std::sync::atomic::AtomicU8,
     ) -> Result<Self, String> {
         let done = || stages.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -187,8 +189,13 @@ impl StartTarget {
         done();
         let clips = manifest.load_clips_without(&resources, previous, own)?;
         done();
-        let prepared = PreparedComponentScene::new(Arc::from(runtime_scene.into_scene()), 0)
-            .map_err(|error| error.to_string())?;
+        let prepared = PreparedComponentScene::with_addressed(
+            Arc::from(runtime_scene.into_scene()),
+            0,
+            addressed.map(|game| game.all()),
+            None,
+        )
+        .map_err(|error| error.to_string())?;
         let content = Content::from_packed_frame(
             prepared.initial_frame().clone(),
             meshes,
@@ -623,8 +630,15 @@ impl PlayerApp {
         host_tick: u64,
     ) -> Result<(), String> {
         if !self.asynchronous_start {
-            let target = StartTarget::load(&root, &route, self.fixed_dt, &self.clips)
-                .map_err(Self::start_error)?;
+            let addressed = self.parts.addressed();
+            let target = StartTarget::load(
+                &root,
+                &route,
+                self.fixed_dt,
+                &self.clips,
+                addressed.as_deref(),
+            )
+            .map_err(Self::start_error)?;
             return self
                 .commit_start_transition(target, host_tick)
                 .map_err(Self::start_error);
@@ -633,10 +647,17 @@ impl PlayerApp {
         let dt = self.fixed_dt;
         // Shares the running scene's decoded clips; no clip data is copied.
         let previous = self.clips.clone();
+        let addressed = self.parts.addressed();
         std::thread::Builder::new()
             .name("rot-start-transition".into())
             .spawn(move || {
-                let _ = send.send(StartTarget::load(&root, &route, dt, &previous));
+                let _ = send.send(StartTarget::load(
+                    &root,
+                    &route,
+                    dt,
+                    &previous,
+                    addressed.as_deref(),
+                ));
             })
             .map_err(|error| Self::start_error(error.to_string()))?;
         self.pending_start = Some(receive);
@@ -694,7 +715,7 @@ impl PlayerApp {
         self.finish_saves();
         let mut candidate =
             Self::with_content(target.title, target.prepared, target.content, self.fixed_dt)?;
-        candidate.set_part_files(target.parts);
+        candidate.hold(target.parts, self.parts.addressed());
         candidate.save_publication = SavePublication::Candidate;
         candidate.save_store.clone_from(&self.save_store);
         // A load the session's host chose keeps the session; any other
@@ -1508,6 +1529,11 @@ impl Application for PlayerApp {
             .map(rot_app::memory_snapshot::engine_rows)
             .unwrap_or_default();
         rows.extend(rot_app::memory_snapshot::sound_rows(&self.held_sounds()));
+        let run = self.runtime.as_ref();
+        rows.extend(
+            run.into_iter()
+                .flat_map(rot_app::memory_snapshot::address_rows),
+        );
         rows
     }
 
@@ -1634,12 +1660,14 @@ impl Application for PlayerApp {
         });
         let meshes = self.starting_meshes();
         let (durations, beats) = self.sound_facts();
+        let addressed = self.addressed_assets();
         let engine = self.engine.as_mut().expect("initialized engine");
         engine.set_clips(self.clips.clips());
         engine.set_sound_durations(durations);
         engine.set_sound_beats(beats);
         engine.set_collision_meshes(Arc::new(meshes));
         engine.set_part_assets(self.parts.reader());
+        engine.set_addressed(addressed);
         let result =
             engine.reset_prepared_component(&self.prepared, self.gamepad_connected, Some(session));
         let mut candidate = self.report(result)?;

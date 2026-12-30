@@ -371,6 +371,7 @@ impl RebuiltPopulation {
     }
 
     fn install_without_scripts(self, world: &mut ComponentWorld) -> rot_scene::SceneDrawFrame {
+        world.take_in_brought(&self.lookup.session);
         world
             .two_bone_ik
             .sync(&self.scene, &self.hierarchy, &self.object_indices);
@@ -750,7 +751,10 @@ impl ComponentWorld {
             .first()
             .map_or(scene.objects.len(), |(range, _)| range.start);
         let added = first_added..scene.objects.len();
-        let held = (&self.collision_meshes, self.clips.as_ref());
+        let (meshes, clips) = session
+            .assets
+            .with_brought(&self.collision_meshes, &self.clips);
+        let held = (&meshes, clips.as_ref());
         let (mut spawned_animations, mut spawned_animator_states, new_animated) =
             engine.resolve_animators(held, &scene, &hierarchy, &object_indices, added.clone())?;
         animated_objects.extend(new_animated);
@@ -917,7 +921,7 @@ impl ComponentWorld {
                 &Default::default(),
             )
             .map_err(invalid)?
-            .with_ground(&scene, &hierarchy, &self.collision_meshes);
+            .with_ground(&scene, &hierarchy, &meshes);
             Ok::<_, Diagnostic>(Arc::clone(plan.get_or_init(|| Arc::new(made))))
         };
         let resolve = |local: &[Transform]| {
@@ -1011,6 +1015,8 @@ mod component_ui;
 
 #[path = "component_animation_events.rs"]
 mod component_animation_events;
+#[path = "component_assets.rs"]
+mod component_assets;
 #[path = "component_beat.rs"]
 mod component_beat;
 #[path = "component_breaks.rs"]
@@ -3743,6 +3749,15 @@ impl Engine {
         session: super::SceneSession,
         prepared: Option<&PreparedComponentScene>,
     ) -> Result<Runtime, Diagnostic> {
+        let own;
+        let mut session = session;
+        let scene = match &self.addressed {
+            Some(all) => {
+                own = component_assets::scene_with(all, scene, prepared, &mut session);
+                &*own
+            }
+            None => scene,
+        };
         let mut candidate = super::lua_modules::ProjectModules::default();
         candidate.files.clone_from(&scene.script_modules);
         let previous =
@@ -3776,6 +3791,8 @@ impl Engine {
             self.script_profile.new_session();
         }
         let mut scene_flow = super::scene_flow::SceneFlow::new(session);
+        scene_flow.seed_assets(self.addressed.clone());
+        let start = self.start_meshes(&scene_flow);
         scene_flow.seed_kept(scene);
         scene_flow.seed_post(scene.post_process.clone());
         scene_flow.seed_wind(scene.wind);
@@ -3813,7 +3830,7 @@ impl Engine {
             Some(prepared) => Arc::clone(&prepared.draw_plan),
             None => component_draw_plan(scene, &hierarchy, &object_indices, revision)?,
         };
-        let draw_plan = grounded_plan(draw_plan, scene, &hierarchy, &self.collision_meshes);
+        let draw_plan = grounded_plan(draw_plan, scene, &hierarchy, &start.meshes);
         for camera in draw_plan.chase_cameras() {
             camera
                 .view
@@ -3828,7 +3845,7 @@ impl Engine {
         }
 
         let (animations, mut animator_states, animated_objects) = self.resolve_animators(
-            (&self.collision_meshes, &self.clips),
+            (&start.meshes, &start.clips),
             scene,
             &hierarchy,
             &object_indices,
@@ -4109,7 +4126,8 @@ impl Engine {
                 let shared = &scene_arc;
                 let session = Rc::new(
                     ObjectSession::new(Arc::clone(shared), Arc::clone(&hierarchy))
-                        .with_meshes(Arc::clone(&self.collision_meshes)),
+                        .with_meshes(Arc::clone(&start.meshes))
+                        .with_assets(scene_flow.assets.for_session()),
                 );
                 Rc::new(ObjectLookup::new(
                     session,
@@ -4529,8 +4547,8 @@ impl Engine {
                 authored_transforms,
                 pose_scratch: RefCell::new(pose_scratch),
                 colliders,
-                collision_meshes: Arc::clone(&self.collision_meshes),
-                clips: Arc::clone(&self.clips),
+                collision_meshes: start.meshes,
+                clips: start.clips,
                 physics: None,
                 layer_overrides: stage_layer_overrides(scene, None, reset_writes.as_ref()),
                 draw_plan,
@@ -4574,7 +4592,7 @@ impl Engine {
                 camera_area: Default::default(),
                 path_warnings: Default::default(),
                 target_groups: Default::default(),
-                parts: Default::default(),
+                parts: component_parts::WorldParts::holding(start.held),
             }),
         };
         {
@@ -4850,6 +4868,7 @@ impl Engine {
             writes.ui_controls.commit(&mut runtime, 0);
         }
         globals.commit(staged_globals);
+        self.settle_assets(&mut runtime);
         self.settle_world_parts(&mut runtime);
         Ok(runtime)
     }
@@ -4863,6 +4882,7 @@ impl Engine {
         ui_event: Option<&rot_scene::game_ui::UiInput>,
     ) -> Result<(), Diagnostic> {
         if ui_event.is_none() {
+            self.plan_assets(runtime);
             self.plan_world_parts(runtime);
         }
         let calls = script_calls(runtime);
@@ -4871,6 +4891,7 @@ impl Engine {
             self.step_component_pass(runtime, input, mouse_position, devices, device, ui_event);
         settle_calls(runtime, calls, result.is_err());
         if result.is_ok() {
+            self.settle_assets(runtime);
             self.settle_world_parts(runtime);
             runtime.scene_flow.set_input_device(device);
             // A switch or a rebinding shows in the frame it was made in.

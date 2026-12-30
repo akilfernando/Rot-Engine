@@ -1497,3 +1497,8 @@ Particles and effects,flaw,"A Simulate on GPU system the card had no memory for 
 Particles and effects,not verified,"Simulate on GPU's graphics probes, pixel comparison and cost at 100,000 and 1,000,000 have not run yet; they wait for the night's --gpu run on the Intel adapter",P5B-306,small,open
 Particles and effects,not verified,"Nobody has used Simulate on GPU by hand: turn it on in Main, look at the snow storm sample, and judge its look and speed",P5B-306,user,open
 Particles and effects,not verified,"Simulate on GPU was not tried on a discrete, AMD or NVIDIA graphics card, whose rounding may differ",P5B-306,hardware,open
+Assets and import,not verified,"Nobody has used asset addresses by hand: setting one in the Inspector, a script that loads by it, the build's lines, the By Address rows in the Profiler, the model-gallery sample",P5B-307,user,open
+Assets and import,left out,"Assets by address that come from the internet or a patch, scripts and models with an address, and loading by label",P5B-307,package,open
+Assets and import,left out,"All prefab, material and Animation Clip documents with an address stay in memory; a project with thousands of them pays for it at the start",P5B-307,small,open
+Assets and import,left out,"Editor Play has every asset of the project in memory, so only a build gives memory back; the By Address rows show what a build would hold",P5B-307,small,open
+Assets and import,flaw,"A loaded asset larger than its 30 ticks holds the game still until it is read; no progress is told to the script",P5B-307,small,open

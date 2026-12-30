@@ -1,0 +1,7 @@
+{"format": "rot-scene", "format_version": 23, "scene": {
+  "id": "gallery-glacier",
+  "materials": {"ground": {"name": "Ground", "tint": [1, 1, 1], "filter": "linear", "address": "clamp", "response": {"type": "dielectric", "roughness": 0.9}, "base_color_texture": "gallery-glacier-picture"}},
+  "objects": [
+    {"id":"gallery-glacier","name":"Glacier","enabled":true,"parent":null,"transform":{"translation":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]},"components":[{"id":"gallery-glacier-mesh","enabled":true,"type":"mesh_renderer","geometry":{"type":"imported","asset":"gallery-glacier-terrain"},"tint":[1,1,1,1],"material":"ground"}]}
+  ]
+}}

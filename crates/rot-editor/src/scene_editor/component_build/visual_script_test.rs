@@ -21,7 +21,7 @@ fn visual_script_imports_attaches_through_mcp_builds_and_follows_edits() {
     assert!(issues.is_empty(), "{issues:?}");
     let info = assets.infos().next().unwrap().clone();
     assert_eq!(info.source, "Assets/Spinner.vscript");
-    assert_eq!(info.kind, AssetKind::Script);
+    assert_eq!(info.kind, rot_assets::AssetKind::Script);
     assert_eq!(info.status, rot_assets::AssetStatus::Ready);
     let compiled = rot_assets::visual_script::compile(SPINNER).unwrap();
     assert_eq!(assets.script(&info.id), Some(compiled.as_str()));

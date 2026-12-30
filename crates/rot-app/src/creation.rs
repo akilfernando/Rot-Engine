@@ -18,13 +18,17 @@ use std::{
     time::Duration,
 };
 
+mod addressed_files;
 mod catalog;
 mod clips;
 pub mod component_play_check;
 mod part_files;
+pub use addressed_files::{
+    AddressedGame, AddressedList, ADDRESSED_DIRECTORY, ADDRESSED_DOCUMENTS, ADDRESSED_LIST,
+};
 pub use catalog::{BuildScene, SceneCatalog, SCENE_CATALOG_NAME};
 pub use clips::{ClipCost, LoadedClips};
-pub use part_files::{PartFiles, PartMedia};
+pub use part_files::{files_used_by, PartFiles, PartMedia};
 
 pub const DESCRIPTOR_NAME: &str = "app.json";
 pub const FORMAT: &str = "rot-application";

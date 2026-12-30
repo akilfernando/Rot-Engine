@@ -18,7 +18,7 @@ use rot_app::creation::{
     NO_AUDIO_VERSION, SCENE_CATALOG_NAME, STARTUP_TARGET_DIRECTORY, STARTUP_TRANSITION_NAME,
     VERSION,
 };
-use rot_assets::{cook_cache::CookCache, AssetKind, AssetStore};
+use rot_assets::{cook_cache::CookCache, AssetStore};
 use rot_scene::component_scene::{ComponentSession, SavedComponentPin};
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(test)]
@@ -31,6 +31,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+mod addressed;
 mod atlases;
 mod cook;
 mod language_assets;
@@ -273,6 +274,7 @@ impl From<String> for BuildFailure {
 
 use super::script_prefab_assets::ScriptPrefabs;
 mod fonts;
+mod payloads;
 mod placed_prefabs;
 use fonts::{pack_fonts, PACKED_FONTS};
 use placed_prefabs::PlacedPrefabs;
@@ -314,6 +316,11 @@ struct BuildRequest {
     language_assets: language_assets::Packed,
     /// The Sprite Atlas files with a picture that this scene draws.
     atlases: atlases::Atlases,
+    /// What the project's addresses bring. Only the request for the whole
+    /// game has it.
+    addressed: Option<addressed::AddressedBuild>,
+    /// The same for the scripts of a scene as the build tries it out.
+    loads: Option<Arc<rot_behavior::addressed::Addressed>>,
 }
 
 impl BuildRequest {
@@ -440,6 +447,8 @@ impl BuildRequest {
             language_file: languages.cloned(),
             language_assets,
             atlases,
+            addressed: None,
+            loads: None,
             project_root,
             project_owner,
             source,
@@ -911,6 +920,18 @@ impl BuildUi {
                 if let (files @ 1.., bytes) = report.languages {
                     result["language_files"] = files.into();
                     result["language_bytes"] = bytes.to_string().into();
+                }
+                if let Some(addressed) = &report.addressed {
+                    let (named, more) = addressed.named();
+                    result["addressed_files"] = addressed.files.into();
+                    result["addressed_bytes"] = addressed.bytes.to_string().into();
+                    result["addressed"] = named
+                        .iter()
+                        .map(|(name, bytes)| json!({"address": name, "bytes": bytes.to_string()}))
+                        .collect();
+                    if more > 0 {
+                        result["addressed_more"] = more.into();
+                    }
                 }
                 result["largest"] = report
                     .largest
@@ -3990,6 +4011,12 @@ mod cook_test;
 #[path = "component_build/play_players_test.rs"]
 pub(super) mod play_players_test;
 
+#[cfg(test)]
+#[path = "component_build/addressed_play_test.rs"]
+mod addressed_play_test;
+#[cfg(test)]
+#[path = "component_build/addressed_test.rs"]
+mod addressed_test;
 #[cfg(test)]
 #[path = "component_build/open_scenes_play_test.rs"]
 mod open_scenes_play_test;

@@ -2487,7 +2487,10 @@ impl ComponentWorkspace {
                         self.place_asset(&asset, None);
                     }
                     #[cfg(any(target_os = "linux", windows))]
-                    self.asset_label_controls(ui, blocked);
+                    {
+                        self.asset_address_controls(ui, blocked);
+                        self.asset_label_controls(ui, blocked);
+                    }
                     self.sound_audition_controls(ui, blocked);
                     self.physics_material_inspector(ui, blocked);
                     self.sprite_atlas_inspector(ui, blocked);

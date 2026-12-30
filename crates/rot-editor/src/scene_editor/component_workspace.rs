@@ -251,6 +251,8 @@ pub(super) mod component_sensor;
 #[path = "component_animation_clip_mcp.rs"]
 pub(super) mod component_animation_clip_mcp;
 #[cfg(any(target_os = "linux", windows))]
+#[path = "component_asset_address.rs"]
+pub(super) mod component_asset_address;
 #[path = "component_asset_batch.rs"]
 pub(super) mod component_asset_batch;
 #[path = "component_asset_labels.rs"]
@@ -436,6 +438,9 @@ mod prefab_variants;
 #[path = "component_prefabs.rs"]
 mod prefabs;
 
+#[cfg(test)]
+#[path = "addressed_play_tests.rs"]
+mod addressed_play_tests;
 #[cfg(test)]
 #[path = "audio_zone_mcp_tests.rs"]
 mod audio_zone_mcp_tests;
@@ -2214,6 +2219,10 @@ impl ComponentWorkspace {
         self.adopt_animation_clips(&mut snapshot.clips, &mut snapshot.issues);
         self.asset_browser.set_clips(&snapshot.clips);
         self.asset_browser.set_labels(snapshot.labels);
+        for problem in self.asset_browser.set_addresses(snapshot.addresses) {
+            self.console
+                .push(crate::console::Level::Error, "Assets", problem);
+        }
         self.asset_browser.refresh(
             &snapshot.store,
             snapshot.folders,

@@ -238,6 +238,9 @@ impl View {
                     MemoryKind::BuiltIn => {
                         response.on_hover_text(Text::ProfileMemoryBuiltInTip.plain());
                     }
+                    MemoryKind::ByAddress => {
+                        response.on_hover_text(Text::ProfileMemoryAddressTip.plain());
+                    }
                     MemoryKind::Texture | MemoryKind::Mesh => {
                         response.on_hover_text(Text::ProfileMemoryTrackedTip.plain());
                     }
@@ -327,6 +330,9 @@ impl View {
                             }
                             (None, MemoryKind::BuiltIn) => {
                                 response.on_hover_text(Text::ProfileMemoryBuiltInTip.plain())
+                            }
+                            (None, MemoryKind::ByAddress) => {
+                                response.on_hover_text(Text::ProfileMemoryAddressTip.plain())
                             }
                             (None, _) => response.on_hover_text(name.as_str()),
                         };

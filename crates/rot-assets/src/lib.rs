@@ -90,6 +90,9 @@ pub use mutations::{
     PreparedAsset,
 };
 pub use project_files::{
+    address_key, checked_address, AddressKind, AddressedAsset, ProjectAddresses, MAX_ADDRESS_BYTES,
+};
+pub use project_files::{
     label_key, normalize_labels, ImportEdit, ImportValue, PublishedImports, MAX_IMPORT_EDITS,
     MAX_LABELS, MAX_LABEL_BYTES,
 };

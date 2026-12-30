@@ -501,21 +501,38 @@ impl BuildUi {
                 .size(TEXT_SMALL),
             );
         }
-        for (path, bytes) in &report.largest {
+        let line = |ui: &mut egui::Ui, name: &str, bytes: u64| {
             ui.horizontal_top(|ui| {
                 ui.allocate_ui_with_layout(
                     egui::vec2(64.0, 0.0),
                     egui::Layout::right_to_left(egui::Align::Min),
                     |ui| {
                         ui.label(
-                            egui::RichText::new(size(*bytes))
+                            egui::RichText::new(size(bytes))
                                 .size(TEXT_SMALL)
                                 .color(secondary),
                         );
                     },
                 );
-                Self::report_line(ui, path);
+                Self::report_line(ui, name);
             });
+        };
+        if let Some(addressed) = &report.addressed {
+            let text = Text::BuildSizeAddressed.plain();
+            let text = text.replace("{files}", &addressed.files.to_string());
+            let text = text.replace("{size}", &size(addressed.bytes));
+            ui.label(egui::RichText::new(text).size(TEXT_SMALL));
+            let (named, more) = addressed.named();
+            for (address, bytes) in named {
+                line(ui, address, *bytes);
+            }
+            if more > 0 {
+                let text = Text::BuildScenesLeftOutMore.plain();
+                Self::report_line(ui, text.replace("{count}", &more.to_string()).trim());
+            }
+        }
+        for (path, bytes) in &report.largest {
+            line(ui, path, *bytes);
         }
     }
 
