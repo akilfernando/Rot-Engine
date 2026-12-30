@@ -40,9 +40,20 @@ fn mirror_octahedral(n: vec3<f32>) -> vec2<f32> {
     }
     return (vec2<f32>(1.0) - abs(flat.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), flat >= vec2<f32>(0.0));
 }
+// Whether the mirrored ray leaves the mesh. A normal map can lean it under
+// the face it starts from, where all it would find is that face again,
+// further off.
+fn mirror_leaves(toward: vec3<f32>, face: vec3<f32>) -> bool {
+    return dot(reflect(-toward, mirror_normal), face) * dot(toward, face) >= 0.0;
+}
 fn mirror(v: Output, normal: vec3<f32>) -> vec4<u32> {
     mirror_samples = mirror_cover(v.position);
+    // The mesh's own normal, on either side, before anything ends the pixel.
+    let face = cross(dpdx(v.world_position), dpdy(v.world_position));
     _ = shade(v, normal);
+    if !mirror_leaves(safe_unit(camera.eye_mode.xyz - v.world_position * camera.eye_mode.w), normalize(face)) {
+        discard;
+    }
     // Fog hides the mirror as it hides the surface.
     let depth = max(-(cluster_params.view * vec4<f32>(v.world_position, 1.0)).z, 0.0);
     let clear = apply_fog(vec3<f32>(1.0), v.world_position, depth) - apply_fog(vec3<f32>(0.0), v.world_position, depth);

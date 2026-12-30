@@ -92,6 +92,32 @@ impl Room {
     }
 }
 
+/// Where the ray off a pixel's surface starts and which way it goes, as
+/// `mirror_leaves` in `surfaces.wgsl` and `trace` in `screen_reflections.wgsl`
+/// have it: none where it would lead into the mesh. `normal` is the shaded
+/// normal and `face` the mesh's own, all in the view's space.
+pub(super) fn leaving(
+    packet: &Packet,
+    point: Vec3,
+    normal: Vec3,
+    face: Vec3,
+) -> Option<(Vec3, Vec3)> {
+    let ortho = packet.counts[3] == 1;
+    let look = if ortho {
+        Vec3::NEG_Z
+    } else {
+        point.normalize()
+    };
+    let ray = look - normal * (2.0 * look.dot(normal));
+    if ray.dot(face) * -look.dot(face) < 0.0 {
+        return None;
+    }
+    let away = if ortho { 1.0 } else { -point.z };
+    let across = away / (packet.projection[5] * packet.size[1] * 0.5);
+    let off = 0.0005 + across.max(-point.z * 0.0005);
+    Some((point + normal * off, ray))
+}
+
 /// `march` in `screen_reflections.wgsl`, step for step: where the ray from a
 /// point in the view's space meets the picture, how far along it, or none.
 pub(super) fn march(packet: &Packet, depth: &[f32], start: Vec3, ray: Vec3) -> Option<(Vec2, f32)> {

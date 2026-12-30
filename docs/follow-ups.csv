@@ -1499,6 +1499,7 @@ Particles and effects,not verified,"Nobody has used Simulate on GPU by hand: tur
 Particles and effects,not verified,"Simulate on GPU was not tried on a discrete, AMD or NVIDIA graphics card, whose rounding may differ",P5B-306,hardware,open
 Post-processing,left out,"Screen Reflections: water, glass and blended things neither mirror the scene nor show in a mirror; no bounced light from the screen",P5B-303,package,open
 Post-processing,flaw,"Screen Reflections hold one mirror for each pixel: a coat's or the material's under it, whichever shows more; the other keeps its baked reflection",P5B-303,small,open
+Post-processing,flaw,"Screen Reflections with MSAA hold one mirror for each pixel: along the edge where two mirrors meet, the other one's samples keep their baked reflection",P5B-303,small,open
 Post-processing,flaw,"Screen Reflections mirror only opaque things in the picture as they face the camera; no ray goes back to the last frame or to a second layer of depth",P5B-303,package,open
 Post-processing,flaw,"A custom surface function draws in the Screen Reflections pass again whatever its roughness, as the CPU cannot know what it returns",P5B-303,small,open
 Post-processing,not verified,"Screen Reflections' graphics probes, cost at 1080p and the measured choice of its input wait for the night's runs on the Intel adapter",P5B-303,small,open
