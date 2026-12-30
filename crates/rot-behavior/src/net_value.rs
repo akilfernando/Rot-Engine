@@ -5,6 +5,8 @@
 //! host keeps the session's table and gives it to games that join. A set
 //! is staged like every `host.net` call: the setter reads it at once, and
 //! a failed tick sends nothing. Outside a session values stay in this game.
+use std::collections::BTreeMap;
+
 use crate::net_share::Limit;
 use mlua::{Lua, Value};
 use rot_scene::component_scene::Component;
@@ -133,16 +135,20 @@ pub(super) fn set_value(
     let shares = &snapshot.shares;
     // Keys that other games set do not count, nor do those this game set
     // for their messages: a player cannot use up the rest.
-    let for_others = !shares.work().is_own();
-    let setter = if for_others { FOR_OTHERS } else { state.me() };
+    let setter = if shares.work().is_own() {
+        state.me()
+    } else {
+        FOR_OTHERS
+    };
     snapshot.scene.net_writes(|writes| {
         let commands = &mut writes.commands;
-        // This tick's sets of the object, in order, over the committed ones.
-        let mut keys: Vec<&str> = committed
+        let added = writes.added.get(&object);
+        // This tick's sets of the object, in order, over the committed ones,
+        // each key with whose part it is in.
+        let mut keys: BTreeMap<&str, u32> = committed
             .into_iter()
             .flatten()
-            .filter(|(_, (_, by))| *by == setter)
-            .map(|(key, _)| key.as_str())
+            .map(|(key, (_, part))| (key.as_str(), *part))
             .collect();
         let mut current = committed
             .and_then(|keys| keys.get(&key))
@@ -162,20 +168,10 @@ pub(super) fn set_value(
             if *queued != object {
                 continue;
             }
-            match keys.iter().position(|known| known == queued_key) {
-                Some(index) if queued_value.is_null() => {
-                    keys.swap_remove(index);
-                }
-                None if !queued_value.is_null()
-                    && writes
-                        .for_others
-                        .iter()
-                        .any(|(set, key)| *set == object && key == queued_key)
-                        == for_others =>
-                {
-                    keys.push(queued_key);
-                }
-                _ => {}
+            if queued_value.is_null() {
+                keys.remove(queued_key.as_str());
+            } else if let Some(part) = added.and_then(|added| added.get(queued_key)) {
+                keys.insert(queued_key, *part);
             }
             if *queued_key == key {
                 current = Some(queued_value).filter(|value| !value.is_null());
@@ -187,7 +183,9 @@ pub(super) fn set_value(
         {
             return Ok(());
         }
-        if current.is_none() && keys.len() >= MAX_VALUES_PER_OBJECT {
+        let adds = current.is_none();
+        let own = keys.values().filter(|part| **part == setter).count();
+        if adds && own >= MAX_VALUES_PER_OBJECT {
             return Err(mlua::Error::runtime(format!(
                 "{CALL}: an object holds at most {MAX_VALUES_PER_OBJECT} values"
             )));
@@ -198,7 +196,9 @@ pub(super) fn set_value(
                 unreachable!("staged index names a Value");
             };
             *queued = value;
-            writes.note_value(object, key, for_others);
+            if adds {
+                writes.added.entry(object).or_default().insert(key, setter);
+            }
             return Ok(());
         }
         if shares.used(Limit::ValueSets, sets) >= MAX_VALUE_SETS_PER_TICK {
@@ -218,7 +218,9 @@ pub(super) fn set_value(
             key: key.clone(),
             value,
         });
-        writes.note_value(object, key, for_others);
+        if adds {
+            writes.added.entry(object).or_default().insert(key, setter);
+        }
         Ok(())
     })
 }

@@ -32,8 +32,8 @@ Built 2026-12-30 for P5B-296. These are the implementer's choices, open to chang
 ## Limits
 
 - `net_share.rs` counts each limit of a tick apart for the game's own code, for messages, and for joins, leaves and scenes. Each has the whole limit, so nothing that worked before fails. A smaller share would have broken honest games.
-- What lasts is counted apart too: spawns, values, coroutines, listeners and the 100,000 objects and components scripts make.
-- Players together have 1,024 spawns, and 32 values on an object. A share of the spawns for each of 32 would leave 32, too few for projectiles, so one player can use up the others' but never the host's. What is refused for that reason is taken back from its sender, who stays.
+- What lasts is counted apart too: spawns, values, coroutines, listeners and the 100,000 objects and components scripts make. A value stays with whoever added its key, and an added component with whoever it was added for.
+- Players together have 1,024 spawns, and 32 values on an object. A share of the spawns for each of 32 would leave 32, too few for projectiles, so one player can use up the others' but never the host's. What is refused for that reason is taken back from its sender, who stays. Until that player has answered a later ping, the host also sends back what it accepts for a refused key, so that all games end with the same value.
 - A game may so hold 3,072 network spawns where it held 2,048, and 64 values on an object where it held 16.
 
 Left open: scripts on objects a player spawned count as the game's own each tick, and their faults end it. What handlers keep in other ways, such as globals, has the old shared limits. The rows are in [follow-ups](../follow-ups.csv).

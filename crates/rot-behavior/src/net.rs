@@ -1055,19 +1055,10 @@ impl NetView {
 #[derive(Debug, Default)]
 pub(crate) struct NetWrites {
     pub(crate) commands: Vec<NetCommand>,
-    /// The values among them, by object and key, that were set while a
-    /// script handled what another game sent.
-    pub(crate) for_others: BTreeSet<(String, String)>,
-}
-
-impl NetWrites {
-    pub(crate) fn note_value(&mut self, object: String, key: String, for_others: bool) {
-        if for_others {
-            self.for_others.insert((object, key));
-        } else if !self.for_others.is_empty() {
-            self.for_others.remove(&(object, key));
-        }
-    }
+    /// The keys those add to an object, each with whose part of its values
+    /// it is in: this game's ID or [`FOR_OTHERS`]. Setting a key that is
+    /// there already leaves it where it is.
+    pub(crate) added: BTreeMap<String, BTreeMap<String, u32>>,
 }
 
 /// What the Console was told that other games can bring about: each thing
@@ -1426,11 +1417,14 @@ impl NetSession {
                 }
                 NetCommand::Value { object, key, value } => {
                     values = true;
-                    let for_others = !writes.for_others.is_empty()
-                        && writes.for_others.contains(&(object.clone(), key.clone()));
                     let state = Arc::make_mut(&mut self.state);
-                    let from = if for_others { FOR_OTHERS } else { state.me() };
-                    state.set_value(object, key, value, from);
+                    let added = writes.added.get(object).and_then(|keys| keys.get(key));
+                    if added.is_some() {
+                        // One removed and added again may change its part.
+                        state.set_value(object, key, &Json::Null, 0);
+                    }
+                    let part = added.copied().unwrap_or(state.me());
+                    state.set_value(object, key, value, part);
                 }
                 NetCommand::SetVisible {
                     object,

@@ -10,7 +10,7 @@ use rot_scene::component_scene::{
 };
 use rot_scene::{PropertyValue, Transform};
 
-use crate::component_changes::{ComponentChanges, ADDED_PREFIX};
+use crate::component_changes::{added_id, added_kind, ComponentChanges};
 
 /// Separate limits for queued and committed runtime objects plus components.
 /// Authored population is outside this budget. Static templates stay bounded
@@ -79,12 +79,12 @@ impl ObjectSession {
 
     /// An ID for a component a script adds: no authored, spawned or earlier
     /// added component has it.
-    pub(super) fn next_added_id(&self) -> Result<String, String> {
+    pub(super) fn next_added_id(&self, for_others: bool) -> Result<String, String> {
         loop {
             let nonce = self.next_id.get();
             self.next_id
                 .set(nonce.checked_add(1).ok_or("runtime object IDs exhausted")?);
-            let id = format!("{ADDED_PREFIX}{nonce}");
+            let id = added_id(nonce, for_others);
             if !self.reserve_ids().contains(&id) {
                 return Ok(id);
             }
@@ -103,7 +103,16 @@ impl ObjectSession {
         let mut rows = [0; 2];
         for object in objects {
             let theirs = !for_others.is_empty() && for_others.contains(&object.id);
-            rows[usize::from(theirs)] += self.object_runtime_rows(object);
+            let authored = self.authored_indices.contains_key(&object.id);
+            rows[usize::from(theirs)] += usize::from(!authored);
+            for component in &object.components {
+                // One a script added counts to who it did that for, and one
+                // that came with the object to whoever spawned that.
+                match added_kind(&component.id) {
+                    Some(kind) => rows[kind] += 1,
+                    None => rows[usize::from(theirs)] += usize::from(!authored),
+                }
+            }
         }
         rows
     }
@@ -121,18 +130,6 @@ impl ObjectSession {
                 .iter()
                 .any(|authored| authored.id == component)
         })
-    }
-
-    fn object_runtime_rows(&self, object: &ObjectNode) -> usize {
-        if self.authored_indices.contains_key(&object.id) {
-            object
-                .components
-                .iter()
-                .filter(|component| component.id.starts_with(ADDED_PREFIX))
-                .count()
-        } else {
-            1 + object.components.len()
-        }
     }
 
     /// What the spawned root `id` was made from; `None` for authored
@@ -534,8 +531,8 @@ impl TopologyEdits {
 
     /// How much more this tick may spawn, by itself or `for_others`.
     pub(super) fn remaining_queue_rows(&self, for_others: bool) -> usize {
-        let changed = if for_others { 0 } else { self.changes.rows() };
-        MAX_RUNTIME_ROWS.saturating_sub(self.queued_rows[usize::from(for_others)] + changed)
+        let kind = usize::from(for_others);
+        MAX_RUNTIME_ROWS.saturating_sub(self.queued_rows[kind] + self.changes.rows()[kind])
     }
 
     pub(super) fn spawn(&mut self, objects: Vec<ObjectNode>, for_others: bool) {
@@ -674,8 +671,12 @@ impl TopologyEdits {
                 prefabs.push(prefab);
             }
         }
-        live_rows[0] += changes.rows();
-        if !changes.is_empty() && live_rows[0] > MAX_RUNTIME_ROWS {
+        let mut full = false;
+        for (live, added) in live_rows.iter_mut().zip(changes.rows()) {
+            *live += added;
+            full |= added > 0 && *live > MAX_RUNTIME_ROWS;
+        }
+        if full {
             return Err((
                 changes.binding,
                 format!("runtime population permits at most {MAX_RUNTIME_ROWS} spawned objects and components combined"),

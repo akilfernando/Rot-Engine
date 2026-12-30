@@ -244,7 +244,14 @@ pub(super) fn add_component(
         }
         return Ok(Value::Nil);
     }
-    if topology.remaining_queue_rows(false) <= snapshot.lookup.runtime_rows()[0] {
+    let (for_others, room) = snapshot.spawn_room(&topology);
+    // For other games what there is has been taken off already.
+    let live = if for_others {
+        0
+    } else {
+        snapshot.lookup.runtime_rows()[0]
+    };
+    if room <= live {
         return Err(refuse(format!(
             "scripts can hold at most {MAX_RUNTIME_ROWS} spawned objects and added components"
         )));
@@ -274,11 +281,15 @@ pub(super) fn add_component(
             None => format!("{name}: {message}"),
         })
     })?;
-    component.id = snapshot.lookup.session.next_added_id().map_err(refuse)?;
+    let id = snapshot.lookup.session.next_added_id(for_others);
+    component.id = id.map_err(refuse)?;
     let handle = handle(lua, &snapshot, &object.id, &component)?;
-    topology
-        .changes
-        .add(&object.id, component, snapshot.active_binding_id());
+    topology.changes.add(
+        &object.id,
+        component,
+        snapshot.active_binding_id(),
+        &snapshot.shares,
+    );
     snapshot.topology_dirty.set(true);
     Ok(Value::UserData(handle))
 }

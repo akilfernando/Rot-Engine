@@ -9,9 +9,23 @@
 //! as it always did.
 use std::cell::Cell;
 
-/// A limit on what scripts do in one tick.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Limit {
+macro_rules! limits {
+    ($($limit:ident),* $(,)?) => {
+        /// A limit on what scripts do in one tick. Each is both read with
+        /// [`Shares::used`] and noted with [`Shares::note`]; the test
+        /// `every_limit_is_kept_apart` has a row for each.
+        #[derive(Clone, Copy, Debug)]
+        pub(crate) enum Limit {
+            $($limit),*
+        }
+
+        impl Limit {
+            pub(crate) const ALL: &[Self] = &[$(Self::$limit),*];
+        }
+    };
+}
+
+limits! {
     NetCalls,
     ValueSets,
     Spawns,
@@ -27,7 +41,7 @@ pub(crate) enum Limit {
     Queries,
 }
 
-const LIMITS: usize = Limit::Queries as usize + 1;
+const LIMITS: usize = Limit::ALL.len();
 
 /// What a script runs for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

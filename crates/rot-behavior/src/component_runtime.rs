@@ -403,6 +403,13 @@ fn animator_enabled(
 }
 
 impl ComponentWorld {
+    /// What scripts made: of the game's own accord, and for other games.
+    #[cfg(test)]
+    pub(crate) fn runtime_rows(&self) -> [usize; 2] {
+        let modules = self.modules.as_ref().unwrap().borrow();
+        modules.lookup.session.runtime_rows(&self.scene)
+    }
+
     /// What Audio Source occlusion rays read this tick.
     fn sound_walls<'a>(
         &'a self,

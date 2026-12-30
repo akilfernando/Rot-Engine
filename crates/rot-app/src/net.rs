@@ -285,6 +285,11 @@ struct Spawned {
     controller: u32,
 }
 
+/// Refused values the host remembers for one player.
+const MAX_REFUSED: usize = 256;
+/// Who added a value that is a player's, but in no player's own count.
+const SOME_PLAYER: u32 = 0;
+
 /// A shared value in the host's table.
 #[derive(Debug)]
 struct Shared {
@@ -457,6 +462,10 @@ struct Conn {
     nonce: u32,
     /// Pings sent and not yet answered, oldest first.
     unanswered: VecDeque<(u32, Instant)>,
+    /// Values of this player that were refused, by object and key, each with
+    /// the last ping before the last word about it. Until a later ping is
+    /// answered the player may not have read that.
+    refused: BTreeMap<(String, String), u32>,
     /// The latest round-trip times, oldest first.
     round_trips: VecDeque<Duration>,
     /// Bytes sent and received since the driver last took them.
@@ -489,6 +498,7 @@ impl Conn {
             next_ping: now,
             nonce: 0,
             unanswered: VecDeque::new(),
+            refused: BTreeMap::new(),
             round_trips: VecDeque::new(),
             sent: 0,
             received: 0,
@@ -523,6 +533,7 @@ impl Conn {
         let Some(index) = self.unanswered.iter().position(|(sent, _)| *sent == nonce) else {
             return;
         };
+        self.refused.retain(|_, last| *last >= nonce);
         let (_, sent) = self.unanswered[index];
         self.unanswered.drain(..=index);
         if self.round_trips.len() == PING_SAMPLES {
@@ -530,6 +541,22 @@ impl Conn {
         }
         self.round_trips
             .push_back(now.saturating_duration_since(sent));
+    }
+
+    /// Tells the player what became of its value: `data` is what the
+    /// others have.
+    fn correct(&mut self, object: String, key: String, data: Json) -> Result<(), Closed> {
+        let wire = Wire::Value {
+            from: Some(HOST_ID),
+            id: object.clone(),
+            key: key.clone(),
+            data,
+        };
+        let value = (object, key);
+        if self.refused.len() < MAX_REFUSED || self.refused.contains_key(&value) {
+            self.refused.insert(value, self.nonce);
+        }
+        self.queue(&frame(&wire).expect("small frame"))
     }
 
     /// The median of the latest round-trip times, in milliseconds.
@@ -791,6 +818,18 @@ impl Hosting {
         };
         keys.insert(key.to_owned(), value);
         Ok(true)
+    }
+
+    /// The player that added this value does not know that it did: its own
+    /// count of what it added is without it.
+    fn disown_value(&mut self, object: &str, key: &str) {
+        let value = self
+            .values
+            .get_mut(object)
+            .and_then(|keys| keys.get_mut(key));
+        if let Some(value) = value.filter(|value| value.added == value.from) {
+            value.added = SOME_PLAYER;
+        }
     }
 
     /// A removed spawned object takes its values and who sees it with it.
@@ -2229,16 +2268,17 @@ impl NetDriver {
                     if !host.store_value(&id, &key, &data, from)? {
                         // Others left no room: that is no fault of this
                         // player, whose game drops the value again.
-                        let gone = Wire::Value {
-                            from: Some(HOST_ID),
-                            id,
-                            key,
-                            data: Json::Null,
-                        };
                         if let Some(conn) = host.conn(from) {
-                            conn.queue(&frame(&gone).expect("small frame"))?;
+                            conn.correct(id, key, Json::Null)?;
                         }
                         continue;
+                    }
+                    // It may drop a refused key only after it set this.
+                    let refused = (id.clone(), key.clone());
+                    let refused = |conn: &&mut Conn| conn.refused.contains_key(&refused);
+                    if let Some(conn) = host.conn(from).filter(refused) {
+                        conn.correct(id.clone(), key.clone(), data.clone())?;
+                        host.disown_value(&id, &key);
                     }
                     let wire = Wire::Value {
                         from: Some(from),

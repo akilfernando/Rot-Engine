@@ -1359,5 +1359,6 @@ Networking,flaw,"A player who holds a child near the end of the world and keeps 
 Networking,left out,"Messages whose handlers are slow, and spawns that must be tried again, still cost the host time; one player can use up the instructions messages have",P5B-296,package,open
 Networking,flaw,"An object message for an object spawned in the same tick is dropped, as its scripts are not there yet; a shared value now waits a tick",P5B-296,small,open
 Networking,flaw,"Scripts on objects a player spawned share the host's limits for a tick, and their faults, also in on_start, end the game",P5B-296,package,open
+Networking,flaw,"A net_status handler that fails still ends the game, also in a built one; only handlers of joins, leaves, scenes, messages and values are caught",P5B-296,small,open
 Networking,flaw,"Handlers can fill what lasts and is still shared: globals, Lua memory, timed UI changes, material copies, Target Group members, save slots",P5B-296,package,open
 Networking,left out,"Players share 1,024 network spawns, so one of them can leave no room for the others; there is no share for each player",P5B-296,small,open

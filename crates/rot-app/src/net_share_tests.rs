@@ -150,6 +150,8 @@ fn messages_use_up_only_their_own_share_of_a_tick() {
     shares("queries", ray, (64, 16), 1_024);
     shares("events", "h.emit('some')", (64, 63), 4_096 - 1);
     shares("sounds", "h.play_sound('beep')", (64, 1), 64);
+    let part = "local c = h.self:add_component('Light') c:remove()";
+    shares("components", part, (250, 4), 1_000);
     let emit = "h.self:component('ParticleSystem'):emit(1)";
     shares("particles", emit, (64, 64), 4_096);
 }
@@ -245,6 +247,50 @@ fn what_handlers_keep_going_leaves_the_host_room() {
         own(&mut duel, json!(1));
         hear(&mut duel, "did it");
     }
+}
+
+/// A key that a handler added stays in the part for messages, also when
+/// the script sets it again in the same tick. The host closes a game that
+/// adds more keys than both parts hold.
+#[test]
+fn a_key_a_handler_added_and_on_update_changes_keeps_its_part() {
+    let lua = r#"return {
+  on_start = function(_, _, h)
+    h.on("net:key", function(e, h)
+      keys = (keys or 0) + 1
+      h.net.set_value(h.find("hat"), "k" .. keys, 0)
+      new = "k" .. keys
+    end)
+  end,
+  on_update = function(_, _, _, h)
+    if new then h.net.set_value(h.find("hat"), new, 1) end
+    new = nil
+  end,
+}"#;
+    let scene = listening(lua, vec![node("hat", None, 1.0, ONE, &[sync()])]);
+    let mut engine = engine();
+    engine.set_play_on_after_peer_faults(true);
+    let mut duel = Duel::join_on(engine, &scene);
+    duel.send(vec![NetCommand::Owner {
+        object: "hat".into(),
+        peer: 2,
+    }]);
+    duel.run(5);
+    for _ in 0..40 {
+        duel.send(vec![message("key", json!(1))]);
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            assert!(Instant::now() < deadline, "the message never came");
+            duel.run(1);
+            let mut events = duel.honest.events.iter();
+            if events.any(|event| matches!(event, NetEvent::Message { .. })) {
+                break;
+            }
+        }
+    }
+    duel.run(20);
+    assert_eq!(duel.told("A script failed on net:key"), 1, "past 16 keys");
+    assert_eq!(duel.honest.runtime.net_stats().peers, 1);
 }
 
 /// What a script waits for on behalf of a message is the message's as well.

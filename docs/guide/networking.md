@@ -567,7 +567,7 @@ session clears them.
 A value is `nil`, a Boolean, a number, a string up to 256 bytes or a
 list of 1 to 4 numbers, such as a colour. Keys are 1 to 32 bytes, an
 object holds up to 16 values that your game added, and a game makes up to
-256 changes a tick. What a handler of a message sets is counted apart. The
+256 changes a tick. What a handler of a message adds is counted apart. The
 players of a host share 32 on an object, whatever the host has added: one
 past that is removed again in the game that set it. For larger or one-off
 data, send a message.

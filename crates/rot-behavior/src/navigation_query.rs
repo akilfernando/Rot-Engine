@@ -195,12 +195,12 @@ impl NavQueries {
         })
     }
 
-    /// Work left in this tick's budget.
     /// Whose share the next queries use.
     pub(crate) fn work_for(&self, work: Work) {
         self.kind.set(work.kind());
     }
 
+    /// Work left in this tick's budget.
     pub(super) fn left(&self) -> Result<usize, Skipped> {
         match TICK_BUDGET.saturating_sub(self.work[self.kind.get()].get()) {
             0 => Err(Skipped::Budget),
@@ -405,6 +405,23 @@ impl NavRuntime {
             if self.grid(grid.key).is_none() {
                 self.grids.push(grid);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod share_tests {
+    use super::*;
+
+    /// Navigation counts cells, not calls, so it keeps its own count.
+    #[test]
+    fn each_kind_of_work_has_the_cells_of_a_tick() {
+        let queries = NavQueries::not_ready();
+        for work in [Work::Message(2), Work::Coming(2), Work::Own] {
+            queries.work_for(work);
+            assert_eq!(queries.left().ok(), Some(TICK_BUDGET), "{work:?}");
+            queries.charge(TICK_BUDGET);
+            assert!(queries.left().is_err(), "{work:?}");
         }
     }
 }

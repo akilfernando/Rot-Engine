@@ -10,6 +10,25 @@ use rot_scene::component_scene::{Component, ComponentInstance, ComponentScene};
 /// The start of every added component's ID; a number from the Play session's
 /// counter follows, so the same scripts give the same IDs on every run.
 pub(super) const ADDED_PREFIX: &str = "rot-added-";
+/// The start of the ID of one that a script added for another game's
+/// message. Those have a limit of their own.
+const ADDED_FOR_OTHERS: &str = "rot-added-net-";
+
+/// Whose limit an added component counts to, in the order of
+/// [`ComponentChanges::rows`]; `None` when no script added it.
+pub(super) fn added_kind(id: &str) -> Option<usize> {
+    let added = id.starts_with(ADDED_PREFIX);
+    added.then(|| usize::from(id.starts_with(ADDED_FOR_OTHERS)))
+}
+
+pub(super) fn added_id(nonce: u64, for_others: bool) -> String {
+    let prefix = if for_others {
+        ADDED_FOR_OTHERS
+    } else {
+        ADDED_PREFIX
+    };
+    format!("{prefix}{nonce}")
+}
 
 /// Adds one tick accepts; later ones are left out with one warning.
 pub(super) const MAX_ADDS_PER_TICK: usize = 1_000;
@@ -35,9 +54,14 @@ impl ComponentChanges {
         self.objects.is_empty()
     }
 
-    /// Components this tick adds.
-    pub(super) fn rows(&self) -> usize {
-        self.objects.values().map(|change| change.added.len()).sum()
+    /// Components this tick adds: of the game's own, and for other games.
+    pub(super) fn rows(&self) -> [usize; 2] {
+        let mut rows = [0; 2];
+        let added = self.objects.values().flat_map(|change| &change.added);
+        for kind in added.filter_map(|component| added_kind(&component.id)) {
+            rows[kind] += 1;
+        }
+        rows
     }
 
     /// Whether the work at hand has added its share of components.
@@ -78,7 +102,14 @@ impl ComponentChanges {
             .is_some_and(|change| change.removed.contains(component))
     }
 
-    pub(super) fn add(&mut self, object: &str, component: ComponentInstance, binding: &str) {
+    pub(super) fn add(
+        &mut self,
+        object: &str,
+        component: ComponentInstance,
+        binding: &str,
+        shares: &Shares,
+    ) {
+        shares.note(Limit::Adds, 1);
         self.adds += 1;
         self.objects
             .entry(object.to_owned())

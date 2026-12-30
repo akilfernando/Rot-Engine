@@ -1159,6 +1159,75 @@ fn values_other_players_added_leave_the_host_room_and_drop_nobody() {
     });
 }
 
+/// A player who sets a refused key again, before it hears of the refusal,
+/// has the value that the others have in the end.
+#[test]
+fn a_value_accepted_after_a_refusal_reaches_its_player_too() {
+    let (mut h, mut a, mut b, _) = session();
+    hand(&mut h, &mut a, &mut b, "cube", 2);
+    let key = |n: usize| set("cube", &format!("a{n}"), json!(n));
+    a.apply((0..MAX_SENT_VALUES).map(key).collect());
+    let full = valued(2, "cube", "a31", json!(31));
+    pump([&mut h, &mut a, &mut b], |[_, _, b]| has(b, &full));
+    drop(a);
+    pump([&mut h, &mut b], |[_, b]| has(b, &NetEvent::PeerLeft(2)));
+    h.apply(vec![NetCommand::Owner {
+        object: "cube".into(),
+        peer: 3,
+    }]);
+    pump([&mut h, &mut b], |[_, b]| {
+        has(
+            b,
+            &NetEvent::Owner {
+                object: "cube".into(),
+                peer: 3,
+            },
+        )
+    });
+    // All of it is under way before the first answer.
+    b.apply(vec![
+        set("cube", "x", json!(1)),
+        set("cube", "a0", Json::Null),
+        set("cube", "x", json!(2)),
+        set("cube", "x", json!(3)),
+    ]);
+    let last = valued(3, "cube", "x", json!(3));
+    let [hs, bs] = pump([&mut h, &mut b], |[h, b]| {
+        has(h, &last) && values(b).len() >= 3
+    });
+    assert_eq!(values(&hs).last(), Some(&last));
+    let own = |value| valued(1, "cube", "x", value);
+    assert_eq!(values(&bs), [own(Json::Null), own(json!(2)), own(json!(3))]);
+    // Once it has read all that, its values are not sent back any more: it
+    // may have set another meanwhile.
+    let echoes = |h: &mut NetDriver| match &mut h.role {
+        Role::Host(host) => host.conn(3).unwrap().refused.len(),
+        _ => unreachable!("it hosts"),
+    };
+    // The next ping is due.
+    let later = h.clock.now() + PING_INTERVAL;
+    h.clock = Clock(Arc::new(move || later));
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while echoes(&mut h) > 0 {
+        assert!(Instant::now() < deadline, "it never stopped");
+        h.poll();
+        b.poll();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    b.apply(vec![
+        set("cube", "x", json!(4)),
+        send(None, "end", Json::Null),
+    ]);
+    pump([&mut h, &mut b], |[h, _]| {
+        has(h, &message(3, "end", Json::Null))
+    });
+    h.apply(vec![send(None, "end", Json::Null)]);
+    let [_, bs] = pump([&mut h, &mut b], |[_, b]| {
+        has(b, &message(1, "end", Json::Null))
+    });
+    assert_eq!(values(&bs), []);
+}
+
 #[test]
 fn a_sync_from_a_peer_that_does_not_control_the_object_is_not_relayed() {
     let (mut h, mut a, mut b, _) = session();

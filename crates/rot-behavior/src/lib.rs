@@ -2894,6 +2894,8 @@ mod net_relevance_tests;
 #[cfg(test)]
 mod net_scene_tests;
 #[cfg(test)]
+mod net_share_tests;
+#[cfg(test)]
 mod net_spawn_tests;
 #[cfg(test)]
 mod net_sync_tests;
