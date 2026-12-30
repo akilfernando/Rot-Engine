@@ -12,8 +12,7 @@ Package P5B-302. What was built and why. The choices are the helper's.
   2 to 30 ticks after the change was found, from a count of cells and
   colliders, never a clock. A late worker is waited for: a longer tick, not
   another game. Paused ticks do not count, later changes join the next update.
-- **Paths use the old ground meanwhile.** Waiting would stop every agent for a
-  wall somewhere else.
+- **Paths use the old ground meanwhile,** so a wall far away stops nobody.
 - **Only agents the change concerns plan again,** 16 a tick. One with no floor
   within 2 units stops; it does not fall, as agents have no gravity.
 - **An agent keeps its height when its place changes,** in every state. Inside
