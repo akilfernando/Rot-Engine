@@ -143,6 +143,11 @@ The editor's Play and the shipped player run the same runtime.
   scene's fog after the view under water. Its shader is put together from
   parts of the surface shader's own files, so shadows and Cookies have one
   source. `light_shafts_probe.rs` holds it to a CPU sum.
+- **Screen reflections:** `rot-render/src/screen_reflections.rs` runs between
+  the opaque and the blended draws. `surfaces.rs` beside it draws the meshes
+  that mirror a second time, with a shader cut from the surface shader, to
+  learn what each pixel mirrors; the rest reads that picture through
+  `surface_at` alone. `reference.rs` is the same march on the CPU.
 - **Terrain:** `rot-assets/src/terrain.rs` reads a `.terrain` height file
   and builds its mesh. `parse_mesh_source` picks it by extension for
   import, packaging and the player. `terrain_shape.rs` beside it holds the

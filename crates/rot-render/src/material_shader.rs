@@ -1207,10 +1207,26 @@ enum Slot {
 /// and source. A new source compiles on a worker thread, so the frame that
 /// first uses it is not held up; until it is ready the material draws as
 /// built in.
-#[derive(Default)]
 pub(crate) struct SurfaceBanks {
     slots: BTreeMap<(u32, crate::LocalVariant), BTreeMap<String, Slot>>,
     pub(super) workers: crate::GpuWorkers,
+    compile: Compile,
+}
+
+/// Makes the pipelines of one source on a worker thread.
+type Compile = fn(
+    &wgpu::Device,
+    &wgpu::PipelineLayout,
+    (u32, crate::LocalVariant),
+    &str,
+    &[WarmKey],
+) -> Option<ScenePipelines>;
+
+impl Default for SurfaceBanks {
+    /// The scene pass's own.
+    fn default() -> Self {
+        Self::with(compile)
+    }
 }
 
 /// Validate, compose and compile a source, with the pipelines it needs first.
@@ -1249,6 +1265,15 @@ fn compile(
 }
 
 impl SurfaceBanks {
+    /// A store whose pipelines another pass makes.
+    pub(crate) fn with(compile: Compile) -> Self {
+        Self {
+            slots: BTreeMap::new(),
+            workers: Default::default(),
+            compile,
+        }
+    }
+
     /// Start compiling a source if it is new, and collect one that finished.
     /// `warm` lists the pipelines this frame draws with it. The worker asks
     /// `repaint` for a frame when it is done.
@@ -1279,6 +1304,7 @@ impl SurfaceBanks {
         if banks.len() >= MAX_BANKS {
             banks.clear();
         }
+        let compile = self.compile;
         let cell = Arc::new(OnceLock::new());
         let worker = {
             let cell = Arc::clone(&cell);

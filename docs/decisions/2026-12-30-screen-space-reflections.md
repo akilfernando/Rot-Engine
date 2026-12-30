@@ -1,11 +1,10 @@
 # Screen-space reflections
 
-Package P5B-303. What was built and why. The times are not measured yet.
-
-**The question.** A mirror needs each pixel's normal, its roughness, how much
-of a reflection the surface shows (`k_s × occlusion × fog`) and the baked
-reflection already added there, so that it can be taken away. The surface
-shader knows all four; the finished picture holds none of them.
+P5B-303: what was built and why. The times are not measured yet. A mirror
+needs each pixel's normal, its roughness, how much of a reflection the surface
+shows (`k_s × occlusion × fog`) and the baked reflection already added there,
+so that it can be taken away. The surface shader knows all four; the finished
+picture holds none of them.
 
 **Two ways to get them,** at 1920 × 1080 (2.07 million pixels):
 
@@ -31,3 +30,10 @@ time with 4 samples.
 layers. If the pass of its own takes over 2 ms more than the wider scene pass
 at 1080p with 1 sample on Intel Iris Xe, the first way is better there. Only
 `screen_reflections/surfaces.rs` makes the picture that the rest reads.
+
+**What it does with it.** Between the opaque and the blended draws it follows
+one ray for each pixel or each four, blurs by roughness and distance, and adds
+`weight × seen − baked × sureness` to the scene's colour. It keeps no picture
+from one frame to the next, so a cut, a new size or a frame never shown leaves
+nothing. With samples, a surface that misses a pixel's middle keeps its baked
+reflection there.

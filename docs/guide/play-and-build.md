@@ -259,7 +259,8 @@ Open **GPU Passes** to see the selected frame's GPU time for each render
 pass, in the order the frame ran them: **Particles** (moving those that
 Simulate on GPU), **Shadows** (every cascade and the
 local shadow atlas together), **Light Clusters**, **Scene Color** (opaque
-and transparent draws together), **Selection Mask**, **Velocity**,
+and transparent draws together), **Screen Reflections** (between those two,
+so Scene Color then has two rows), **Selection Mask**, **Velocity**,
 **Underwater**, **Light Shafts**, **Temporal AA**, **Ambient Occlusion** (with its blur, and
 before Underwater when both run), **Depth of Field**, **Motion Blur**, **Auto
 Exposure**, **Lens Flares** and **Bloom**. A pass the frame did not
@@ -790,14 +791,14 @@ borderless fullscreen in either mode. If
 Escape releases gameplay controls, click the game to resume input.
 Your game's authored Escape menu can also manage focus and cursor capture.
 **Quality** is the level a game starts at. Low, Medium and High each set
-five values, shown under **Low Quality**, **Medium Quality** and **High
+six values, shown under **Low Quality**, **Medium Quality** and **High
 Quality** on the **Player** page:
 
-| Level | **Anti-Aliasing** | **Render Scale** | **Shadow Resolution** | **LOD Bias** | **Light Shafts** |
-| --- | --- | --- | --- | --- | --- |
-| Low | Off | 0.7 | 512 | 0.5 | Low |
-| Medium | MSAA 2× | 0.85 | 1024 | 0.75 | Medium |
-| High | MSAA 4× | 1.0 | 2048 | 1.0 | High |
+| Level | **Anti-Aliasing** | **Render Scale** | **Shadow Resolution** | **LOD Bias** | **Light Shafts** | **Screen Reflections** |
+| --- | --- | --- | --- | --- | --- | --- |
+| Low | Off | 0.7 | 512 | 0.5 | Low | Low |
+| Medium | MSAA 2× | 0.85 | 1024 | 0.75 | Medium | Medium |
+| High | MSAA 4× | 1.0 | 2048 | 1.0 | High | High |
 
 Anti-aliasing is the most samples a scene may use; a scene's own
 **Anti-Aliasing** setting can ask for fewer. **Shadow Resolution** is the
@@ -805,7 +806,8 @@ largest Sun shadow map. Below 1, **LOD Bias** changes meshes with LOD levels
 to simpler ones sooner; above 1 it keeps detail further away. **Light
 Shafts** is the most a scene's
 [**Shaft Quality**](look.md#light-shafts-in-fog) may be, and **Off** draws
-none; it never turns them on or raises them. Each value
+none; it never turns them on or raises them. **Screen Reflections** does the
+same for a scene's [**Mirror Quality**](look.md#screen-reflections). Each value
 can be edited; a changed value is saved in the project and the rest keep
 the defaults. Default leaves anti-aliasing, shadows and LODs to the scene
 and its lights and uses the **Render Scale** under **Quality**, which can
