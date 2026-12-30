@@ -997,7 +997,10 @@ impl ComponentWorkspace {
         if !ui.ctx().will_discard() {
             let shown = |pane| shown_pane(self.dock.as_ref().unwrap(), manual, maximized, pane);
             self.live_views.retain(|key| match key {
-                rot_render::ViewKey::Scene => shown(Pane::Scene),
+                rot_render::ViewKey::Scene
+                | rot_render::ViewKey::Scene2
+                | rot_render::ViewKey::Scene3
+                | rot_render::ViewKey::Scene4 => shown(Pane::Scene),
                 rot_render::ViewKey::Game => shown(Pane::Game),
                 rot_render::ViewKey::CameraPreview => shown(Pane::Inspector),
                 // Pushed only while the material editor draws it.

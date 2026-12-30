@@ -147,6 +147,8 @@ pub(super) struct ViewResources {
     /// The depth and camera while this view's Screen Color Shader reads depth.
     pub(super) screen_depth: Option<crate::screen_depth::ViewDepth>,
     pub(super) retained_image_eligible: std::sync::atomic::AtomicBool,
+    /// What the image shows, while the host lets an unchanged one stay.
+    pub(super) still: Option<crate::still_image::StillImage>,
     pub(super) timestamps: Option<crate::profiler::Timestamps>,
     pub(super) metrics: MetricsHandle,
 
@@ -242,6 +244,7 @@ impl ViewResources {
             post_extras: None,
             screen_depth: None,
             retained_image_eligible: std::sync::atomic::AtomicBool::new(false),
+            still: None,
             timestamps,
             metrics: shared.metrics[key.index()].clone(),
             generation: 0,
@@ -307,6 +310,7 @@ impl ViewResources {
     }
     pub(super) fn invalidate_image(&mut self) {
         self.image_configuration += 1;
+        self.still = None;
         self.retained_image_eligible
             .store(false, std::sync::atomic::Ordering::Release);
     }
@@ -687,6 +691,7 @@ impl Resources {
                 *retired = None;
                 let mut m = self.shared.metrics[index].lock().expect("metrics lock");
                 m.frames = 0;
+                m.kept_frames = 0;
                 m.cpu_prepare_us.clear();
                 m.gpu_scene_us.clear();
                 m.gpu_shadow_us.clear();

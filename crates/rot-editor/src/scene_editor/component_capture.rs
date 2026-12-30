@@ -119,7 +119,7 @@ impl ComponentCapture {
 
     fn slot(&self, key: ViewKey) -> &ViewSlot {
         match key {
-            ViewKey::Scene => &self.scene,
+            ViewKey::Scene | ViewKey::Scene2 | ViewKey::Scene3 | ViewKey::Scene4 => &self.scene,
             ViewKey::Game => &self.game,
             ViewKey::CameraPreview | ViewKey::MaterialPreview | ViewKey::ModelPreview => {
                 unreachable!("previews are not MCP views")
@@ -129,7 +129,7 @@ impl ComponentCapture {
 
     fn update(&mut self, key: ViewKey, view: Option<View>) {
         let slot = match key {
-            ViewKey::Scene => &mut self.scene,
+            ViewKey::Scene | ViewKey::Scene2 | ViewKey::Scene3 | ViewKey::Scene4 => &mut self.scene,
             ViewKey::Game => &mut self.game,
             ViewKey::CameraPreview | ViewKey::MaterialPreview | ViewKey::ModelPreview => {
                 unreachable!("previews are not MCP views")
@@ -145,7 +145,7 @@ impl ComponentCapture {
 
 fn view_name(key: ViewKey) -> &'static str {
     match key {
-        ViewKey::Scene => "scene",
+        ViewKey::Scene | ViewKey::Scene2 | ViewKey::Scene3 | ViewKey::Scene4 => "scene",
         ViewKey::Game => "game",
         ViewKey::CameraPreview | ViewKey::MaterialPreview | ViewKey::ModelPreview => {
             unreachable!("previews are not MCP views")
@@ -337,7 +337,7 @@ impl ComponentWorkspace {
             self.check_capture(&request).err()
         };
         let painted = match request.view_key {
-            ViewKey::Scene => scene,
+            ViewKey::Scene | ViewKey::Scene2 | ViewKey::Scene3 | ViewKey::Scene4 => scene,
             ViewKey::Game => game,
             ViewKey::CameraPreview | ViewKey::MaterialPreview | ViewKey::ModelPreview => {
                 unreachable!("previews are not MCP views")
@@ -844,7 +844,9 @@ impl ComponentWorkspace {
             unreachable!()
         };
         let metrics = match key {
-            ViewKey::Scene => self.view.navigation.metrics.as_ref(),
+            ViewKey::Scene | ViewKey::Scene2 | ViewKey::Scene3 | ViewKey::Scene4 => {
+                self.view.navigation.metrics.as_ref()
+            }
             ViewKey::Game => self.game_view.navigation.metrics.as_ref(),
             ViewKey::CameraPreview | ViewKey::MaterialPreview | ViewKey::ModelPreview => None,
         };
