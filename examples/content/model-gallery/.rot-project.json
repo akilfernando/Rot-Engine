@@ -1,0 +1,15 @@
+{
+  "game_identity": {
+    "id": "9479596c7254669bf06e7c43afac99f4"
+  },
+  "startup_scene": {
+    "file": "gallery.scene.json",
+    "scene_id": "model-gallery"
+  },
+  "scenes_in_build": [
+    {
+      "file": "gallery.scene.json",
+      "scene_id": "model-gallery"
+    }
+  ]
+}

@@ -7,7 +7,7 @@ use crate::scene_editor::{play_checks, script_assets, PlayAddressed};
 use rot_app::creation::AddressedGame;
 use rot_behavior::part_assets::AssetFiles;
 use rot_behavior::{Engine, Limits, LoadedState};
-use rot_scene::component_scene::{ComponentScene, ComponentSession};
+use rot_scene::component_scene::{Component, ComponentScene, ComponentSession};
 
 const DIRECTOR: &str = r#"
 local ogre, again, gone, model
@@ -166,6 +166,49 @@ fn a_play_check_knows_the_addressed_assets() {
     let text = fs::read_to_string(&rock).unwrap();
     fs::write(&rock, text.replace("v 2 0 0", "v 4 0 0")).unwrap();
     assert_ne!(capture().unwrap().0, first, "the ogre throws the rock");
+}
+
+/// `examples/content/model-gallery`, built and played.
+#[test]
+fn model_gallery_sample_shows_twenty_models_with_two_in_memory() {
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/model-gallery");
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().join("Gallery");
+    crate::scene_editor::copy_canopy_sample(&sample, &root).unwrap();
+    let (store, issues) = AssetStore::open_project(&root).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let ticks = 20 * 130;
+    let scene = ComponentSession::open(root.join("gallery.scene.json")).unwrap();
+    let (editor, one) = in_the_editor(scene.scene(), &store, ticks);
+    let (game, _) = in_a_build(&build(&root), ticks);
+    assert!(editor == game, "editor Play and the build differ");
+    let mut shown = std::collections::BTreeSet::new();
+    for (tick, (logs, names, loaded)) in game.iter().enumerate() {
+        assert!(logs.is_empty(), "tick {tick}: {logs:?}");
+        assert!(loaded.len() <= 2, "tick {tick}: {loaded:?}");
+        let fixed = ["Stand", "Plinth", "Camera", "Sun", "HUD", "Title"];
+        let models: Vec<_> = names
+            .iter()
+            .filter(|name| !fixed.contains(&name.as_str()))
+            .collect();
+        assert!(models.len() == 1 || tick < 35, "tick {tick}: {models:?}");
+        shown.extend(models);
+    }
+    assert_eq!(shown.len(), 20, "{shown:?}");
+
+    // The same with Load Everything on.
+    let mut whole = scene.scene().clone();
+    for component in whole.objects.iter_mut().flat_map(|o| &mut o.components) {
+        if let Component::Script { binding, .. } = &mut component.kind {
+            let on = rot_scene::PropertyValue::Bool(true);
+            binding.properties.insert("load_everything".into(), on);
+        }
+    }
+    let (_, everything) = in_the_editor(&whole, &store, 40);
+    // The model that is read while another stands counts as nothing until its
+    // tick, so the most at a time is two of this size.
+    println!("{one} bytes for one, {everything} for all twenty");
+    assert_eq!(one * 20, everything);
 }
 
 /// A recorded Play Check gives the same in the editor and in a Development

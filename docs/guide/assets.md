@@ -197,7 +197,11 @@ is done with it.
 
 To see what a game has loaded by address, open **Memory** in the Profiler and
 take a snapshot: each has a **By Address** row with the size of its files. A
-file that two of them use counts in both rows.
+file that two of them use counts in both rows. The editor has the whole
+project in memory, so in Play the rows show what a build would hold.
+
+The [model gallery sample](../../examples/content/model-gallery/README.md)
+shows twenty models one after another with two in memory.
 
 ## Select several assets
 
