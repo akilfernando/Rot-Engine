@@ -900,7 +900,7 @@ impl ComponentWorld {
                 &Default::default(),
             )
             .map_err(invalid)?
-            .with_ground(&scene, &hierarchy, &engine.collision_meshes);
+            .with_ground(&scene, &hierarchy, &self.collision_meshes);
             Ok::<_, Diagnostic>(Arc::clone(plan.get_or_init(|| Arc::new(made))))
         };
         let resolve = |local: &[Transform]| {
@@ -4625,38 +4625,48 @@ impl Engine {
                     .expect("topology requires Lua modules")
                     .clone();
                 let mut modules = module_set.borrow_mut();
-                let fallback = topology
-                    .without_parts()
-                    .map(|topology| (topology, scene_with_enabled.clone()));
-                let rebuild = |engine: &mut Self, topology, enabled: Option<ComponentScene>| {
-                    world.rebuild_population(
-                        engine,
-                        topology,
-                        enabled.map(Cow::Owned),
-                        &world.local_transforms,
-                        &world.visual_overrides,
-                        &runtime.authoring,
-                        &modules.lookup.session,
-                        &modules.lookup.slots,
-                        revision,
-                        reset_writes
-                            .as_ref()
-                            .map_or(&EMPTY_FROM_POSE, |writes| &writes.animators_from_pose),
-                        Vec::new,
-                    )
-                };
-                let made = rebuild(self, topology, scene_with_enabled);
-                let made = match (made, fallback, world.parts.due()) {
-                    (Err(error), Some((topology, enabled)), Some(due))
-                        if error.code != DiagnosticCode::Cancelled =>
-                    {
-                        due.refuse(&error.message);
-                        self.forget_failure(self.tick_count.get());
-                        rebuild(self, topology, enabled)
-                    }
-                    (made, ..) => made,
-                };
-                if let Some(rebuilt) = made? {
+                if let Some(due) = world.parts.due() {
+                    due.put_back(&mut topology, &modules.lookup.session, world);
+                }
+                let changes = (topology, scene_with_enabled);
+                let build =
+                    |engine: &mut Self, (topology, enabled): (_, Option<ComponentScene>)| {
+                        let rebuilt = world.rebuild_population(
+                            engine,
+                            topology,
+                            enabled.map(Cow::Owned),
+                            &world.local_transforms,
+                            &world.visual_overrides,
+                            &runtime.authoring,
+                            &modules.lookup.session,
+                            &modules.lookup.slots,
+                            revision,
+                            reset_writes
+                                .as_ref()
+                                .map_or(&EMPTY_FROM_POSE, |writes| &writes.animators_from_pose),
+                            Vec::new,
+                        )?;
+                        if let (Some(population), Some(_)) = (&rebuilt, world.parts.due()) {
+                            // A part whose bodies cannot be made is left out too.
+                            let layers = CollisionLayers {
+                                settings: runtime.scene_flow.physics_settings(),
+                                overrides: world.layer_overrides.as_deref(),
+                            };
+                            world.rebuild_physics(
+                                population,
+                                engine.limits.fixed_dt,
+                                false,
+                                layers,
+                            )?;
+                        }
+                        Ok(rebuilt)
+                    };
+                let (rebuilt, refused) =
+                    component_parts::with_parts_that_fit(self, changes, build)?;
+                if let Some(due) = world.parts.due() {
+                    due.refuse(refused);
+                }
+                if let Some(rebuilt) = rebuilt {
                     self.check_cancelled()?;
                     if let Some(spawned) = &rebuilt.spawned_scripts {
                         runtime.state = spawned.prepare_state(self, &runtime.state)?;
@@ -6817,91 +6827,87 @@ impl Engine {
                 // Kept for another try only when a spawn may need one.
                 let spawns = component_net_stand::has_spawns(net_spawns);
                 let (mut topology, mut scene_with_enabled) = (topology, scene_with_enabled);
+                if let Some(due) = world.parts.due() {
+                    due.put_back(&mut topology, &session, world);
+                }
                 let contained = self.plays_on_after_peer_faults();
                 let ticks = self.tick_count.get();
-                let (rebuilt, physics, warnings, hidden) = component_net_stand::sift_spawns(
-                    net_spawns,
-                    &mut peer_warnings,
-                    contained,
-                    |actions| {
-                        let mut topology = if spawns {
-                            topology.clone()
-                        } else {
-                            std::mem::take(&mut topology)
-                        };
-                        let enabled = if spawns {
-                            scene_with_enabled.as_ref().map(Cow::Borrowed)
-                        } else {
-                            scene_with_enabled.take().map(Cow::Owned)
-                        };
-                        let (mut warnings, mut hidden) = (Vec::new(), Vec::new());
-                        crate::net_spawn::receive(
-                            &mut topology,
-                            actions,
-                            &session,
-                            &world.scene,
-                            &world.object_indices,
-                            &mut warnings,
-                            |root| {
-                                net_view.as_ref().is_some_and(|view| {
-                                    NetSyncRuntime::starts_hidden(&view.state, root)
-                                })
-                            },
-                            &mut hidden,
-                        );
-                        let fallback = topology
-                            .without_parts()
-                            .map(|topology| (topology, enabled.clone()));
-                        let rebuild = |engine: &mut Self, topology, enabled| {
-                            let rebuilt = world.rebuild_population(
-                                engine,
-                                topology,
-                                enabled,
-                                staged_transforms
-                                    .as_deref()
-                                    .unwrap_or(&world.local_transforms),
-                                trial_overrides,
-                                &runtime.authoring,
+                let (rebuilt, physics, warnings, hidden, refused) =
+                    component_net_stand::sift_spawns(
+                        net_spawns,
+                        &mut peer_warnings,
+                        contained,
+                        |actions| {
+                            let mut topology = if spawns {
+                                topology.clone()
+                            } else {
+                                std::mem::take(&mut topology)
+                            };
+                            let enabled = if spawns {
+                                scene_with_enabled.as_ref().map(Cow::Borrowed)
+                            } else {
+                                scene_with_enabled.take().map(Cow::Owned)
+                            };
+                            let (mut warnings, mut hidden) = (Vec::new(), Vec::new());
+                            crate::net_spawn::receive(
+                                &mut topology,
+                                actions,
                                 &session,
-                                &slots,
-                                runtime.draw_frame.scene().revision,
-                                from_pose,
-                                placed,
-                            )?;
-                            let physics = rebuilt.as_ref().map(|population| {
-                                world.rebuild_physics(
-                                    population,
-                                    engine.limits.fixed_dt,
-                                    breaks_land,
-                                    CollisionLayers {
-                                        settings: runtime.scene_flow.physics_settings(),
-                                        overrides: layer_overrides
-                                            .as_deref()
-                                            .or(world.layer_overrides.as_deref()),
-                                    },
-                                )
-                            });
-                            Ok::<_, Diagnostic>((rebuilt, physics.transpose()?))
-                        };
-                        let made = rebuild(self, topology, enabled);
-                        let made = match (made, fallback, world.parts.due()) {
-                            (Err(error), Some((topology, enabled)), Some(due))
-                                if error.code != DiagnosticCode::Cancelled =>
-                            {
-                                due.refuse(&error.message);
-                                self.forget_failure(ticks);
-                                rebuild(self, topology, enabled)
-                            }
-                            (made, ..) => made,
-                        };
-                        let (rebuilt, physics) = made.inspect_err(|_| {
-                            if contained {
-                                self.forget_failure(ticks);
-                            }
-                        })?;
-                        Ok((rebuilt, physics, warnings, hidden))
-                    },
-                )?;
+                                &world.scene,
+                                &world.object_indices,
+                                &mut warnings,
+                                |root| {
+                                    net_view.as_ref().is_some_and(|view| {
+                                        NetSyncRuntime::starts_hidden(&view.state, root)
+                                    })
+                                },
+                                &mut hidden,
+                            );
+                            let build = |engine: &mut Self, (topology, enabled): (_, _)| {
+                                let rebuilt = world.rebuild_population(
+                                    engine,
+                                    topology,
+                                    enabled,
+                                    staged_transforms
+                                        .as_deref()
+                                        .unwrap_or(&world.local_transforms),
+                                    trial_overrides,
+                                    &runtime.authoring,
+                                    &session,
+                                    &slots,
+                                    runtime.draw_frame.scene().revision,
+                                    from_pose,
+                                    placed,
+                                )?;
+                                let physics = rebuilt.as_ref().map(|population| {
+                                    world.rebuild_physics(
+                                        population,
+                                        engine.limits.fixed_dt,
+                                        breaks_land,
+                                        CollisionLayers {
+                                            settings: runtime.scene_flow.physics_settings(),
+                                            overrides: layer_overrides
+                                                .as_deref()
+                                                .or(world.layer_overrides.as_deref()),
+                                        },
+                                    )
+                                });
+                                Ok((rebuilt, physics.transpose()?))
+                            };
+                            let changes = (topology, enabled);
+                            let ((rebuilt, physics), refused) =
+                                component_parts::with_parts_that_fit(self, changes, build)
+                                    .inspect_err(|_| {
+                                        if contained {
+                                            self.forget_failure(ticks);
+                                        }
+                                    })?;
+                            Ok((rebuilt, physics, warnings, hidden, refused))
+                        },
+                    )?;
+                if let Some(due) = world.parts.due() {
+                    due.refuse(refused);
+                }
                 net_warnings.extend(warnings);
                 spawned_hidden = hidden;
                 (rebuilt, physics)

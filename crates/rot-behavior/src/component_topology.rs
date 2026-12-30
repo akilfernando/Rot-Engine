@@ -508,9 +508,9 @@ struct Spawn {
     prefab: Option<RuntimePrefabInstance>,
     binding: String,
     for_others: bool,
-    /// A World Part's scene, which the tick goes on without when the
-    /// population cannot take it.
-    part: bool,
+    /// The root of the World Part's scene these objects are or come with,
+    /// which the tick goes on without when the population cannot take it.
+    part: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -586,7 +586,7 @@ impl TopologyEdits {
             prefab,
             binding: String::new(),
             for_others,
-            part: false,
+            part: None,
         });
     }
 
@@ -595,11 +595,46 @@ impl TopologyEdits {
         if instance.objects.is_empty() {
             return;
         }
+        let root = instance.objects[0].id.clone();
         self.spawn_prefab(instance, false);
+        self.goes_with_part(&root);
+    }
+
+    /// Have the last queued spawn come with the part under `root`, and only
+    /// with it.
+    pub(super) fn goes_with_part(&mut self, root: &str) {
         if let Some(spawn) = self.spawns.last_mut() {
-            spawn.part = true;
+            spawn.part = Some(root.to_owned());
         }
         self.attribute("");
+    }
+
+    /// Change the objects queued for the part under `root`. Without any
+    /// left there is nothing to place.
+    pub(super) fn change_part<T>(
+        &mut self,
+        root: &str,
+        change: impl FnOnce(&mut Vec<ObjectNode>) -> T,
+    ) -> Option<T> {
+        let mut spawns = self.spawns.iter();
+        let row = spawns.position(|spawn| spawn.part.as_deref() == Some(root))?;
+        let changed = change(&mut self.spawns[row].objects);
+        if self.spawns[row].objects.is_empty() {
+            self.spawns.remove(row);
+            self.attributed -= 1;
+        }
+        Some(changed)
+    }
+
+    /// The roots of the World Parts' scenes these changes bring, in order.
+    pub(super) fn part_roots(&self) -> Vec<String> {
+        let mut roots = Vec::new();
+        for root in self.spawns.iter().filter_map(|spawn| spawn.part.as_ref()) {
+            if !roots.contains(root) {
+                roots.push(root.clone());
+            }
+        }
+        roots
     }
 
     /// Take a World Part's scene away again, by its root.
@@ -613,23 +648,23 @@ impl TopologyEdits {
         self.stay.extend(ids.iter().cloned());
     }
 
-    /// These changes without the World Parts' scenes they bring; `None`
-    /// when they bring none.
-    pub(super) fn without_parts(&self) -> Option<Self> {
-        self.spawns.iter().any(|spawn| spawn.part).then(|| {
-            let spawns = self.spawns.iter().filter(|spawn| !spawn.part);
-            let spawns: Vec<_> = spawns.cloned().collect();
-            Self {
-                attributed: spawns.len(),
-                spawns,
-                pending: self.pending.clone(),
-                destroyed: self.destroyed.clone(),
-                queued_rows: self.queued_rows,
-                changes: self.changes.clone(),
-                parts_leave: self.parts_leave,
-                stay: self.stay.clone(),
-            }
-        })
+    /// These changes with the World Parts' scenes under `roots` alone.
+    pub(super) fn with_parts(&self, roots: &[String]) -> Self {
+        let spawns = self.spawns.iter().filter(|spawn| {
+            let mut part = spawn.part.iter();
+            part.all(|root| roots.contains(root))
+        });
+        let spawns: Vec<_> = spawns.cloned().collect();
+        Self {
+            attributed: spawns.len(),
+            spawns,
+            pending: self.pending.clone(),
+            destroyed: self.destroyed.clone(),
+            queued_rows: self.queued_rows,
+            changes: self.changes.clone(),
+            parts_leave: self.parts_leave,
+            stay: self.stay.clone(),
+        }
     }
 
     pub(super) fn has_destroyed(&self) -> bool {
@@ -702,7 +737,12 @@ impl TopologyEdits {
             rows.map(|row| (row, world_place(hierarchy, local, row)))
                 .collect()
         };
-        let mut accepted_roots = HashSet::new();
+        let mut accepted = HashSet::new();
+        // Only what a save brings back stands below other objects of a part.
+        let below_parts = self.spawns.iter().any(|spawn| {
+            let mut part = spawn.part.iter();
+            part.any(|root| *root != spawn.objects[0].id)
+        });
         let mut additions = Vec::new();
         let mut origins = Vec::new();
         let mut prefabs = Vec::new();
@@ -715,7 +755,7 @@ impl TopologyEdits {
             binding,
             prefab,
             for_others,
-            part: _,
+            part,
         } in self.spawns
         {
             let root = &objects[0];
@@ -726,7 +766,7 @@ impl TopologyEdits {
                 let stays = object_indices
                     .get(parent)
                     .is_some_and(|&index| !removed.get(index).copied().unwrap_or(false));
-                if !stays && !accepted_roots.contains(parent) {
+                if !stays && !accepted.contains(parent) {
                     // No script could know that the part went this tick.
                     if self.parts_leave {
                         continue;
@@ -749,7 +789,10 @@ impl TopologyEdits {
             if *live_rows > MAX_RUNTIME_ROWS {
                 return Err((binding, format!("runtime population permits at most {MAX_RUNTIME_ROWS} spawned objects and components combined")));
             }
-            accepted_roots.insert(root.id.clone());
+            accepted.insert(root.id.clone());
+            if part.is_some() && below_parts {
+                accepted.extend(objects.iter().map(|object| object.id.clone()));
+            }
             let start = scene.objects.len() - removed_count + additions.len();
             origins.push((start..start + objects.len(), binding));
             additions.extend(objects);
