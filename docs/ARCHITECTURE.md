@@ -268,6 +268,11 @@ The editor's Play and the shipped player run the same runtime.
   which moves the anchors of the top elements of a Canvas with Safe Area on;
   painting, input, Fit and Follow read the moved plan. The player has no phone
   and never calls it.
+- **Right-to-left text and mirroring:** `rot-app/src/bidi_text.rs` lays out
+  text with Arabic, Hebrew or similar letters and gives other text straight to
+  egui. `rot-scene/src/localization/direction.rs` says which way a language
+  reads; `UiFrame::show_language` swaps in the mirrored plan
+  (`rot-scene/src/game_ui_mirror.rs`) before Fit, Safe Area and input read it.
 - **The device in use** (Keyboard and Mouse, Gamepad or Touch) is decided in
   the accumulator (`rot-scene/src/input/device.rs`) from physical events, with
   thresholds, and rides in the frame's `$device` entry while it is not the

@@ -623,6 +623,7 @@ impl SceneDrawFrame {
         mut self,
         plan: Option<&Arc<crate::game_ui::UiDrawPlan>>,
         fit: Option<&Arc<crate::game_ui::fit::UiFitPlan>>,
+        mirror: Option<&Arc<crate::game_ui::mirror::UiMirror>>,
     ) -> Self {
         self.ui_fit = fit.cloned();
         self.ui = plan.map(|plan| crate::game_ui::UiFrame {
@@ -631,6 +632,10 @@ impl SceneDrawFrame {
             strings: Arc::default(),
             language: Arc::default(),
             prompts: Arc::default(),
+            direction: crate::game_ui::mirror::UiDirection {
+                right_to_left: false,
+                mirror: mirror.cloned(),
+            },
         });
         self
     }
@@ -646,23 +651,19 @@ impl SceneDrawFrame {
         self
     }
 
-    /// Give the frame's Canvas the current language's strings and the
-    /// language.
+    /// Give the frame's Canvas the current language's strings, the language
+    /// and whether it reads from right to left.
     pub fn set_ui_strings(
         &mut self,
-        (strings, language): (&Arc<BTreeMap<String, String>>, &Arc<str>),
+        (strings, language, right_to_left): (&Arc<BTreeMap<String, String>>, &Arc<str>, bool),
     ) {
         if let Some(ui) = &mut self.ui {
-            if !Arc::ptr_eq(&ui.strings, strings) {
-                ui.strings = Arc::clone(strings);
-            }
-            if !Arc::ptr_eq(&ui.language, language) {
-                ui.language = Arc::clone(language);
-            }
+            ui.show_language(strings, language, right_to_left);
         }
         self.edit_ui_world(|world| {
             world.strings = Arc::clone(strings);
             world.language = Arc::clone(language);
+            world.right_to_left = right_to_left;
         });
     }
 
@@ -1573,6 +1574,7 @@ pub struct ComponentDrawPlan {
     light_budget_exceeded: bool,
     ui: Option<Arc<crate::game_ui::UiDrawPlan>>,
     ui_fit: Option<Arc<crate::game_ui::fit::UiFitPlan>>,
+    ui_mirror: Option<Arc<crate::game_ui::mirror::UiMirror>>,
     ui_follow: Option<Arc<crate::game_ui::follow::UiFollowPlan>>,
     ui_world: Option<Arc<crate::game_ui::world::UiWorldPlan>>,
     audio: Option<crate::component_audio::AudioPlan>,
@@ -2310,6 +2312,7 @@ impl ComponentDrawPlan {
                 .flat_map(|object| &object.components)
                 .any(|component| matches!(component.kind, Component::CameraArea(_))),
             light_budget_exceeded,
+            ui_mirror: ui.as_ref().and_then(crate::game_ui::mirror::UiMirror::new),
             ui_fit: ui
                 .as_ref()
                 .and_then(|plan| crate::game_ui::fit::UiFitPlan::new(scene, plan)),
@@ -2933,7 +2936,11 @@ impl ComponentDrawPlan {
                     .as_ref()
                     .map(|plan| plan.frame(world, rotations, Some(effective))),
             )
-            .with_ui(self.ui.as_ref(), self.ui_fit.as_ref())
+            .with_ui(
+                self.ui.as_ref(),
+                self.ui_fit.as_ref(),
+                self.ui_mirror.as_ref(),
+            )
             .with_ui_overrides(&overrides.ui)
             .with_ui_follow(
                 self.ui_follow
@@ -3041,7 +3048,11 @@ impl ComponentDrawPlan {
                     .as_ref()
                     .map(|plan| plan.frame(world, rotations, None)),
             )
-            .with_ui(self.ui.as_ref(), self.ui_fit.as_ref())
+            .with_ui(
+                self.ui.as_ref(),
+                self.ui_fit.as_ref(),
+                self.ui_mirror.as_ref(),
+            )
             .with_ui_follow(
                 self.ui_follow
                     .as_ref()

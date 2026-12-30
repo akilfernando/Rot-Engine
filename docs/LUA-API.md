@@ -1859,6 +1859,15 @@ folder. A listed font that is missing or cannot be read is named in the
 error output of a built game and on the Localization page, and its characters
 come from the next font. Fonts need no script.
 
+A language reads from right to left when its tag says so (`ar`, `he`, `fa`,
+`ur` and others, or a script such as `az-Arab`). `player.localization.directions`
+in `.rot-project.json` overrules it by column name: `left_to_right`,
+`right_to_left` or `automatic`. A Canvas with **Mirror for Right-to-Left** on
+is then drawn mirrored; `UiRect.position` and every other place a script
+reads or sets stays the authored one. In a string with right-to-left letters
+`host.locale.format` puts each value between U+2068 and U+2069, two invisible
+characters that keep its order. A string that is one place alone gets none.
+
 Scripts can also register strings with `host.locale.add`, merged over the
 file. Every Canvas Text whose **Localization Key** has a string in the
 current language shows that string; a Text set with `set_text` keeps the

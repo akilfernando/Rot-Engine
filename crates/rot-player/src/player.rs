@@ -82,6 +82,8 @@ mod reference_sample_tests;
 #[cfg(test)]
 mod ribbon_sample_tests;
 #[cfg(test)]
+mod right_to_left_sample_tests;
+#[cfg(test)]
 mod save_objects_sample_tests;
 mod scene_load;
 mod server_log;

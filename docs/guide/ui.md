@@ -153,7 +153,9 @@ the selection. Copy, cut and paste use the system clipboard; a paste is
 put on one line and cut to the room left. A held key repeats. An accented
 letter or an emoji counts as one character for the caret, though **Max
 Length** counts its Unicode code points. The caret blinks on the game's
-tick and holds still while the game is paused.
+tick and holds still while the game is paused. For Arabic, Hebrew and lines
+of mixed text see
+[right-to-left languages](localization.md#show-arabic-hebrew-and-other-right-to-left-languages).
 
 On a gamepad, South submits and Up and Down move focus; no other button or
 stick reaches the game while the field has focus. Attach a Script

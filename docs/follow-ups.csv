@@ -61,7 +61,7 @@ Editor shell,not verified,"A rollback whose own Undo fails, and rollback in Pref
 2D,not verified,Tilemap strokes were exercised by tests only,,user,open
 2D,flaw,"Play Values shows the authored sprite Frame, not the live one",,small,done
 2D,not verified,Constrain to 2D and the Create items were not clicked natively,P5B-71,user,open
-Localization,left out,Right-to-left text and shaping,,package,open
+Localization,left out,Right-to-left text and shaping,,package,done
 Localization,flaw,"With no save store, Reset returns to the first language",R-LOCALE,small,done
 Localization,not verified,The asynchronous scene load path keeps the string table,R-LOCALE,small,done
 Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,done
@@ -1389,3 +1389,10 @@ Lighting and shadows,left out,"Beyond Shadow Distance the fog is lit by the sun 
 Lighting and shadows,left out,"Reflection Probes and baked light hold no light shafts, as their pictures hold no fog",P5B-291,small,open
 Lighting and shadows,not verified,"The light shafts shaders were not compiled through HLSL for DX12; only Vulkan on Intel ran them",P5B-291,small,open
 Lighting and shadows,not verified,"Light Shafts were not looked at in a built game, and no real AI client set them; the sample ran in the player without a window and MCP in process",P5B-291,small,open
+Localization,not verified,"Nobody has used right-to-left text, the mirrored menu or typing in Arabic or Hebrew by hand; only tests and injected events have",P5B-301,user,open
+Localization,not verified,"No reader of Arabic or Hebrew has checked the letters, the order, the caret or the sample's words",P5B-301,user,open
+Localization,left out,"Text from top to bottom, and dictionary line breaking for Thai, Lao, Khmer and Burmese",P5B-301,package,open
+Localization,left out,"The editor's text fields show right-to-left text in egui's order, with a right copy below; its lists, and the first letters in an empty Inspector field, show boxes",P5B-301,package,open
+Localization,left out,"The old HUD text, debug text and dates or money used outside a string do not reorder right-to-left letters",P5B-301,small,open
+Localization,flaw,Glyphs are matched to letters by name and width as epaint drops the shaper's clusters; a font with unusual ligatures may put the caret at a wrong letter inside one,P5B-301,small,open
+Localization,left out,"No control for a Text's own direction: it follows the shown language, or its first letter while none is shown",P5B-301,small,open

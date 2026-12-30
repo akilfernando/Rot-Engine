@@ -107,6 +107,7 @@ fn a_canvas_with_only_a_control_takes_the_pointer_and_has_no_buttons() {
         strings: Arc::default(),
         language: Arc::default(),
         prompts: Arc::default(),
+        direction: Default::default(),
     };
     assert!(frame.takes_pointer() && !frame.has_buttons());
     let UiElement::OnScreen { id, value } = &frame.plan.layers[0].rows[0].elements[0].clone()

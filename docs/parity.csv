@@ -641,5 +641,5 @@ Localization,Preview a language in the editor,Localization Scene Controls,Previe
 Localization,"Swap images, sounds or other assets per language",Asset Table,Localized assets,advanced,done,Pictures and Sounds in Project Settings > Localization; not fonts or prefabs or scenes (P5B-278)
 Localization,Find all text that needs translation automatically,,Gather Text,advanced,done,The Check list shows Text with no key or a missing key and untranslated cells (P5B-261); not prefabs or Lua
 Localization,Format numbers and dates for each language,,FText::AsNumber and AsDate,advanced,done,Numbers and dates and times and money for 22 languages in places and host.locale (P5B-140 and P5B-278)
-Localization,Show right-to-left languages such as Arabic,,Bidirectional text,advanced,none,P5B-301 planned
+Localization,Show right-to-left languages such as Arabic,,Bidirectional text,advanced,done,Order and joining and mirrored menus and typing in game UI; no reader of the languages checked it (P5B-301)
 Localization,Test layouts with fake long translations,Pseudo-Localization,Pseudo-localization,advanced,done,Language menu Test: Long Text lengthens and accents the base language as a preview (P5B-261)

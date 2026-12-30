@@ -2989,7 +2989,9 @@ mod tests {
                             toggle: None,
                             dropdown: None,
                         }),
+                        mirrored: false,
                     }],
+                    mirror: false,
                 }],
                 has_buttons: true,
             }),
@@ -2997,6 +2999,7 @@ mod tests {
             strings: Arc::default(),
             language: Arc::default(),
             prompts: Arc::default(),
+            direction: Default::default(),
         };
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(200.0));
         // A held Shift and a letter, as a player types a capital.

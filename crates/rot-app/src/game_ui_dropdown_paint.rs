@@ -2,26 +2,55 @@
 use crate::egui;
 use crate::game_ui::{check_mark, check_width, multiply_color, rgba, scroll_thumb_color};
 use crate::game_ui_navigation::ListGeometry;
+use egui::text::LayoutJob;
 use egui::{pos2, vec2, Color32, FontFamily, FontId, Painter, Rect};
 use rot_scene::game_ui::{ButtonEntry, UiDropdown, UiFrame};
 
 /// Space at each side of an option's text, in reference units.
 const PADDING: f32 = 8.0;
 
-/// One line of text at the left of `area`, centred down it and cut at its
-/// right edge.
-fn line(painter: &Painter, area: Rect, text: &str, size: f32, family: &FontFamily, color: Color32) {
+/// One line of text at the side of `area` the language starts on, centred
+/// down it and cut at its other edge.
+fn line(
+    painter: &Painter,
+    area: Rect,
+    ui: &UiFrame,
+    text: &str,
+    (size, family): (f32, &FontFamily),
+    color: Color32,
+) {
     if text.is_empty() || color == Color32::TRANSPARENT {
         return;
     }
-    let galley = painter.layout_no_wrap(text.to_owned(), FontId::new(size, family.clone()), color);
+    let font = FontId::new(size, family.clone());
+    let job = LayoutJob::simple(text.to_owned(), font, color, f32::INFINITY);
+    let galley = crate::bidi_text::lay_out(painter.ctx(), job, ui.text_direction()).galley;
+    let left = if ui.direction.right_to_left {
+        area.right() - galley.size().x
+    } else {
+        area.left()
+    };
     let top = area.center().y - galley.size().y * 0.5;
     painter
         .with_clip_rect(area.intersect(painter.clip_rect()))
-        .galley(pos2(area.left(), top), galley, color);
+        .galley(pos2(left, top), galley, color);
 }
 
-/// The chosen option at the left of the box and an arrow at its right.
+/// `area` inside `bounds`, or its reflection there for a right-to-left
+/// language.
+fn side(ui: &UiFrame, bounds: Rect, area: Rect) -> Rect {
+    if !ui.direction.right_to_left {
+        return area;
+    }
+    let flip = |x: f32| bounds.left() + bounds.right() - x;
+    Rect::from_min_max(
+        pos2(flip(area.right()), area.top()),
+        pos2(flip(area.left()), area.bottom()),
+    )
+}
+
+/// The chosen option at the left of the box and an arrow at its right, or
+/// the other way round for a right-to-left language.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_caption(
     painter: &Painter,
@@ -47,15 +76,16 @@ pub(crate) fn paint_caption(
         );
         line(
             painter,
-            area,
+            side(ui, rect, area),
+            ui,
             ui.option_text(option),
-            dropdown.font_size * scale,
-            family,
+            (dropdown.font_size * scale, family),
             color,
         );
     }
     if color != Color32::TRANSPARENT && arrow > 0.0 {
-        let centre = pos2(rect.right() - padding - arrow * 0.5, rect.center().y);
+        let right = pos2(rect.right() - padding - arrow * 0.5, rect.center().y);
+        let centre = side(ui, rect, Rect::from_center_size(right, vec2(0.0, 0.0))).center();
         painter.add(egui::Shape::convex_polygon(
             vec![
                 centre + vec2(-arrow * 0.5, -arrow * 0.25),
@@ -107,9 +137,10 @@ pub(crate) fn paint_list(
                 rgba(multiply_color(dropdown.highlight_color, tint)),
             );
         }
-        // A square at the left holds the check mark of the chosen option.
+        // A square at the start holds the check mark of the chosen option.
         let mark = Rect::from_min_size(row.min, vec2(row.height(), row.height()))
             .shrink(row.height() * 0.2);
+        let mark = side(ui, row, mark);
         if index == value {
             let [start, corner, end] = check_mark(mark);
             let stroke = egui::Stroke::new(check_width(mark), color);
@@ -122,10 +153,10 @@ pub(crate) fn paint_list(
         );
         line(
             &painter,
-            area,
+            side(ui, row, area),
+            ui,
             ui.option_text(option),
-            dropdown.font_size * scale,
-            family,
+            (dropdown.font_size * scale, family),
             color,
         );
     }
@@ -135,11 +166,12 @@ pub(crate) fn paint_list(
         let travel = list.rect.height() - length;
         let last = (options.len() - list.rows) as f32;
         let top = list.rect.top() + travel * first as f32 / last;
+        let bar = Rect::from_min_size(
+            pos2(list.rect.right() - thick - scale, top),
+            vec2(thick, length),
+        );
         painter.rect_filled(
-            Rect::from_min_size(
-                pos2(list.rect.right() - thick - scale, top),
-                vec2(thick, length),
-            ),
+            side(ui, list.rect, bar),
             thick * 0.5,
             scroll_thumb_color(false, false),
         );
@@ -215,6 +247,7 @@ mod tests {
                             }),
                             scroll: None,
                             clip: None,
+                            mirrored: false,
                         },
                         UiRow {
                             owner_index: 1,
@@ -226,8 +259,10 @@ mod tests {
                             button: None,
                             scroll: None,
                             clip: None,
+                            mirrored: false,
                         },
                     ],
+                    mirror: false,
                 }],
                 has_buttons: true,
             }),
@@ -235,6 +270,7 @@ mod tests {
             strings: Arc::default(),
             language: Arc::default(),
             prompts: Arc::default(),
+            direction: Default::default(),
         }
     }
 

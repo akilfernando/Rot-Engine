@@ -6,6 +6,7 @@ use crate::{
 use mlua::{Lua, Table, Value};
 use rot_scene::audio_mixer::{AudioBus, AudioMixerSettings, AudioMixerState};
 use rot_scene::input::{ActionMap, BindingChange, BindingCommand, SessionBindings};
+use rot_scene::localization::direction::LanguageDirection;
 use rot_scene::localization::{
     self,
     assets::{AssetChoices, LanguageAssets},
@@ -48,6 +49,10 @@ pub(super) struct Locale {
     shown: Arc<str>,
     /// The project's fallback language, when it is one of `tables`.
     fallback: Option<String>,
+    /// The project's own word on which way its languages read.
+    directions: Arc<BTreeMap<String, LanguageDirection>>,
+    /// The shown language reads from right to left.
+    right_to_left: bool,
     /// The project's pictures and sounds by language, when it has any.
     assets: Option<Arc<LanguageAssets>>,
     /// What the shown language uses from `assets`; none when it uses only
@@ -70,6 +75,8 @@ impl Locale {
         if *self.shown != *self.language {
             self.shown = Arc::from(self.language.as_str());
         }
+        self.right_to_left =
+            localization::direction::right_to_left(&self.directions, &self.language);
         let own = self.tables.get(&self.language).cloned().unwrap_or_default();
         let fallback = self
             .fallback_language()
@@ -262,6 +269,7 @@ impl SceneSession {
             }
         }
         locale.fallback = settings.fallback(locale.tables.keys());
+        locale.directions = Arc::new(settings.directions.clone());
         locale.system = system;
         locale.refresh();
         self
@@ -527,9 +535,11 @@ impl SceneFlow {
         });
     }
 
-    /// The current language's strings, for the Canvas to show.
-    pub(super) fn ui_strings(&self) -> (&Arc<BTreeMap<String, String>>, &Arc<str>) {
-        (&self.session.locale.current, &self.session.locale.shown)
+    /// The current language's strings, its name and whether it reads from
+    /// right to left, for the Canvas to show.
+    pub(super) fn ui_strings(&self) -> (&Arc<BTreeMap<String, String>>, &Arc<str>, bool) {
+        let locale = &self.session.locale;
+        (&locale.current, &locale.shown, locale.right_to_left)
     }
 
     /// What the shown language uses instead of the project's pictures and

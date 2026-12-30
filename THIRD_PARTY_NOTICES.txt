@@ -439,6 +439,7 @@ Associated package source files:
   tar 0.4.46: LICENSE-APACHE
   tempfile 3.27.0: LICENSE-APACHE
   unicase 2.10.0: LICENSE-APACHE
+  unicode-bidi 0.3.18: LICENSE-APACHE
   unicode-properties 0.1.5: LICENSE-APACHE
   unicode-segmentation 1.13.3: LICENSE-APACHE
   unicode-width 0.2.3: LICENSE-APACHE
@@ -7863,6 +7864,7 @@ freely, subject to the following restrictions:
 ==============================================================================
 Associated package source files:
   fs2 0.4.3: LICENSE-MIT
+  unicode-bidi 0.3.18: LICENSE-MIT
   unicode-properties 0.1.5: LICENSE-MIT
   unicode-segmentation 1.13.3: LICENSE-MIT
   unicode-width 0.2.3: LICENSE-MIT
@@ -16759,6 +16761,20 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
+
+==============================================================================
+Associated package source files:
+  unicode-bidi 0.3.18: COPYRIGHT
+==============================================================================
+
+This project is copyright 2015, The Servo Project Developers (given in the
+file AUTHORS).
+
+Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
+http://www.apache.org/licenses/LICENSE-2.0> or the MIT license <LICENSE-MIT or
+http://opensource.org/licenses/MIT>, at your option. All files in the project
+carrying such notice may not be copied, modified, or distributed except
+according to those terms.
 
 ==============================================================================
 Associated package source files:

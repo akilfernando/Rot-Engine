@@ -346,3 +346,37 @@ fn dates_and_money_are_written_for_the_language() {
         assert_eq!(say(bad, at.clone(), "en").0, bad);
     }
 }
+
+#[test]
+fn values_among_right_to_left_letters_keep_their_own_order() {
+    let values: FormatValues = [
+        ("n".to_owned(), FormatValue::Integer(-5)),
+        ("name".to_owned(), FormatValue::Text("Ali".into())),
+        ("who".to_owned(), FormatValue::Text("سلمى".into())),
+    ]
+    .into();
+    let shown = |template: &str, language: &str| {
+        let done = format(template, &values, language);
+        assert!(done.problems.is_empty(), "{:?}", done.problems);
+        done.text.into_owned()
+    };
+    // Each value between the two isolate marks.
+    assert_eq!(
+        shown("نقاط {name}: {n, number}", "ar"),
+        "نقاط \u{2068}Ali\u{2069}: \u{2068}-5\u{2069}"
+    );
+    assert_eq!(
+        shown("{n, plural, other {# نقطة}}", "ar"),
+        // One place, and what it holds has neighbours of its own.
+        "\u{2068}-5\u{2069} نقطة"
+    );
+    // A right-to-left name in a Latin string is kept apart too.
+    assert_eq!(
+        shown("{who}: {n}", "en"),
+        "\u{2068}سلمى\u{2069}: \u{2068}-5\u{2069}"
+    );
+    // One value alone, and a string with no such letter, get no marks.
+    assert_eq!(shown("{who}", "ar"), "سلمى");
+    let latin: FormatValues = [("n".to_owned(), FormatValue::Integer(-5))].into();
+    assert_eq!(format("{n} points", &latin, "ar").text, "-5 points");
+}

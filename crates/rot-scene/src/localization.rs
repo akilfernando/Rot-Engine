@@ -11,6 +11,7 @@ pub mod currency;
 mod currency_table;
 pub mod date;
 mod date_table;
+pub mod direction;
 pub mod format;
 pub mod language;
 pub mod number;

@@ -3460,6 +3460,7 @@ mod tests {
                 padding: [4.0, 6.0, 4.0, 6.0],
                 // Eight 40-high items with 10 between them.
                 content: 390.0,
+                mirrored: false,
             })
         );
         assert_eq!(rows[0].clip, None, "nothing clips the list itself");
@@ -4234,6 +4235,7 @@ mod tests {
             strings: Arc::default(),
             language: Arc::default(),
             prompts: Arc::default(),
+            direction: Default::default(),
         };
         // No language: the authored text.
         assert_eq!(frame.text("play-text", &keyed), "Play");
