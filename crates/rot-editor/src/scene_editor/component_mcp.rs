@@ -2641,21 +2641,31 @@ impl ComponentWorkspace {
                         .map(super::component_animation_preview::AnimationPreview::observation));
             }
             if let Component::MeshRenderer { material, .. } = &component.kind {
-                if let Some((root, link, part, source)) = self
+                if let Some((root, link, source_object, part, source)) = self
                     .session
                     .scene()
                     .prefabs
                     .iter()
                     .find_map(|(root, link)| {
-                        let part = link.parts.values().find(|part| part.object == id)?;
+                        let (source_object, part) =
+                            link.parts.iter().find(|(_, part)| part.object == id)?;
                         let source = part.components.iter().find_map(|(source, actual)| {
                             (actual == component_id).then_some(source)
                         })?;
-                        Some((root, link, part, source))
+                        Some((root, link, source_object, part, source))
                     })
                 {
+                    // The same prefab material has a different scene ID in each
+                    // copy. Only an inherited binding identifies a source material.
+                    let local = part.material_overrides.contains_key(source);
+                    let source_material = material.as_ref().filter(|_| !local).and_then(|bound| {
+                        link.materials
+                            .iter()
+                            .find_map(|(key, value)| (value == bound).then_some(key))
+                    });
                     response["prefab_material"] = json!({
-                        "state": if part.material_overrides.contains_key(source) { "local" } else { "inherited" },
+                        "state": if local { "local" } else { "inherited" },
+                        "source_object_id":source_object, "source_material_id":source_material,
                         "source_component_id":source, "source_hash":link.source_hash, "asset_id":link.asset,
                         "instance_root_id":root, "material_id":material,
                     });
@@ -3912,6 +3922,10 @@ pub(super) fn decimal(value: &Value) -> Option<u64> {
 #[cfg(test)]
 #[path = "component_mcp_list_tests.rs"]
 mod list_tests;
+
+#[cfg(test)]
+#[path = "prefab_material_mcp_tests.rs"]
+mod prefab_material_tests;
 
 #[cfg(test)]
 mod tests {
