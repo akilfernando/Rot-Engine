@@ -1421,6 +1421,7 @@ impl ComponentWorkspace {
                 let preview = previewed.set_material_graph(graph.material_graph()).is_ok();
                 // The node preview's clock runs only with Animate Materials.
                 let time = self
+                    .view
                     .animate_materials
                     .map(|since| since.elapsed().as_secs_f32());
                 let inputs = graph_editor::PreviewInputs::new(

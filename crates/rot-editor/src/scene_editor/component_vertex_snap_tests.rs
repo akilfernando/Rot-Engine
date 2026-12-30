@@ -120,7 +120,7 @@ fn on_screen(flat: bool, point: DVec3) -> egui::Pos2 {
 }
 
 fn frame(ctx: &egui::Context, editor: &mut ComponentWorkspace, events: Vec<egui::Event>) -> bool {
-    let (view, projection) = matrices(editor.navigation.flat_view);
+    let (view, projection) = matrices(editor.view.navigation.flat_view);
     let mut owned = false;
     ctx.run_ui(
         egui::RawInput {
@@ -191,7 +191,7 @@ fn corners(editor: &ComponentWorkspace, id: &str) -> Vec<DVec3> {
     preview
         .snap_vertices(
             &editor.meshes,
-            matrices(editor.navigation.flat_view),
+            matrices(editor.view.navigation.flat_view),
             [row].into_iter(),
             &mut rot_render::VertexCache::default(),
         )
@@ -213,7 +213,7 @@ fn world(editor: &ComponentWorkspace, id: &str) -> DVec3 {
 
 /// A front corner of `id` as the tool sees it, and where it shows.
 fn front_corner(editor: &ComponentWorkspace, id: &str) -> (DVec3, egui::Pos2) {
-    let flat = editor.navigation.flat_view;
+    let flat = editor.view.navigation.flat_view;
     let (view, _) = matrices(flat);
     let view = Mat4::from_cols_array_2d(&view).as_dmat4();
     let corner = corners(editor, id)
@@ -307,7 +307,7 @@ fn two_selected_objects_move_by_the_same_offset() {
 fn in_2d_the_move_keeps_each_objects_depth() {
     let dir = tempfile::tempdir().unwrap();
     let mut editor = editor(&dir, &["second"]);
-    editor.navigation.flat_view = true;
+    editor.view.navigation.flat_view = true;
     let before = world(&editor, "second");
     let ctx = egui::Context::default();
     let (source, from) = front_corner(&editor, "second");

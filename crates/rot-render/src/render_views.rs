@@ -7,8 +7,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) struct Resources {
     pub shared: SharedResources,
-    pub views: [Option<ViewResources>; ViewKey::COUNT],
-    pub retired: [Option<RetiredView>; ViewKey::COUNT],
+    /// Boxed, as is `retired`: a view is large, and this value is built and
+    /// moved on the stack, with room for every view that could be open.
+    pub views: [Option<Box<ViewResources>>; ViewKey::COUNT],
+    pub retired: [Option<Box<RetiredView>>; ViewKey::COUNT],
     callbacks: [Option<RegisteredCallback>; ViewKey::COUNT],
     game_capture: Option<GameCaptureCallback>,
     pub(super) game_capture_readback: Arc<AtomicBool>,
@@ -21,7 +23,7 @@ pub(super) struct Resources {
 }
 
 pub(super) struct RetiredView {
-    _view: Option<ViewResources>,
+    _view: Option<Box<ViewResources>>,
     _presentation: Option<PresentationGpu>,
     _camera_textures: Option<CameraTextureBank>,
     pub done: Arc<std::sync::atomic::AtomicBool>,
@@ -49,8 +51,12 @@ impl Resources {
     ) -> Self {
         let shared = SharedResources::new(device, queue, output, sample_count);
         let mut views = std::array::from_fn(|_| None);
-        views[ViewKey::Scene.index()] =
-            Some(ViewResources::new(&shared, device, queue, ViewKey::Scene));
+        views[ViewKey::Scene.index()] = Some(Box::new(ViewResources::new(
+            &shared,
+            device,
+            queue,
+            ViewKey::Scene,
+        )));
         Self {
             shared,
             views,
@@ -149,6 +155,8 @@ pub(super) struct ViewResources {
     /// The depth and camera while this view's Screen Color Shader reads depth.
     pub(super) screen_depth: Option<crate::screen_depth::ViewDepth>,
     pub(super) retained_image_eligible: std::sync::atomic::AtomicBool,
+    /// What the image shows, while the host lets an unchanged one stay.
+    pub(super) still: Option<crate::still_image::StillImage>,
     pub(super) timestamps: Option<crate::profiler::Timestamps>,
     pub(super) metrics: MetricsHandle,
 
@@ -245,6 +253,7 @@ impl ViewResources {
             post_extras: None,
             screen_depth: None,
             retained_image_eligible: std::sync::atomic::AtomicBool::new(false),
+            still: None,
             timestamps,
             metrics: shared.metrics[key.index()].clone(),
             generation: 0,
@@ -310,6 +319,7 @@ impl ViewResources {
     }
     pub(super) fn invalidate_image(&mut self) {
         self.image_configuration += 1;
+        self.still = None;
         self.retained_image_eligible
             .store(false, std::sync::atomic::Ordering::Release);
     }
@@ -671,12 +681,12 @@ impl Resources {
                 completion.store(true, Ordering::Release);
                 ctx.request_repaint();
             });
-            self.retired[index] = Some(RetiredView {
+            self.retired[index] = Some(Box::new(RetiredView {
                 _view: view,
                 _presentation: presentation,
                 _camera_textures: camera_textures,
                 done,
-            });
+            }));
         }
     }
 
@@ -690,6 +700,7 @@ impl Resources {
                 *retired = None;
                 let mut m = self.shared.metrics[index].lock().expect("metrics lock");
                 m.frames = 0;
+                m.kept_frames = 0;
                 m.cpu_prepare_us.clear();
                 m.gpu_scene_us.clear();
                 m.gpu_shadow_us.clear();
@@ -890,7 +901,7 @@ impl Resources {
             return;
         }
         let view = self.views[index].get_or_insert_with(|| {
-            let mut view = ViewResources::new(&self.shared, device, queue, key);
+            let mut view = Box::new(ViewResources::new(&self.shared, device, queue, key));
             view.generation = self.next_generation;
             self.next_generation += 1;
             view

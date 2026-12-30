@@ -122,6 +122,22 @@ pub(super) struct Volume {
 }
 
 impl Volume {
+    /// What a kept image compares (`still_image`).
+    pub(super) fn sum(&self, sum: &mut crate::still_image::Sum) {
+        sum.bytes(&self.to_local.to_cols_array());
+        sum.bytes(&self.world.to_cols_array());
+        sum.bytes(&self.half.to_array());
+        sum.bytes(&self.cells.to_array());
+        sum.add(self.probes);
+        sum.add(self.blend.to_bits());
+        for probe in &self.sh {
+            sum.add(probe.is_some());
+            if let Some(coefficients) = probe {
+                sum.bytes(coefficients);
+            }
+        }
+    }
+
     pub(super) fn new(
         volume: &ResolvedLightProbeVolume,
         texture: Option<&rot_assets::Texture>,

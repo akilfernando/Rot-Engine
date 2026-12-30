@@ -90,6 +90,15 @@ impl Input {
         }
     }
 
+    /// What a kept image compares (`still_image`).
+    pub(crate) fn sum(&self, sum: &mut crate::still_image::Sum) {
+        if let Some((texture, squares)) = &self.lookup {
+            sum.shared(texture);
+            sum.add(*squares);
+        }
+        sum.add((self.screen, self.frame, self.seconds.to_bits()));
+    }
+
     /// The view's game clock in seconds; 0 for a render texture.
     pub(crate) fn seconds(&self) -> f32 {
         self.seconds

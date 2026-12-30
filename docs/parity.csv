@@ -78,7 +78,7 @@ Scene view,Drag a model or prefab from the assets into the view,Drag and drop,Dr
 Scene view,Move the selected object or camera to the current view,Align With View,Snap Object to View,common,done,"Move to View, Align with View and Set Game Camera from View (P5B-153)"
 Scene view,Hide everything except the selection,Isolation view,Hide Unselected,common,done,Isolate Selection (Shift+H) with a notice and Exit Isolation; lights keep lighting (P5B-153)
 Scene view,Save and recall view positions,,Bookmarks (Ctrl+number),advanced,done,Each scene remembers its camera; up to 10 named Saved Views with Shift+F1 to F4 (P5B-259)
-Scene view,Show several viewports at once,Multiple Scene views,Viewport layouts,advanced,none,P5B-298 planned
+Scene view,Show several viewports at once,Multiple Scene views,Viewport layouts,advanced,done,Up to four Scene views with Four Views in Window; draw modes are not remembered (P5B-298)
 Scene view,Measure a distance in the view,,Measure (middle-drag),advanced,done,Tools → Measure reads the distance and offsets between two clicked points (P5B-259)
 Game view and Play,Start and stop the game inside the editor,Play Mode,Play In Editor,common,done,
 Game view and Play,Pause and advance one frame,Pause and Step,Pause and Frame Skip,common,done,guide play-and-build.md
@@ -98,7 +98,7 @@ Game view and Play,Start play from where the editor camera is,,Play From Here,co
 Game view and Play,Write automated tests that play the game,Test Framework Play Mode tests,Functional Tests,advanced,partial,"One recorded-input check per scene, checked at the last tick; not written in Lua"
 Game view and Play,Run all play tests and list the failures,Test Runner,Session Frontend Automation,advanced,done,Run All Play Checks (P5B-114)
 Game view and Play,Run play tests from the command line or CI,Test Runner batch mode,Automation RunTests,advanced,done,rot-editor --test
-Game view and Play,Run physics without controlling a player,,Simulate,advanced,none,P5B-298 planned
+Game view and Play,Run physics without controlling a player,,Simulate,advanced,done,Simulate runs the game with no player input; Apply to Scene keeps places (P5B-298)
 Game view and Play,Run several players at once for a networked game,Multiplayer Play Mode,Number of Players,advanced,done,The Players choice beside Play starts 2 to 4 players on one machine (P5B-242)
 Game view and Play,Preview a phone screen and its safe area,Device Simulator,Mobile Previewer,advanced,done,Three phone shapes both ways round and a Canvas Safe Area switch; sizes are rounded (P5B-293)
 Assets and import,Bring in a 3D model by copying or dropping it into the project,Model Importer,Import into Content Browser,common,done,"glTF, GLB and OBJ; drag and drop onto the editor; guide/assets.md"

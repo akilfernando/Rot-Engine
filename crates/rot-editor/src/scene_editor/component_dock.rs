@@ -15,6 +15,9 @@ use dock_layouts::{shown_pane, NamedLayout};
 mod dock_popout;
 pub(super) use dock_popout::PoppedPanes;
 use dock_popout::{popped_json, read_popped, PoppedPane};
+#[path = "dock_views.rs"]
+mod dock_views;
+use dock_views::{read_views, remove_view, shown_view, views_json, without_views};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub(super) enum Pane {
@@ -35,9 +38,15 @@ pub(super) enum Pane {
     BehaviorTree,
     #[cfg(any(target_os = "linux", windows))]
     Agent,
+    /// The second to fourth Scene views, in the dock only while open. The
+    /// layouts an older editor reads never name them.
+    Scene2,
+    Scene3,
+    Scene4,
 }
 
 impl Pane {
+    /// The panes every layout has.
     pub(super) const ALL: [Self; 15 + cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::Hierarchy,
         Self::Scene,
@@ -62,6 +71,9 @@ impl Pane {
         match self {
             Self::Hierarchy => Text::ComponentHierarchy.plain(),
             Self::Scene => Text::ScenePane.plain(),
+            Self::Scene2 => Text::ScenePane2.plain(),
+            Self::Scene3 => Text::ScenePane3.plain(),
+            Self::Scene4 => Text::ScenePane4.plain(),
             Self::Game => Text::GamePane.plain(),
             Self::Inspector => Text::ComponentInspector.plain(),
             Self::Assets => Text::ComponentAssets.plain(),
@@ -155,6 +167,8 @@ pub(super) enum DockRequest {
     ApplySaved(usize),
     PopOut(Pane),
     DockIn(Pane),
+    AddView,
+    FourViews,
 }
 
 /// The two layouts. Each keeps its own arrangement.
@@ -239,15 +253,16 @@ pub(super) fn layout_path(state: Option<&Path>) -> Option<PathBuf> {
     Some(state?.parent()?.join("layout.json"))
 }
 
-/// Each pane exactly once, as panes.
+/// Each pane exactly once, as panes, and more Scene views at most once.
 fn complete(tree: &Tree<Pane>) -> bool {
-    Pane::ALL.iter().all(|pane| {
+    let count = |pane: &Pane| {
         tree.tiles
             .iter()
             .filter(|(_, tile)| matches!(tile, Tile::Pane(found) if found == pane))
             .count()
-            == 1
-    })
+    };
+    Pane::ALL.iter().all(|pane| count(pane) == 1)
+        && Pane::SCENES[1..].iter().all(|pane| count(pane) <= 1)
 }
 
 /// The saved layouts, or the defaults with a warning when the file is
@@ -326,17 +341,18 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
         Some(serde_json::Value::String(name)) if name == "side_by_side" => LayoutKind::SideBySide,
         _ => LayoutKind::Default,
     };
-    (
-        SavedLayouts {
-            active,
-            default,
-            side_by_side: tree(LayoutKind::SideBySide).unwrap_or_else(side_by_side_tree),
-            custom,
-            popped,
-            loaded: true,
-        },
-        custom_warning,
-    )
+    let mut saved = SavedLayouts {
+        active,
+        default,
+        side_by_side: tree(LayoutKind::SideBySide).unwrap_or_else(side_by_side_tree),
+        custom,
+        popped,
+        loaded: true,
+    };
+    if let Some(value) = &value {
+        read_views(&value["views"], &mut saved);
+    }
+    (saved, custom_warning)
 }
 
 /// A saved tree with any optional panel it lacks inserted hidden, or
@@ -381,17 +397,34 @@ fn save_layouts(
         "format": "rot-editor-layout",
         "version": 1,
         "active": active.key(),
-        "layouts": { "default": default, "side_by_side": side_by_side },
+        "layouts": {
+            "default": without_views(default),
+            "side_by_side": without_views(side_by_side),
+        },
     });
+    let (view_windows, popped): (Vec<_>, Vec<_>) = popped
+        .iter()
+        .cloned()
+        .partition(|popped| popped.pane.opens_on_request());
     // Older editors read by key and ignore these.
     if !custom.is_empty() {
         value["custom"] = custom
             .iter()
-            .map(|layout| serde_json::json!({ "name": layout.name, "tree": layout.tree }))
+            .map(|layout| serde_json::json!({ "name": layout.name, "tree": without_views(&layout.tree) }))
             .collect();
     }
     if !popped.is_empty() {
-        value["popped"] = popped_json(popped);
+        value["popped"] = popped_json(&popped);
+    }
+    if let Some(views) = views_json(
+        [
+            (LayoutKind::Default, default),
+            (LayoutKind::SideBySide, side_by_side),
+        ],
+        custom,
+        &view_windows,
+    ) {
+        value["views"] = views;
     }
     let bytes = serde_json::to_vec_pretty(&value)?;
     if let Some(parent) = path.parent() {
@@ -410,13 +443,15 @@ fn view_visible(tree: &Tree<Pane>, pane: Pane) -> bool {
     tile_of(tree, pane).is_some_and(|id| tree.is_visible(id) && tree.active_tiles().contains(&id))
 }
 
-fn focused_view(tree: &Tree<Pane>, preferred: rot_render::ViewKey) -> Pane {
-    if view_visible(tree, Pane::Game)
-        && (preferred == rot_render::ViewKey::Game || !view_visible(tree, Pane::Scene))
+/// Game or a Scene view: the one `preferred` names if it is shown. `used` is
+/// the Scene view in use.
+fn focused_view(tree: &Tree<Pane>, preferred: rot_render::ViewKey, used: usize) -> Pane {
+    let scene = shown_view(used, |pane| view_visible(tree, pane));
+    if view_visible(tree, Pane::Game) && (preferred == rot_render::ViewKey::Game || scene.is_none())
     {
         Pane::Game
     } else {
-        Pane::Scene
+        scene.unwrap_or(Pane::Scene)
     }
 }
 
@@ -520,11 +555,14 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
     ) -> egui::Response {
         if response.clicked() {
             match tiles.get(tile_id) {
-                Some(Tile::Pane(Pane::Scene)) => {
-                    self.editor.focused_view = rot_render::ViewKey::Scene
-                }
                 Some(Tile::Pane(Pane::Game)) => {
                     self.editor.focused_view = rot_render::ViewKey::Game
+                }
+                Some(Tile::Pane(pane)) => {
+                    if let Some(slot) = pane.scene_view() {
+                        self.editor.focused_view = rot_render::ViewKey::Scene;
+                        self.editor.use_view(slot);
+                    }
                 }
                 _ => {}
             }
@@ -694,14 +732,15 @@ impl ComponentWorkspace {
                     ui.scope_id().with("rot_pane_focus_anchor"),
                     egui::Sense::FOCUSABLE,
                 );
-                if pane == Pane::Scene {
+                if pane.scene_view().is_some() {
                     self.scene_clipboard_anchor = Some(anchor.id);
                 }
                 match armed {
                     None => {
                         match pane {
-                            Pane::Scene => {
+                            Pane::Scene | Pane::Scene2 | Pane::Scene3 | Pane::Scene4 => {
                                 self.focused_view = rot_render::ViewKey::Scene;
+                                self.views.used = pane.scene_view().unwrap_or_default();
                                 self.scene_clipboard_focus = true;
                             }
                             Pane::Game => {
@@ -720,16 +759,17 @@ impl ComponentWorkspace {
             }
         }
         match pane {
-            Pane::Scene | Pane::Game => {
+            Pane::Scene | Pane::Scene2 | Pane::Scene3 | Pane::Scene4 | Pane::Game => {
                 if draw.draw_viewport {
                     let blocked = env.blocked
                         || env.asset_dialog
                         || self.project_settings.is_some()
                         || self.dock_dragging;
-                    let (index, key) = if pane == Pane::Game {
-                        (1, rot_render::ViewKey::Game)
-                    } else {
-                        (0, rot_render::ViewKey::Scene)
+                    let slot = pane.scene_view();
+                    // Every Scene view is "the Scene view" to the commands.
+                    let key = match slot {
+                        Some(_) => rot_render::ViewKey::Scene,
+                        None => rot_render::ViewKey::Game,
                     };
                     let rect = ui.available_rect_before_wrap().intersect(ui.clip_rect());
                     if !blocked
@@ -742,13 +782,24 @@ impl ComponentWorkspace {
                         })
                     {
                         self.focused_view = key;
+                        self.views.used = slot.unwrap_or(self.views.used);
                     }
-                    self.live_views.push(key);
-                    self.painted_viewports[index] = match pane {
-                        Pane::Game => self.game_viewport(ui, blocked),
-                        _ => self.viewport(ui, blocked),
-                    };
-                    if let Some((ai, _)) = draw.viewport_ai.filter(|(_, target)| *target == key) {
+                    self.live_views
+                        .push(slot.map_or(key, |slot| rot_render::ViewKey::SCENES[slot]));
+                    if let Some(slot) = slot {
+                        let painted = self.draw_scene_view(ui, slot, blocked);
+                        // Captures and agents see the view in use.
+                        if slot == self.views.used {
+                            self.painted_viewports[0] = painted;
+                        }
+                    } else {
+                        self.painted_viewports[1] = self.game_viewport(ui, blocked);
+                    }
+                    let agent_view = slot.is_none_or(|slot| slot == self.views.used);
+                    if let Some((ai, _)) = draw
+                        .viewport_ai
+                        .filter(|(_, target)| *target == key && agent_view)
+                    {
                         ai.paint_viewport_activity(ui, rect);
                     }
                 }
@@ -883,14 +934,19 @@ impl ComponentWorkspace {
         if self.hierarchy_search_reveal.is_some() {
             self.show_pane(Pane::Hierarchy, false);
         }
+        self.settle_scene_views();
         let mut tree = self.dock.take().unwrap_or_else(default_tree);
         // Until the tree is back, panes' dock changes queue in `dock_requests`.
         self.dock_borrowed = true;
         for tile in std::mem::take(&mut self.closing_tabs) {
-            if matches!(tree.tiles.get(tile), Some(Tile::Pane(Pane::FrameDebugger))) {
+            let pane = tree.tiles.get_pane(&tile).copied();
+            if pane == Some(Pane::FrameDebugger) {
                 self.frame_debugger.release();
             }
-            tree.set_visible(tile, false);
+            match pane {
+                Some(pane) if pane.opens_on_request() => remove_view(&mut tree, pane),
+                _ => tree.set_visible(tile, false),
+            }
         }
         if self.frame_debugger.active()
             && !self.popped.contains(Pane::FrameDebugger)
@@ -910,7 +966,9 @@ impl ComponentWorkspace {
         // A pane maximized by hand wins over Maximize on Play.
         let manual = self.dock_layouts.maximized(&tree);
         let maximized = self.game_should_maximize(&tree);
-        let scene_visible = shown_pane(&tree, manual, maximized, Pane::Scene);
+        let scene_visible = Pane::SCENES
+            .iter()
+            .any(|pane| shown_pane(&tree, manual, maximized, *pane));
         let game_visible = shown_pane(&tree, manual, maximized, Pane::Game);
         let viewport_ai = ai.map(|ai| {
             let target = if scene_visible {
@@ -936,7 +994,10 @@ impl ComponentWorkspace {
             game_visible && (!scene_visible || self.focused_view == rot_render::ViewKey::Game);
         let request = self.frame_debugger.request();
         self.game_view.navigation.frame_debugger = request.clone().filter(|_| debug_game);
-        self.navigation.frame_debugger = request.filter(|_| !debug_game);
+        for (_, navigation) in self.open_navigations() {
+            navigation.frame_debugger = None;
+        }
+        self.view.navigation.frame_debugger = request.filter(|_| !debug_game);
         let mut game_tree = maximized.then(|| {
             self.game_view
                 .maximized
@@ -976,7 +1037,7 @@ impl ComponentWorkspace {
         #[cfg(any(target_os = "linux", windows))]
         self.agent_panel.finish_dock_pass();
         if let Some(mut game_tree) = game_tree {
-            if focused_view(&game_tree, self.focused_view) == Pane::Scene {
+            if focused_view(&game_tree, self.focused_view, 0) == Pane::Scene {
                 activate_view(&mut tree, Pane::Scene);
                 activate_view(&mut game_tree, Pane::Game);
                 ui.ctx().request_repaint();
@@ -998,13 +1059,17 @@ impl ComponentWorkspace {
             let shown = |pane| shown_pane(self.dock.as_ref().unwrap(), manual, maximized, pane);
             self.live_views.retain(|key| match key {
                 rot_render::ViewKey::Scene => shown(Pane::Scene),
+                rot_render::ViewKey::Scene2 => shown(Pane::Scene2),
+                rot_render::ViewKey::Scene3 => shown(Pane::Scene3),
+                rot_render::ViewKey::Scene4 => shown(Pane::Scene4),
                 rot_render::ViewKey::Game => shown(Pane::Game),
                 rot_render::ViewKey::CameraPreview => shown(Pane::Inspector),
                 // Pushed only while the material editor draws it.
                 rot_render::ViewKey::MaterialPreview | rot_render::ViewKey::ModelPreview => true,
             });
         }
-        if self.transform_tool.snap_armed() && !self.pane_active(Pane::Scene) {
+        let scene_active = Pane::SCENES.map(|pane| self.pane_active(pane));
+        if self.transform_tool.snap_armed() && !scene_active.contains(&true) {
             self.transform_tool.cancel_surface();
             ui.ctx().request_repaint();
         }
@@ -1019,12 +1084,18 @@ impl ComponentWorkspace {
             self.focus_game_requested = false;
             self.runtime.release_input(ui.ctx());
         }
-        if maximized || !self.pane_active(Pane::Scene) {
+        if maximized || !scene_active[self.views.used] {
             self.camera_authoring.clear_scene_view();
-            self.viewport_aspect = None;
+        }
+        for (slot, active) in scene_active.into_iter().enumerate() {
+            if maximized || !active {
+                if let Some(view) = self.scene_view_slot(slot) {
+                    view.aspect = None;
+                }
+            }
         }
         if !ui.ctx().will_discard() && draw_viewport {
-            if !self.live_views.contains(&rot_render::ViewKey::Scene) {
+            if !self.live_views.contains(&self.scene_key()) {
                 self.painted_viewports[0] = None;
             }
             if !self.live_views.contains(&rot_render::ViewKey::Game) {
@@ -1069,6 +1140,9 @@ impl ComponentWorkspace {
                 } else {
                     rot_render::ViewKey::Scene
                 };
+                if let Some(slot) = pane.scene_view() {
+                    self.use_view(slot);
+                }
                 self.dock_dirty = true;
             }
             self.focus_game_requested = false;
@@ -1087,6 +1161,17 @@ impl ComponentWorkspace {
             }
             self.focused_view = rot_render::ViewKey::Game;
             self.focus_game_requested = game_popped || view_visible(tree, Pane::Game);
+        }
+        // Simulate is watched in a Scene view: bring the last used one
+        // forward when none is shown. Stop goes back, as after Play.
+        if in_play && (!was_in_play || new_layout) && self.runtime.simulating() {
+            let tree = self.dock.as_ref().unwrap();
+            let shown = |pane| self.popped.contains(pane) || view_visible(tree, pane);
+            if shown_view(self.views.used, shown).is_none() {
+                self.game_view.before_play = Some(self.focused_pane(tree));
+                activate_view(self.dock.as_mut().unwrap(), Pane::SCENES[self.views.used]);
+            }
+            self.focused_view = rot_render::ViewKey::Scene;
         }
     }
 
@@ -1112,6 +1197,8 @@ impl ComponentWorkspace {
                 DockRequest::ApplySaved(index) => self.apply_saved_layout(index),
                 DockRequest::PopOut(pane) => self.pop_out(pane),
                 DockRequest::DockIn(pane) => self.dock_in(pane),
+                DockRequest::AddView => self.add_scene_view(),
+                DockRequest::FourViews => self.toggle_four_views(),
             }
         }
     }
@@ -1152,10 +1239,13 @@ impl ComponentWorkspace {
             return;
         }
         self.dock_layouts.clear_maximized();
-        let play_view = self
-            .runtime
-            .in_play_mode()
-            .then(|| focused_view(self.dock.as_ref().unwrap(), self.focused_view));
+        let play_view = self.runtime.in_play_mode().then(|| {
+            focused_view(
+                self.dock.as_ref().unwrap(),
+                self.focused_view,
+                self.views.used,
+            )
+        });
         let keep_debugger =
             self.runtime.debug_snapshot().is_some() && self.pane_active(Pane::ScriptDebugger);
         // Popped-out panes stay in their windows, out of both layouts.
@@ -1163,8 +1253,10 @@ impl ComponentWorkspace {
             self.popped.restore_in(tree);
         }
         std::mem::swap(&mut self.dock, &mut self.other_dock);
-        let tree = self.dock.get_or_insert_with(|| kind.tree());
-        self.popped.hide_in(tree);
+        let mut tree = self.dock.take().unwrap_or_else(|| kind.tree());
+        self.dock_popped_views(&mut tree);
+        self.popped.hide_in(&mut tree);
+        self.dock = Some(tree);
         if let Some(pane) = play_view {
             activate_view(self.dock.as_mut().unwrap(), pane);
         }
@@ -1202,19 +1294,19 @@ impl ComponentWorkspace {
             && self.workspace.prefs.maximize_on_play
             && self.dock_layouts.maximized(tree).is_none()
             && !self.popped.contains(Pane::Game)
-            && focused_view(tree, self.focused_view) == Pane::Game
+            && focused_view(tree, self.focused_view, self.views.used) == Pane::Game
     }
 
     /// Scene or Game, as `focused_view` picks it, counting a view in its
     /// own window as shown.
     fn focused_pane(&self, tree: &Tree<Pane>) -> Pane {
         let shown = |pane| self.popped.contains(pane) || view_visible(tree, pane);
-        if shown(Pane::Game)
-            && (self.focused_view == rot_render::ViewKey::Game || !shown(Pane::Scene))
+        let scene = shown_view(self.views.used, shown);
+        if shown(Pane::Game) && (self.focused_view == rot_render::ViewKey::Game || scene.is_none())
         {
             Pane::Game
         } else {
-            Pane::Scene
+            scene.unwrap_or(Pane::Scene)
         }
     }
 
@@ -1226,7 +1318,7 @@ impl ComponentWorkspace {
 
     pub(super) fn scene_view_active(&self) -> bool {
         // The dock is borrowed out while responding to the Scene overlay menu.
-        self.dock.is_none() || self.pane_active(Pane::Scene)
+        self.dock.is_none() || Pane::SCENES.iter().any(|pane| self.pane_active(*pane))
     }
 
     /// Drawn this frame: in its own window, or the front tab of a shown dock.
@@ -1325,6 +1417,14 @@ impl ComponentWorkspace {
             self.frame_debugger.release();
         }
         self.ensure_dock();
+        // A Scene view opened beyond the first leaves the dock.
+        if pane.opens_on_request() {
+            self.popped.remove(pane);
+            self.dock_layouts.clear_maximized();
+            remove_view(self.dock.as_mut().unwrap(), pane);
+            self.dock_dirty = true;
+            return;
+        }
         // Its window closes; the tile stays hidden in its dock.
         if self.popped.remove(pane) {
             self.dock_dirty = true;
@@ -1489,6 +1589,7 @@ impl ComponentWorkspace {
     /// Window menu: one check item per panel, then Layouts.
     pub(super) fn window_panel_items(&mut self, ui: &mut egui::Ui) {
         self.menu_action(ui, Action::SplitSceneAndGame);
+        self.scene_view_items(ui);
         for (action, pane) in [
             (Action::ToggleScene, Pane::Scene),
             (Action::ToggleGame, Pane::Game),
@@ -2391,8 +2492,9 @@ impl ComponentWorkspace {
                         ui.ctx().request_repaint();
                     }
                 }
-                if let Some(updated_object) = outcome.apply_to_scene {
-                    if self.apply_play_values(updated_object) {
+                if outcome.apply_to_scene {
+                    let ids = self.inspected().clone();
+                    if self.apply_play_values_of(&ids) {
                         ui.ctx().request_repaint();
                     }
                 }
@@ -2924,6 +3026,9 @@ mod dock_layouts_tests;
 #[cfg(test)]
 #[path = "dock_popout_tests.rs"]
 mod dock_popout_tests;
+#[cfg(test)]
+#[path = "dock_views_tests.rs"]
+mod dock_views_tests;
 
 #[cfg(all(test, any(target_os = "linux", windows)))]
 #[path = "build_result_tests.rs"]
@@ -2982,7 +3087,7 @@ mod tests {
             )
         }
 
-        fn frame_at(
+        pub(super) fn frame_at(
             &mut self,
             editor: &mut ComponentWorkspace,
             size: egui::Vec2,
@@ -3149,13 +3254,14 @@ mod tests {
 
         let mut editor = rig.editor_with(shaded.clone());
         settle(&mut rig, &mut editor);
-        assert_eq!(editor.navigation.shader_time, None, "off by default");
+        assert_eq!(editor.view.navigation.shader_time, None, "off by default");
         let idle = rig.ctx.has_requested_repaint();
         assert!(!idle, "a settled editor asks for no frames");
 
-        editor.animate_materials = Some(std::time::Instant::now());
+        editor.view.animate_materials = Some(std::time::Instant::now());
         rig.frame(&mut editor, vec![]);
         let first = editor
+            .view
             .navigation
             .shader_time
             .expect("ticked: the view has a clock");
@@ -3165,15 +3271,15 @@ mod tests {
         );
         std::thread::sleep(std::time::Duration::from_millis(20));
         rig.frame(&mut editor, vec![]);
-        let second = editor.navigation.shader_time.unwrap();
+        let second = editor.view.navigation.shader_time.unwrap();
         assert!(
             second >= first + 0.015,
             "the clock runs: {first} -> {second}"
         );
 
-        editor.animate_materials = None;
+        editor.view.animate_materials = None;
         settle(&mut rig, &mut editor);
-        assert_eq!(editor.navigation.shader_time, None, "unticked again");
+        assert_eq!(editor.view.navigation.shader_time, None, "unticked again");
         assert_eq!(
             rig.ctx.has_requested_repaint(),
             idle,
@@ -3184,9 +3290,9 @@ mod tests {
         let mut editor = rig.editor_with(plain);
         settle(&mut rig, &mut editor);
         let idle = rig.ctx.has_requested_repaint();
-        editor.animate_materials = Some(std::time::Instant::now());
+        editor.view.animate_materials = Some(std::time::Instant::now());
         settle(&mut rig, &mut editor);
-        assert!(editor.navigation.shader_time.is_some());
+        assert!(editor.view.navigation.shader_time.is_some());
         assert_eq!(
             rig.ctx.has_requested_repaint(),
             idle,
@@ -3535,7 +3641,7 @@ mod tests {
             editor.runtime.is_playing() && editor.runtime.game_keyboard_focus().is_some()
         });
         assert_eq!(
-            focused_view(editor.dock.as_ref().unwrap(), editor.focused_view),
+            focused_view(editor.dock.as_ref().unwrap(), editor.focused_view, 0),
             Pane::Game
         );
         let tree = editor.game_view.maximized.as_ref().unwrap();
@@ -3548,7 +3654,7 @@ mod tests {
             !editor.runtime.in_play_mode()
         });
         assert_eq!(
-            focused_view(editor.dock.as_ref().unwrap(), editor.focused_view),
+            focused_view(editor.dock.as_ref().unwrap(), editor.focused_view, 0),
             Pane::Scene
         );
         assert_eq!(pane_rect(&editor, Pane::Scene), full_layout_scene);
@@ -3558,7 +3664,7 @@ mod tests {
         editor.command(Action::Play);
         wait(&mut rig, &mut editor, |editor| editor.runtime.is_playing());
         assert_eq!(
-            focused_view(editor.dock.as_ref().unwrap(), editor.focused_view),
+            focused_view(editor.dock.as_ref().unwrap(), editor.focused_view, 0),
             Pane::Scene
         );
         assert!(editor.runtime.game_keyboard_focus().is_none());
@@ -4059,20 +4165,20 @@ mod tests {
         for _ in 0..3 {
             rig.frame_at(&mut editor, size, true, vec![]);
         }
-        let before = editor.navigation.camera;
+        let before = editor.view.navigation.camera;
         let hierarchy = pane_rect(&editor, Pane::Hierarchy).center();
         for _ in 0..3 {
             rig.frame_at(&mut editor, size, true, mouse_wheel(hierarchy));
         }
         assert_eq!(
-            editor.navigation.camera, before,
+            editor.view.navigation.camera, before,
             "Hierarchy keeps the wheel"
         );
         let scene = pane_rect(&editor, Pane::Scene).center();
         for _ in 0..3 {
             rig.frame_at(&mut editor, size, true, mouse_wheel(scene));
         }
-        assert_ne!(editor.navigation.camera, before, "the viewport zooms");
+        assert_ne!(editor.view.navigation.camera, before, "the viewport zooms");
     }
 
     /// Clicks near each edge of the Scene tab pick the object under the
@@ -4127,11 +4233,11 @@ mod tests {
         for _ in 0..3 {
             rig.frame_at(&mut editor, size, true, vec![]);
         }
-        editor.navigation.camera = Some(state);
+        editor.view.navigation.camera = Some(state);
         for _ in 0..3 {
             rig.frame_at(&mut editor, size, true, vec![]);
         }
-        assert_eq!(editor.navigation.camera, Some(state), "camera held");
+        assert_eq!(editor.view.navigation.camera, Some(state), "camera held");
         let rect = pane_rect(&editor, Pane::Scene);
         let matrices = state.matrices(rect.width() / rect.height()).unwrap();
         let inset = 12.0;

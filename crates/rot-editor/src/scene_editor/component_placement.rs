@@ -18,7 +18,7 @@ impl ComponentWorkspace {
         transform: Transform,
         offset: [f32; 3],
     ) -> Transform {
-        let Some(camera) = self.navigation.camera.filter(|_| parent.is_none()) else {
+        let Some(camera) = self.view.navigation.camera.filter(|_| parent.is_none()) else {
             return transform;
         };
         let world = DVec3::from_array(camera.target.map(f64::from))
@@ -65,7 +65,7 @@ mod tests {
     const FOCUS: [f32; 3] = [12.0, 1.5, -7.0];
 
     fn look_away_from_the_origin(editor: &mut ComponentWorkspace) {
-        editor.navigation.camera = Some(rot_render::CameraState {
+        editor.view.navigation.camera = Some(rot_render::CameraState {
             target: FOCUS,
             yaw: 0.65,
             pitch: 0.45,
@@ -158,7 +158,7 @@ mod tests {
     fn with_no_view_yet_objects_land_at_the_origin() {
         let folder = tempfile::tempdir().unwrap();
         let mut editor = editor(&folder);
-        editor.navigation.camera = None;
+        editor.view.navigation.camera = None;
         editor.command(Action::CreateCube);
         let cube = editor.session.scene().objects.last().unwrap();
         assert_eq!(cube.transform.translation, [0.0; 3]);

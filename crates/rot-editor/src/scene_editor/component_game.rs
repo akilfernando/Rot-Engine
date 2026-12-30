@@ -981,6 +981,7 @@ impl ComponentWorkspace {
                 .mouse_fingers
                 .read(fingers, output, &mut input.events)
         });
+        let simulating = self.runtime.simulating();
         let mut hud_owns = false;
         let mut keep_game_keyboard = false;
         if let Some(frame) = frame.as_ref().filter(|_| {
@@ -1006,7 +1007,7 @@ impl ComponentWorkspace {
                 &mut self.hud_cache,
                 &mut self.hud_controls,
                 &mut self.runtime,
-                blocked,
+                blocked || simulating,
             );
             hud_owns = hud_input.pointer_owned || hud_input.keyboard_owned;
             keep_game_keyboard = hud_input.keep_game_keyboard;

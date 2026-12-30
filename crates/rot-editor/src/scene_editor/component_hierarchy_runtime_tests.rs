@@ -709,7 +709,7 @@ fn runtime_rows_in_play_select_inspect_refuse_edits_and_go() {
     assert_eq!(play.selected(), Some(crate_id.as_str()));
 
     // Frame Selected fits the running copy.
-    play.editor.viewport_aspect = Some(1.5);
+    play.editor.view.aspect = Some(1.5);
     play.editor.command(Action::Frame);
     assert_ne!(
         play.editor.error.as_deref(),

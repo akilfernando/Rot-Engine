@@ -195,7 +195,7 @@ impl ComponentWorkspace {
         let target = ctx
             .and_then(|ctx| self.pane_in_use(ctx, true))
             .or(self.dock_layouts.recent)
-            .unwrap_or_else(|| focused_view(tree, self.focused_view));
+            .unwrap_or_else(|| focused_view(tree, self.focused_view, self.views.used));
         self.maximize_pane(target);
     }
 
@@ -212,7 +212,7 @@ impl ComponentWorkspace {
     }
 
     /// Drawn this frame, in the dock or in its own window.
-    pub(super) fn pane_drawn(&self, pane: Pane) -> bool {
+    pub(in super::super) fn pane_drawn(&self, pane: Pane) -> bool {
         if self.popped.contains(pane) {
             return true;
         }
@@ -310,10 +310,14 @@ impl ComponentWorkspace {
                 tree = Tree::new(current.id(), root, tree.tiles);
             }
             if self.runtime.in_play_mode() {
-                activate_view(&mut tree, focused_view(current, self.focused_view));
+                activate_view(
+                    &mut tree,
+                    focused_view(current, self.focused_view, self.views.used),
+                );
             }
         }
         // Popped-out panes stay in their windows.
+        self.dock_popped_views(&mut tree);
         self.popped.hide_in(&mut tree);
         self.dock = Some(tree);
         self.dock_dirty = true;

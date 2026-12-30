@@ -42,7 +42,7 @@ impl ComponentWorkspace {
             Some(Text::ViewMoveSelect)
         } else if action == Action::AlignWithView && self.selection.len() > 1 {
             Some(Text::AlignWithViewOne)
-        } else if self.navigation.camera.is_none() {
+        } else if self.view.navigation.camera.is_none() {
             Some(Text::ViewMoveOpenScene)
         } else if self.authored_edit_pending() || self.ai_transition_pending() {
             Some(Text::CameraFinishEdit)
@@ -59,7 +59,7 @@ impl ComponentWorkspace {
         if !self.apply() {
             return;
         }
-        let Some((eye, rotation, pivot)) = self.navigation.camera.and_then(view_pose) else {
+        let Some((eye, rotation, pivot)) = self.view.navigation.camera.and_then(view_pose) else {
             self.error = Some(Text::ViewMoveOpenScene.plain().into());
             return;
         };
