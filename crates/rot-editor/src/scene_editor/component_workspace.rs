@@ -1700,6 +1700,7 @@ impl ComponentWorkspace {
                 .first()
                 .map(|object| object.id.clone()),
         );
+        editor.refresh_disclosure();
         editor
     }
 
@@ -2606,7 +2607,10 @@ impl ComponentWorkspace {
         workspace.flush();
         match workspace.scene_view(&self.path) {
             Ok(state) => {
-                let flagged = !state.hidden.is_empty() || !state.locked.is_empty();
+                let flagged = !state.hidden.is_empty()
+                    || !state.locked.is_empty()
+                    || !state.hidden_folders.is_empty()
+                    || !state.locked_folders.is_empty();
                 self.restore_view_camera(&state);
                 self.scene_view = state;
                 if flagged {
@@ -2616,6 +2620,7 @@ impl ComponentWorkspace {
             Err(error) => self.error = Some(error),
         }
         self.workspace = workspace;
+        self.refresh_disclosure();
         if self.open_scenes.is_empty() {
             self.restore_open_scenes();
         } else {
@@ -2674,6 +2679,7 @@ impl ComponentWorkspace {
                 self.hierarchy_focus = focus;
             }
             DeferredSelection::Objects(ids) => {
+                self.current_folder = None;
                 self.asset_browser.selected = None;
                 self.selection = ids.into_iter().collect();
                 self.selection_anchor = None;
@@ -3897,7 +3903,10 @@ impl ComponentWorkspace {
                 if root_depth.is_none() && selected.contains(objects[index].id.as_str()) {
                     root_depth = Some(depth);
                 }
-                if root_depth.is_some() && self.view_flags[index].locked {
+                // Empty when nothing listed is hidden or locked.
+                if root_depth.is_some()
+                    && self.view_flags.get(index).is_some_and(|flags| flags.locked)
+                {
                     return Err(("objects_locked", Text::GroupSelectionLocked.plain().into()));
                 }
             }
@@ -7163,7 +7172,9 @@ impl ComponentWorkspace {
                         && (action != Action::PaintFoliage || self.can_paint_foliage())
                         && (!matches!(action, Action::PaintTiles | Action::EraseTiles)
                             || self.can_paint_tiles())
-                        && (action != Action::Rename || self.selected_index.is_some())
+                        && (action != Action::Rename
+                            || self.selected_index.is_some()
+                            || self.folder().is_some())
                         && (action != Action::IsolateSelection || self.isolate_refusal().is_none())
                         && (action != Action::ExitIsolation || self.isolating())
                         && (!matches!(action, Action::MoveToView | Action::AlignWithView)

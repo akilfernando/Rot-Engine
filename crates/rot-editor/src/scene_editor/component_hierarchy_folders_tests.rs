@@ -50,10 +50,6 @@ impl Rig {
         let mut editor = ComponentWorkspace::new(self.path.clone(), session);
         let settings = self.directory.path().join("editor.json");
         editor.adopt_workspace(Workspace::at_for_test(settings));
-        if let Ok(view) = editor.workspace.scene_view(&self.path) {
-            editor.scene_view = view;
-            editor.refresh();
-        }
         editor
     }
 
@@ -123,12 +119,21 @@ impl Rig {
     }
 
     fn key(&self, editor: &mut ComponentWorkspace, key: egui::Key) {
+        self.key_with(editor, key, egui::Modifiers::NONE);
+    }
+
+    fn key_with(
+        &self,
+        editor: &mut ComponentWorkspace,
+        key: egui::Key,
+        modifiers: egui::Modifiers,
+    ) {
         let event = egui::Event::Key {
             key,
             physical_key: None,
             pressed: true,
             repeat: false,
-            modifiers: egui::Modifiers::NONE,
+            modifiers,
         };
         self.frame(editor, vec![event]);
         self.frame(editor, vec![]);
@@ -589,6 +594,121 @@ fn long_chains_of_folders_are_listed_without_deep_calls() {
     assert_eq!(editor.arranged.deeper[0], DEPTH);
     let rock = at(&editor, "rock");
     assert!(editor.view_flags[rock].locked);
+}
+
+#[test]
+fn a_locked_folder_with_no_object_does_not_stop_a_group() {
+    let rig = Rig::new();
+    let mut editor = rig.editor();
+    folder(&rig, &mut editor, "Empty", &[]);
+    let empty = named(&editor, "Empty");
+    editor.set_folder_flag(Flag::Locked, true, empty);
+    editor.selection = ["lamp", "tree"].map(str::to_owned).into();
+    editor.command(Action::GroupSelection);
+    assert_eq!(editor.error, None);
+    assert_eq!(editor.session.scene().objects.len(), 6);
+}
+
+/// Selecting the same objects by other means is not choosing the folder.
+#[test]
+fn a_new_selection_of_the_same_objects_ends_the_choice_of_a_folder() {
+    let rig = Rig::new();
+    let mut editor = rig.editor();
+    folder(&rig, &mut editor, "Stones", &["rock", "lamp"]);
+    let stones = named(&editor, "Stones");
+    editor.select_folder(stones.clone(), false);
+    let both = vec!["rock".to_owned(), "lamp".into()];
+    editor.apply_panel_selection(&rig.ctx, DeferredSelection::Objects(both));
+    assert_eq!(editor.folder(), None);
+    editor.command(Action::Delete);
+    assert_eq!(order(&editor), ["Tree", "Sun"]);
+    assert_eq!(editor.session.scene().folders.list.len(), 1);
+    editor.command(Action::Undo);
+    // All that is listed is what the folder holds.
+    let all: Vec<String> = ["tree", "sun"].map(str::to_owned).into();
+    editor.put_in_folder(&all, Some(&stones));
+    let rock = at(&editor, "rock");
+    editor.set_branch_collapsed(rock, true);
+    editor.select_folder(stones, false);
+    editor.command(Action::SelectAll);
+    assert_eq!(editor.folder(), None);
+}
+
+#[test]
+fn shift_and_an_arrow_go_past_a_folder_and_keep_the_range() {
+    let rig = Rig::new();
+    let mut editor = rig.editor();
+    folder(&rig, &mut editor, "A", &["lamp", "tree"]);
+    folder(&rig, &mut editor, "B", &["sun"]);
+    rig.click(&mut editor, "Tree");
+    for _ in 0..2 {
+        rig.key_with(&mut editor, egui::Key::ArrowDown, egui::Modifiers::SHIFT);
+    }
+    assert_eq!(selected(&editor), ["sun", "tree"]);
+}
+
+#[test]
+fn folder_from_selection_stays_in_the_folder_when_a_child_is_selected_too() {
+    let rig = Rig::new();
+    let mut editor = rig.editor();
+    folder(&rig, &mut editor, "Stones", &["rock"]);
+    let stones = named(&editor, "Stones");
+    editor.selection = ["rock", "moss"].map(str::to_owned).into();
+    editor.command(Action::FolderFromSelection);
+    assert_eq!(editor.error, None);
+    let folders = &editor.session.scene().folders;
+    assert_eq!(folders.list.len(), 2);
+    let made = folders.list.iter().find(|folder| folder.id != stones);
+    assert_eq!(made.unwrap().parent, Some(stones));
+}
+
+/// The Edit menu offers for a chosen folder what F2 and Delete do, however
+/// many objects are in it.
+#[test]
+fn the_edit_menu_renames_and_deletes_a_chosen_folder() {
+    let rig = Rig::new();
+    let mut editor = rig.editor();
+    rig.ctx.enable_accesskit();
+    for objects in [&["rock", "lamp"][..], &[]] {
+        folder(&rig, &mut editor, "Stones", objects);
+        let stones = named(&editor, "Stones");
+        editor.select_folder(stones, false);
+        rig.click(&mut editor, "Edit");
+        let output = rig.frame(&mut editor, vec![]);
+        let nodes = output.platform_output.accesskit_update.unwrap().nodes;
+        let item = |name: &str| {
+            let mut nodes = nodes.iter().map(|(_, node)| node);
+            nodes
+                .find(|node| node.label().is_some_and(|label| label.starts_with(name)))
+                .unwrap_or_else(|| panic!("no {name}"))
+                .is_disabled()
+        };
+        assert!(!item("Rename"));
+        assert!(item("Duplicate"));
+        rig.click(&mut editor, "Delete");
+        assert!(editor.session.scene().folders.list.is_empty());
+        assert_eq!(editor.session.scene().objects.len(), 5);
+    }
+}
+
+/// The eye, the lock and the arrow of a folder change no scene, so they work
+/// while an edit is open, as those of an object do.
+#[test]
+fn a_folder_folds_while_an_edit_is_open() {
+    let rig = Rig::new();
+    let mut editor = rig.editor();
+    folder(&rig, &mut editor, "Stones", &["rock"]);
+    let stones = named(&editor, "Stones");
+    editor.begin_display();
+    assert!(editor.authored_edit_pending());
+    let revision = editor.session.revision();
+    editor.apply_folder_action(&rig.ctx, FolderAction::Fold(stones.clone(), true));
+    assert!(editor.scene_view.closed_folders.contains(&stones));
+    let hide = FolderAction::Flag(Flag::Hidden, true, stones.clone());
+    editor.apply_folder_action(&rig.ctx, hide);
+    assert!(editor.scene_view.hidden_folders.contains(&stones));
+    editor.apply_folder_action(&rig.ctx, FolderAction::Delete(stones));
+    assert_eq!(editor.session.revision(), revision);
 }
 
 #[test]

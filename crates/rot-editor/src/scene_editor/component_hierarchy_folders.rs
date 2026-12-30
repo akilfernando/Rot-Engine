@@ -411,8 +411,17 @@ impl ComponentWorkspace {
             return;
         }
         let folders = &self.session.scene().folders;
-        let first = folders.folder_of(&ids[0]);
-        let shared = first.filter(|_| ids.iter().all(|id| folders.folder_of(id) == first));
+        // A selected child comes along with its parent and is in no folder.
+        let chosen: HashSet<_> = ids.iter().map(String::as_str).collect();
+        let mut places = self
+            .session
+            .scene()
+            .objects
+            .iter()
+            .filter(|object| object.parent.is_none() && chosen.contains(object.id.as_str()))
+            .map(|object| folders.folder_of(&object.id));
+        let first = places.next().flatten();
+        let shared = first.filter(|_| places.all(|place| place == first));
         let parent = shared.map(str::to_owned);
         self.new_folder(parent.as_deref(), &ids, Text::LabelFolderFromSelection);
     }
@@ -524,14 +533,11 @@ impl ComponentWorkspace {
     /// Open the folders above `id`.
     pub(super) fn reveal_folder(&mut self, id: &str) {
         let folders = &self.session.scene().folders;
-        let mut closed = Vec::new();
-        let mut at = folders.get(id).and_then(|folder| folder.parent.as_deref());
-        while let Some(id) = at {
-            if self.scene_view.closed_folders.contains(id) {
-                closed.push(id.to_owned());
-            }
-            at = folders.get(id).and_then(|folder| folder.parent.as_deref());
-        }
+        let above = folders.outward(id).into_iter().skip(1);
+        let closed: Vec<_> = above
+            .filter(|folder| self.scene_view.closed_folders.contains(&folder.id))
+            .map(|folder| folder.id.clone())
+            .collect();
         if !closed.is_empty() {
             self.set_folders_closed(closed, false);
         }
@@ -567,6 +573,11 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn apply_folder_action(&mut self, ctx: &egui::Context, action: FolderAction) {
+        // The eye, the lock and the arrow change no scene.
+        let of_view = matches!(action, FolderAction::Fold(..) | FolderAction::Flag(..));
+        if !of_view && self.authored_edit_pending() {
+            return;
+        }
         match action {
             FolderAction::Select(id, additive) => {
                 self.select_from_panel(ctx, DeferredSelection::Folder(id, additive));

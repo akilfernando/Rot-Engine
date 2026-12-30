@@ -2342,7 +2342,7 @@ impl ComponentWorkspace {
             self.set_view_flag(flag, set, vec![id]);
         } else if let Some(target) = isolate {
             self.isolate_from_hierarchy(target);
-        } else if let Some(action) = folder_action.filter(|_| !self.authored_edit_pending()) {
+        } else if let Some(action) = folder_action {
             self.apply_folder_action(ui.ctx(), action);
         } else if let Some(id) = in_folder {
             self.folder_from_selection(Some(&id));

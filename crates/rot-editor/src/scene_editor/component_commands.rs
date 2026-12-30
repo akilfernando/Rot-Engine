@@ -219,6 +219,7 @@ impl ComponentWorkspace {
         if ids.is_empty() {
             return;
         }
+        self.current_folder = None;
         self.asset_browser.selected = None;
         self.selection_anchor = ids.first().cloned();
         self.selection = ids.into_iter().collect();

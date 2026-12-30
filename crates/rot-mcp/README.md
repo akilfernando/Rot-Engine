@@ -542,8 +542,8 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   folder. `move` takes `folder_id` and one of `parent_id`, `before_id` or
   `after_id`. `put` takes `object_ids` and a `folder_id`, or null for none.
   Each is one Undo step and none changes the order of the objects. The first
-  page of `scene_inspect` lists up to 100 folders and the `folder_count`, an
-  object in one has its `folder_id`, and `search` finds folders by name.
+  page of `scene_inspect` lists up to 100 folders and the `folder_count`;
+  `search` finds any by name. An object in one has its `folder_id`.
   `scene_reparent` with a `parent_id` takes an object out of its folder; with
   `before_id` or `after_id` it joins the folder of that object. A null
   `parent_id` leaves an object that is at the top already in its folder.

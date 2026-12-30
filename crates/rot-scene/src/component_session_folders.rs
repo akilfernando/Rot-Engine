@@ -299,12 +299,10 @@ impl<'a> FoldersAcross<'a> {
 
     /// The ID in the other scene of the folder `id` of this one.
     pub(super) fn folder(&mut self, id: &'a str) -> Option<String> {
-        let mut path = Vec::new();
-        let mut at = Some(id);
-        while let Some(folder) = at.and_then(|id| self.from.folders.get(id)) {
-            path.push(folder);
-            at = folder.parent.as_deref();
+        if let Some(known) = self.known.get(id) {
+            return Some(known.clone());
         }
+        let path = self.from.folders.outward(id);
         let mut above: Option<String> = None;
         for folder in path.into_iter().rev() {
             let id = if let Some(known) = self.known.get(folder.id.as_str()) {

@@ -456,6 +456,9 @@ fn a_long_chain_of_folders_is_read_and_a_long_ring_refused() {
         })
         .collect();
     scene.validate().unwrap();
+    assert_eq!(scene.folders.path("f0").len(), DEPTH);
+    assert!(scene.folders.is_within("f0", "f19999"));
+    assert!(!scene.folders.is_within("f19999", "f0"));
     scene.folders.list[DEPTH - 1].parent = Some("f0".into());
     assert!(scene.validate().is_err());
 }

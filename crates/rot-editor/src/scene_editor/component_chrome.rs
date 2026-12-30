@@ -59,6 +59,9 @@ impl ComponentWorkspace {
                     ui.separator();
                     ui.add_enabled_ui(self.selected_index.is_some(), |ui| {
                         self.menu_action(ui, Action::Duplicate);
+                    });
+                    let named = self.selected_index.is_some() || self.folder().is_some();
+                    ui.add_enabled_ui(named, |ui| {
                         self.menu_action(ui, Action::Rename);
                         self.menu_action(ui, Action::Delete);
                     });

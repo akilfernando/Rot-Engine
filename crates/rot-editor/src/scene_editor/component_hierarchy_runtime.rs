@@ -423,9 +423,9 @@ pub(super) enum RowAction {
         modifiers: egui::Modifiers,
         focus: (usize, bool),
     },
-    /// Select what is in a folder reached by the arrow keys, scrolling to it
-    /// when true.
-    Folder(String, bool),
+    /// Go to a folder by the arrow keys: whether to scroll to it, and to
+    /// keep the selection instead of selecting what is in it.
+    Folder(String, bool, bool),
     Frame(String),
     /// Rename, drag or another edit was tried on a runtime row.
     Refuse,
@@ -580,8 +580,10 @@ impl ComponentWorkspace {
                     focus: Some(focus),
                 },
             ),
-            RowAction::Folder(id, scroll) => {
-                self.select_from_panel(ctx, DeferredSelection::Folder(id.clone(), false));
+            RowAction::Folder(id, scroll, keep) => {
+                if !keep {
+                    self.select_from_panel(ctx, DeferredSelection::Folder(id.clone(), false));
+                }
                 self.folder_focus = Some((id, scroll));
             }
             RowAction::Frame(id) => {
@@ -801,7 +803,9 @@ impl ComponentWorkspace {
             Row::Folder(row) => {
                 let folder = self.arranged.folders.get(row)?.folder;
                 let folder = self.session.scene().folders.list.get(folder)?;
-                Some(RowAction::Folder(folder.id.clone(), scroll))
+                // Shift goes past it: a range is of objects.
+                let keep = modifiers.shift;
+                Some(RowAction::Folder(folder.id.clone(), scroll, keep))
             }
             Row::Runtime(shown) => self
                 .runtime_rows

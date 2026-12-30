@@ -62,16 +62,25 @@ impl SceneFolders {
             .collect()
     }
 
+    /// The folder `id` and those it is in, from the inside out.
+    pub fn outward(&self, id: &str) -> Vec<&SceneFolder> {
+        let Some(mut at) = self.get(id) else {
+            return Vec::new();
+        };
+        let mut found = vec![at];
+        if at.parent.is_some() {
+            let indices = self.indices();
+            while let Some(&index) = at.parent.as_deref().and_then(|id| indices.get(id)) {
+                at = &self.list[index];
+                found.push(at);
+            }
+        }
+        found
+    }
+
     /// Whether `id` is `above` or in it, at any depth.
     pub fn is_within(&self, id: &str, above: &str) -> bool {
-        let mut at = Some(id);
-        while let Some(id) = at {
-            if id == above {
-                return true;
-            }
-            at = self.get(id).and_then(|folder| folder.parent.as_deref());
-        }
-        false
+        self.outward(id).iter().any(|folder| folder.id == above)
     }
 
     /// The folder `id` and every one in it, by ID.
@@ -94,14 +103,9 @@ impl SceneFolders {
 
     /// The names of the folders above and of `id` itself, outermost first.
     pub fn path(&self, id: &str) -> Vec<&str> {
-        let mut path = Vec::new();
-        let mut at = self.get(id);
-        while let Some(folder) = at {
-            path.push(folder.name.as_str());
-            at = folder.parent.as_deref().and_then(|id| self.get(id));
-        }
-        path.reverse();
-        path
+        let outward = self.outward(id);
+        let names = outward.iter().rev().map(|folder| folder.name.as_str());
+        names.collect()
     }
 
     /// Refuse what an edit never makes, naming the folder and the line at
