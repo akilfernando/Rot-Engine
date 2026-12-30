@@ -37,6 +37,7 @@ fn history_edit_label(op: &str) -> Text {
         "project_material_function_edit" => Text::MaterialFunctionEdit,
         "project_physics_material_edit" => Text::PhysicsMaterialEdit,
         "project_sprite_atlas_edit" => Text::SpriteAtlasEdit,
+        "sprite_rig_edit" => Text::Rig2dEdited,
         "project_sorting_layers_set" => Text::SortingLayers,
         "project_game_variables_set" => Text::GameVariablesPage,
         "project_shader_values_set" => Text::ShaderValuesPage,
@@ -126,6 +127,7 @@ impl ComponentWorkspace {
                     | "project_physics_material_edit"
                     | "project_sprite_atlas_create"
                     | "project_sprite_atlas_edit"
+                    | "sprite_rig_edit"
             )
         {
             if args["expected_session_token"].as_str() != Some(token) {
@@ -160,6 +162,8 @@ impl ComponentWorkspace {
             self.physics_material_command(token, op, args)
         } else if super::sprite_atlas_files::mcp::supported(op) {
             self.sprite_atlas_command(token, op, args)
+        } else if super::rig2d_files::mcp::supported(op) {
+            self.sprite_rig_command(token, op, args)
         } else if matches!(
             op,
             "behavior_runtime_inspect"
@@ -3197,6 +3201,15 @@ impl ComponentWorkspace {
                         format!(
                             "Select a ready Base Color texture. Texture {texture} is unavailable."
                         ),
+                    ));
+                }
+            }
+            if let Some(rig) = super::rig2d_files::new_rig(before, object) {
+                self.require_component_asset_revision(asset_revision)?;
+                if !self.meshes.contains_key(rig) {
+                    return Err((
+                        "rig_unavailable",
+                        format!("Select a ready .rig2d file. Rig {rig} is unavailable."),
                     ));
                 }
             }

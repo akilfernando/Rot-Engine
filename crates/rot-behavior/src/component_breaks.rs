@@ -279,8 +279,8 @@ fn swap(
         }
     }
     let mut room = topology
-        .remaining_queue_rows()
-        .saturating_sub(session.runtime_rows(&world.scene));
+        .remaining_queue_rows(false)
+        .saturating_sub(session.runtime_rows(&world.scene)[0]);
     for broken in swaps {
         let object = &world.scene.objects[broken.owner];
         topology.destroy(&object.id);
@@ -335,7 +335,7 @@ fn swap(
                 instance.objects[0].id.clone(),
             ));
         }
-        topology.spawn_prefab(instance);
+        topology.spawn_prefab(instance, false);
     }
     for root in &expired {
         if world.object_indices.contains_key(root) {

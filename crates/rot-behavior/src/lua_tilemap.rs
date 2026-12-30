@@ -7,6 +7,7 @@
 //! colliders together. Like moved objects, changed cells are not saved by
 //! the engine; a script that wants them back keeps them with `host.save`.
 use super::*;
+use crate::net_share::Limit;
 
 /// The most cells scripts may change in one tick, across all Tilemaps.
 pub(super) const MAX_SCRIPT_TILES: usize = 4096;
@@ -154,11 +155,12 @@ fn stage(
     let count = ((right - left + 1) * (top - bottom + 1)) as usize;
     let mut writes = snapshot.writes.borrow_mut();
     let staged: usize = writes.tiles.values().map(Vec::len).sum();
-    if staged + count > MAX_SCRIPT_TILES {
+    if snapshot.shares.used(Limit::Tiles, staged) + count > MAX_SCRIPT_TILES {
         return Err(mlua::Error::runtime(format!(
             "{call}: scripts may change at most {MAX_SCRIPT_TILES} cells in one tick"
         )));
     }
+    snapshot.shares.note(Limit::Tiles, count);
     snapshot.writes_dirty.set(true);
     let tile = tile as u16;
     writes

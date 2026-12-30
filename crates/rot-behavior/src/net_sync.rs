@@ -15,6 +15,7 @@
 //! it, and the game that controls it moves it by its script's `on_predict`
 //! instead of the received poses (`component_predict.rs`).
 use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use glam::{DQuat, DVec3, EulerRot};
@@ -25,13 +26,18 @@ use rot_scene::Transform;
 use crate::net::{
     NetCommand, NetEvent, NetState, NetView, Shown, SyncPose, HOST_PEER, MAX_SYNC_OBJECTS,
 };
+use crate::net_reach::Below;
 use crate::physics::{BodyVelocity, PhysicsState};
+use crate::predict_net::Place;
 
 #[path = "net_anim.rs"]
 mod anim;
 #[path = "net_relevance.rs"]
 mod relevance;
+#[path = "net_stand.rs"]
+mod stand;
 pub(crate) use relevance::{NetHidden, RelevanceTick};
+pub(crate) use stand::{About, PeerWarning};
 
 /// Received poses kept per object.
 const RING: usize = 8;
@@ -169,6 +175,10 @@ struct Sent {
 struct Slot {
     id: String,
     ring: Ring,
+    /// Another game had a part in where the object is.
+    placed: bool,
+    /// Where another game last had it, and since which tick.
+    put: Option<(Place, u64)>,
     sent: Option<Sent>,
     anim: anim::AnimSlot,
     /// While this game hides the object, the enabled flag scripts gave it.
@@ -186,6 +196,8 @@ impl Slot {
         Self {
             id,
             ring: Ring::default(),
+            placed: false,
+            put: None,
             sent: None,
             anim: anim::AnimSlot::default(),
             hidden: None,
@@ -215,6 +227,8 @@ pub(crate) struct NetSyncTick<'a> {
     pub(crate) scene: &'a ComponentScene,
     pub(crate) indices: &'a HashMap<String, usize>,
     pub(crate) committed: &'a [Transform],
+    /// What is below and on each object, for poses that need a check.
+    pub(crate) below: &'a dyn Fn() -> Rc<Below>,
 }
 
 /// Received poses and session changes, installed when the tick commits.
@@ -227,6 +241,10 @@ pub(crate) struct NetSyncWrites {
     pub(crate) joined: bool,
     /// A received pose was staged.
     pub(crate) moved: bool,
+    /// Where other games have objects this tick, by slot.
+    put: Vec<(usize, (Place, u64))>,
+    /// Whose poses were left out.
+    pub(crate) warnings: Vec<PeerWarning>,
 }
 
 pub(crate) fn net_sync_of(scene: &ComponentScene, index: usize) -> Option<&NetSync> {
@@ -272,6 +290,29 @@ fn rotation_quat(rotation: [f32; 3]) -> DQuat {
     )
 }
 
+/// Where each slot went when the population changed, `None` for one that is
+/// gone.
+#[derive(Debug, Default)]
+pub(crate) struct SlotMoves(Vec<Option<usize>>);
+
+impl SlotMoves {
+    /// Staged rows of `(slot, what)` after the change.
+    pub(super) fn follow<T>(&self, rows: &mut Vec<(usize, T)>) {
+        rows.retain_mut(|(slot, _)| {
+            let new = self.0.get(*slot).copied().flatten();
+            *slot = new.unwrap_or(*slot);
+            new.is_some()
+        });
+    }
+}
+
+impl NetSyncWrites {
+    pub(crate) fn renumber(&mut self, moves: &SlotMoves) {
+        moves.follow(&mut self.rings);
+        moves.follow(&mut self.put);
+    }
+}
+
 impl NetSyncRuntime {
     pub(crate) fn new(scene: &ComponentScene) -> Self {
         let slots: Vec<Slot> = scene
@@ -300,11 +341,15 @@ impl NetSyncRuntime {
     /// After the population changes: a slot for every object with Net
     /// Sync, spawned ones included. Objects still present keep the poses
     /// they received and sent.
-    pub(crate) fn refresh(&mut self, scene: &ComponentScene) {
+    ///
+    /// Returns where each slot went, for what this tick has staged by slot.
+    pub(crate) fn refresh(&mut self, scene: &ComponentScene) -> SlotMoves {
         let fresh = Self::new(scene);
         if fresh.slots.is_empty() && self.slots.is_empty() {
-            return;
+            return SlotMoves::default();
         }
+        let moves = self.slots.iter().map(|slot| fresh.index.get(&slot.id));
+        let moves = SlotMoves(moves.map(|slot| slot.copied()).collect());
         let mut old: HashMap<String, Slot> = std::mem::take(&mut self.slots)
             .into_iter()
             .map(|slot| (slot.id.clone(), slot))
@@ -315,6 +360,7 @@ impl NetSyncRuntime {
             .map(|slot| old.remove(&slot.id).unwrap_or(slot))
             .collect();
         self.index = fresh.index;
+        moves
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -411,6 +457,15 @@ impl NetSyncRuntime {
             }
         }
         if state.live() {
+            let local = staged.as_deref().unwrap_or(tick.committed);
+            let (warnings, left) = self.refuse(tick, local, &mut rings, writes.reset);
+            writes.warnings = warnings;
+            for (index, (translation, rotation)) in left {
+                let transforms = staged.get_or_insert_with(|| tick.committed.to_vec());
+                transforms[index].translation = translation;
+                transforms[index].rotation = rotation;
+                writes.moved = true;
+            }
             for (slot_index, slot) in self.slots.iter().enumerate() {
                 let Some(mover) = mover(&slot.id) else {
                     continue;
@@ -442,6 +497,9 @@ impl NetSyncRuntime {
                     continue;
                 };
                 let (translation, rotation) = Snapshot::local(translation, rotation);
+                writes
+                    .put
+                    .push((slot_index, ((translation, rotation), tick.now)));
                 let current = &staged.as_deref().unwrap_or(tick.committed)[index];
                 if current.translation.map(f32::to_bits) == translation.map(f32::to_bits)
                     && current.rotation.map(f32::to_bits) == rotation.map(f32::to_bits)
@@ -463,6 +521,7 @@ impl NetSyncRuntime {
                     continue;
                 };
                 let (translation, rotation) = Snapshot::local(newest.translation, newest.rotation);
+                writes.put.push((slot, ((translation, rotation), tick.now)));
                 let transforms = staged.get_or_insert_with(|| tick.committed.to_vec());
                 transforms[index].translation = translation;
                 transforms[index].rotation = rotation;
@@ -524,7 +583,14 @@ impl NetSyncRuntime {
             }
         }
         for (slot, ring) in writes.rings {
+            self.slots[slot].placed |= !ring.snapshots.is_empty();
             self.slots[slot].ring = ring;
+        }
+        for (slot, put) in writes.put {
+            let last = &mut self.slots[slot].put;
+            if last.is_none_or(|(place, _)| place != put.0) {
+                *last = Some(put);
+            }
         }
     }
 

@@ -1,5 +1,6 @@
 //! Shared hit testing and focus for the editor Game view and packaged player.
 use crate::{
+    bidi_text::Caret,
     egui,
     game_ui::{placed_rect, resolve_rect, scroll_bar_zone, scroll_view},
 };
@@ -12,7 +13,6 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 #[path = "game_ui_caret.rs"]
 mod caret;
-pub(crate) use caret::char_index;
 #[cfg(test)]
 #[path = "game_ui_clip_tests.rs"]
 mod clip_tests;
@@ -69,6 +69,9 @@ struct View {
     /// The whole viewport: the track its bar runs along.
     area: Rect,
     horizontal: bool,
+    /// It scrolls from the right: along its direction, coordinates here
+    /// count from right to left.
+    from_right: bool,
     /// The farthest it scrolls, in reference units.
     limit: f32,
     /// Pixels per reference unit.
@@ -83,7 +86,9 @@ struct View {
 impl View {
     /// A point's coordinate along the scroll direction.
     fn along(&self, pos: Pos2) -> f32 {
-        if self.horizontal {
+        if self.from_right {
+            -pos.x
+        } else if self.horizontal {
             pos.x
         } else {
             pos.y
@@ -92,10 +97,18 @@ impl View {
 
     /// The viewport's start and length along the scroll direction.
     fn track(&self) -> (f32, f32) {
-        if self.horizontal {
-            (self.area.left(), self.area.width())
+        let (low, high) = self.span(self.area);
+        (low, high - low)
+    }
+
+    /// Where a rect starts and ends along the scroll direction.
+    fn span(&self, rect: Rect) -> (f32, f32) {
+        if self.from_right {
+            (-rect.right(), -rect.left())
+        } else if self.horizontal {
+            (rect.left(), rect.right())
         } else {
-            (self.area.top(), self.area.height())
+            (rect.top(), rect.bottom())
         }
     }
 
@@ -156,7 +169,7 @@ struct Typing {
 /// find the gap under the pointer and the view can keep the caret in sight.
 pub(crate) struct FieldView {
     /// The text, laid out in one row.
-    pub galley: std::sync::Arc<egui::Galley>,
+    pub laid: crate::bidi_text::LaidText,
     /// Where the galley's top left was drawn.
     pub origin: Pos2,
     /// How far the text is shifted left to show the caret, in points.
@@ -526,21 +539,8 @@ impl GameUiNavigation {
             return;
         };
         let view = &self.views[index];
-        let (low, high, from, to) = if view.horizontal {
-            (
-                full.left(),
-                full.right(),
-                view.viewport.left(),
-                view.viewport.right(),
-            )
-        } else {
-            (
-                full.top(),
-                full.bottom(),
-                view.viewport.top(),
-                view.viewport.bottom(),
-            )
-        };
+        let (low, high) = view.span(full);
+        let (from, to) = view.span(view.viewport);
         let amount = if low < from {
             low - from
         } else if high > to {
@@ -593,36 +593,36 @@ impl GameUiNavigation {
 
     /// The gap in the typed text nearest a pointer position, from where it
     /// was last drawn: always between whole characters.
-    fn text_at(&self, pos: Pos2) -> Option<usize> {
+    fn text_at(&self, pos: Pos2) -> Option<Caret> {
         let typing = self.typing.as_ref()?;
         let text = typing.text.as_str();
         if text.is_empty() {
-            return Some(0);
+            return Some(Caret::default());
         }
         let views = self.field_views.borrow();
         // Not drawn yet, or drawn with other text: the end.
         let Some(view) = views
             .get(&typing.owner)
-            .filter(|view| view.galley.job.text == text)
+            .filter(|view| view.laid.galley.job.text == text)
         else {
-            return Some(text.len());
+            return Some(caret::Selection::end(text).place());
         };
-        let x = |at: usize| {
-            let cursor = egui::text::CCursor::new(caret::char_index(text, at));
-            view.origin.x + view.galley.pos_from_cursor(cursor).center().x
-        };
-        let cursor = view.galley.cursor_from_pos(pos - view.origin);
-        let at = caret::byte_index(text, cursor.index.0);
-        let after = caret::snap(text, at);
-        if after == at {
-            return Some(at);
+        let found = view.laid.caret_at(pos - view.origin);
+        let plain = |at| Caret { at, before: false };
+        let after = caret::snap(text, found.at);
+        // Reordered text is placed by whole characters already.
+        if after == found.at || view.laid.is_reordered() {
+            return Some(found);
         }
+        let x = |at: usize| view.origin.x + view.laid.caret_x(plain(at));
         let before = caret::previous(text, after);
-        Some(if (pos.x - x(before)).abs() <= (x(after) - pos.x).abs() {
-            before
-        } else {
-            after
-        })
+        Some(plain(
+            if (pos.x - x(before)).abs() <= (x(after) - pos.x).abs() {
+                before
+            } else {
+                after
+            },
+        ))
     }
 
     /// A press in the focused field places the caret, or with Shift moves
@@ -658,6 +658,7 @@ impl GameUiNavigation {
             typing.selection = caret::Selection {
                 caret: word.end,
                 anchor: word.start,
+                before: false,
             };
         }
     }
@@ -699,7 +700,7 @@ impl GameUiNavigation {
                         // selection clears.
                         typing.sent.clear();
                         typing.text = shown.clone();
-                        typing.selection = caret::Selection::at(typing.text.len());
+                        typing.selection = caret::Selection::end(&typing.text);
                     }
                     typing.seen = shown;
                 }
@@ -708,7 +709,7 @@ impl GameUiNavigation {
                 self.selecting = false;
                 self.typing = Some(Typing {
                     owner,
-                    selection: caret::Selection::at(shown.len()),
+                    selection: caret::Selection::end(&shown),
                     text: shown.clone(),
                     sent: VecDeque::new(),
                     seen: shown,
@@ -787,6 +788,10 @@ impl GameUiNavigation {
         let word = modifiers.ctrl || modifiers.alt;
         let line = modifiers.mac_cmd;
         let extend = modifiers.shift;
+        let stepped = |step| {
+            let to = caret::step(text, selection, step, extend);
+            (text.to_owned(), selection.moved(to, extend))
+        };
         let next = match key {
             Key::Backspace | Key::Delete => {
                 let range = if !selection.is_empty() {
@@ -812,37 +817,27 @@ impl GameUiNavigation {
                 };
                 caret::remove(text, range)
             }
-            Key::ArrowLeft => {
-                let to = if line {
-                    0
-                } else if word {
-                    caret::previous_word(text, at)
-                } else if !extend && !selection.is_empty() {
-                    selection.range().start
-                } else {
-                    caret::previous(text, at)
-                };
-                (text.to_owned(), selection.moved(to, extend))
-            }
-            Key::ArrowRight => {
-                let to = if line {
-                    text.len()
-                } else if word {
-                    caret::next_word(text, at)
-                } else if !extend && !selection.is_empty() {
-                    selection.range().end
-                } else {
-                    caret::next(text, at)
-                };
-                (text.to_owned(), selection.moved(to, extend))
-            }
-            Key::Home => (text.to_owned(), selection.moved(0, extend)),
-            Key::End => (text.to_owned(), selection.moved(text.len(), extend)),
+            Key::ArrowLeft => stepped(if line {
+                caret::Step::LineLeft
+            } else if word {
+                caret::Step::WordLeft
+            } else {
+                caret::Step::Left
+            }),
+            Key::ArrowRight => stepped(if line {
+                caret::Step::LineRight
+            } else if word {
+                caret::Step::WordRight
+            } else {
+                caret::Step::Right
+            }),
+            Key::Home => stepped(caret::Step::Start),
+            Key::End => stepped(caret::Step::End),
             Key::A if modifiers.ctrl || modifiers.command => (
                 text.to_owned(),
                 caret::Selection {
-                    caret: text.len(),
                     anchor: 0,
+                    ..caret::Selection::end(text)
                 },
             ),
             Key::Enter => {
@@ -957,6 +952,7 @@ impl GameUiNavigation {
                             viewport: area.intersect(outer),
                             area,
                             horizontal: scroll.horizontal,
+                            from_right: scroll.horizontal && scroll.mirrored,
                             limit,
                             scale,
                             bar,
@@ -1470,7 +1466,9 @@ impl GameUiNavigation {
                 });
                 if let Some(index) = target {
                     let view = &self.views[index];
-                    let along = if view.horizontal && delta.x != 0.0 {
+                    let along = if view.from_right && delta.x != 0.0 {
+                        -delta.x
+                    } else if view.horizontal && delta.x != 0.0 {
                         delta.x
                     } else {
                         delta.y
@@ -1748,6 +1746,7 @@ mod tests {
                 toggle: None,
                 dropdown: None,
             }),
+            mirrored: false,
         })
         .collect();
         UiFrame {
@@ -1758,6 +1757,7 @@ mod tests {
                     order: 0,
                     reference_height: 200.0,
                     rows,
+                    mirror: false,
                 }],
                 has_buttons: true,
             }),
@@ -1765,6 +1765,7 @@ mod tests {
             strings: Arc::default(),
             language: Arc::default(),
             prompts: Arc::default(),
+            direction: Default::default(),
         }
     }
 
@@ -1837,6 +1838,7 @@ mod tests {
             rect: Some(panel),
             elements: Vec::new(),
             button: None,
+            mirrored: false,
         }];
         let mut offset = 0.0;
         for owner in ["resume", "options", "quit"] {
@@ -1865,6 +1867,7 @@ mod tests {
                     toggle: None,
                     dropdown: None,
                 }),
+                mirrored: false,
             });
         }
         let frame = UiFrame {
@@ -1875,6 +1878,7 @@ mod tests {
                     order: 0,
                     reference_height: 200.0,
                     rows,
+                    mirror: false,
                 }],
                 has_buttons: true,
             }),
@@ -1882,6 +1886,7 @@ mod tests {
             strings: Arc::default(),
             language: Arc::default(),
             prompts: Arc::default(),
+            direction: Default::default(),
         };
         let ctx = egui::Context::default();
         let mut nav = GameUiNavigation::default();
@@ -2032,6 +2037,7 @@ mod tests {
                 toggle,
                 dropdown: None,
             }),
+            mirrored: false,
         };
         UiFrame {
             plan: Arc::new(UiDrawPlan {
@@ -2049,6 +2055,7 @@ mod tests {
                         ),
                         row("back", [-40.0, -60.0], [40.0, -30.0], None),
                     ],
+                    mirror: false,
                 }],
                 has_buttons: true,
             }),
@@ -2056,6 +2063,7 @@ mod tests {
             strings: Arc::default(),
             language: Arc::default(),
             prompts: Arc::default(),
+            direction: Default::default(),
         }
     }
 
@@ -2165,6 +2173,7 @@ mod tests {
                 toggle: None,
                 dropdown: None,
             }),
+            mirrored: false,
         };
         UiFrame {
             plan: Arc::new(UiDrawPlan {
@@ -2177,6 +2186,7 @@ mod tests {
                         row("volume", [-80.0, -10.0], [80.0, 10.0], Some(slider)),
                         row("back", [-40.0, -60.0], [40.0, -30.0], None),
                     ],
+                    mirror: false,
                 }],
                 has_buttons: true,
             }),
@@ -2184,6 +2194,7 @@ mod tests {
             strings: Arc::default(),
             language: Arc::default(),
             prompts: Arc::default(),
+            direction: Default::default(),
         }
     }
 
@@ -2432,6 +2443,7 @@ mod tests {
                     toggle: None,
                     dropdown: None,
                 }),
+                mirrored: false,
             };
         UiFrame {
             plan: Arc::new(UiDrawPlan {
@@ -2444,6 +2456,7 @@ mod tests {
                         row("name", [-80.0, -15.0], [80.0, 15.0], Some(field)),
                         row("ok", [-40.0, -60.0], [40.0, -30.0], None),
                     ],
+                    mirror: false,
                 }],
                 has_buttons: true,
             }),
@@ -2464,6 +2477,7 @@ mod tests {
                     .into_iter()
                     .collect(),
             ),
+            direction: Default::default(),
         }
     }
 
@@ -2734,8 +2748,10 @@ mod tests {
                 horizontal: false,
                 padding: [0.0; 4],
                 content: 230.0,
+                mirrored: false,
             }),
             clip: None,
+            mirrored: false,
         }];
         for index in 0..6 {
             let top = index as f32 * 40.0;
@@ -2754,6 +2770,7 @@ mod tests {
                 button: button(&format!("item-{index}")),
                 scroll: None,
                 clip: scrolls.then_some(0),
+                mirrored: false,
             });
         }
         rows.push(UiRow {
@@ -2770,6 +2787,7 @@ mod tests {
             button: button("ok"),
             scroll: None,
             clip: None,
+            mirrored: false,
         });
         UiFrame {
             plan: Arc::new(UiDrawPlan {
@@ -2779,6 +2797,7 @@ mod tests {
                     order: 0,
                     reference_height: 200.0,
                     rows,
+                    mirror: false,
                 }],
                 has_buttons: true,
             }),
@@ -2786,6 +2805,7 @@ mod tests {
             strings: Arc::default(),
             language: Arc::default(),
             prompts: Arc::default(),
+            direction: Default::default(),
         }
     }
 
@@ -3189,6 +3209,7 @@ mod tests {
                 horizontal: false,
                 padding: [0.0; 4],
                 content,
+                mirrored: false,
             })
         };
         let item = |owner: String, parent, top: f32, height: f32| UiRow {
@@ -3214,6 +3235,7 @@ mod tests {
             }),
             scroll: None,
             clip: Some(parent),
+            mirrored: false,
         };
         let mut rows = vec![
             UiRow {
@@ -3230,6 +3252,7 @@ mod tests {
                 button: None,
                 scroll: scroll("outer", 300.0),
                 clip: None,
+                mirrored: false,
             },
             UiRow {
                 button: None,
@@ -3249,6 +3272,7 @@ mod tests {
                     order: 0,
                     reference_height: 200.0,
                     rows,
+                    mirror: false,
                 }],
                 has_buttons: true,
             }),
@@ -3256,6 +3280,7 @@ mod tests {
             strings: Arc::default(),
             language: Arc::default(),
             prompts: Arc::default(),
+            direction: Default::default(),
         }
     }
 

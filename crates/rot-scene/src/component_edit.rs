@@ -298,6 +298,9 @@ impl CarriedAssets {
             {
                 carried.pictures.insert(cookie.texture.clone());
             }
+            if let Component::SpriteRenderer(sprite) = &component.kind {
+                carried.meshes.extend(sprite.rig.clone());
+            }
             if let Component::LensFlare(flare) = &component.kind {
                 carried.pictures.extend(flare.textures().cloned());
             }
@@ -350,7 +353,16 @@ impl CarriedAssets {
             return mesh;
         }
         match component {
-            Component::SpriteRenderer(sprite) => picture(&sprite.texture),
+            Component::SpriteRenderer(sprite) => picture(&sprite.texture).or_else(|| {
+                (sprite.rig.as_ref())
+                    .filter(|id| !self.meshes.contains(*id))
+                    .map(|id| {
+                        format!(
+                            "rig \"{id}\" is not loaded: no sprite in this scene or its \
+                             prefabs has it"
+                        )
+                    })
+            }),
             Component::ParticleSystem(system) => picture(&system.texture),
             Component::LensFlare(flare) => flare
                 .elements

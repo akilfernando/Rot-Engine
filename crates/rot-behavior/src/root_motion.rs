@@ -180,6 +180,7 @@ pub(super) fn apply(
     let desired = travel + turn * around - around;
     let next_rotation = (turn * world_rotation).normalize();
 
+    let mut step = None;
     let next_position = match (&root.controller, frames.physics) {
         (Some(controller), Some(physics)) => {
             let result = physics
@@ -191,7 +192,7 @@ pub(super) fn apply(
                     frames.dt,
                 )
                 .map_err(invalid)?;
-            writes.moves.push(CharacterMoveWrite {
+            step = Some(CharacterMoveWrite {
                 component_id: controller.clone(),
                 world_translation: result.next_world_translation,
                 world_rotation: next_rotation.to_array(),
@@ -214,6 +215,7 @@ pub(super) fn apply(
         .to_euler(EulerRot::ZYX);
     next.rotation = [x as f32, y as f32, z as f32];
     next.validate().map_err(invalid)?;
+    writes.moves.extend(step);
     if root.controller.is_some() && frames.physics.is_some() {
         writes.poses.insert(root.target, next.clone());
     }

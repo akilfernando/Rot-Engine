@@ -51,6 +51,7 @@ pub use clips::{
     MAX_PHYSICS_MATERIAL_BYTES, MAX_TIMELINE_FILE_BYTES, PHYSICS_MATERIAL_EXTENSION,
     TIMELINE_FILE_EXTENSION,
 };
+pub use clips::{publish_project_rig2d, read_project_rig2d};
 pub use edits::{
     label_key, normalize_labels, ImportEdit, ImportValue, PublishedImports, MAX_IMPORT_EDITS,
     MAX_LABELS, MAX_LABEL_BYTES,

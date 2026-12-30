@@ -1,4 +1,5 @@
 use super::*;
+use crate::net_share::Limit;
 use crate::particles::{Action, Command, MAX_EMIT_COUNT, MAX_PARTICLE_COMMANDS};
 
 pub(super) struct ParticleHandle {
@@ -34,11 +35,16 @@ impl ParticleHandle {
         let snapshot = current_callback(lua)?;
         self.validate(&snapshot)?;
         let mut writes = snapshot.writes.borrow_mut();
-        if writes.particles.len() >= MAX_PARTICLE_COMMANDS {
+        if snapshot
+            .shares
+            .used(Limit::Particles, writes.particles.len())
+            >= MAX_PARTICLE_COMMANDS
+        {
             return Err(mlua::Error::runtime(
                 "too many ParticleSystem commands in this tick",
             ));
         }
+        snapshot.shares.note(Limit::Particles, 1);
         writes.particles.push(Command {
             id: self.id.clone(),
             action,

@@ -76,6 +76,7 @@ fn frame() -> UiFrame {
         strings: Arc::default(),
         language: Arc::from("en"),
         prompts: prompts(InputDevice::Keyboard, &[]),
+        direction: Default::default(),
     }
 }
 
@@ -162,4 +163,10 @@ fn the_string_formatter_keeps_the_place_and_the_test_language_keeps_it_exact() {
     assert_ne!(long, "Press {action:jump} now");
     let long = crate::localization::pseudo::lengthen(r"\{action:jump\} is a place");
     assert_eq!(actions(&long).count(), 0, "still written out: {long}");
+}
+
+#[test]
+fn a_prompt_among_right_to_left_words_keeps_its_order() {
+    assert_eq!(filled("اضغط {action:jump}"), "اضغط \u{2068}Space\u{2069}");
+    assert_eq!(filled("Press {action:jump}"), "Press Space");
 }

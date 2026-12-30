@@ -203,6 +203,8 @@ impl super::ComponentWorkspace {
         source: String,
         bytes: Arc<[u8]>,
     ) {
+        #[cfg(any(target_os = "linux", windows))]
+        self.own_files.wrote(&asset);
         use sha2::{Digest, Sha256};
         let hash = format!("{:x}", Sha256::digest(&bytes));
         self.animation_clip_files.insert(

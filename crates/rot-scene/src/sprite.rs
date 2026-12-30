@@ -56,6 +56,10 @@ pub struct SpriteRenderer {
     /// Light 2Ds light it; off shows the picture's own colours.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub lit: bool,
+    /// The 2D rig, a mesh asset, drawn in place of the rectangle and bent
+    /// by the bones of the Skin beside it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rig: Option<String>,
 }
 
 /// One frame cut from the sheet: a rectangle of its pixels and the point of
@@ -135,6 +139,7 @@ impl Default for SpriteRenderer {
             clips: Vec::new(),
             default_clip: None,
             lit: false,
+            rig: None,
         }
     }
 }
@@ -186,6 +191,9 @@ pub struct SpriteDraw {
     /// authored rectangle's widths and heights.
     pub quad: Option<[f32; 4]>,
     pub sorting_order: i32,
+    /// The flips of a sprite with a rig, which mirror its bent mesh in
+    /// place of its picture and rectangle.
+    pub flips: Option<[bool; 2]>,
 }
 
 impl SpriteDraw {
@@ -224,6 +232,7 @@ impl SpriteFrame {
                     uv_transform: None,
                     quad: None,
                     sorting_order,
+                    flips: None,
                 };
                 (SpriteRenderer::material_id(id), draw)
             })
@@ -253,6 +262,7 @@ impl SpriteFrame {
                     uv_transform: None,
                     quad: None,
                     sorting_order: 0,
+                    flips: None,
                 })
                 .sorting_order = *order;
         }
@@ -276,6 +286,7 @@ impl SpriteFrame {
                 uv_transform: None,
                 quad: None,
                 sorting_order,
+                flips: None,
             };
             table.0.insert(material, draw);
         }
@@ -361,8 +372,8 @@ impl SpriteRenderer {
     pub fn validate(&self, id: &str) -> Result<(), SceneError> {
         let invalid =
             |field| SceneError::Invalid(format!("Sprite Renderer {id} has invalid {field}."));
-        if let Some(texture) = &self.texture {
-            validate_id(texture)?;
+        for asset in self.texture.iter().chain(&self.rig) {
+            validate_id(asset)?;
         }
         if !self.color.iter().all(|value| (0.0..=1.0).contains(value)) {
             return Err(invalid("color"));
@@ -489,6 +500,12 @@ impl SpriteRenderer {
     }
 
     pub fn uv_transform_flipped(&self, frame: u32, flip_x: bool, flip_y: bool) -> [f32; 4] {
+        // A rig's mesh is mirrored whole.
+        let (flip_x, flip_y) = if self.rig.is_some() {
+            (false, false)
+        } else {
+            (flip_x, flip_y)
+        };
         let axis = |start: f32, step: f32, flip: bool| {
             if flip {
                 (-step, start + step)
@@ -546,6 +563,10 @@ impl SpriteRenderer {
     /// How a frame's rectangle differs from the authored one, as
     /// `SpriteDraw::quad`; none when it is the same.
     pub fn quad_change(&self, frame: u32, flip_x: bool, flip_y: bool) -> Option<[f32; 4]> {
+        // A rig keeps the rectangle its bones were placed in.
+        if self.rig.is_some() {
+            return None;
+        }
         let (authored, at) = self.quad(self.frame, self.flip_x, self.flip_y);
         let (size, center) = self.quad(frame, flip_x, flip_y);
         ((authored, at) != (size, center)).then(|| {
@@ -556,6 +577,11 @@ impl SpriteRenderer {
                 (center[1] - at[1]) / authored[1],
             ]
         })
+    }
+
+    /// `SpriteDraw::flips` for these flips: some only with a rig.
+    pub fn draw_flips(&self, flip_x: bool, flip_y: bool) -> Option<[bool; 2]> {
+        self.rig.as_ref().map(|_| [flip_x, flip_y])
     }
 
     /// Unlit or lit by Light 2Ds, blended and seen from both sides, showing the authored cell.
@@ -580,8 +606,13 @@ impl SpriteRenderer {
     /// frame's rectangle in XY facing +Z: the plane's X stays X and its Z
     /// becomes down, which puts the texture's top row on the sprite's top
     /// edge. The determinant is positive.
+    ///
+    /// With a rig it is the rectangle before any flip, which the skin then
+    /// mirrors: see [`crate::sprite_rig`].
     pub fn plane_matrix(&self) -> DMat4 {
-        let ([width, height], [x, y]) = self.quad(self.frame, self.flip_x, self.flip_y);
+        let flat = self.rig.is_none();
+        let ([width, height], [x, y]) =
+            self.quad(self.frame, self.flip_x && flat, self.flip_y && flat);
         let [width, height] = [width, height].map(|side| f64::from(side) / 10.0);
         DMat4::from_cols(
             DVec4::new(width, 0.0, 0.0, 0.0),
@@ -805,7 +836,8 @@ mod tests {
             Some(&SpriteDraw {
                 uv_transform: None,
                 quad: None,
-                sorting_order: 3
+                sorting_order: 3,
+                flips: None,
             })
         );
         // On a layer behind Default, order 3 sorts behind Default's order 0.
@@ -919,6 +951,7 @@ mod tests {
             uv_transform: None,
             quad: Some(change),
             sorting_order: 0,
+            flips: None,
         };
         // The authored matrix times the change is the shown frame's matrix.
         let changed = sheet.plane_matrix().as_mat4() * draw.quad_matrix().unwrap();

@@ -1,6 +1,7 @@
 //! Persistent file-backed Lua instances for authored Script components.
 use super::navigation::{NavAgentSlot, NavCommand, NavQueries, NavStates, NavStatus};
 use super::timeline::{TimelineCommand, TimelineStates};
+use crate::net_share::{Limit, Shares, Work};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::{Rc, Weak};
@@ -53,7 +54,7 @@ const MAX_COROUTINES_PER_MODULE: usize = 64;
 const MAX_COROUTINES_TOTAL: usize = 4096;
 const MAX_LOGS_PER_TICK: usize = 64;
 const MAX_LOG_MESSAGE_BYTES: usize = 512;
-const MAX_PHYSICS_QUERIES_PER_TICK: u32 = 1024;
+const MAX_PHYSICS_QUERIES_PER_TICK: usize = 1024;
 
 /// Before baked files carried explicit provenance, these were identified by
 /// their generated ID and label. Keep old packages on that admission path.
@@ -1265,9 +1266,11 @@ fn build_host_table(
                 ));
             };
             let name = parse_event_name(&name)?;
-            let id = events
-                .borrow_mut()
-                .subscribe(snapshot.active_slot_index(), name, callback)?;
+            let id = events.borrow_mut().subscribe(
+                (snapshot.active_slot_index(), snapshot.lasting_kind()),
+                name,
+                callback,
+            )?;
             Ok(id as i64)
         })?,
     )?;
@@ -1335,7 +1338,7 @@ fn build_host_table(
                         "sound cue queue is unavailable in the current Play session",
                     )
                 })?;
-                audio.play_sound(snapshot.active_binding_id(), name)
+                audio.play_sound(snapshot.active_binding_id(), name, &snapshot.shares)
             })?,
         )?;
         host.raw_set(
@@ -1357,8 +1360,8 @@ fn build_host_table(
                     audio.play_sound_at(
                         snapshot.active_binding_id(),
                         name,
-                        position,
-                        volume.unwrap_or(1.0),
+                        (position, volume.unwrap_or(1.0)),
+                        &snapshot.shares,
                     )
                 },
             )?,
@@ -1939,6 +1942,8 @@ impl Modules {
 pub(super) struct EventSubscription {
     id: u64,
     module_index: usize,
+    /// Whose share it counts to.
+    kind: usize,
     callback: Function,
 }
 
@@ -1946,9 +1951,10 @@ pub(super) struct EventSubscription {
 pub(super) struct EventBus {
     next_id: u64,
     subscriptions: HashMap<String, Vec<EventSubscription>>,
-    total: usize,
+    /// By the kind of work they count to, as the events of this tick are.
+    total: [usize; Work::KINDS],
     depth: usize,
-    dispatched_this_tick: usize,
+    dispatched_this_tick: [usize; Work::KINDS],
     /// `host.commands` handlers, which go with their script as listeners do.
     pub(super) commands: crate::component_runtime::component_commands::Registry,
     /// The `host.save.on_upgrade` function, which goes the same way.
@@ -1969,7 +1975,7 @@ impl EventBus {
 
     pub(super) fn begin_tick(&mut self) {
         self.depth = 0;
-        self.dispatched_this_tick = 0;
+        self.dispatched_this_tick = Default::default();
     }
 
     pub(super) fn merge_from(&mut self, trial: Self) {
@@ -1977,18 +1983,20 @@ impl EventBus {
         self.commands.merge_from(trial.commands);
         self.save_upgrade.merge_from(trial.save_upgrade);
         for (name, subs) in trial.subscriptions {
-            self.total += subs.len();
+            for sub in &subs {
+                self.total[sub.kind] += 1;
+            }
             self.subscriptions.entry(name).or_default().extend(subs);
         }
     }
 
     fn subscribe(
         &mut self,
-        module_index: usize,
+        (module_index, kind): (usize, usize),
         event_name: String,
         callback: Function,
     ) -> mlua::Result<u64> {
-        if self.total >= MAX_EVENT_SUBSCRIPTIONS {
+        if self.total[kind] >= MAX_EVENT_SUBSCRIPTIONS {
             return Err(mlua::Error::runtime(
                 "event subscription limit exceeded for current Play session",
             ));
@@ -2004,21 +2012,22 @@ impl EventBus {
             .push(EventSubscription {
                 id,
                 module_index,
+                kind,
                 callback,
             });
-        self.total += 1;
+        self.total[kind] += 1;
         Ok(id)
     }
 
     fn unsubscribe(&mut self, id: u64) -> bool {
         let mut removed = false;
         self.subscriptions.retain(|_, list| {
-            let before = list.len();
-            list.retain(|item| item.id != id);
-            if list.len() != before {
-                self.total -= before - list.len();
-                removed = true;
-            }
+            list.retain(|item| {
+                let goes = item.id == id;
+                self.total[item.kind] -= usize::from(goes);
+                removed |= goes;
+                !goes
+            });
             !list.is_empty()
         });
         removed
@@ -2036,9 +2045,11 @@ impl EventBus {
         self.commands.prune_module(module_index);
         self.save_upgrade.prune_module(module_index);
         self.subscriptions.retain(|_, list| {
-            let before = list.len();
-            list.retain(|item| item.module_index != module_index);
-            self.total -= before - list.len();
+            list.retain(|item| {
+                let goes = item.module_index == module_index;
+                self.total[item.kind] -= usize::from(goes);
+                !goes
+            });
             !list.is_empty()
         });
     }
@@ -2167,6 +2178,16 @@ impl Drop for EventDepthGuard<'_> {
     }
 }
 
+/// Puts back what the scripts worked for before.
+pub(super) struct WorkGuard<'a>(&'a CallbackSnapshot, Work, Option<Rc<str>>);
+impl Drop for WorkGuard<'_> {
+    fn drop(&mut self) {
+        self.0.nav_queries.work_for(self.1);
+        self.0.shares.begin(self.1);
+        self.0.work_on.replace(self.2.take());
+    }
+}
+
 pub(super) struct ActiveSlotGuard<'a> {
     slot: &'a Cell<usize>,
     prev_slot: usize,
@@ -2195,7 +2216,18 @@ pub(super) fn push_slot_override<'a>(
     }
 }
 
-pub(super) fn emit_event_lua(lua: &Lua, (name, payload): (LuaString, Value)) -> mlua::Result<()> {
+pub(super) fn emit_event_lua(lua: &Lua, event: (LuaString, Value)) -> mlua::Result<()> {
+    emit_event_to_all(lua, event, |_, error| Err(error))
+}
+
+/// Calls every listener of an event. `failed` is asked about each that
+/// fails, by its script's slot: an error is this call's, and `false` leaves
+/// the listeners after it out.
+pub(super) fn emit_event_to_all(
+    lua: &Lua,
+    (name, payload): (LuaString, Value),
+    mut failed: impl FnMut(usize, mlua::Error) -> mlua::Result<bool>,
+) -> mlua::Result<()> {
     let snapshot = current_callback(lua)?;
     let Some(events_rc) = snapshot.events.as_ref() else {
         return Err(mlua::Error::runtime(
@@ -2217,12 +2249,13 @@ pub(super) fn emit_event_lua(lua: &Lua, (name, payload): (LuaString, Value)) -> 
                 "nested event emit depth exceeded limit (8)",
             ));
         }
-        if bus.dispatched_this_tick >= MAX_EVENTS_PER_TICK {
+        let kind = snapshot.shares.work().kind();
+        if bus.dispatched_this_tick[kind] >= MAX_EVENTS_PER_TICK {
             return Err(mlua::Error::runtime(
                 "per-tick event dispatch limit (4096) exceeded",
             ));
         }
-        bus.dispatched_this_tick += 1;
+        bus.dispatched_this_tick[kind] += 1;
         bus.depth += 1;
         bus.subscriptions
             .get(&name)
@@ -2245,14 +2278,19 @@ pub(super) fn emit_event_lua(lua: &Lua, (name, payload): (LuaString, Value)) -> 
         let _slot_guard = push_slot_override(&snapshot, module_index);
         let _debug = debug_script(lua, &snapshot, module_index);
         let arg = payload.to_lua(lua, session)?;
-        snapshot.profile(
+        let told = snapshot.profile(
             module_index,
             Profile::Listener,
             &callback,
             None,
             Some(&name),
             || callback.call::<()>((arg, sub_host.clone())),
-        )?;
+        );
+        if let Err(error) = told {
+            if !failed(module_index, error)? {
+                break;
+            }
+        }
     }
     Ok(())
 }
@@ -2271,6 +2309,10 @@ struct ActiveCoroutine {
     thread: Thread,
     profile_source: Option<ProfileSource>,
     wait: CoroutineWait,
+    /// What it was started for, and whose share it counts to.
+    work: Work,
+    work_on: Option<Rc<str>>,
+    kind: usize,
 }
 
 #[derive(Debug, Default)]
@@ -2337,6 +2379,7 @@ impl CoroutineScheduler {
         resumed: &mut Vec<usize>,
         slots: &[SlotMeta],
         authoring: &rot_scene::Authoring,
+        faults: &mut crate::component_runtime::component_net_stand::PeerFaults,
     ) -> Result<(), Diagnostic> {
         let mut ready = Vec::new();
         {
@@ -2370,6 +2413,15 @@ impl CoroutineScheduler {
         }
         for co in ready {
             let module_index = co.module_index;
+            // One that a message started has instructions apart as well.
+            let own = co.work.is_own();
+            if !own && !faults.wait_begins(engine) {
+                let wait = CoroutineWait::Frames(1);
+                let later = ActiveCoroutine { wait, ..co };
+                scheduler_rc.borrow_mut().active.push(later);
+                continue;
+            }
+            let _work = snapshot.work_for(co.work, co.work_on.as_deref());
             resumed.push(module_index);
             let start_epoch = scheduler_rc.borrow().module_epochs[module_index];
             let _slot_guard = push_slot_override(snapshot, module_index);
@@ -2389,7 +2441,20 @@ impl CoroutineScheduler {
                             binding,
                             authoring.sources.get(&binding.source_id),
                         )
-                })?;
+                });
+            let outcome = match (outcome, co.work.peer()) {
+                (Ok(outcome), _) => outcome,
+                (Err(fault), Some(peer)) if !faults.stop(engine, &fault) => {
+                    let event = co.work_on.as_deref().unwrap_or("a wait");
+                    let about = (&*slots[module_index].source_id, format!("{event} later"));
+                    faults.tell(engine, peer, about, event, &fault);
+                    None
+                }
+                (Err(fault), _) => return Err(fault),
+            };
+            if !own {
+                faults.wait_ends(engine);
+            }
             if let Some(wait) = outcome {
                 let mut scheduler = scheduler_rc.borrow_mut();
                 if scheduler.module_epochs[module_index] == start_epoch
@@ -2401,6 +2466,9 @@ impl CoroutineScheduler {
                         thread: co.thread,
                         profile_source: co.profile_source,
                         wait,
+                        work: co.work,
+                        work_on: co.work_on,
+                        kind: co.kind,
                     });
                 }
             }
@@ -2462,16 +2530,16 @@ fn start_coroutine_lua(lua: &Lua, func: Function) -> mlua::Result<i64> {
         ));
     };
     let module_index = snapshot.active_slot_index();
+    let (work, kind) = (snapshot.shares.work(), snapshot.lasting_kind());
     let (id, start_epoch) = {
         let mut scheduler = scheduler_rc.borrow_mut();
-        if scheduler.active.len() >= MAX_COROUTINES_TOTAL {
+        let shared = || scheduler.active.iter().filter(|co| co.kind == kind);
+        if shared().count() >= MAX_COROUTINES_TOTAL {
             return Err(mlua::Error::runtime(
                 "total coroutine limit (4096) exceeded",
             ));
         }
-        let own_count = scheduler
-            .active
-            .iter()
+        let own_count = shared()
             .filter(|co| co.module_index == module_index)
             .count();
         if own_count >= MAX_COROUTINES_PER_MODULE {
@@ -2508,6 +2576,9 @@ fn start_coroutine_lua(lua: &Lua, func: Function) -> mlua::Result<i64> {
                 thread,
                 profile_source,
                 wait,
+                work,
+                work_on: snapshot.work_on.borrow().clone(),
+                kind,
             });
         }
     } else {
@@ -2568,12 +2639,13 @@ pub(super) fn script_location(lua: &Lua) -> Option<(String, u32)> {
 pub(super) fn push_script_log(lua: &Lua, level: ScriptLogLevel, value: Value) -> mlua::Result<()> {
     let snapshot = current_callback(lua)?;
     let mut logs = snapshot.logs.borrow_mut();
-    if logs.len() >= MAX_LOGS_PER_TICK {
+    if snapshot.shares.used(Limit::Logs, logs.len()) >= MAX_LOGS_PER_TICK {
         return Ok(());
     }
     let slot = snapshot.active_slot();
     let message = format_lua_log(value)?;
     let location = script_location(lua);
+    snapshot.shares.note(Limit::Logs, 1);
     logs.push(ScriptLog {
         binding_id: slot.component_id.clone(),
         object_id: slot.owner_id.clone(),
@@ -2631,7 +2703,7 @@ pub(super) struct ObjectLookup {
     first_joint_indices: HashMap<usize, usize>,
     pub(super) slots: Arc<Vec<SlotMeta>>,
     slot_indices: std::cell::OnceCell<HashMap<String, usize>>,
-    runtime_rows: std::cell::OnceCell<usize>,
+    runtime_rows: std::cell::OnceCell<[usize; 2]>,
 }
 
 #[derive(Debug)]
@@ -3124,7 +3196,7 @@ impl ObjectLookup {
     }
 
     /// Spawned objects and components and added components in the scene.
-    fn runtime_rows(&self) -> usize {
+    fn runtime_rows(&self) -> [usize; 2] {
         *self
             .runtime_rows
             .get_or_init(|| self.session.runtime_rows(&self.scene))
@@ -3321,7 +3393,11 @@ pub(super) struct CallbackSnapshot {
     fixed_dt: f64,
     fixed_frame: u64,
     pub(super) scene: crate::scene_flow::SceneCallback,
-    physics_queries: Cell<u32>,
+    physics_queries: Cell<usize>,
+    /// Whose share of each limit the running code uses.
+    pub(super) shares: Shares,
+    /// The network event it handles.
+    work_on: RefCell<Option<Rc<str>>>,
     queries: Rc<QueryInvocation>,
     audio: Option<CueContext>,
     audio_sources: Arc<crate::source_audio::SourceStates>,
@@ -3406,7 +3482,8 @@ impl CallbackSnapshot {
     /// shown with this tick's script logs.
     pub(super) fn push_host_log(&self, log: ScriptLog) {
         let mut logs = self.logs.borrow_mut();
-        if logs.len() < MAX_LOGS_PER_TICK {
+        if self.shares.used(Limit::Logs, logs.len()) < MAX_LOGS_PER_TICK {
+            self.shares.note(Limit::Logs, 1);
             logs.push(log);
             self.logs_dirty.set(true);
         }
@@ -3420,7 +3497,8 @@ impl CallbackSnapshot {
         };
         let meta = &self.lookup.slots[slot.unwrap_or_else(|| self.active_slot_index())];
         let mut logs = self.logs.borrow_mut();
-        if logs.len() < MAX_LOGS_PER_TICK {
+        if self.shares.used(Limit::Logs, logs.len()) < MAX_LOGS_PER_TICK {
+            self.shares.note(Limit::Logs, 1);
             logs.push(ScriptLog {
                 binding_id: meta.component_id.clone(),
                 object_id: meta.owner_id.clone(),
@@ -3435,12 +3513,45 @@ impl CallbackSnapshot {
     /// Stage a noise for the trees; false when the tick has no room for it.
     pub(super) fn stage_noise(&self, noise: crate::hearing::Noise) -> bool {
         let mut writes = self.writes.borrow_mut();
-        if !self.noise_room.fits(writes.noises.len()) {
+        let made = self.shares.used(Limit::Noises, writes.noises.len());
+        if !self.noise_room.fits(made) {
             return false;
         }
+        self.shares.note(Limit::Noises, 1);
         writes.noises.push(noise);
         self.writes_dirty.set(true);
         true
+    }
+
+    /// Scripts run for `work` until the guard goes, on the network event
+    /// `event`.
+    pub(super) fn work_for(&self, work: Work, event: Option<&str>) -> WorkGuard<'_> {
+        self.nav_queries.work_for(work);
+        let event = event.map(Rc::from);
+        WorkGuard(self, self.shares.begin(work), self.work_on.replace(event))
+    }
+
+    /// Whose share something counts to that the running code keeps after
+    /// this tick. A script on an object another game spawned counts to
+    /// messages: that game chose how many there are.
+    fn lasting_kind(&self) -> usize {
+        let work = self.shares.work();
+        if work.is_own() && self.lookup.session.is_for_others(self.active_owner_id()) {
+            return Work::Message(0).kind();
+        }
+        work.kind()
+    }
+
+    /// Whether the running code spawns for another game, and how many
+    /// objects and components it still may.
+    pub(super) fn spawn_room(&self, topology: &TopologyEdits) -> (bool, usize) {
+        let for_others = self.lasting_kind() != Work::Own.kind();
+        let mut room = topology.remaining_queue_rows(for_others);
+        if for_others {
+            // Refused here, where the script that asks can be told.
+            room = room.saturating_sub(self.lookup.runtime_rows()[1]);
+        }
+        (for_others, room)
     }
 
     pub(super) fn active_binding_id(&self) -> &str {
@@ -3656,6 +3767,8 @@ impl CurrentCallback {
             fixed_frame: ctx.fixed_frame,
             scene: ctx.scene,
             physics_queries: Cell::new(0),
+            shares: Shares::default(),
+            work_on: RefCell::default(),
             queries: Rc::clone(ctx.queries),
             audio: ctx.audio,
             audio_sources: ctx.audio_sources,
@@ -3816,8 +3929,11 @@ impl CurrentCallback {
         self.snapshot().rumble.take()
     }
 
-    pub(super) fn dispatch_net(&self, attempt: impl FnMut(&str)) -> mlua::Result<()> {
-        crate::lua_net::dispatch(&self.0, attempt)
+    pub(super) fn dispatch_net(
+        &self,
+        telling: &mut impl crate::lua_net::Telling,
+    ) -> mlua::Result<()> {
+        crate::lua_net::dispatch(&self.0, telling)
     }
 
     pub(super) fn dispatch_binding_change(&self, change: &BindingChange) -> mlua::Result<()> {
@@ -6621,13 +6737,14 @@ impl UserData for AnimatorHandle {
 }
 
 fn check_physics_query_budget(snapshot: &CallbackSnapshot) -> mlua::Result<()> {
-    let count = snapshot.physics_queries.get() + 1;
-    if count > MAX_PHYSICS_QUERIES_PER_TICK {
+    let count = snapshot.physics_queries.get();
+    if snapshot.shares.used(Limit::Queries, count) >= MAX_PHYSICS_QUERIES_PER_TICK {
         return Err(mlua::Error::runtime(format!(
             "physics queries exceeded per-tick budget ({MAX_PHYSICS_QUERIES_PER_TICK})"
         )));
     }
-    snapshot.physics_queries.set(count);
+    snapshot.shares.note(Limit::Queries, 1);
+    snapshot.physics_queries.set(count + 1);
     Ok(())
 }
 
@@ -6912,7 +7029,7 @@ pub(super) fn spawn_object(
     let binding_id = snapshot.active_binding_id().to_owned();
     let pose = read_transform(&pose)?;
     let mut topology = snapshot.topology.borrow_mut();
-    let remaining = topology.remaining_queue_rows();
+    let (for_others, remaining) = snapshot.spawn_room(&topology);
     let template = template.borrow::<ObjectHandle>()?;
     let index = template
         .index_in(&snapshot)
@@ -6926,7 +7043,7 @@ pub(super) fn spawn_object(
         .spawn(index, pose, parent.as_deref(), remaining)
         .map_err(mlua::Error::runtime)?;
     let id = objects[0].id.clone();
-    topology.spawn(objects);
+    topology.spawn(objects, for_others);
     finish_spawn(lua, &snapshot, &mut topology, binding_id, id)
 }
 
@@ -6994,12 +7111,12 @@ fn spawn_group(
     let parent = checked_parent(&snapshot, parent.as_ref())?;
     let binding_id = snapshot.active_binding_id().to_owned();
     let mut topology = snapshot.topology.borrow_mut();
-    let remaining = topology.remaining_queue_rows();
+    let (for_others, remaining) = snapshot.spawn_room(&topology);
     let instance = session
         .spawn_prefab(asset, pose, parent.as_deref(), remaining)
         .map_err(mlua::Error::runtime)?;
     let id = instance.objects[0].id.clone();
-    topology.spawn_prefab(instance);
+    topology.spawn_prefab(instance, for_others);
     finish_spawn(lua, &snapshot, &mut topology, binding_id, id)
 }
 

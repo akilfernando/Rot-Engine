@@ -6,12 +6,19 @@ use std::sync::atomic::AtomicBool;
 
 struct Project {
     directory: tempfile::TempDir,
+    scene: &'static str,
 }
 
 impl Project {
     fn new() -> Self {
+        Self::of("torch-cellar", "cellar.scene.json")
+    }
+
+    /// A copy of a sample folder and one scene of it.
+    fn of(sample: &str, scene: &'static str) -> Self {
         let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/content/torch-cellar")
+            .join("../../examples/content")
+            .join(sample)
             .canonicalize()
             .unwrap();
         let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
@@ -26,15 +33,11 @@ impl Project {
             let entry = entry.unwrap();
             fs::copy(entry.path(), root.join("Assets").join(entry.file_name())).unwrap();
         }
-        fs::copy(
-            sample.join("cellar.scene.json"),
-            root.join("cellar.scene.json"),
-        )
-        .unwrap();
+        fs::copy(sample.join(scene), root.join(scene)).unwrap();
         let player = root.join("player");
         fs::write(&player, b"test player").unwrap();
         executable_fixture(&player, 0o755);
-        Self { directory }
+        Self { directory, scene }
     }
 
     /// Build to a folder and return its asset files with their manifest.
@@ -42,7 +45,7 @@ impl Project {
         let root = self.directory.path();
         let (store, issues) = AssetStore::open_project(root).unwrap();
         assert!(issues.is_empty(), "{issues:?}");
-        let session = ComponentSession::open(root.join("cellar.scene.json")).unwrap();
+        let session = ComponentSession::open(root.join(self.scene)).unwrap();
         let built = root.join(name);
         BuildRequest::capture(&session, Some(&store))
             .unwrap()
@@ -158,4 +161,20 @@ fn a_build_holds_the_page_in_place_of_the_pictures_it_packs() {
     )
     .unwrap();
     assert!(!descriptor.contains("atlas_pages"));
+}
+
+/// A 2D rig and the clips that move its bones are named by a sprite and an
+/// Animator alone; a build holds both.
+#[test]
+fn a_build_holds_a_sprites_rig_and_the_clips_of_its_bones() {
+    let project = Project::of("paper-scout", "scout.scene.json");
+    let (files, manifest) = project.build("Scout");
+    let root = project.directory.path();
+    let (rig, _) = rot_assets::read_project_rig2d(root, "Assets/scout.rig2d").unwrap();
+    let resources = rot_app::ResourceRoot::new(root.join("Scout")).unwrap();
+    let meshes = manifest.load_meshes(&resources).unwrap();
+    assert_eq!(meshes["scout-rig"].vertices.len(), rig.points.len());
+    assert_eq!(meshes.len(), 1);
+    assert_eq!(manifest.animations.as_ref().unwrap().len(), 2);
+    assert_eq!(manifest.textures.len(), 3, "{files:?}");
 }

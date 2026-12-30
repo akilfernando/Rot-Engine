@@ -1,6 +1,8 @@
 //! Which language a game starts in: the project's default and fallback, and
 //! the match between the system's languages and the string table's columns.
+use super::direction::LanguageDirection;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Project Settings → Localization. Every field is optional and left out of
 /// the project file when unset, so a project that sets none saves as before.
@@ -19,6 +21,10 @@ pub struct LocalizationSettings {
     /// to the project, such as `Assets/Fonts/NotoSansJP.ttf`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fonts: Vec<String>,
+    /// Which way a column's language reads, for those whose tag does not
+    /// say it right.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub directions: BTreeMap<String, LanguageDirection>,
 }
 
 /// At most this many fonts are listed.
@@ -57,10 +63,12 @@ impl LocalizationSettings {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        for (field, value) in [
-            ("Default language", &self.default_language),
-            ("Fallback language", &self.fallback_language),
-        ] {
+        let own = [
+            ("Default language", self.default_language.as_ref()),
+            ("Fallback language", self.fallback_language.as_ref()),
+        ];
+        let directions = self.directions.keys().map(|name| ("Direction", Some(name)));
+        for (field, value) in own.into_iter().chain(directions) {
             if let Some(value) = value {
                 if value.is_empty()
                     || value.len() > super::MAX_LANGUAGE_BYTES
@@ -73,6 +81,12 @@ impl LocalizationSettings {
                     ));
                 }
             }
+        }
+        if self.directions.len() > super::MAX_LANGUAGES {
+            return Err(format!(
+                "At most {} languages can have a direction",
+                super::MAX_LANGUAGES
+            ));
         }
         if self.fonts.len() > MAX_FONTS {
             return Err(format!("At most {MAX_FONTS} fonts can be listed"));
@@ -101,6 +115,12 @@ impl LocalizationSettings {
             })
             .or_else(|| (!columns.is_empty()).then_some(0))
             .map(|column| columns[column].clone())
+    }
+
+    /// Whether a language reads from right to left: as set here, else from
+    /// its tag. No language reads from left to right.
+    pub fn right_to_left(&self, language: &str) -> bool {
+        super::direction::right_to_left(&self.directions, language)
     }
 
     /// The fallback language when it is set and is one of the columns.
@@ -323,6 +343,41 @@ mod tests {
         assert_eq!(missing.fallback(&names), None);
         assert_eq!(default.fallback(&names).as_deref(), Some("en"));
         assert_eq!(default.start_language(&[], &["en"]), None);
+    }
+
+    #[test]
+    fn a_language_can_be_given_a_direction() {
+        let settings: LocalizationSettings = serde_json::from_str(
+            r#"{"directions":{"Arabic":"right_to_left","he":"left_to_right","fa":"automatic"}}"#,
+        )
+        .unwrap();
+        assert_eq!(settings.validate(), Ok(()));
+        for (language, right_to_left) in [
+            ("Arabic", true),
+            ("he", false),
+            ("fa", true),
+            ("ar", true),
+            ("en", false),
+            ("", false),
+        ] {
+            assert_eq!(
+                settings.right_to_left(language),
+                right_to_left,
+                "{language}"
+            );
+        }
+        let named = |name: &str| LocalizationSettings {
+            directions: [(name.to_owned(), LanguageDirection::RightToLeft)].into(),
+            ..Default::default()
+        };
+        assert!(named(" ar").validate().unwrap_err().contains("Direction"));
+        let many = LocalizationSettings {
+            directions: (0..=super::super::MAX_LANGUAGES)
+                .map(|n| (format!("l{n}"), LanguageDirection::RightToLeft))
+                .collect(),
+            ..Default::default()
+        };
+        assert!(many.validate().unwrap_err().contains("At most"));
     }
 
     #[test]

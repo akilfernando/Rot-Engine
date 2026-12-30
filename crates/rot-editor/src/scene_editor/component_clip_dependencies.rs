@@ -102,7 +102,11 @@ fn unsupported(
         Component::SpriteRenderer(sprite) => sprite
             .texture
             .as_ref()
-            .map(|id| clear(id, Text::ObjectPasteSpriteTexture)),
+            .map(|id| clear(id, Text::ObjectPasteSpriteTexture))
+            .or_else(|| {
+                let rig = sprite.rig.as_ref();
+                rig.map(|id| clear(id, Text::ObjectPasteSpriteRig))
+            }),
         Component::ReflectionProbe(probe) => probe
             .panorama
             .as_ref()

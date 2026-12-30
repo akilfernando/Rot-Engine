@@ -1,4 +1,4 @@
-use super::component_on_screen;
+use super::{component_on_screen, component_text_preview};
 use super::{Action, ComponentWorkspace, ObjectNode, Text, Transform};
 use crate::scene_editor::{combo_focus::ComboFocus, component_field};
 use crate::ui_kit;
@@ -355,6 +355,12 @@ pub(in crate::scene_editor) fn canvas_fields(
             &mut value.safe_area,
         );
     }
+    flag(
+        ui,
+        Text::UiMirror,
+        Text::UiMirrorHint,
+        &mut value.mirror_right_to_left,
+    );
     number(
         ui,
         Text::UiSortOrder,
@@ -730,14 +736,17 @@ pub(super) fn color(ui: &mut egui::Ui, label: Text, value: &mut [f32; 4]) {
 pub(in crate::scene_editor) fn text_fields(ui: &mut egui::Ui, value: &mut UiText) {
     ui_kit::property_row_with_label(ui, Text::UiCaption.plain(), |ui, label| {
         let width = ui.available_width();
+        let font = component_text_preview::field_font(ui, &value.text, false);
         component_field::text(ui, &mut value.text, |field| {
             field
+                .font(font)
                 .char_limit(rot_scene::game_ui::MAX_UI_TEXT_BYTES)
                 .desired_width(width)
         })
         .labelled_by(label)
         .on_hover_text(Text::UiCaptionHint.plain());
     });
+    component_text_preview::caption(ui, &value.text, value.rich_text, &value.font);
     ui_kit::property_row_with_label(ui, Text::UiLocalizationKey.plain(), |ui, label| {
         let width = ui.available_width();
         component_field::text(ui, &mut value.key, |field| {
@@ -764,6 +773,7 @@ pub(in crate::scene_editor) fn text_fields(ui: &mut egui::Ui, value: &mut UiText
             (UiAlignX::Left, Text::UiLeft),
             (UiAlignX::Center, Text::UiCenter),
             (UiAlignX::Right, Text::UiRight),
+            (UiAlignX::Start, Text::UiLanguageStart),
         ],
     );
     selection(
@@ -1239,12 +1249,14 @@ pub(in crate::scene_editor) fn input_fields(ui: &mut egui::Ui, value: &mut UiInp
     ] {
         ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
             let width = ui.available_width();
+            let font = component_text_preview::field_font(ui, text, false);
             component_field::text(ui, text, |field| {
-                field.char_limit(limit).desired_width(width)
+                field.font(font).char_limit(limit).desired_width(width)
             })
             .labelled_by(id)
             .on_hover_text(label.plain());
         });
+        component_text_preview::typed(ui, text, &value.font);
     }
     number(
         ui,
@@ -1312,13 +1324,16 @@ pub(in crate::scene_editor) fn dropdown_fields(ui: &mut egui::Ui, value: &mut Ui
                 if index == 0 {
                     component_field::remember_test_field(ui, Text::UiOptionNumber, id);
                 }
+                let font = component_text_preview::field_font(ui, &option.text, false);
                 component_field::text_with_id(ui, id, &mut option.text, |edit| {
-                    edit.char_limit(UiDropdownOption::MAX_CHARS)
+                    edit.font(font)
+                        .char_limit(UiDropdownOption::MAX_CHARS)
                         .desired_width(width)
                 })
                 .labelled_by(label);
             });
         });
+        component_text_preview::show(ui, &option.text, "");
         let key = Text::UiOptionKey
             .plain()
             .replace("{n}", &(index + 1).to_string());

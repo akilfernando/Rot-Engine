@@ -116,8 +116,10 @@ pub fn follow_on(
                 );
                 let scale = screen.height() / layer.reference_height;
                 let position = rect.position();
+                let x = position[0] + (at.x - anchor.x) / scale;
                 entry.anchored = Some([
-                    position[0] + (at.x - anchor.x) / scale,
+                    // A mirrored row puts it as far to the other side.
+                    if row.mirrored { -x } else { x },
                     position[1] - (at.y - anchor.y) / scale,
                 ]);
                 if entry.size.is_none() {

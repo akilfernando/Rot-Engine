@@ -94,7 +94,7 @@ pub(super) fn list() -> [Value; 2] {
             "anchor_min":{"type":"array"},"anchor_max":{"type":"array"},
             "offset_min":{"type":"array"},"offset_max":{"type":"array"},
             "text":{"type":"string"},"font_size":{"type":"number"},
-            "align_x":{"enum":["left","center","right"]},"align_y":{"enum":["top","center","bottom"]},
+            "align_x":{"enum":["left","center","right","start"]},"align_y":{"enum":["top","center","bottom"]},
             "wrap":{"type":"boolean"},"texture":{"type":["string","null"]},
             "fill":{"type":"number","minimum":0,"maximum":1},"fill_direction":{"enum":["left","right","up","down"]},
             "kind":{"type":["object","string"]}

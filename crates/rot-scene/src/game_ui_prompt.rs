@@ -7,6 +7,7 @@ use std::borrow::Cow;
 
 use super::{rich, MAX_UI_TEXT_BYTES};
 use crate::input::ActionPrompts;
+use crate::localization::direction::{has_right_to_left, isolated};
 
 const OPEN: &str = "{action:";
 
@@ -76,12 +77,15 @@ pub(crate) fn fill<'a>(text: &'a str, prompts: &ActionPrompts, rich_text: bool) 
         return Cow::Borrowed(text);
     }
     let mut out = String::with_capacity(text.len());
+    // Among right-to-left words a prompt such as `Ctrl+E` keeps its order.
+    let mixed = has_right_to_left(text);
     let mut rest = text;
     while let Some(at) = rest.find(['{', '\\']) {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
         if let Some((id, length)) = action_place(rest) {
             match shown(prompts, id, rich_text) {
+                Some(prompt) if mixed => out.push_str(&isolated(&prompt)),
                 Some(prompt) => out.push_str(&prompt),
                 None => out.push_str(&rest[..length]),
             }

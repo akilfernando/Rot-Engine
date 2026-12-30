@@ -1,12 +1,13 @@
 //! Project localization authoring shared by Project Settings and MCP.
 use super::super::project_startup::{ProjectDirectory, StringsFile, STRINGS_CHANGED};
-use super::{component_field, ComponentWorkspace};
+use super::{component_field, component_text_preview, ComponentWorkspace};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::{
     component_scene::{ProjectFileEdit, ProjectStringsEdit},
     game_ui::{MAX_UI_KEY_BYTES, MAX_UI_TEXT_BYTES},
     localization::{
+        direction::{right_to_left, TextDirection},
         StringTable, StringTableEdit, MAX_FILE_BYTES, MAX_LANGUAGE_BYTES, STRINGS_FILE,
     },
     SceneError,
@@ -373,6 +374,8 @@ impl ComponentWorkspace {
         });
 
         languages::show(self, ui, editable, &mut settings);
+        let fonts = self.game_project_fonts().fonts.clone();
+        component_text_preview::set_fonts(ui.ctx(), fonts, TextDirection::Automatic);
         let (refresh, edit) = settings.show(ui, editable);
         if settings.checking && settings.file.is_ok() {
             ui.separator();
@@ -594,6 +597,21 @@ impl LocalizationSettings {
         }
     }
 
+    /// Which way the table's texts in a language start, as in the game.
+    fn direction(&self, language: &str) -> TextDirection {
+        let directions = match &self.player {
+            Some(Ok(observed)) => observed.raw_player_window().ok(),
+            _ => None,
+        }
+        .map(|player| player.localization.directions)
+        .unwrap_or_default();
+        if right_to_left(&directions, language) {
+            TextDirection::RightToLeft
+        } else {
+            TextDirection::LeftToRight
+        }
+    }
+
     fn show_translations(
         &self,
         ui: &mut egui::Ui,
@@ -612,13 +630,17 @@ impl LocalizationSettings {
         ui.add_enabled_ui(editable, |ui| {
             for (language, current) in file.table.languages.iter().zip(cells) {
                 let id = ui.make_persistent_id(("localization-cell", key, language));
+                let direction = self.direction(language);
+                let clear_width = 44.0;
                 ui_kit::property_row_with_label(ui, language, |ui, label| {
                     let mut value = current.clone();
-                    let clear_width = 44.0;
                     let width = (ui.available_width() - clear_width - ui.spacing().item_spacing.x)
                         .max(20.0);
+                    let right_to_left = direction == TextDirection::RightToLeft;
+                    let font = component_text_preview::field_font(ui, current, right_to_left);
                     let _response = component_field::multiline_text(ui, id, &mut value, |field| {
                         field
+                            .font(font)
                             .desired_width(width)
                             .char_limit(MAX_UI_TEXT_BYTES)
                             .hint_text(Text::LocalizationTranslation.plain())
@@ -656,6 +678,12 @@ impl LocalizationSettings {
                             text: value,
                         });
                     }
+                });
+                // As wide as the field, which has Clear beside it.
+                ui.scope(|ui| {
+                    let beside = clear_width + ui.spacing().item_spacing.x;
+                    ui.set_max_width(ui.available_width() - beside);
+                    component_text_preview::show_in(ui, current, "", direction);
                 });
             }
         });

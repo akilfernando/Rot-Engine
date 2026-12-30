@@ -47,6 +47,7 @@ mod probe_panorama;
 mod project_files;
 #[cfg(test)]
 mod retarget_import_tests;
+pub mod rig2d;
 pub mod simplify;
 #[cfg(test)]
 mod simplify_tests;
@@ -106,6 +107,7 @@ pub use project_files::{
     MAX_PHYSICS_MATERIAL_BYTES, MAX_TIMELINE_FILE_BYTES, PHYSICS_MATERIAL_EXTENSION,
     TIMELINE_FILE_EXTENSION,
 };
+pub use project_files::{publish_project_rig2d, read_project_rig2d};
 pub use terrain::{
     publish_project_terrain, read_project_image, read_project_terrain, ShapedTerrain, Terrain,
     TerrainBrush, TerrainBrushMode, TerrainErosion, TerrainJoin, TerrainNoise, TerrainPaintRules,
@@ -394,7 +396,10 @@ pub enum AssetKind {
 }
 impl AssetKind {
     fn from_source(source: &str) -> Result<Self, AssetError> {
-        if source.ends_with(".obj") || source.ends_with(".terrain") {
+        if source.ends_with(".obj")
+            || source.ends_with(".terrain")
+            || source.ends_with(rig2d::RIG2D_EXTENSION)
+        {
             Ok(Self::Mesh)
         } else if TextureSourceFormat::from_path(Path::new(source)).is_some() {
             Ok(Self::Texture)
@@ -404,7 +409,7 @@ impl AssetKind {
             Ok(Self::Script)
         } else {
             Err(error(
-                "source must use a supported .obj, .terrain, .png, .jpg, .jpeg, .tga, .hdr, .wav, .ogg, .mp3, .flac, .lua or .vscript extension",
+                "source must use a supported .obj, .terrain, .rig2d, .png, .jpg, .jpeg, .tga, .hdr, .wav, .ogg, .mp3, .flac, .lua or .vscript extension",
             ))
         }
     }
@@ -2942,9 +2947,9 @@ fn triangle_normal([a, b, c]: [[f32; 3]; 3]) -> Option<[f32; 3]> {
 
 /// Authored mode accepts either no face-corner normals (flat fallback) or a complete
 /// per-corner set. Partial/mixed sets reject rather than silently faceting a surface.
-/// Parse a mesh source file by its extension: a `.terrain` height file, or
-/// OBJ. A terrain's normals come from its heights, so the policy, which is
-/// stored with every mesh, does not apply to it.
+/// Parse a mesh source file by its extension: a `.terrain` height file, a
+/// `.rig2d` 2D rig, or OBJ. The normals of the first two come from what they
+/// are, so the policy, which is stored with every mesh, does not apply.
 pub fn parse_mesh_source(
     source: &str,
     bytes: &[u8],
@@ -2952,6 +2957,8 @@ pub fn parse_mesh_source(
 ) -> Result<Mesh, AssetError> {
     if source.ends_with(".terrain") {
         terrain::Terrain::parse(bytes).and_then(|terrain| terrain.to_mesh())
+    } else if source.ends_with(rig2d::RIG2D_EXTENSION) {
+        rig2d::Rig2d::read_json(bytes).and_then(|rig| rig.to_mesh())
     } else {
         parse_obj_with_normal_policy(bytes, policy)
     }

@@ -86,6 +86,11 @@ The editor's Play and the shipped player run the same runtime.
   `SpriteFrame` side table only while a cell or flip differs; the draw
   plan's own table holds non-zero Sorting Orders. The renderer sorts
   blended draws by Sorting Order, then depth.
+- **2D Rigs:** a `.rig2d` file (`rot-assets/src/rig2d.rs`) is a mesh asset
+  in the space of the built-in Plane, so a sheet cell or an atlas page maps
+  it as it maps the Plane. The sprite's object carries an ordinary `skin`
+  whose joints are the bone objects, and `rot-scene/src/sprite_rig.rs`
+  makes its matrices: joint, inverse bind, then the sprite's own size.
 - **World Canvas:** `rot-scene/src/game_ui_world.rs` keeps Canvases in the
   world in a plan of their own, with each object's place in the draw frame.
   `rot-render/src/world_ui.rs` has egui's renderer paint each into a cell of
@@ -268,6 +273,11 @@ The editor's Play and the shipped player run the same runtime.
   which moves the anchors of the top elements of a Canvas with Safe Area on;
   painting, input, Fit and Follow read the moved plan. The player has no phone
   and never calls it.
+- **Right-to-left text and mirroring:** `rot-app/src/bidi_text.rs` lays out
+  text with Arabic, Hebrew or similar letters and gives other text straight to
+  egui. `rot-scene/src/localization/direction.rs` says which way a language
+  reads; `UiFrame::show_language` swaps in the mirrored plan
+  (`rot-scene/src/game_ui_mirror.rs`) before Fit, Safe Area and input read it.
 - **The device in use** (Keyboard and Mouse, Gamepad or Touch) is decided in
   the accumulator (`rot-scene/src/input/device.rs`) from physical events, with
   thresholds, and rides in the frame's `$device` entry while it is not the

@@ -5,6 +5,9 @@
 //! host keeps the session's table and gives it to games that join. A set
 //! is staged like every `host.net` call: the setter reads it at once, and
 //! a failed tick sends nothing. Outside a session values stay in this game.
+use std::collections::BTreeMap;
+
+use crate::net_share::Limit;
 use mlua::{Lua, Value};
 use rot_scene::component_scene::Component;
 use serde_json::{Number, Value as Json};
@@ -12,8 +15,8 @@ use serde_json::{Number, Value as Json};
 use crate::lua_component::{current_callback, live_object_id};
 use crate::lua_json::to_lua;
 use crate::net::{
-    check_value_key, same_net_value, NetCommand, MAX_COMMANDS_PER_TICK, MAX_VALUES_PER_OBJECT,
-    MAX_VALUE_NUMBERS, MAX_VALUE_SETS_PER_TICK, MAX_VALUE_TEXT_BYTES,
+    check_value_key, same_net_value, NetCommand, FOR_OTHERS, MAX_COMMANDS_PER_TICK,
+    MAX_VALUES_PER_OBJECT, MAX_VALUE_NUMBERS, MAX_VALUE_SETS_PER_TICK, MAX_VALUE_TEXT_BYTES,
 };
 
 /// The ID of an object with Net Sync, or an error naming `call`.
@@ -129,12 +132,27 @@ pub(super) fn set_value(
         )));
     }
     let committed = state.values.get(&object);
-    snapshot.scene.net_commands(|commands| {
-        // This tick's sets of the object, in order, over the committed ones.
-        let mut keys: Vec<&str> = committed
-            .map(|keys| keys.keys().map(String::as_str).collect())
-            .unwrap_or_default();
-        let mut current = committed.and_then(|keys| keys.get(&key));
+    let shares = &snapshot.shares;
+    // Keys that other games set do not count, nor do those this game set
+    // for their messages: a player cannot use up the rest.
+    let setter = if shares.work().is_own() {
+        state.me()
+    } else {
+        FOR_OTHERS
+    };
+    snapshot.scene.net_writes(|writes| {
+        let commands = &mut writes.commands;
+        let added = writes.added.get(&object);
+        // This tick's sets of the object, in order, over the committed ones,
+        // each key with whose part it is in.
+        let mut keys: BTreeMap<&str, u32> = committed
+            .into_iter()
+            .flatten()
+            .map(|(key, (_, part))| (key.as_str(), *part))
+            .collect();
+        let mut current = committed
+            .and_then(|keys| keys.get(&key))
+            .map(|(value, _)| value);
         let mut staged = None;
         let mut sets = 0;
         for (at, command) in commands.iter().enumerate() {
@@ -150,12 +168,10 @@ pub(super) fn set_value(
             if *queued != object {
                 continue;
             }
-            match keys.iter().position(|known| known == queued_key) {
-                Some(index) if queued_value.is_null() => {
-                    keys.swap_remove(index);
-                }
-                None if !queued_value.is_null() => keys.push(queued_key),
-                _ => {}
+            if queued_value.is_null() {
+                keys.remove(queued_key.as_str());
+            } else if let Some(part) = added.and_then(|added| added.get(queued_key)) {
+                keys.insert(queued_key, *part);
             }
             if *queued_key == key {
                 current = Some(queued_value).filter(|value| !value.is_null());
@@ -167,7 +183,9 @@ pub(super) fn set_value(
         {
             return Ok(());
         }
-        if current.is_none() && keys.len() >= MAX_VALUES_PER_OBJECT {
+        let adds = current.is_none();
+        let own = keys.values().filter(|part| **part == setter).count();
+        if adds && own >= MAX_VALUES_PER_OBJECT {
             return Err(mlua::Error::runtime(format!(
                 "{CALL}: an object holds at most {MAX_VALUES_PER_OBJECT} values"
             )));
@@ -178,19 +196,31 @@ pub(super) fn set_value(
                 unreachable!("staged index names a Value");
             };
             *queued = value;
+            if adds {
+                writes.added.entry(object).or_default().insert(key, setter);
+            }
             return Ok(());
         }
-        if sets >= MAX_VALUE_SETS_PER_TICK {
+        if shares.used(Limit::ValueSets, sets) >= MAX_VALUE_SETS_PER_TICK {
             return Err(mlua::Error::runtime(format!(
                 "{CALL} sets at most {MAX_VALUE_SETS_PER_TICK} values a tick"
             )));
         }
-        if commands.len() >= MAX_COMMANDS_PER_TICK {
+        if shares.used(Limit::NetCalls, commands.len()) >= MAX_COMMANDS_PER_TICK {
             return Err(mlua::Error::runtime(
                 "host.net accepts at most 256 calls per tick",
             ));
         }
-        commands.push(NetCommand::Value { object, key, value });
+        shares.note(Limit::NetCalls, 1);
+        shares.note(Limit::ValueSets, 1);
+        commands.push(NetCommand::Value {
+            object: object.clone(),
+            key: key.clone(),
+            value,
+        });
+        if adds {
+            writes.added.entry(object).or_default().insert(key, setter);
+        }
         Ok(())
     })
 }

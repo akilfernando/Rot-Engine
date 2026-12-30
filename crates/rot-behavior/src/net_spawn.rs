@@ -6,6 +6,7 @@
 //! components have the same IDs in every game. The spawn and its removal
 //! are staged like every `host.net` call: a failed tick creates and sends
 //! nothing.
+use crate::net_share::Limit;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -42,6 +43,7 @@ pub(super) fn spawn(lua: &Lua, (prefab, pose): (AnyUserData, Table)) -> mlua::Re
         handle.asset.clone()
     };
     let pose = crate::read_transform(&pose)?;
+    let shares = &snapshot.shares;
     let (calls, spawns, last) = snapshot.scene.net_commands(|commands| {
         let mut spawns = 0;
         let mut last = 0;
@@ -53,23 +55,31 @@ pub(super) fn spawn(lua: &Lua, (prefab, pose): (AnyUserData, Table)) -> mlua::Re
         }
         (commands.len(), spawns, last)
     });
-    if calls >= MAX_COMMANDS_PER_TICK {
+    if shares.used(Limit::NetCalls, calls) >= MAX_COMMANDS_PER_TICK {
         return Err(mlua::Error::runtime(
             "host.net accepts at most 256 calls per tick",
         ));
     }
+    let spawns = shares.used(Limit::Spawns, spawns);
     if spawns >= MAX_SPAWNS_PER_TICK {
         return Err(mlua::Error::runtime(format!(
             "host.net.spawn creates at most {MAX_SPAWNS_PER_TICK} objects a tick"
         )));
     }
-    if state.spawned.len() + spawns >= MAX_SPAWNED {
-        return Err(mlua::Error::runtime(format!(
-            "a session holds at most {MAX_SPAWNED} objects from host.net.spawn"
-        )));
-    }
     let session = &snapshot.lookup.session;
     let mut topology = snapshot.topology.borrow_mut();
+    let (for_others, room) = snapshot.spawn_room(&topology);
+    // What other games spawned does not count, nor do the spawns that this
+    // game made for their messages: a player cannot use up the rest.
+    let live = state
+        .spawned_by(me)
+        .filter(|object| session.is_for_others(object) == for_others)
+        .count();
+    if live + spawns >= MAX_SPAWNED {
+        return Err(mlua::Error::runtime(format!(
+            "a game holds at most {MAX_SPAWNED} objects from host.net.spawn"
+        )));
+    }
     // An ID from an earlier session can still be leaving this tick.
     let mut number = state.next_spawn.max(last);
     let object = loop {
@@ -86,21 +96,18 @@ pub(super) fn spawn(lua: &Lua, (prefab, pose): (AnyUserData, Table)) -> mlua::Re
         }
     };
     let instance = session
-        .spawn_prefab_as(
-            &asset,
-            &object,
-            pose.clone(),
-            topology.remaining_queue_rows(),
-        )
+        .spawn_prefab_as(&asset, &object, pose.clone(), room)
         .map_err(mlua::Error::runtime)?;
     let handle = lua.create_userdata(ObjectHandle {
         session: Rc::downgrade(session),
         id: object.clone(),
     })?;
     // Nothing below can fail, so the object and its Spawn stage together.
-    topology.spawn_prefab(instance);
+    topology.spawn_prefab(instance, for_others);
     topology.attribute(snapshot.active_binding_id());
     snapshot.topology_dirty.set(true);
+    shares.note(Limit::NetCalls, 1);
+    shares.note(Limit::Spawns, 1);
     drop(topology);
     snapshot.scene.net_commands(|commands| {
         commands.push(NetCommand::Spawn {
@@ -149,16 +156,19 @@ pub(super) fn stage_destroy(snapshot: &CallbackSnapshot, object: &str) -> mlua::
                 despawns += 1;
             }
         }
-        if despawns >= MAX_SPAWNS_PER_TICK {
+        let shares = &snapshot.shares;
+        if shares.used(Limit::Despawns, despawns) >= MAX_SPAWNS_PER_TICK {
             return Err(mlua::Error::runtime(format!(
                 "host.destroy removes at most {MAX_SPAWNS_PER_TICK} network objects a tick"
             )));
         }
-        if commands.len() >= MAX_COMMANDS_PER_TICK {
+        if shares.used(Limit::NetCalls, commands.len()) >= MAX_COMMANDS_PER_TICK {
             return Err(mlua::Error::runtime(
                 "host.net accepts at most 256 calls per tick",
             ));
         }
+        shares.note(Limit::NetCalls, 1);
+        shares.note(Limit::Despawns, 1);
         commands.push(NetCommand::Despawn {
             object: object.to_owned(),
         });
@@ -211,7 +221,7 @@ pub(super) fn receive(
                     asset,
                     object,
                     pose.clone(),
-                    topology.remaining_queue_rows(),
+                    topology.remaining_queue_rows(true),
                 ) {
                     Ok(instance) => instance,
                     Err(error) => {
@@ -226,15 +236,8 @@ pub(super) fn receive(
                     .iter()
                     .map(|object| 1 + object.components.len())
                     .sum();
-                let live = *live_rows.get_or_insert_with(|| {
-                    scene
-                        .objects
-                        .iter()
-                        .filter(|object| session.template_index(&object.id).is_none())
-                        .map(|object| 1 + object.components.len())
-                        .sum::<usize>()
-                });
-                let queued = MAX_RUNTIME_ROWS - topology.remaining_queue_rows();
+                let live = *live_rows.get_or_insert_with(|| session.runtime_rows(scene)[1]);
+                let queued = MAX_RUNTIME_ROWS - topology.remaining_queue_rows(true);
                 if live + queued + rows > MAX_RUNTIME_ROWS {
                     warnings.push(format!(
                         "Skipped a network spawn of prefab {asset:?}: the runtime population is full"
@@ -247,7 +250,7 @@ pub(super) fn receive(
                         root.enabled = false;
                     }
                 }
-                topology.spawn_prefab(instance);
+                topology.spawn_prefab(instance, true);
             }
             SpawnAction::Destroy(object) => {
                 if indices.contains_key(object) || topology.is_pending(object) {

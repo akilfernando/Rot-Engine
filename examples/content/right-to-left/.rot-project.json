@@ -1,0 +1,26 @@
+{
+  "game_identity": {
+    "id": "330964f4347f473f6e78f931ab2860fd"
+  },
+  "startup_scene": {
+    "file": "menu.scene.json",
+    "scene_id": "right-to-left"
+  },
+  "scenes_in_build": [
+    {
+      "file": "menu.scene.json",
+      "scene_id": "right-to-left"
+    }
+  ],
+  "player": {
+    "title": "Right to Left",
+    "product_version": "1.0.0",
+    "localization": {
+      "fallback_language": "en",
+      "fonts": [
+        "Assets/Fonts/NotoSansHebrew-Regular.ttf",
+        "Assets/Fonts/NotoSansArabic-Regular.ttf"
+      ]
+    }
+  }
+}

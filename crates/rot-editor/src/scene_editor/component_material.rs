@@ -571,6 +571,8 @@ impl ComponentWorkspace {
         &mut self,
         edit: rot_scene::component_scene::ProjectMaterialEdit,
     ) {
+        #[cfg(any(target_os = "linux", windows))]
+        self.own_files.wrote(&edit.asset);
         let updated = MaterialFile::from_bytes(edit.asset.clone(), edit.path, edit.after);
         self.material_files.insert(edit.asset.clone(), updated);
         self.broken_material_files.remove(&edit.asset);

@@ -1,3 +1,4 @@
+use crate::net_share::{Limit, Shares};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -89,18 +90,24 @@ impl Drop for CueTrial<'_> {
 }
 
 impl CueContext {
-    pub(super) fn play_sound(&self, binding_id: &str, name: Value) -> mlua::Result<()> {
+    pub(super) fn play_sound(
+        &self,
+        binding_id: &str,
+        name: Value,
+        shares: &Shares,
+    ) -> mlua::Result<()> {
         let binding = self.authoring.bindings.get(binding_id).ok_or_else(|| {
             mlua::Error::runtime("sound cue binding is unavailable in the current Play session")
         })?;
-        request_sound(binding_id, &binding.properties, &self.requests, name, None)
+        let requests = (&*self.requests, shares);
+        request_sound(binding_id, &binding.properties, requests, name, None)
     }
     pub(super) fn play_sound_at(
         &self,
         binding_id: &str,
         name: Value,
-        position: [f32; 3],
-        gain: f64,
+        (position, gain): ([f32; 3], f64),
+        shares: &Shares,
     ) -> mlua::Result<()> {
         let binding = self.authoring.bindings.get(binding_id).ok_or_else(|| {
             mlua::Error::runtime("sound cue binding is unavailable in the current Play session")
@@ -113,7 +120,7 @@ impl CueContext {
         request_sound(
             binding_id,
             &binding.properties,
-            &self.requests,
+            (&self.requests, shares),
             name,
             Some((position, gain)),
         )
@@ -286,6 +293,7 @@ pub(super) fn install_sound_host<'scope, 'env: 'scope>(
     host.raw_set(
         "play_sound",
         scope.create_function(move |_, name: Value| {
+            let requests = (requests, &Shares::default());
             request_sound(binding_id, properties, requests, name, None)
         })?,
     )
@@ -300,7 +308,7 @@ pub(super) fn has_sound_cue(properties: &BTreeMap<String, PropertyValue>) -> boo
 fn request_sound(
     binding_id: &str,
     properties: &BTreeMap<String, PropertyValue>,
-    requests: &RefCell<Vec<AudioCue>>,
+    (requests, shares): (&RefCell<Vec<AudioCue>>, &Shares),
     name: Value,
     positioned: Option<([f32; 3], f64)>,
 ) -> mlua::Result<()> {
@@ -322,11 +330,12 @@ fn request_sound(
         )));
     };
     let mut requests = requests.borrow_mut();
-    if requests.len() >= MAX_AUDIO_REQUESTS_PER_STEP {
+    if shares.used(Limit::Cues, requests.len()) >= MAX_AUDIO_REQUESTS_PER_STEP {
         return Err(mlua::Error::runtime(format!(
             "fixed Step exceeds {MAX_AUDIO_REQUESTS_PER_STEP} sound cue requests (MAX_AUDIO_REQUESTS_PER_STEP)"
         )));
     }
+    shares.note(Limit::Cues, 1);
     requests.push(AudioCue {
         binding_id: binding_id.to_owned(),
         property_name: name.as_ref().to_owned(),

@@ -1,4 +1,5 @@
 use super::*;
+use crate::net_share::Limit;
 use crate::sprite_animation::{Action, Command, SpriteState, MAX_SPRITE_COMMANDS};
 use rot_scene::sprite::SpriteRenderer;
 
@@ -78,11 +79,12 @@ impl SpriteHandle {
             }
         }
         let mut writes = snapshot.writes.borrow_mut();
-        if writes.sprites.len() >= MAX_SPRITE_COMMANDS {
+        if snapshot.shares.used(Limit::Sprites, writes.sprites.len()) >= MAX_SPRITE_COMMANDS {
             return Err(mlua::Error::runtime(
                 "too many SpriteRenderer commands in this tick",
             ));
         }
+        snapshot.shares.note(Limit::Sprites, 1);
         writes.sprites.push(Command {
             id: self.id.clone(),
             action,

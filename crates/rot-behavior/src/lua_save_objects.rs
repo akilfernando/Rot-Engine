@@ -952,7 +952,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
     }
     // Make every spawn before staging anything, so a refusal stages none.
     let mut topology = snapshot.topology.borrow_mut();
-    let mut remaining = topology.remaining_queue_rows();
+    let (for_others, mut remaining) = snapshot.spawn_room(&topology);
     let mut made = Vec::with_capacity(spawns.len());
     for (origin, parent, pose, enabled, velocity, scripts) in spawns {
         let mut objects = match &origin {
@@ -996,12 +996,12 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
             let root = match objects {
                 Made::Prefab(instance) => {
                     let root = instance.objects[0].id.clone();
-                    topology.spawn_prefab(instance);
+                    topology.spawn_prefab(instance, for_others);
                     root
                 }
                 Made::Template(objects) => {
                     let root = objects[0].id.clone();
-                    topology.spawn(objects);
+                    topology.spawn(objects, for_others);
                     root
                 }
             };

@@ -21,6 +21,8 @@ use std::sync::Arc;
 struct PreviewSkinBinding {
     joint_indices: Vec<usize>,
     inverse_bind_matrices: Vec<DMat4>,
+    /// Set on the skin of a sprite with a 2D rig.
+    mirror: Option<rot_scene::sprite_rig::SpriteMirror>,
 }
 
 #[derive(Clone, Debug)]
@@ -1353,6 +1355,7 @@ pub fn project_editor_keeping_lights(
                         .iter()
                         .map(|m| DMat4::from_cols_array(&m.map(f64::from)))
                         .collect(),
+                    mirror: None,
                 });
                 Some(binding_index)
             });
@@ -1445,7 +1448,8 @@ pub fn project_editor_keeping_lights(
                     matrices.push(draw_matrix(world[index] * local, &object.id)?);
                     locals.push(Some(local));
                     vertex_rows.push(true);
-                    draw_skins.push(None);
+                    draw_skins.push(sprite_skin(sprite, index, object_skin, &mut skin_bindings));
+                    draw.mesh.clone_from(&sprite.rig);
                     draw.color = [1.0; 4];
                     let material = rot_scene::sprite::SpriteRenderer::material_id(&component.id);
                     scene.materials.insert(material.clone(), sprite.material());
@@ -1764,6 +1768,26 @@ pub fn project_editor_keeping_lights(
     ))
 }
 
+/// The skin a sprite with a 2D rig draws with, as in the Play draw plan.
+fn sprite_skin(
+    sprite: &rot_scene::sprite::SpriteRenderer,
+    owner: usize,
+    object_skin: Option<usize>,
+    bindings: &mut Vec<PreviewSkinBinding>,
+) -> Option<usize> {
+    let skin = object_skin.map(|index| {
+        let held = &bindings[index];
+        (&held.joint_indices[..], &held.inverse_bind_matrices[..])
+    });
+    let rigged = rot_scene::sprite_rig::binding(sprite, owner, skin)?;
+    bindings.push(PreviewSkinBinding {
+        joint_indices: rigged.joints,
+        inverse_bind_matrices: rigged.inverse_binds,
+        mirror: Some(rigged.mirror),
+    });
+    Some(bindings.len() - 1)
+}
+
 fn evaluate_preview_skins(
     draw_skins: &[Option<usize>],
     skin_bindings: &[PreviewSkinBinding],
@@ -1780,6 +1804,7 @@ fn evaluate_preview_skins(
             continue;
         };
         let binding = &skin_bindings[skin_idx];
+        let mirror = binding.mirror.and_then(|m| m.matrix(world));
         let base = skin_matrices.len() as u32;
         let count = binding.joint_indices.len() as u32;
         for (&joint_index, &ibm) in binding
@@ -1790,7 +1815,8 @@ fn evaluate_preview_skins(
             let world_matrix = world
                 .get(joint_index)
                 .ok_or_else(|| SceneError::Invalid("skin joint index out of bounds".into()))?;
-            let mat = (*world_matrix * ibm).as_mat4();
+            let bent = *world_matrix * ibm;
+            let mat = mirror.map_or(bent, |mirror| mirror * bent).as_mat4();
             if !mat.is_finite() {
                 return Err(SceneError::Invalid(
                     "skin matrix exceeds renderer precision".into(),

@@ -534,6 +534,7 @@ pub fn catalog() -> Value {
             "sort_order": optional("integer", 0, "Root Canvas order, low to high. Ties use Hierarchy order."),
             "reference_height": optional("number", 1080, "1..16384 reference pixels. Viewport height divided by reference height scales descendant offsets and fonts."),
             "safe_area": optional("boolean", false, "On screen, keeps the elements directly on the Canvas, and so their children, clear of a phone's notch and system bars. On a desktop the safe area is the whole window. Not used in Space World."),
+            "mirror_right_to_left": optional("boolean", false, "While the shown language reads from right to left, left and right change places on this Canvas: anchors, Layout Groups, scrolling rows, text alignment, slider and fill directions. Pictures are not turned round. Scripts keep reading and writing the authored positions."),
             "world": optional("object or null", Value::Null, "Space World: {size, pixels_per_metre, face_camera, double_sided, reach, blocked_by}. The Canvas is a surface at its object instead of the screen. size [width, height] in metres, 0.01..100 each; reference_height units span its height. pixels_per_metre 1..8192 sets sharpness only. face_camera: off, upright or full. reach 0..1000 metres from the camera for the pointer. blocked_by: a bit per collision layer whose solid colliders keep the pointer off, all by default. Null: Space Screen.")
         },
         "ui_rect": {
@@ -550,7 +551,7 @@ pub fn catalog() -> Value {
             "key": optional("string", "", "Localization key, up to 128 bytes. In Play, when a script has registered a string for this key in the current language with host.locale, that string is shown in place of text. Empty for none."),
             "font_size": optional("number", 24, "1..1024 reference pixels"),
             "color": optional("RGBA", [1; 4], "Each channel 0..1"),
-            "align_x": optional("enum", "center", "left, center, right"),
+            "align_x": optional("enum", "center", "left, center, right or start. start is the side the shown language starts on: left, or right for a language that reads from right to left."),
             "align_y": optional("enum", "center", "top, center, bottom"),
             "wrap": optional("boolean", true, "Wrap to the Rect Transform's width"),
             "font": optional("string", "", "Project path of one of the Game Fonts in Project Settings > Localization to draw with first, such as Assets/Fonts/Title.ttf. Empty uses the list in order. A character it lacks comes from the rest of the list, then the built-in font. A path not in the list draws with the default and warns once."),
@@ -701,7 +702,8 @@ pub fn catalog() -> Value {
         "pixels_per_unit": optional("number", sprite.pixels_per_unit, "0.01..100000 sheet pixels per scene unit for cut frames"),
         "clips": optional("array", json!([]), "Up to 256 {name:1..64 bytes, unique, frames:[frame,...] 1..4096 in play order, fps?:0.1..240 default 12, mode?:loop|ping_pong|once default loop}. Lua play(name) plays one; once holds its last frame."),
         "default_clip": optional("string or null", Value::Null, "A clip name that plays when Play starts, before any animation"),
-        "lit": optional("boolean", sprite.lit, "true: light_2d components light it, and it is black where none reaches. false shows the picture's own colors. light components never change it.")
+        "lit": optional("boolean", sprite.lit, "true: light_2d components light it, and it is black where none reaches. false shows the picture's own colors. light components never change it."),
+        "rig": optional("ID or null", Value::Null, "Mesh asset ID of a .rig2d file: its mesh is drawn in place of the rectangle, bent by the skin component on the same object, whose joints are the rig's bones in order. flip_x and flip_y mirror the bent picture about the object's origin and leave the bones in place. Omit for none.")
     });
     let tilemap = crate::tilemap::Tilemap::default();
     catalog["tilemap"] = json!({
@@ -1172,6 +1174,7 @@ mod tests {
                 }],
                 default_clip: Some("run".into()),
                 lit: true,
+                rig: Some("rig".into()),
                 ..Default::default()
             }),
             Component::ReflectionProbe(crate::ReflectionProbe::default()),
@@ -1489,6 +1492,7 @@ mod tests {
                     ..Default::default()
                 }),
                 safe_area: true,
+                mirror_right_to_left: true,
                 ..Default::default()
             }),
             Component::UiRect(crate::game_ui::UiRect {

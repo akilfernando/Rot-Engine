@@ -34,6 +34,7 @@ struct View {
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var<storage, read> instances: array<Instance>;
+@group(0) @binding(2) var<storage, read> skin_matrices: array<mat4x4<f32>>;
 @group(1) @binding(0) var base_color_texture: texture_2d<f32>;
 @group(1) @binding(1) var base_color_sampler: sampler;
 @group(2) @binding(0) var<uniform> view: View;
@@ -58,7 +59,33 @@ fn vs(
 ) -> Output {
     let inst = instances[instance];
     let model = mat4x4<f32>(inst.model0, inst.model1, inst.model2, inst.model3);
-    let world = (model * vec4<f32>(position, 1.0)).xyz;
+    return placed(inst, (model * vec4<f32>(position, 1.0)).xyz, uv);
+}
+
+// A sprite with a 2D rig, bent by its bones as surface.wgsl bends a skin.
+@vertex
+fn vs_skin(
+    @location(0) position: vec3<f32>,
+    @location(1) uv: vec2<f32>,
+    @location(4) joints: vec4<u32>,
+    @location(5) weights: vec4<f32>,
+    @builtin(instance_index) instance: u32,
+) -> Output {
+    let inst = instances[instance];
+    let count = bitcast<u32>(inst.normal1.w) & 1023u;
+    var model = mat4x4<f32>(inst.model0, inst.model1, inst.model2, inst.model3);
+    if count > 0u {
+        let base = bitcast<u32>(inst.normal0.w);
+        let limit = count - 1u;
+        model = skin_matrices[base + min(joints.x, limit)] * weights.x
+            + skin_matrices[base + min(joints.y, limit)] * weights.y
+            + skin_matrices[base + min(joints.z, limit)] * weights.z
+            + skin_matrices[base + min(joints.w, limit)] * weights.w;
+    }
+    return placed(inst, (model * vec4<f32>(position, 1.0)).xyz, uv);
+}
+
+fn placed(inst: Instance, world: vec3<f32>, uv: vec2<f32>) -> Output {
     var o: Output;
     o.position = camera.view_projection * vec4<f32>(world, 1.0);
     o.uv = vec2<f32>(uv.x, 1.0 - uv.y) * inst.uv_transform.xy + inst.uv_transform.zw;

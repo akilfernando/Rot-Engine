@@ -11,11 +11,15 @@
 //! `{action:jump}` is the Text's own place for a prompt (see
 //! [`crate::game_ui::prompt`]) and passes through as written.
 //! `\{`, `\}`, `\#` and `\\` write the character itself.
+//! In a string with right-to-left letters, each value goes between two
+//! invisible marks ([`super::direction::isolated`]), so that a number, a date
+//! or a name keeps its own order and does not change that of the words.
 //! Strings are creator and translator input: a malformed string is shown as
 //! written with one problem, a place with no value is shown as written, and
 //! the result is bounded.
 use super::currency::{self, CurrencyCode};
 use super::date::{self, DateStyle, Moment};
+use super::direction::{has_right_to_left, isolated};
 use super::number::{self, Style};
 use super::plural::{self, PluralCategory};
 use std::borrow::Cow;
@@ -160,6 +164,12 @@ pub(crate) fn format_with<'a>(
     let mut out = Output {
         language,
         prompts,
+        // A string that is one value has nothing beside it to keep apart.
+        isolate: !matches!(&parts[..], [one] if !matches!(one, Part::Plural { .. }))
+            && (has_right_to_left(template)
+                || values.values().any(
+                    |value| matches!(value, FormatValue::Text(text) if has_right_to_left(text)),
+                )),
         text: String::new(),
         problems: Vec::new(),
         truncated: false,
@@ -226,6 +236,8 @@ pub(super) enum Part<'a> {
 struct Output<'l> {
     language: &'l str,
     prompts: &'l dyn Fn(&str) -> Option<String>,
+    /// Keep each value's order apart from the text around it.
+    isolate: bool,
     text: String,
     problems: Vec<String>,
     truncated: bool,
@@ -239,6 +251,15 @@ impl Output<'_> {
         self.text.push_str(text);
         if self.text.len() > MAX_OUTPUT_BYTES {
             self.truncated = true;
+        }
+    }
+
+    /// What a value was written as.
+    fn value(&mut self, text: &str) {
+        if self.isolate {
+            self.push(&isolated(text));
+        } else {
+            self.push(text);
         }
     }
 
@@ -263,11 +284,11 @@ impl Output<'_> {
             return;
         };
         match write(value) {
-            Some(text) => self.push(&text),
+            Some(text) => self.value(&text),
             None => {
                 let mut text = String::new();
                 value.write(&mut text);
-                self.push(&text);
+                self.value(&text);
                 self.problem(format!("{{{name}}} is not {wanted}"));
             }
         }
@@ -278,16 +299,16 @@ impl Output<'_> {
         for part in parts {
             match part {
                 Part::Text(text) => self.push(text),
-                Part::Number => self.push(number.unwrap_or("#")),
+                Part::Number => self.value(number.unwrap_or("#")),
                 Part::Action(action) => match (self.prompts)(action) {
-                    Some(prompt) => self.push(&prompt),
+                    Some(prompt) => self.value(&prompt),
                     None => self.push(&format!("{{action:{action}}}")),
                 },
                 Part::Value(name) => match values.get(*name) {
                     Some(value) => {
                         let mut text = String::new();
                         value.write(&mut text);
-                        self.push(&text);
+                        self.value(&text);
                     }
                     None => {
                         self.push(&format!("{{{name}}}"));

@@ -446,6 +446,60 @@ can do nothing with it, and gets no answer. But someone who can read the
 traffic, for example on the same open Wi-Fi, can read the key and forge
 updates. Do not host for strangers over a network you do not trust.
 
+### What another game can send
+
+A changed game can send any place, spawn, value or message the rules
+allow. These do not end your game by themselves, and it is the same for a
+player whose host has a changed game:
+
+- **A place that cannot be used**, for example one that takes a collider
+  or light below the object out of the world, or turns a sphere collider
+  below an unevenly scaled parent. It is left out: the object stays where
+  it was and follows the next good one. If a parent moves later so that a
+  place no longer works, the object goes back to where it was.
+- **A spawn that cannot be used**, such as an uneven scale on a prefab
+  with a sphere collider. The other spawns of the tick appear.
+- **A body thrown out of the world.** In a session it stops at the end of
+  the world with a line in the Console.
+
+The Console names the player once for each kind. After 64 such lines it
+has room for one more every 10 seconds.
+
+Your own scripts decide what a message means, and a changed game can send
+one your script did not expect, such as a number where it reads a table.
+If a script fails while it handles a message, a shared value or a player
+who joins or leaves, Play in the editor stops and shows the error. A built
+game and a server write the error once for each script and event, leave
+out the rest of that handler and call the others. This also covers what a
+coroutine does later if such a handler started it.
+
+In a built game these handlers have instructions of their own. If messages
+and shared values use up a tick's worth, the rest of that tick's are
+dropped. Players who join or leave and scenes that load are always told.
+
+What a handler calls has limits of its own as well: 256 `host.net` calls,
+1,024 physics queries and 4,096 events a tick, and 64 waiting coroutines a
+script. A player who sends much uses up those, not the ones of your
+`on_update`. All players share them.
+
+These still end the game:
+
+- A mistake anywhere else, for example in `on_update`.
+- A mistake in a `net_status` handler.
+- A mistake in a script on an object that another player spawned, outside
+  a message handler. Such scripts also share the limits of your own.
+- A script that moves an object out of the world, also from a place near
+  the end of it where another player left the object.
+- Handlers that keep all they hear, for example in a global table, until
+  the scripts have no memory left.
+
+So check what you read in the first case too:
+
+```lua
+local score = host.net.value(capsule, "score")
+if type(score) ~= "number" then score = 0 end
+```
+
 ## Spawn objects in every game
 
 Players, projectiles and pickups are spawned while playing, like
@@ -471,10 +525,13 @@ the objects it controls go with it, and a game that leaves the session
 removes every spawned object it was showing. Outside a session
 `host.net.spawn` is the same as `host.spawn`.
 
-A session holds up to 1,024 spawned objects, and a game spawns up to 64
-a tick. The prefab must be one a Script property in the scene refers to,
-in every game. If a game receives a spawn it can't create, it skips it
-and writes one warning to the Console.
+A game spawns up to 64 objects a tick and holds up to 1,024. What its
+handlers of messages spawn is counted apart, with the same limits. The
+players of a host share 1,024 between them, whatever the host has spawned:
+an object past that disappears again in the game that spawned it. The
+prefab must be one a Script property in the scene refers to, in every
+game. If a game receives a spawn it can't create, it skips it and writes
+one warning to the Console.
 
 ## Share values on synced objects
 
@@ -509,8 +566,11 @@ session clears them.
 
 A value is `nil`, a Boolean, a number, a string up to 256 bytes or a
 list of 1 to 4 numbers, such as a colour. Keys are 1 to 32 bytes, an
-object holds up to 16 values, and a game makes up to 256 changes a
-tick. For larger or one-off data, send a message.
+object holds up to 16 values that your game added, and a game makes up to
+256 changes a tick. What a handler of a message adds is counted apart. The
+players of a host share 32 on an object, whatever the host has added: one
+past that is removed again in the game that set it. For larger or one-off
+data, send a message.
 
 ## Load a scene for everyone
 

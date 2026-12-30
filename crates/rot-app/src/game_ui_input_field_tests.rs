@@ -35,6 +35,7 @@ fn entry(field: UiInputField, shown: Option<&str>) -> UiFrame {
             toggle: None,
             dropdown: None,
         }),
+        mirrored: false,
     };
     UiFrame {
         plan: Arc::new(UiDrawPlan {
@@ -47,6 +48,7 @@ fn entry(field: UiInputField, shown: Option<&str>) -> UiFrame {
                     row("name", [-80.0, -15.0], [80.0, 15.0], Some(field)),
                     row("ok", [-40.0, -60.0], [40.0, -30.0], None),
                 ],
+                mirror: false,
             }],
             has_buttons: true,
         }),
@@ -65,6 +67,7 @@ fn entry(field: UiInputField, shown: Option<&str>) -> UiFrame {
                 .into_iter()
                 .collect(),
         ),
+        direction: Default::default(),
     }
 }
 
@@ -183,8 +186,8 @@ impl Rig {
     fn gap(&self, at: usize) -> Pos2 {
         let views = self.nav.field_views.borrow();
         let view = &views["name"];
-        let cursor = egui::text::CCursor::new(caret::char_index(self.text(), at));
-        view.origin + view.galley.pos_from_cursor(cursor).center().to_vec2()
+        let x = view.laid.caret_x(caret::Selection::at(at).place());
+        view.origin + egui::vec2(x, view.laid.galley.size().y * 0.5)
     }
 }
 
@@ -603,4 +606,171 @@ fn the_caret_blinks_on_the_tick_shows_where_it_is_and_the_view_follows_it() {
         0.0,
         "the caret is still in sight"
     );
+}
+
+/// A field over fonts with Arabic and Hebrew letters.
+fn mixed_rig(field: UiInputField) -> Rig {
+    let mut rig = Rig::new(field);
+    rig.ctx = crate::bidi_text::tests::context();
+    rig
+}
+
+/// Where the lit caret was painted.
+fn caret_left(pass: &Pass) -> f32 {
+    let color = rgba(UiInputField::default().text_color);
+    let carets: Vec<_> = pass
+        .fills
+        .iter()
+        .filter(|(rect, fill)| *fill == color && rect.width() == 2.0)
+        .collect();
+    assert_eq!(carets.len(), 1, "{:?}", pass.fills);
+    carets[0].0.left()
+}
+
+/// The box's text runs from x 26 to 174, less the caret's width.
+/// egui rounds a text's size, so a place is right to a thirty-second.
+const LEFT: f32 = 26.0;
+const RIGHT: f32 = 172.0;
+
+fn assert_at(x: f32, wanted: f32) {
+    assert!((x - wanted).abs() <= 1.0 / 32.0, "{x}, not {wanted}");
+}
+
+#[test]
+fn arrows_move_the_caret_that_way_on_screen_in_mixed_text() {
+    use egui::Key;
+    let mixed = "שלום Ali";
+    let count = 8;
+    let mut rig = mixed_rig(UiInputField::default());
+    let typed = rig.pass(vec![text(mixed)]);
+    assert_eq!(typed.input.events, [changed(mixed)]);
+    // The line starts at the right: Home is there and End at its left.
+    let end = caret_left(&rig.pass(vec![plain(Key::End)]));
+    let home = caret_left(&rig.pass(vec![plain(Key::Home)]));
+    assert_at(home, RIGHT);
+    assert!(end > LEFT + 20.0 && end < home - 40.0, "{end}");
+    assert_eq!(rig.caret(), (0, ""));
+
+    // From one end to the other, one character a press, whatever its
+    // direction; at the end the caret stays.
+    let mut at = home;
+    let mut stops = vec![0];
+    for _ in 0..count {
+        let next = caret_left(&rig.pass(vec![plain(Key::ArrowLeft)]));
+        assert!(next < at, "{next} left of {at}");
+        at = next;
+        stops.push(rig.caret().0);
+    }
+    assert_eq!(at, end);
+    // Through the Hebrew word in reading order, then through the Latin one
+    // from its end to its start.
+    assert_eq!(stops, [0, 2, 4, 6, 8, 9, 11, 10, 9]);
+    assert_eq!(caret_left(&rig.pass(vec![plain(Key::ArrowLeft)])), end);
+    for _ in 0..count {
+        let next = caret_left(&rig.pass(vec![plain(Key::ArrowRight)]));
+        assert!(next > at, "{next} right of {at}");
+        at = next;
+    }
+    assert_eq!(at, home);
+}
+
+#[test]
+fn deleting_typing_and_pasting_go_by_reading_order_in_mixed_text() {
+    use egui::Key;
+    let mut rig = mixed_rig(UiInputField::default());
+    rig.pass(vec![text("שלום Ali")]);
+    // At the end Backspace takes the last character read, the i.
+    let erased = rig.pass(vec![plain(Key::Backspace)]);
+    assert_eq!(erased.input.events, [changed("שלום Al")]);
+    // One to the left of the line's start is after the first letter.
+    rig.pass(vec![plain(Key::Home), plain(Key::ArrowLeft)]);
+    let deleted = rig.pass(vec![plain(Key::Delete)]);
+    assert_eq!(deleted.input.events, [changed("שום Al")]);
+    let pasted = rig.pass(vec![egui::Event::Paste("5ל".into())]);
+    assert_eq!(pasted.input.events, [changed("ש5לום Al")]);
+    assert_eq!(rig.caret(), ("ש5ל".len(), ""));
+    // By word, toward the end of the line, which is to the left.
+    rig.pass(vec![press(Key::ArrowLeft, CTRL)]);
+    assert_eq!(rig.caret(), ("ש5לום".len(), ""));
+    rig.pass(vec![press(Key::ArrowRight, CTRL)]);
+    assert_eq!(rig.caret(), (0, ""));
+}
+
+#[test]
+fn a_selection_over_two_directions_is_drawn_in_its_parts() {
+    use egui::Key;
+    let mut rig = mixed_rig(UiInputField::default());
+    let mixed = "שלום Ali";
+    rig.pass(vec![text(mixed)]);
+    let boxes = |pass: &Pass| {
+        let mut boxes: Vec<_> = pass
+            .fills
+            .iter()
+            .filter(|(_, fill)| *fill == rgba(SELECTION))
+            .map(|(rect, _)| rect.x_range())
+            .collect();
+        boxes.sort_by(|a, b| a.min.total_cmp(&b.min));
+        boxes
+    };
+    let all = boxes(&rig.pass(vec![press(Key::A, CTRL)]));
+    assert_eq!(all.len(), 1);
+    assert_at(all[0].max, RIGHT);
+    // From after the second letter to after the l of Ali: the rest of the
+    // Hebrew, the space and "Al", with the i between them unselected.
+    rig.pass(vec![
+        plain(Key::Home),
+        plain(Key::ArrowLeft),
+        plain(Key::ArrowLeft),
+    ]);
+    let moves = vec![press(Key::ArrowLeft, SHIFT); 4];
+    rig.pass(moves);
+    assert_eq!(rig.caret(), ("שלום Al".len(), "ום Al"));
+    let parts = boxes(&rig.pass(Vec::new()));
+    assert_eq!(parts.len(), 2, "{parts:?}");
+    assert!(parts[0].min == all[0].min && parts[0].max < parts[1].min);
+    // Without Shift, Right goes to the right end of what is selected.
+    let right = caret_left(&rig.pass(vec![plain(Key::ArrowRight)]));
+    assert!((right - parts[1].max).abs() < 0.01, "{right} {parts:?}");
+    // A press beside a letter puts the caret there.
+    let press_at = |x: f32| egui::Event::PointerButton {
+        pos: Pos2::new(x, 100.0),
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let pressed = rig.pass(vec![
+        egui::Event::PointerMoved(Pos2::new(parts[1].max - 1.0, 100.0)),
+        press_at(parts[1].max - 1.0),
+    ]);
+    assert!((caret_left(&pressed) - parts[1].max).abs() < 0.01);
+    assert_eq!(rig.caret(), ("של".len(), ""));
+}
+
+#[test]
+fn a_field_starts_on_the_side_of_its_language_or_its_text() {
+    let mut rig = mixed_rig(UiInputField::default());
+    let (strings, arabic) = (Arc::default(), Arc::from("ar"));
+    rig.frame.show_language(&strings, &arabic, true);
+    // Empty, and with Latin letters: at the right, read from left to right.
+    let empty = rig.pass(Vec::new());
+    assert_at(caret_left(&empty), RIGHT);
+    let typed = rig.pass(vec![text("Ali")]);
+    assert_at(caret_left(&typed), RIGHT);
+    let home = caret_left(&rig.pass(vec![plain(egui::Key::Home)]));
+    assert!(home < RIGHT - 10.0);
+    // In English, Latin text is at the left as before.
+    rig.frame.show_language(&strings, &Arc::from("en"), false);
+    assert_at(caret_left(&rig.pass(Vec::new())), LEFT);
+}
+
+#[test]
+fn a_long_right_to_left_text_keeps_its_caret_in_sight() {
+    let mut rig = mixed_rig(UiInputField::default());
+    let long = "שלום עולם שלום עולם שלום";
+    rig.pass(vec![text(long)]);
+    let end = caret_left(&rig.pass(vec![plain(egui::Key::End)]));
+    // The end of the text is at the left edge.
+    assert_at(end, LEFT);
+    let home = caret_left(&rig.pass(vec![plain(egui::Key::Home)]));
+    assert_at(home, RIGHT);
 }

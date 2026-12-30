@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 169 open rows of size `user` in
+This covers all 173 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (151 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (155 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 582 minutes of checks plus
+  grouped so each project is opened once. About 612 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 169 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, AR1, AS1, AT1, AU1, AV1, AV2, AW1, AX1, AY1, AZ1, BA1, BB1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, AR1, AS1, AT1, AU1, AV1, AV2, AW1, AX1, AY1, AZ1, BA1, BB1, BC1, BC2, BD1, BE1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -1146,6 +1146,42 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/light-shafts ~/rot-
 - Do: 1. Press **Play** and watch the door open and shut; it takes 12 seconds. **Stop**. 2. Choose **Edit → Scene Display** and change **Light Shafts**, **Shaft Strength**, **Scattering** and **Shaft Quality** under **Fog**. 3. Select **Torch**, then **Lamp**, and switch **Light Shafts** off and on.
 - Works: Beams stand where light gets in, the pillar and the bars cut them, and the door's beam closes with the door.
 - Fault: Beams crawl, flicker or show bands, light leaks past an edge, or the frame rate drops too far at **Medium**.
+
+## BC. Right-to-left copy (`~/rot-hands-on/right-to-left`, open `menu.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/right-to-left ~/rot-hands-on/right-to-left`. Needs an editor installed from main after P5B-301.
+
+### BC1. Localization — A menu from right to left (5 min)
+- Open: the copy above, and choose the **Game** tab.
+- Do: 1. In the language menu, which shows **Project Start**, choose **ar**, then **he**. 2. Press **Play**, type in the name field and use the arrow keys, Home and End. **Stop**. 3. Choose **Edit → Project Settings… → Localization** and open **Language Directions**.
+- Works: The panel, the slider and the list change sides with the language. The caret goes the way the arrow points.
+- Fault: Letters stand apart, words are in the wrong order, or the caret jumps.
+
+### BC2. Localization — The words, by a reader (5 min)
+- Needs: a person who reads Arabic or Hebrew.
+- Do: Show them the menu in **ar** or **he** and ask them to read it aloud and to type their name with a number after it.
+- Works: They find the letters, the order and the caret natural.
+- Fault: Anything they would correct, also in the sample's words.
+
+## BD. Paper scout copy (`~/rot-hands-on/paper-scout`, open `scout.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/paper-scout ~/rot-hands-on/paper-scout`. Needs an editor installed from main after P5B-294.
+
+### BD1. 2D — Bend a picture on bones (10 min)
+- Open: the copy above.
+- Do: 1. Press **Play** and walk with A and D. **Stop**. 2. Select **Scout** and choose **Edit Rig…** in **Sprite Renderer**. 3. In **Test Pose** drag an arm. In **Weights** paint where it pulls the chest. In **Bones** move one bone. 4. Choose **Apply Rig**, press **Play** again, **Stop**, then press Ctrl+Z.
+- Works: The arm bends with no hole, the lantern stays in the hand, and painting changes what a bone pulls. One Ctrl+Z takes the rig back.
+- Fault: The picture tears or folds at a small bend, the brush paints beside the pointer, or the walk looks broken after **Apply Rig**.
+
+## BE. Net session copy (`~/rot-hands-on/net-session`, open its scene)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/net-session ~/rot-hands-on/net-session`. Needs an editor installed from main after P5B-296.
+
+### BE1. Networking — A message the script did not expect (10 min)
+- Open: the copy above. In `Assets/walker.lua` add the line `local x = message.data.speed` as the first line inside `on_net_message`. The sample sends no data, so the line fails.
+- Do: 1. Press **Play** with 2 players and press G in the second window. 2. **Stop**. Build the project, start the built game twice, host in one, join in the other, and press G in the one that joined.
+- Works: In the editor Play stops and the Console shows the error with its line. The built host writes the error once and plays on, however often you press G.
+- Fault: The built host closes or stands still, or the editor shows no error.
 
 ## Decisions and things only you can supply
 

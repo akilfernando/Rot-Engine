@@ -21,7 +21,8 @@ use crate::animator::{
     RuntimeParamValue,
 };
 use crate::net::{
-    AnimPose, AnimValue, NetCommand, NetEvent, NetState, MAX_ANIM_ITEMS, MAX_SYNC_OBJECTS,
+    AnimPose, AnimValue, NetCommand, NetEvent, NetState, MAX_ANIM_ITEMS, MAX_ANIM_TIME,
+    MAX_SYNC_OBJECTS,
 };
 
 use super::relevance::{machine_states, shown_slots};
@@ -34,6 +35,12 @@ const ANIM_JSON_BYTES: usize = 192;
 const PARAM_JSON_BYTES: usize = 32;
 /// JSON bytes of one trigger index.
 const TRIGGER_JSON_BYTES: usize = 6;
+
+/// A clock or number as other games take it. They end the session over one
+/// past the limit, and a clock another game set there runs on past it here.
+fn sent(value: f64) -> f64 {
+    value.clamp(-MAX_ANIM_TIME, MAX_ANIM_TIME)
+}
 
 /// The owner's Animator as a follower rebuilds it.
 #[derive(Clone, Debug, PartialEq)]
@@ -53,7 +60,7 @@ impl AnimFull {
             .filter_map(|(index, value)| {
                 let value = match *value {
                     RuntimeParamValue::Bool(value) => AnimValue::Bool(value),
-                    RuntimeParamValue::Float(value) => AnimValue::Number(f64::from(value)),
+                    RuntimeParamValue::Float(value) => AnimValue::Number(sent(f64::from(value))),
                     RuntimeParamValue::Int(value) => AnimValue::Number(f64::from(value)),
                     RuntimeParamValue::Trigger(_) => return None,
                 };
@@ -62,15 +69,15 @@ impl AnimFull {
             .collect();
         Self {
             state: state.current_state as u16,
-            time: state.state_time,
-            layer_time: state.layer_time,
-            speed: state.playback_speed,
+            time: sent(state.state_time),
+            layer_time: sent(state.layer_time),
+            speed: sent(state.playback_speed),
             blend: state.blend.map(|blend| {
                 (
                     blend.from_state as u16,
-                    blend.from_phase,
-                    blend.elapsed,
-                    blend.duration,
+                    sent(blend.from_phase),
+                    sent(blend.elapsed),
+                    sent(blend.duration),
                 )
             }),
             params,
@@ -157,6 +164,12 @@ pub(crate) struct AnimFollow {
     pub(crate) followers: Vec<bool>,
 }
 
+impl AnimFollow {
+    pub(crate) fn renumber(&mut self, moves: &super::SlotMoves) {
+        moves.follow(&mut self.slots);
+    }
+}
+
 /// The first state machine Animator on each object.
 pub(super) fn machines(animations: &[ResolvedComponentAnimation]) -> HashMap<&str, usize> {
     let mut found = HashMap::new();
@@ -180,6 +193,7 @@ fn adopt(state: &mut RuntimeAnimatorState, full: &AnimFull, machine_states: usiz
     state.state_time = full.time;
     state.layer_time = full.layer_time;
     state.playback_speed = full.speed;
+    state.lent = true;
     state.blend = full.blend.and_then(|(from, phase, elapsed, length)| {
         (usize::from(from) < machine_states).then_some(ActiveBlend {
             from_state: usize::from(from),

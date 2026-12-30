@@ -28,9 +28,8 @@
 use rot_behavior::net::{
     check_anim, check_name, check_net_value, check_object_id, check_payload, check_spawn,
     check_sync, check_value_key, parse_net_object_id, AnimPose, AnimValue, NetCommand, NetEvent,
-    NetQuality, NetStatus, SyncPose, MAX_EVENTS_PER_TICK, MAX_PEERS, MAX_SPAWNED,
+    NetQuality, NetStatus, SyncPose, MAX_EVENTS_PER_TICK, MAX_PEERS, MAX_SENT_VALUES, MAX_SPAWNED,
     MAX_SPAWN_EVENTS_PER_TICK, MAX_SYNC_EVENTS_PER_TICK, MAX_TRACKED_SPAWNED,
-    MAX_VALUES_PER_OBJECT,
 };
 use rot_scene::Transform;
 use serde::{Deserialize, Serialize};
@@ -286,6 +285,21 @@ struct Spawned {
     controller: u32,
 }
 
+/// Refused values the host remembers for one player.
+const MAX_REFUSED: usize = 256;
+/// Who added a value that is a player's, but in no player's own count.
+const SOME_PLAYER: u32 = 0;
+
+/// A shared value in the host's table.
+#[derive(Debug)]
+struct Shared {
+    data: Json,
+    /// The peer that set it last.
+    from: u32,
+    /// The one whose part of the table it is in.
+    added: u32,
+}
+
 /// One Animator in an `Anim` frame.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct WireAnim {
@@ -448,6 +462,10 @@ struct Conn {
     nonce: u32,
     /// Pings sent and not yet answered, oldest first.
     unanswered: VecDeque<(u32, Instant)>,
+    /// Values of this player that were refused, by object and key, each with
+    /// the last ping before the last word about it. Until a later ping is
+    /// answered the player may not have read that.
+    refused: BTreeMap<(String, String), u32>,
     /// The latest round-trip times, oldest first.
     round_trips: VecDeque<Duration>,
     /// Bytes sent and received since the driver last took them.
@@ -480,6 +498,7 @@ impl Conn {
             next_ping: now,
             nonce: 0,
             unanswered: VecDeque::new(),
+            refused: BTreeMap::new(),
             round_trips: VecDeque::new(),
             sent: 0,
             received: 0,
@@ -514,6 +533,7 @@ impl Conn {
         let Some(index) = self.unanswered.iter().position(|(sent, _)| *sent == nonce) else {
             return;
         };
+        self.refused.retain(|_, last| *last >= nonce);
         let (_, sent) = self.unanswered[index];
         self.unanswered.drain(..=index);
         if self.round_trips.len() == PING_SAMPLES {
@@ -521,6 +541,22 @@ impl Conn {
         }
         self.round_trips
             .push_back(now.saturating_duration_since(sent));
+    }
+
+    /// Tells the player what became of its value: `data` is what the
+    /// others have.
+    fn correct(&mut self, object: String, key: String, data: Json) -> Result<(), Closed> {
+        let wire = Wire::Value {
+            from: Some(HOST_ID),
+            id: object.clone(),
+            key: key.clone(),
+            data,
+        };
+        let value = (object, key);
+        if self.refused.len() < MAX_REFUSED || self.refused.contains_key(&value) {
+            self.refused.insert(value, self.nonce);
+        }
+        self.queue(&frame(&wire).expect("small frame"))
     }
 
     /// The median of the latest round-trip times, in milliseconds.
@@ -644,8 +680,8 @@ struct Hosting {
     /// The controller before an object's last handoff. Its frames already
     /// on the wire are ignored rather than taken as forged.
     handed_from: BTreeMap<String, u32>,
-    /// Shared values by object and key, with the peer that set each.
-    values: BTreeMap<String, BTreeMap<String, (Json, u32)>>,
+    /// Shared values by object and key.
+    values: BTreeMap<String, BTreeMap<String, Shared>>,
     /// Objects not sent to everyone, which a game that joins starts without.
     limited: BTreeSet<String>,
     /// Objects the host decides about, whose controllers' poses are ignored.
@@ -741,8 +777,15 @@ impl Hosting {
         }
     }
 
-    /// Sets or removes a value; false past the keys an object may hold.
-    fn store_value(&mut self, object: &str, key: &str, data: &Json, from: u32) -> bool {
+    /// Sets or removes a value, and tells whether there was room for it. It
+    /// is an error for a player to add more keys than its scripts can.
+    fn store_value(
+        &mut self,
+        object: &str,
+        key: &str,
+        data: &Json,
+        from: u32,
+    ) -> Result<bool, Closed> {
         if data.is_null() {
             if let Some(keys) = self.values.get_mut(object) {
                 keys.remove(key);
@@ -750,14 +793,43 @@ impl Hosting {
                     self.values.remove(object);
                 }
             }
-            return true;
+            return Ok(true);
         }
         let keys = self.values.entry(object.to_owned()).or_default();
-        if keys.len() >= MAX_VALUES_PER_OBJECT && !keys.contains_key(key) {
-            return false;
+        if let Some(value) = keys.get_mut(key) {
+            (value.data, value.from) = (data.clone(), from);
+            return Ok(true);
         }
-        keys.insert(key.to_owned(), (data.clone(), from));
-        true
+        let added = |part: &dyn Fn(u32) -> bool| {
+            let mut full = keys.values().filter(|value| part(value.added));
+            full.nth(MAX_SENT_VALUES - 1).is_some()
+        };
+        if added(&|by| by == from) {
+            return Err(Closed::Bad);
+        }
+        // The players, also those who have left, share their part.
+        if from != HOST_ID && added(&|by| by != HOST_ID) {
+            return Ok(false);
+        }
+        let value = Shared {
+            data: data.clone(),
+            from,
+            added: from,
+        };
+        keys.insert(key.to_owned(), value);
+        Ok(true)
+    }
+
+    /// The player that added this value does not know that it did: its own
+    /// count of what it added is without it.
+    fn disown_value(&mut self, object: &str, key: &str) {
+        let value = self
+            .values
+            .get_mut(object)
+            .and_then(|keys| keys.get_mut(key));
+        if let Some(value) = value.filter(|value| value.added == value.from) {
+            value.added = SOME_PLAYER;
+        }
     }
 
     /// A removed spawned object takes its values and who sees it with it.
@@ -1781,7 +1853,10 @@ impl NetDriver {
             }),
             Role::Host(_) if self.load.loading() => {}
             Role::Host(host) => {
-                if host.store_value(&id, &key, &data, HOST_ID) {
+                if host
+                    .store_value(&id, &key, &data, HOST_ID)
+                    .is_ok_and(|kept| kept)
+                {
                     let wire = Wire::Value {
                         from: Some(HOST_ID),
                         id,
@@ -2038,11 +2113,11 @@ fn scene_greeting(host: &Hosting) -> Vec<Wire> {
             });
         let sent = |(object, _): &(&String, _)| !host.limited.contains(*object);
         let values = host.values.iter().filter(sent).flat_map(|(object, keys)| {
-            keys.iter().map(|(key, (data, from))| Wire::Value {
-                from: Some(*from),
+            keys.iter().map(|(key, value)| Wire::Value {
+                from: Some(value.from),
                 id: object.clone(),
                 key: key.clone(),
-                data: data.clone(),
+                data: value.data.clone(),
             })
         });
         spawns.chain(handed).chain(values).collect()
@@ -2121,14 +2196,24 @@ impl NetDriver {
                     ..
                 } => {
                     let pose = pose(values);
-                    // Only with its own ID, a prefab the scene has, and
-                    // room in the table.
+                    // Only with its own ID and a prefab the scene has.
                     check_spawn(from, &object, &asset, &pose).map_err(|_| Closed::Bad)?;
-                    if !self.prefabs.contains(&asset)
-                        || host.spawned.contains_key(&object)
-                        || host.spawned.len() >= MAX_SPAWNED
-                    {
+                    if !self.prefabs.contains(&asset) || host.spawned.contains_key(&object) {
                         return Err(Closed::Bad);
+                    }
+                    // The players share their part of the table. One that
+                    // another has filled is no fault of this one, whose
+                    // object goes again.
+                    let theirs = host.spawned.values();
+                    if theirs.filter(|other| other.spawner != HOST_ID).count() >= MAX_SPAWNED {
+                        let gone = Wire::Despawn {
+                            from: Some(HOST_ID),
+                            object,
+                        };
+                        if let Some(conn) = host.conn(from) {
+                            conn.queue(&frame(&gone).expect("small frame"))?;
+                        }
+                        continue;
                     }
                     let wire = spawn_wire(Some(from), object.clone(), asset.clone(), &pose);
                     host.spawned.insert(
@@ -2180,8 +2265,20 @@ impl NetDriver {
                         Claim::Stale => continue,
                         Claim::Forged => return Err(Closed::Bad),
                     }
-                    if !host.store_value(&id, &key, &data, from) {
-                        return Err(Closed::Bad);
+                    if !host.store_value(&id, &key, &data, from)? {
+                        // Others left no room: that is no fault of this
+                        // player, whose game drops the value again.
+                        if let Some(conn) = host.conn(from) {
+                            conn.correct(id, key, Json::Null)?;
+                        }
+                        continue;
+                    }
+                    // It may drop a refused key only after it set this.
+                    let refused = (id.clone(), key.clone());
+                    let refused = |conn: &&mut Conn| conn.refused.contains_key(&refused);
+                    if let Some(conn) = host.conn(from).filter(refused) {
+                        conn.correct(id.clone(), key.clone(), data.clone())?;
+                        host.disown_value(&id, &key);
                     }
                     let wire = Wire::Value {
                         from: Some(from),
@@ -2639,3 +2736,13 @@ mod session_tests;
 #[cfg(test)]
 #[path = "net_predict_tests.rs"]
 mod predict_tests;
+
+#[cfg(test)]
+#[path = "net_misuse_tests.rs"]
+mod misuse_tests;
+#[cfg(test)]
+#[path = "net_search_tests.rs"]
+mod search_tests;
+#[cfg(test)]
+#[path = "net_share_tests.rs"]
+mod share_tests;

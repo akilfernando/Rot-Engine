@@ -257,6 +257,8 @@ impl ComponentWorkspace {
         source: String,
         bytes: Option<Arc<[u8]>>,
     ) {
+        #[cfg(any(target_os = "linux", windows))]
+        self.own_files.wrote(&asset);
         match bytes {
             Some(bytes) => {
                 if let Ok(sequence) = TimelineSequence::read_json(&bytes) {
