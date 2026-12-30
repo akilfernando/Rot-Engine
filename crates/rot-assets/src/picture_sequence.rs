@@ -411,7 +411,7 @@ impl Shared {
     /// Encode and write one picture under another name, then rename it.
     fn place(&self, file: &str, rgb: &[u8]) -> io::Result<()> {
         let part = self.folder.join(format!("{file}{PART}"));
-        let written = (|| {
+        let encode = || -> Result<(), png::EncodingError> {
             let mut encoder = png::Encoder::new(
                 BufWriter::new(self.files.create(&part)?),
                 self.size[0],
@@ -423,9 +423,15 @@ impl Shared {
             encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
             let mut writer = encoder.write_header()?;
             writer.write_image_data(rgb)?;
-            writer.finish()?;
-            std::fs::rename(&part, self.folder.join(file))
-        })();
+            writer.finish()
+        };
+        // The encoder's own conversion would lose what kind of error it was.
+        let written = encode()
+            .map_err(|error| match error {
+                png::EncodingError::IoError(error) => error,
+                other => other.into(),
+            })
+            .and_then(|()| std::fs::rename(&part, self.folder.join(file)));
         if written.is_err() {
             let _ = std::fs::remove_file(&part);
         }
@@ -544,11 +550,11 @@ mod tests {
             if self.0.stream_position()? + bytes.len() as u64 <= end {
                 return self.0.write(bytes);
             }
-            let left = self.1.load(Ordering::SeqCst);
-            if left < bytes.len() {
-                return Err(io::ErrorKind::StorageFull.into());
-            }
-            self.1.fetch_sub(bytes.len(), Ordering::SeqCst);
+            // Workers write side by side: look and take in one step.
+            let take = |left: usize| left.checked_sub(bytes.len());
+            (self.1)
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, take)
+                .map_err(|_| io::Error::from(io::ErrorKind::StorageFull))?;
             self.0.write(bytes)
         }
         fn flush(&mut self) -> io::Result<()> {
@@ -599,7 +605,14 @@ mod tests {
         let room = Arc::new(AtomicUsize::new(3000));
         let files = Box::new(Full(Arc::clone(&room)));
         let writer = SequenceWriter::with_files(temp.path(), SIZE, false, files).unwrap();
-        let written = fails(temp.path(), writer, |_| {});
+        let begun = temp.path().join(format!("{SOUND_FILE}{PART}"));
+        let written = fails(temp.path(), writer, |index| {
+            // The first picture and its sound go in before the disk can fill:
+            // its worker may be slower than all the others.
+            while index == 3 && begun.metadata().unwrap().len() <= Wav::HEADER {
+                std::thread::yield_now();
+            }
+        });
         assert!(written.pictures > 0);
         let error = written.error.unwrap();
         assert!(
@@ -609,6 +622,31 @@ mod tests {
         assert_eq!(sound(temp.path()).len() as u64, written.sound_frames * 2);
     }
 
+    /// The picture that fills the disk says so, as the sound does.
+    #[test]
+    fn a_picture_that_does_not_fit_says_the_disk_is_full() {
+        struct NoPictures;
+        impl Files for NoPictures {
+            fn create(&self, path: &Path) -> io::Result<Box<dyn Sink>> {
+                let file = std::fs::File::create(path)?;
+                let picture = path.to_string_lossy().contains("frame_");
+                let room = if picture { 0 } else { usize::MAX };
+                Ok(Box::new(Filling(file, Arc::new(AtomicUsize::new(room)))))
+            }
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let files = Box::new(NoPictures);
+        let writer = SequenceWriter::with_files(temp.path(), SIZE, false, files).unwrap();
+        let written = fails(temp.path(), writer, |_| {});
+        assert_eq!(written.pictures, 0);
+        let error = written.error.unwrap();
+        assert!(
+            error.starts_with("frame_")
+                && error.ends_with("could not be written: the disk is full."),
+            "{error}"
+        );
+    }
+
     #[test]
     fn a_folder_that_goes_away_ends_the_run() {
         let temp = tempfile::tempdir().unwrap();
@@ -616,9 +654,10 @@ mod tests {
         let writer = SequenceWriter::new(&folder, SIZE, false).unwrap();
         let written = fails(&folder, writer, |index| {
             if index == 5 {
-                // A picture may be renamed into the folder as it is cleared.
-                while folder.exists() {
-                    let _ = std::fs::remove_dir_all(&folder);
+                // In one step, so no picture meets a folder half cleared.
+                // Windows refuses while a file in it is still open.
+                while std::fs::rename(&folder, temp.path().join("elsewhere")).is_err() {
+                    std::thread::yield_now();
                 }
             }
         });
