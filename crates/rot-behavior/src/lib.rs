@@ -761,6 +761,7 @@ impl Runtime {
                             color,
                             intensity,
                             affects_layers,
+                            light_shafts,
                             kind,
                             ..
                         } => {
@@ -773,6 +774,9 @@ impl Runtime {
                                 }
                                 if let Some(layers) = ov.affects_layers {
                                     *affects_layers = layers;
+                                }
+                                if let Some(on) = ov.light_shafts {
+                                    *light_shafts = on;
                                 }
                                 if ov.shapes() {
                                     *kind = ov.shape(kind);
@@ -3024,6 +3028,7 @@ mod input_tests {
                 kind: rot_scene::Light::spot(None).kind,
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                 cookie: None,
+                light_shafts: false,
             },
         });
         authored.objects[1].components.push(ComponentInstance {
@@ -3223,6 +3228,7 @@ mod input_tests {
                 kind: rot_scene::Light::point(None).kind,
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                 cookie: None,
+                light_shafts: false,
             },
         });
         let mut engine = Engine::new(Limits::default()).unwrap();

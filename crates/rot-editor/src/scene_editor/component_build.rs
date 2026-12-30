@@ -3109,6 +3109,7 @@ f 1 2 3
                 },
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                 cookie: None,
+                light_shafts: false,
             },
         };
         scene.objects[0].enabled = false;
@@ -3333,6 +3334,7 @@ f 1 2 3
                 },
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                 cookie: None,
+                light_shafts: false,
             },
         };
         authored.objects[0].components.push(lamp("accent"));

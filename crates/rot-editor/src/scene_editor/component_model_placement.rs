@@ -282,6 +282,7 @@ impl ComponentWorkspace {
                         kind,
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                         cookie: None,
+                        light_shafts: false,
                     },
                 });
             }
@@ -565,6 +566,7 @@ mod tests {
                 },
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                 cookie: None,
+                light_shafts: false,
             }
         );
         assert_eq!(
@@ -621,6 +623,7 @@ mod tests {
                 },
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                 cookie: None,
+                light_shafts: false,
             }
         );
         workspace.session.undo(3).unwrap();

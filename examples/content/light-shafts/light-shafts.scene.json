@@ -1,0 +1,958 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "light-shafts",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.6,
+            1.7,
+            5.6
+          ],
+          "rotation": [
+            0.0,
+            -0.12,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 60.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            6.0,
+            6.0,
+            -4.0
+          ],
+          "rotation": [
+            -0.62,
+            1.95,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.86,
+              0.62
+            ],
+            "intensity": 5.0,
+            "kind": {
+              "type": "directional",
+              "shadow": {
+                "enabled": true,
+                "quality": "high",
+                "depth_bias_texels": 1.5,
+                "normal_bias_texels": 2.0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.1,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            8.4,
+            0.2,
+            14.4
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "boards"
+          }
+        ]
+      },
+      {
+        "id": "ceiling",
+        "name": "Ceiling",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            4.1,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            8.4,
+            0.2,
+            14.4
+          ]
+        },
+        "components": [
+          {
+            "id": "ceiling-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "plaster"
+          }
+        ]
+      },
+      {
+        "id": "left-wall",
+        "name": "Left Wall",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -4.1,
+            2.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.2,
+            4.0,
+            14.4
+          ]
+        },
+        "components": [
+          {
+            "id": "left-wall-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "plaster"
+          }
+        ]
+      },
+      {
+        "id": "back-wall",
+        "name": "Back Wall",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            2.0,
+            -7.1
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            8.4,
+            4.0,
+            0.2
+          ]
+        },
+        "components": [
+          {
+            "id": "back-wall-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "plaster"
+          }
+        ]
+      },
+      {
+        "id": "front-wall",
+        "name": "Front Wall",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            2.0,
+            7.1
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            8.4,
+            4.0,
+            0.2
+          ]
+        },
+        "components": [
+          {
+            "id": "front-wall-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "plaster"
+          }
+        ]
+      },
+      {
+        "id": "wall-back",
+        "name": "Right Wall Back",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.1,
+            2.0,
+            -6.300000000000001
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.2,
+            4.0,
+            1.7999999999999998
+          ]
+        },
+        "components": [
+          {
+            "id": "wall-back-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "plaster"
+          }
+        ]
+      },
+      {
+        "id": "wall-middle",
+        "name": "Right Wall Middle",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.1,
+            2.0,
+            -1.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.2,
+            4.0,
+            1.7999999999999998
+          ]
+        },
+        "components": [
+          {
+            "id": "wall-middle-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "plaster"
+          }
+        ]
+      },
+      {
+        "id": "wall-front",
+        "name": "Right Wall Front",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.1,
+            2.0,
+            4.1
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.2,
+            4.0,
+            6.2
+          ]
+        },
+        "components": [
+          {
+            "id": "wall-front-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "plaster"
+          }
+        ]
+      },
+      {
+        "id": "wall-under",
+        "name": "Under the Window",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.1,
+            0.55,
+            -3.9000000000000004
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.2,
+            1.1,
+            3.0000000000000004
+          ]
+        },
+        "components": [
+          {
+            "id": "wall-under-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "plaster"
+          }
+        ]
+      },
+      {
+        "id": "wall-over",
+        "name": "Over the Window",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.1,
+            3.65,
+            -3.9000000000000004
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.2,
+            0.7000000000000002,
+            3.0000000000000004
+          ]
+        },
+        "components": [
+          {
+            "id": "wall-over-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "plaster"
+          }
+        ]
+      },
+      {
+        "id": "wall-lintel",
+        "name": "Over the Door",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.1,
+            3.2,
+            0.2
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.2,
+            1.6,
+            1.6
+          ]
+        },
+        "components": [
+          {
+            "id": "wall-lintel-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "plaster"
+          }
+        ]
+      },
+      {
+        "id": "post-1",
+        "name": "Window Post 1",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.1,
+            2.2,
+            -4.4
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.2,
+            2.2,
+            0.34
+          ]
+        },
+        "components": [
+          {
+            "id": "post-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "oak"
+          }
+        ]
+      },
+      {
+        "id": "post-2",
+        "name": "Window Post 2",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.1,
+            2.2,
+            -3.4
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.2,
+            2.2,
+            0.34
+          ]
+        },
+        "components": [
+          {
+            "id": "post-2-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "oak"
+          }
+        ]
+      },
+      {
+        "id": "door",
+        "name": "Door",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.27,
+            1.2,
+            0.2
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.1,
+            2.5,
+            1.8
+          ]
+        },
+        "components": [
+          {
+            "id": "door-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "oak"
+          },
+          {
+            "id": "door-slide",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "door",
+              "source_id": "light-shafts-door-lua",
+              "enabled": true,
+              "properties": {}
+            }
+          }
+        ]
+      },
+      {
+        "id": "pillar",
+        "name": "Pillar",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.4,
+            2.0,
+            -2.2
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.45,
+            4.0,
+            0.45
+          ]
+        },
+        "components": [
+          {
+            "id": "pillar-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "plaster"
+          }
+        ]
+      },
+      {
+        "id": "table",
+        "name": "Table",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.2,
+            0.45,
+            -3.6
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.8,
+            0.9,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "table-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "oak"
+          }
+        ]
+      },
+      {
+        "id": "bracket",
+        "name": "Torch Bracket",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.9,
+            1.95,
+            -5.2
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.25,
+            0.5,
+            0.12
+          ]
+        },
+        "components": [
+          {
+            "id": "bracket-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "iron"
+          }
+        ]
+      },
+      {
+        "id": "torch",
+        "name": "Torch",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.55,
+            2.35,
+            -5.2
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "torch-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.48,
+              0.14
+            ],
+            "intensity": 7.0,
+            "kind": {
+              "type": "point",
+              "range": 6.0
+            },
+            "light_shafts": true
+          }
+        ]
+      },
+      {
+        "id": "lamp",
+        "name": "Lamp",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.2,
+            3.8,
+            -3.6
+          ],
+          "rotation": [
+            -1.5708,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "lamp-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              0.55,
+              0.75,
+              1.0
+            ],
+            "intensity": 16.0,
+            "kind": {
+              "type": "spot",
+              "range": 7.0,
+              "inner_degrees": 16.0,
+              "outer_degrees": 24.0,
+              "shadow": {
+                "enabled": true,
+                "depth_bias_texels": 1.5
+              }
+            },
+            "light_shafts": true
+          }
+        ]
+      }
+    ],
+    "materials": {
+      "plaster": {
+        "name": "Plaster",
+        "tint": [
+          0.42,
+          0.4,
+          0.37
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.95
+        }
+      },
+      "boards": {
+        "name": "Boards",
+        "tint": [
+          0.3,
+          0.2,
+          0.13
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.7
+        }
+      },
+      "oak": {
+        "name": "Oak",
+        "tint": [
+          0.28,
+          0.17,
+          0.09
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.75
+        }
+      },
+      "iron": {
+        "name": "Iron",
+        "tint": [
+          0.08,
+          0.08,
+          0.09
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.5
+        }
+      }
+    },
+    "display": {
+      "type": "surface_hdr",
+      "exposure_stops": 0.0
+    },
+    "background": [
+      0.5,
+      0.62,
+      0.75
+    ],
+    "ambient": {
+      "color": [
+        0.75,
+        0.82,
+        1.0
+      ],
+      "intensity": 0.12
+    },
+    "fog": {
+      "mode": "exponential",
+      "color": [
+        0.03,
+        0.035,
+        0.045
+      ],
+      "density": 0.05,
+      "sky_affect": 0.0,
+      "light_shafts": {
+        "enabled": true,
+        "strength": 1.5
+      }
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

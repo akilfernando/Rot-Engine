@@ -1549,6 +1549,7 @@ pub fn project_editor_keeping_lights(
                     kind,
                     affects_layers,
                     cookie,
+                    light_shafts,
                 } => {
                     let (count, limit) = match kind {
                         LightKind::Point { .. }
@@ -1583,6 +1584,7 @@ pub fn project_editor_keeping_lights(
                             kind: kind.clone(),
                             affects_layers: *affects_layers,
                             cookie: cookie.clone(),
+                            light_shafts: *light_shafts,
                         },
                     );
                 }
@@ -2024,6 +2026,7 @@ mod tests {
                         kind: Light::directional(None).kind,
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                         cookie: None,
+                        light_shafts: false,
                     },
                 }],
             },
@@ -2090,6 +2093,7 @@ mod tests {
                         kind: light.kind,
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                         cookie: None,
+                        light_shafts: false,
                     },
                 }],
             });
@@ -2136,6 +2140,7 @@ mod tests {
                         kind: Light::point(None).kind,
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                         cookie: None,
+                        light_shafts: false,
                     },
                 }],
             });

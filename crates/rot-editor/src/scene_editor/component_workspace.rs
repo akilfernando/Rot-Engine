@@ -63,6 +63,8 @@ pub(super) mod component_lens_flare;
 pub(super) mod component_light_2d;
 #[path = "component_light_cookie.rs"]
 pub(super) mod component_light_cookie;
+#[path = "component_light_shafts.rs"]
+pub(super) mod component_light_shafts;
 #[path = "component_navigation.rs"]
 pub(super) mod component_navigation;
 #[path = "component_net_sync.rs"]
@@ -8170,6 +8172,7 @@ mod tests {
                 },
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                 cookie: None,
+                light_shafts: false,
             },
         };
         scene.objects = vec![
@@ -8717,6 +8720,7 @@ mod tests {
                 kind: sun.kind,
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                 cookie: None,
+                light_shafts: false,
             },
         });
         let world = authored.world_matrices().unwrap()[0];
@@ -9086,6 +9090,7 @@ mod tests {
             },
             affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             cookie: None,
+            light_shafts: false,
         };
         let result = editor.ai_command("scene", "scene_components_edit", &json!({
             "expected_session_token":"scene", "expected_revision":editor.session.revision().to_string(),
@@ -9204,6 +9209,7 @@ mod tests {
             kind: LightKind::Directional { shadow },
             affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             cookie: None,
+            light_shafts: false,
         };
         let result = editor.ai_command("scene", "scene_components_edit", &json!({
             "expected_session_token":"scene", "expected_revision":editor.session.revision().to_string(),
@@ -9234,6 +9240,7 @@ mod tests {
                 kind: LightKind::Directional { shadow },
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                 cookie: None,
+                light_shafts: false,
             }
         );
         editor.command(Action::Undo);
@@ -9373,6 +9380,7 @@ mod tests {
                         kind: spot.kind,
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                         cookie: None,
+                        light_shafts: false,
                     },
                 }
             }],
@@ -10372,6 +10380,7 @@ mod tests {
                         kind: rot_scene::Light::point(None).kind,
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                         cookie: None,
+                        light_shafts: false,
                     },
                 },
             ],
@@ -10508,6 +10517,7 @@ mod tests {
                 kind: rot_scene::Light::point(None).kind,
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                 cookie: None,
+                light_shafts: false,
             },
         };
         let res = editor.ai_command(
@@ -10588,6 +10598,7 @@ mod tests {
                 kind: rot_scene::Light::point(None).kind,
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                 cookie: None,
+                light_shafts: false,
             },
         });
         scene.save_new(&path).unwrap();

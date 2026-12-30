@@ -91,6 +91,8 @@ pub mod force_volume;
 pub mod game_variables;
 pub mod lens_flare;
 pub mod light_2d;
+mod light_shafts;
+pub use light_shafts::*;
 pub mod look_at;
 pub mod physics_material;
 pub mod physics_settings;

@@ -19,6 +19,7 @@ fn light(kind: LightKind, color: [f32; 3], intensity: f32) -> Component {
         kind,
         affects_layers: crate::AFFECTS_ALL_LAYERS,
         cookie: None,
+        light_shafts: false,
     }
 }
 

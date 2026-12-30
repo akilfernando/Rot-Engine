@@ -1624,6 +1624,8 @@ function to wait there; the call returns at once and the coroutine goes on.
 | `Light:set_radius(metres)` | Stages a radius in `[0.01, 500]` on a disc area light. |
 | `Light.affects_layers` | Bit `n` is set while the light reaches objects on collision layer `n`; 4294967295 is every layer. |
 | `Light:set_affects_layers(layers)` | Stages the collision layers it lights and casts shadows from: a sequence of names, or a mask from `host.layer_mask`. `{}` or 0 lights nothing. |
+| `Light.light_shafts` | Whether a Point or Spot Light shows in fog whose Light Shafts are on. |
+| `Light:set_light_shafts(on)` | Stages it, `true` or `false`. |
 | `Light:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 A Foliage group's object controls all its placements. Use
@@ -2051,7 +2053,7 @@ language, and a narrow no-break space is written as a no-break space.
 
 A game starts at the **Quality** level set in Project Settings → Player.
 Low, Medium and High each set anti-aliasing, a render scale, the largest Sun
-shadow map and a LOD bias; Default uses the project's **Render Scale** and
+shadow map, a LOD bias and the most a scene's Light Shafts take; Default uses the project's **Render Scale** and
 the renderer's own values. A settings menu can change the level or the
 render scale while the game runs. The choice is saved with the game's
 settings, like rebinding, and used again at the next launch. A built game
@@ -2059,7 +2061,7 @@ that has no save store keeps the choice across Reset only.
 
 | Signature | Behavior |
 | --- | --- |
-| `host.quality.get()` | A table: `level` (`"Default"`, `"Low"`, `"Medium"` or `"High"`), `render_scale`, `anti_aliasing` (samples, or `nil` for the renderer's own), `shadow_resolution` (pixels, or `nil` for each light's own) and `lod_bias`. It counts a change made earlier in the same callback. |
+| `host.quality.get()` | A table: `level` (`"Default"`, `"Low"`, `"Medium"` or `"High"`), `render_scale`, `anti_aliasing` (samples, or `nil` for the renderer's own), `shadow_resolution` (pixels, or `nil` for each light's own), `lod_bias` and `light_shafts` (the most a scene's Light Shafts take: `"Off"`, `"Low"`, `"Medium"` or `"High"`, or `nil` for the scene's own). It counts a change made earlier in the same callback. |
 | `host.quality.set(name)` | Stage a level by name, in any case: `"Low"`, `"Medium"`, `"High"` or `"Default"`. The level's own render scale comes with it. Any other name errors with `Unknown quality level`. |
 | `host.quality.set_render_scale(value)` | Stage a render scale from 0.5 to 1 over the current level's, until the next `set`. Anything else errors with `Render scale must be a number from 0.5 to 1`. |
 

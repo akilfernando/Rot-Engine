@@ -252,7 +252,10 @@ impl FogDraft {
     }
 
     fn set_preset(&mut self, preset: Fog) {
-        self.fog = preset;
+        self.fog = Fog {
+            light_shafts: self.fog.light_shafts,
+            ..preset
+        };
         self.density = format!("{}", preset.density);
         self.start = format!("{}", preset.start);
         self.end = format!("{}", preset.end);
@@ -277,6 +280,7 @@ impl FogDraft {
             height_falloff: parse(&self.height_falloff)?,
             max_opacity: parse(&self.max_opacity)?,
             sky_affect: parse(&self.sky_affect)?,
+            light_shafts: self.fog.light_shafts,
         };
         candidate
             .validate()
@@ -382,6 +386,7 @@ fn edit_fog(ui: &mut egui::Ui, draft: &mut FogDraft) {
     }
     edit_fog_field(ui, Text::SceneFogMaxOpacity, &mut draft.max_opacity);
     edit_fog_field(ui, Text::SceneFogSkyAffect, &mut draft.sky_affect);
+    super::component_light_shafts::edit_fog_shafts(ui, &mut draft.fog.light_shafts);
 }
 
 struct PostProcessDraft {
@@ -1656,7 +1661,7 @@ impl ComponentWorkspace {
                 ),
             ));
         }
-        let fog = match args.get("fog") {
+        let mut fog = match args.get("fog") {
             None => scene.fog,
             Some(value) if value.is_null() => None,
             Some(value) => Some(
@@ -1664,6 +1669,9 @@ impl ComponentWorkspace {
                     .map_err(|error| ("invalid_arguments".into(), error.to_string()))?,
             ),
         };
+        if let Some(sent) = args.get("fog") {
+            super::component_light_shafts::keep_in_fog(scene.fog.as_ref(), sent, &mut fog);
+        }
         let post_process: Option<PostProcess> = match args.get("post_process") {
             None => scene.post_process.clone(),
             Some(value) if value.is_null() => None,
@@ -2075,7 +2083,7 @@ mod tests {
         assert!(fully_visible(&start, Text::ScenePostVignette).is_none());
         let vignette = component_field::test_field(&ctx, Text::ScenePostVignette).unwrap();
         let mut focused_last = false;
-        for _ in 0..46 {
+        for _ in 0..47 {
             frame(true);
             frame(false);
             let shapes = frame(false);

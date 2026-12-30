@@ -191,7 +191,7 @@ any value and shows it as text, as **Log** does. **Target** works as for
 
 | Component | Properties |
 | --- | --- |
-| Light | Color (0..1), Enabled, Intensity (0..16), Range (0.1..10000), Spot Angle (1..90), Width (0.01..1000), Height (0.01..1000), Radius (0.01..500) |
+| Light | Color (0..1), Enabled, Intensity (0..16), Range (0.1..10000), Spot Angle (1..90), Width (0.01..1000), Height (0.01..1000), Radius (0.01..500), Light Shafts |
 | Lens Flare | Enabled, Intensity (0..100) |
 | Light 2D | Color (0..1), Enabled, Intensity (0..100), Outer Radius (0.01..10000) |
 | Mesh Renderer | Enabled, Tint (0..1) |

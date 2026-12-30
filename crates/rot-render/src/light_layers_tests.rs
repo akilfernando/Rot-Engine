@@ -168,6 +168,7 @@ fn sun(affects: u32) -> rot_scene::component_scene::ObjectNode {
                 kind: light.kind,
                 affects_layers: affects,
                 cookie: None,
+                light_shafts: false,
             },
         }],
     )

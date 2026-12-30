@@ -465,6 +465,7 @@ mod tests {
                 kind: light.kind,
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                 cookie: None,
+                light_shafts: false,
             },
         }];
         // A mesh-less group between the selected root and light places the

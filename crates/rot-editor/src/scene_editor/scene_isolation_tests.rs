@@ -64,6 +64,7 @@ fn fixture() -> Fixture {
                 },
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                 cookie: None,
+                light_shafts: false,
             },
         ),
         object("floor", None, 10.0, cube()),

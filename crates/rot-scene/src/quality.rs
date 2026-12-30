@@ -1,5 +1,6 @@
 //! Player graphics quality: the render scale, the quality levels and what a
 //! game view draws with.
+use crate::ShaftLimit;
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// The smallest fraction of the output size the 3D scene may render at.
@@ -168,17 +169,18 @@ impl PlayerQuality {
     /// The level's values before a creator edits them. High draws as the
     /// game did before levels had more than anti-aliasing.
     pub fn defaults(self) -> QualityLevel {
-        let level = |samples, scale: f32, shadow, bias: f32| QualityLevel {
+        let level = |samples, scale: f32, shadow, bias: f32, shafts| QualityLevel {
             anti_aliasing: Some(samples),
             render_scale: Some(RenderScale(scale)),
             shadow_resolution: Some(shadow),
             lod_bias: Some(LodBias(bias)),
+            light_shafts: Some(shafts),
         };
         match self {
             Self::Default => QualityLevel::default(),
-            Self::Low => level(1, 0.7, 512, 0.5),
-            Self::Medium => level(2, 0.85, 1024, 0.75),
-            Self::High => level(4, 1.0, 2048, 1.0),
+            Self::Low => level(1, 0.7, 512, 0.5, ShaftLimit::Low),
+            Self::Medium => level(2, 0.85, 1024, 0.75, ShaftLimit::Medium),
+            Self::High => level(4, 1.0, 2048, 1.0, ShaftLimit::High),
         }
     }
 }
@@ -211,6 +213,13 @@ pub struct QualityLevel {
         deserialize_with = "present"
     )]
     pub lod_bias: Option<LodBias>,
+    /// The most a scene's Light Shafts take.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub light_shafts: Option<ShaftLimit>,
 }
 
 impl QualityLevel {
@@ -225,6 +234,7 @@ impl QualityLevel {
             render_scale: self.render_scale.or(under.render_scale),
             shadow_resolution: self.shadow_resolution.or(under.shadow_resolution),
             lod_bias: self.lod_bias.or(under.lod_bias),
+            light_shafts: self.light_shafts.or(under.light_shafts),
         }
     }
 
@@ -242,6 +252,7 @@ impl QualityLevel {
             render_scale: keep(self.render_scale, defaults.render_scale),
             shadow_resolution: keep(self.shadow_resolution, defaults.shadow_resolution),
             lod_bias: keep(self.lod_bias, defaults.lod_bias),
+            light_shafts: keep(self.light_shafts, defaults.light_shafts),
         }
     }
 }
@@ -318,6 +329,7 @@ impl QualitySettings {
             anti_aliasing: level.anti_aliasing,
             shadow_resolution: level.shadow_resolution,
             lod_bias: level.lod_bias.unwrap_or_default(),
+            light_shafts: level.light_shafts,
         }
     }
 
@@ -342,6 +354,8 @@ pub struct ResolvedQuality {
     pub shadow_resolution: Option<u32>,
     /// Multiplies a mesh's height on screen before its LOD level is chosen.
     pub lod_bias: LodBias,
+    /// The most a scene's Light Shafts take; `None` keeps the scene's own.
+    pub light_shafts: Option<ShaftLimit>,
 }
 
 #[cfg(test)]

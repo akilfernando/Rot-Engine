@@ -81,6 +81,8 @@ pub(super) struct PackedLighting {
     /// The Light 2Ds of the view, once its draws are known; none while it
     /// draws no Lit sprite.
     pub lights_2d: Option<std::sync::Arc<crate::lights_2d::ViewLights2d>>,
+    /// Places in `local_lights` of the lights with Light Shafts on.
+    pub shaft_lights: Vec<u32>,
 }
 
 fn pack_spot_cone(rotation: [f32; 3], inner_degrees: f32, outer_degrees: f32) -> (Vec3, f32, f32) {
@@ -285,6 +287,7 @@ impl PackedLighting {
             local_shadow_casters: Vec::new(),
             shapes: Default::default(),
             lights_2d: None,
+            shaft_lights: Vec::new(),
         }
     }
 
@@ -296,6 +299,7 @@ impl PackedLighting {
             local_shadow_casters: Vec::new(),
             shapes: Default::default(),
             lights_2d: None,
+            shaft_lights: Vec::new(),
         }
     }
 
@@ -348,6 +352,7 @@ impl PackedLighting {
             local_shadow_casters: Vec::new(),
             shapes: Default::default(),
             lights_2d: None,
+            shaft_lights: Vec::new(),
         }
     }
 
@@ -361,6 +366,7 @@ impl PackedLighting {
             .copy_from_slice(&(Vec3::from(ambient.color) * ambient.intensity).to_array());
         let mut local_lights = Vec::new();
         let mut local_shadow_casters = Vec::new();
+        let mut shaft_lights = Vec::new();
         let mut shapes = light_shapes::Shapes {
             used: lights.values().any(|light| {
                 light.cookie.is_some() || matches!(light.kind, LightKind::Area { .. })
@@ -419,6 +425,9 @@ impl PackedLighting {
                     }
                     if index < rot_scene::MAX_CLUSTERED_LOCAL_LIGHTS {
                         local_lights.push(local);
+                        if light.light_shafts && light.kind.takes_light_shafts() {
+                            shaft_lights.push(index as u32);
+                        }
                         if let Some((is_spot, incoming_axis, outer_degrees, shadow)) = caster {
                             local_shadow_casters.push(LocalShadowCaster {
                                 light_index: index,
@@ -457,6 +466,7 @@ impl PackedLighting {
             local_shadow_casters,
             shapes,
             lights_2d: None,
+            shaft_lights,
         })
     }
 

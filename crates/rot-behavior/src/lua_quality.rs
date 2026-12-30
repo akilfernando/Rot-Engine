@@ -9,12 +9,14 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
         "get",
         lua.create_function(|lua, ()| {
             let (choice, resolved) = current_callback(lua)?.scene.quality();
-            let table = lua.create_table_with_capacity(0, 5)?;
+            let table = lua.create_table_with_capacity(0, 6)?;
             table.raw_set("level", choice.level.name())?;
             table.raw_set("render_scale", resolved.render_scale.get())?;
             table.raw_set("anti_aliasing", resolved.anti_aliasing)?;
             table.raw_set("shadow_resolution", resolved.shadow_resolution)?;
             table.raw_set("lod_bias", resolved.lod_bias.get())?;
+            let shafts = resolved.light_shafts.map(rot_scene::ShaftLimit::name);
+            table.raw_set("light_shafts", shafts)?;
             Ok(table)
         })?,
     )?;

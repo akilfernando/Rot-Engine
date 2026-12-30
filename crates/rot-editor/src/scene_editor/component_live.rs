@@ -125,6 +125,7 @@ pub(super) fn effective_live_object(frame: &Frame, index: usize) -> Option<Objec
                     color,
                     intensity,
                     affects_layers,
+                    light_shafts,
                     kind,
                     ..
                 } => {
@@ -137,6 +138,9 @@ pub(super) fn effective_live_object(frame: &Frame, index: usize) -> Option<Objec
                         }
                         if let Some(layers) = ov.affects_layers {
                             *affects_layers = layers;
+                        }
+                        if let Some(on) = ov.light_shafts {
+                            *light_shafts = on;
                         }
                         if ov.shapes() {
                             *kind = ov.shape(kind);

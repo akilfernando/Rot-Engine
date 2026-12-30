@@ -24,6 +24,7 @@ pub enum GpuPass {
     Selection,
     Velocity,
     Underwater,
+    LightShafts,
     TemporalAa,
     Occlusion,
     DepthOfField,
@@ -34,7 +35,7 @@ pub enum GpuPass {
 }
 
 impl GpuPass {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Shadows,
         Self::Cluster,
         Self::Lights2d,
@@ -42,6 +43,7 @@ impl GpuPass {
         Self::Selection,
         Self::Velocity,
         Self::Underwater,
+        Self::LightShafts,
         Self::TemporalAa,
         Self::Occlusion,
         Self::DepthOfField,
@@ -61,6 +63,7 @@ impl GpuPass {
             Self::Selection => "Selection Mask",
             Self::Velocity => "Velocity",
             Self::Underwater => "Underwater",
+            Self::LightShafts => "Light Shafts",
             Self::TemporalAa => "Temporal AA",
             Self::Occlusion => "Ambient Occlusion",
             Self::DepthOfField => "Depth of Field",
@@ -81,6 +84,7 @@ impl GpuPass {
             Self::Selection => "selection_mask",
             Self::Velocity => "velocity",
             Self::Underwater => "underwater",
+            Self::LightShafts => "light_shafts",
             Self::TemporalAa => "temporal_aa",
             Self::Occlusion => "ambient_occlusion",
             Self::DepthOfField => "depth_of_field",
@@ -107,6 +111,7 @@ impl GpuPass {
             Pass::Selection => Self::Selection,
             Pass::Velocity => Self::Velocity,
             Pass::Underwater => Self::Underwater,
+            Pass::LightShafts => Self::LightShafts,
             Pass::TemporalAa => Self::TemporalAa,
             Pass::Occlusion | Pass::OcclusionBlur => Self::Occlusion,
             Pass::DofPrefilter | Pass::DofBlur | Pass::DofComposite => Self::DepthOfField,
@@ -121,7 +126,7 @@ impl GpuPass {
 /// More groups than a frame has; a group seen twice apart takes a second row.
 pub const MAX_PASSES: usize = 16;
 /// Queries in each slot's set: a group's first pass takes two, each later
-/// pass of it one. A frame with every effect on uses 43.
+/// pass of it one. A frame with every effect on uses 47.
 const MAX_QUERIES: u32 = 64;
 /// Readbacks a view may have in flight before a frame goes untimed.
 const RING: usize = 3;
