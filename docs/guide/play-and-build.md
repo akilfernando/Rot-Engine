@@ -60,7 +60,8 @@ when the player reaches the summit flag. See the [Lua Camera API](../LUA-API.md#
    and **Step** to advance it one tick while paused.
 2. Select an object and switch the **Inspector** to **Play Values** to
    inspect or try changes to its running state. Use **Apply to Scene**
-   to keep the available changes in the scene, or **Scene Values** to
+   to keep the available changes in the scene, for one selected object or
+   for several at once, or **Scene Values** to
    edit the scene values directly. With **Play Values** shown, the
    Hierarchy also lists the objects the game creates while it runs; see
    [See objects the game creates](scene.md#see-objects-the-game-creates).
@@ -68,6 +69,38 @@ when the player reaches the summit flag. See the [Lua Camera API](../LUA-API.md#
    (`runtime_objects`, with ID, name and parent).
 3. Click **Stop** to return to editing. Temporary Play Values are
    discarded.
+
+### Watch the scene run without playing it
+
+Choose **Simulate** beside **Play**, or **Edit → Simulate**, to let physics,
+scripts, animation and particles run while you stay in the Scene view. Orbit,
+select objects and watch them; **Pause** and **Step** work as in Play.
+Choose **Simulate** again, or **Stop**, to end it.
+
+The game runs as in Play, with nobody at the controls:
+
+- Keys, the mouse, touch and gamepads do not reach it, and
+  `host.gamepad_connected()` is false. A script that waits for a press waits.
+  The Game view still shows the game's camera.
+- Sound follows **Mute Audio**, and Save Data goes where Play saves it.
+- No network session starts. `host.net.host` and `host.net.join` answer with
+  a `net_status` event that says so, and **Players** is 1.
+- A script error stops the run as it stops Play. An edit to the scene starts
+  the simulation again.
+
+To keep what you see, for example a pile of crates that has come to rest,
+select the objects and choose **Apply to Scene** in **Play Values**, or
+**Edit → Apply to Scene**. It works in Play too, and is one Undo step. Do it
+before **Stop**, which ends the run and its values; what you applied stays.
+
+- An object keeps its place within its parent, as the Inspector shows it. If
+  the parent moved too, select both.
+- A part of a prefab gets an override of its own. The prefab file does not
+  change.
+- Other values the game changed on the object, such as a script's
+  properties or a light's intensity, are copied with its place.
+- An object the game made is not in the scene, and one the game destroyed
+  has no place to copy. Both are left out, and the Console says how many.
 
 ### Play from the Scene view
 
@@ -631,6 +664,13 @@ before building.
    On the **Build** page, set the **Display Name**, **Product Version**,
    **Icon**, initial window size and mode, **Pixel Size** and **Quality**.
    These settings are also available under **Player** and share **Edit → Undo**.
+
+   New projects start with the project name as the **Display Name** (up to
+   128 UTF-8 bytes). Renaming the folder or changing the startup scene keeps
+   that name. Edit it here to change the exported game and window title.
+   Clear it to use the startup scene ID again. As in older projects without
+   a display name, the window then shows `Rot Engine | main` for a scene
+   named `main`. Changing the display name leaves the Game ID and saves intact.
 2. Choose **File → Build…**. If the open scene has unsaved changes, choose
    **Save and Continue** or **Cancel**. **Build and Run** uses the same prompt.
 3. In **Build Application**, check **Startup Scene** before building.

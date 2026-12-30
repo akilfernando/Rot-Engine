@@ -59,6 +59,9 @@ impl ComponentWorkspace {
                     ui.separator();
                     ui.add_enabled_ui(self.selected_index.is_some(), |ui| {
                         self.menu_action(ui, Action::Duplicate);
+                    });
+                    let named = self.selected_index.is_some() || self.folder().is_some();
+                    ui.add_enabled_ui(named, |ui| {
                         self.menu_action(ui, Action::Rename);
                         self.menu_action(ui, Action::Delete);
                     });
@@ -71,9 +74,11 @@ impl ComponentWorkspace {
                     self.menu_action(ui, Action::FindProperties);
                     ui.separator();
                     self.menu_action(ui, Action::Play);
+                    self.menu_action(ui, Action::Simulate);
                     self.menu_action(ui, Action::Pause);
                     self.menu_action(ui, Action::Step);
                     self.play_from_view_menu_item(ui, Action::PlayFromSceneView);
+                    self.apply_play_values_menu_item(ui, Action::ApplyPlayValues);
                     self.menu_action(ui, Action::MuteGameAudio);
                     ui.menu_button(Text::DebuggerMenu.plain(), |ui| {
                         let stopped = self.runtime.debug_snapshot().is_some();
@@ -299,9 +304,13 @@ impl ComponentWorkspace {
                         .iter()
                         .position(|object| self.selection.contains(&object.id))
                     {
-                        if let Some(destination) =
-                            sibling_move_items(ui, objects, index, &self.selection, by_name)
-                        {
+                        if let Some(destination) = sibling_move_items(
+                            ui,
+                            self.session.scene(),
+                            index,
+                            &self.selection,
+                            by_name,
+                        ) {
                             let id = objects[index].id.clone();
                             self.move_in_hierarchy(Some(&id), destination);
                         }
@@ -509,7 +518,7 @@ impl ComponentWorkspace {
                         ))
                         .layout(egui::Layout::left_to_right(egui::Align::Center))
                 };
-                let playback_width = 4.0 * CONTROL_HEIGHT + 3.0 * SPACE_XS;
+                let playback_width = 5.0 * CONTROL_HEIGHT + 4.0 * SPACE_XS;
                 let playback_left = rect.center().x - playback_width / 2.0;
                 let playback_right = rect.center().x + playback_width / 2.0;
                 let playback_well = egui::Rect::from_center_size(
@@ -591,7 +600,7 @@ impl ComponentWorkspace {
                             || self.inspector_scrub.is_some(),
                         self.assets.as_ref(),
                         Some(&self.workspace),
-                        |operation, entering_play| {
+                        |operation, entering_play, simulate| {
                             self.sound_audition.stop();
                             self.music_composer.stop();
                             if operation == Operation::Play && entering_play {
@@ -599,7 +608,7 @@ impl ComponentWorkspace {
                                 // With Players above 1, Play (or its
                                 // restart) starts the other players afresh.
                                 #[cfg(any(target_os = "linux", windows))]
-                                if players > 1 {
+                                if players > 1 && !simulate {
                                     super::component_play_players::start(
                                         &mut self.extra_players,
                                         &mut self.console,

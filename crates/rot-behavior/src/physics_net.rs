@@ -15,7 +15,7 @@ use super::PhysicsState;
 /// A body's linear and angular velocity.
 pub(crate) type BodyVelocity = ([f32; 3], [f32; 3]);
 
-fn vector(value: [f32; 3]) -> Vector {
+pub(super) fn vector(value: [f32; 3]) -> Vector {
     Vector::new(
         f64::from(value[0]),
         f64::from(value[1]),

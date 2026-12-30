@@ -45,9 +45,14 @@ fn checksum(bytes: &[u8]) -> [u8; 32] {
     digest.finalize().into()
 }
 
+/// What a player starts from. The Hierarchy's folders are the editor's and
+/// are left out, whatever scene is given.
 pub fn encode(scene: &ComponentScene, identity: Identity) -> Result<Vec<u8>, String> {
     scene.validate().map_err(|error| error.to_string())?;
-    let value = serde_json::to_value(scene).map_err(|error| error.to_string())?;
+    let mut value = serde_json::to_value(scene).map_err(|error| error.to_string())?;
+    if let Value::Object(fields) = &mut value {
+        fields.remove("folders");
+    }
     let mut writer = Writer {
         bytes: vec![0; PAYLOAD],
         allocation: 0,

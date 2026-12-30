@@ -3,6 +3,7 @@
 //! `ComponentWorkspace::session` and `path` are the active scene's, as with
 //! one scene. The others wait in [`OpenScenes`], each with its own
 //! document. With none open the list is empty and nothing here runs.
+use super::component_hierarchy_folders::{self, FolderRow};
 use super::parked_document::ParkedDocument;
 use super::*;
 use crate::workspace::MAX_OPEN_SCENES;
@@ -30,10 +31,28 @@ struct Drawn {
     by_name: bool,
     beside: SceneBeside,
     rows: Vec<(usize, usize)>,
-    /// The rows of `rows` under no closed row.
-    visible: Vec<usize>,
+    /// What is listed: rows under no closed one, and the folders.
+    listed: Vec<Listed>,
+    /// Locked by the folder they are in, by object index.
+    locked: HashSet<usize>,
     /// Why Play cannot load the scene beside another.
     refusal: Option<String>,
+}
+
+/// A line under the scene's heading.
+#[derive(Clone, Copy)]
+pub(super) enum Listed {
+    Folder(FolderRow),
+    /// A place in `rows`, and how much deeper it is in folders.
+    Object(usize, usize),
+}
+
+/// A listed object: its place in the scene, its depth and whether it has
+/// children.
+pub(super) struct ListedObject {
+    pub index: usize,
+    pub depth: usize,
+    pub parent: bool,
 }
 
 pub(super) struct OpenScene {
@@ -148,11 +167,15 @@ impl OpenScene {
         let scene = session.scene();
         let (rows, parents) = hierarchy_rows(&scene.objects);
         // Hide in Viewport passes to children, as in the active scene.
+        let view = &self.document.scene_view;
+        let flags = component_hierarchy_folders::folder_flags(&scene.folders, view);
+        let from_folder = component_hierarchy_folders::from_folder(&scene.folders, &flags);
         let mut hidden: HashSet<&str> = HashSet::new();
-        if !self.document.scene_view.hidden.is_empty() {
+        if !view.hidden.is_empty() || !from_folder.is_empty() {
             for &(index, _) in &rows {
                 let id = scene.objects[index].id.as_str();
-                if self.document.scene_view.hidden.contains(id)
+                if view.hidden.contains(id)
+                    || from_folder.get(id).is_some_and(|flags| flags.eye)
                     || parents[index]
                         .is_some_and(|parent| hidden.contains(scene.objects[parent].id.as_str()))
                 {
@@ -170,13 +193,41 @@ impl OpenScene {
         } else {
             rows
         };
-        let visible = visible_rows(&rows, &scene.objects, &self.document.collapsed_objects);
+        let collapsed = &self.document.collapsed_objects;
+        let listed = if scene.folders.list.is_empty() {
+            let visible = visible_rows(&rows, &scene.objects, collapsed);
+            visible
+                .into_iter()
+                .map(|row| Listed::Object(row, 0))
+                .collect()
+        } else {
+            let closed = &view.closed_folders;
+            component_hierarchy_folders::arrange(
+                &scene.folders,
+                closed,
+                &scene.objects,
+                &rows,
+                None,
+                collapsed,
+                by_name,
+            )
+            .listed()
+        };
+        let locked = rows
+            .iter()
+            .map(|&(index, _)| index)
+            .filter(|&index| {
+                let flags = from_folder.get(&scene.objects[index].id);
+                flags.is_some_and(|flags| flags.locked)
+            })
+            .collect();
         self.drawn = Some(Drawn {
             revision: session.revision(),
             by_name,
             beside,
             rows,
-            visible,
+            listed,
+            locked,
             refusal: scene_part_document(self.file(), scene.clone())
                 .err()
                 .map(super::open_scenes_move::plain),
@@ -189,19 +240,22 @@ impl OpenScene {
         if !self.expanded {
             return 0;
         }
-        self.drawn.as_ref().map_or(0, |drawn| drawn.visible.len())
+        self.drawn.as_ref().map_or(0, |drawn| drawn.listed.len())
     }
 
-    /// A listed object: its index, its depth and whether it has children.
-    pub(super) fn row(&self, row: usize) -> Option<(usize, usize, bool)> {
-        let drawn = self.drawn.as_ref()?;
-        let at = *drawn.visible.get(row)?;
-        let (index, depth) = *drawn.rows.get(at)?;
-        let parent = drawn
-            .rows
-            .get(at + 1)
-            .is_some_and(|&(_, next)| next > depth);
-        Some((index, depth, parent))
+    pub(super) fn row(&self, row: usize) -> Option<Listed> {
+        self.drawn.as_ref()?.listed.get(row).copied()
+    }
+
+    /// The object of a line [`Listed::Object`].
+    pub(super) fn object_at(&self, at: usize, deeper: usize) -> Option<ListedObject> {
+        let rows = &self.drawn.as_ref()?.rows;
+        let (index, depth) = *rows.get(at)?;
+        Some(ListedObject {
+            index,
+            depth: depth + deeper,
+            parent: rows.get(at + 1).is_some_and(|&(_, next)| next > depth),
+        })
     }
 
     /// Why Play cannot start with this scene open, when it cannot.
@@ -354,7 +408,11 @@ impl OpenScenes {
     fn lock_objects(&self, locked: &mut BTreeSet<String>) {
         for scene in &self.others {
             let flags = &scene.document.scene_view.locked;
-            let Some(drawn) = scene.drawn.as_ref().filter(|_| !flags.is_empty()) else {
+            let Some(drawn) = scene
+                .drawn
+                .as_ref()
+                .filter(|drawn| !flags.is_empty() || !drawn.locked.is_empty())
+            else {
                 continue;
             };
             let objects = &scene.document.session.scene().objects;
@@ -365,7 +423,9 @@ impl OpenScenes {
                 if under.is_some_and(|locked| depth <= locked) {
                     under = None;
                 }
-                if under.is_none() && flags.contains(&objects[index].id) {
+                if under.is_none()
+                    && (flags.contains(&objects[index].id) || drawn.locked.contains(&index))
+                {
                     under = Some(depth);
                 }
                 if under.is_some() {

@@ -111,6 +111,9 @@ mod screen_depth_probe;
 #[cfg(test)]
 mod sprite_probe;
 mod static_light;
+mod still_image;
+#[cfg(test)]
+mod still_image_probe;
 #[cfg(test)]
 mod taa_probe;
 #[cfg(test)]
@@ -576,6 +579,9 @@ pub struct Metrics {
     pub asset_retired_texture_bytes: u64,
     pub asset_epoch_phase: &'static str,
     pub frames: u64,
+    /// Frames that showed the image already drawn, because the host allowed
+    /// it and nothing in the view had changed.
+    pub kept_frames: u64,
     pub cpu_prepare_us: Vec<f64>,
     pub gpu_scene_us: Vec<f64>,
     /// GPU scene time of the most recent timed frame, for the Stats overlay.
@@ -1444,17 +1450,27 @@ pub enum ViewKey {
     MaterialPreview,
     /// A model in the asset Inspector.
     ModelPreview,
+    /// The editor's further Scene views.
+    Scene2,
+    Scene3,
+    Scene4,
 }
 
 impl ViewKey {
-    const COUNT: usize = 5;
+    const COUNT: usize = 8;
     const ALL: [Self; Self::COUNT] = [
         Self::Scene,
         Self::Game,
         Self::CameraPreview,
         Self::MaterialPreview,
         Self::ModelPreview,
+        Self::Scene2,
+        Self::Scene3,
+        Self::Scene4,
     ];
+
+    /// The editor's Scene views, the first one first.
+    pub const SCENES: [Self; 4] = [Self::Scene, Self::Scene2, Self::Scene3, Self::Scene4];
 
     fn index(self) -> usize {
         self as usize
@@ -1484,6 +1500,9 @@ impl ViewKey {
             Self::CameraPreview => "Camera preview",
             Self::MaterialPreview => "Material preview",
             Self::ModelPreview => "Model preview",
+            Self::Scene2 => "Scene view 2",
+            Self::Scene3 => "Scene view 3",
+            Self::Scene4 => "Scene view 4",
         }
     }
 }
@@ -1646,6 +1665,10 @@ pub struct NavigationOptions {
     /// How objects change level of detail in this view. A host asks for a
     /// memory in the views it keeps drawing; an image drawn once has none.
     pub lod_switching: LodSwitching,
+    /// Show the image already drawn while nothing in the view has changed,
+    /// in place of drawing it again. Off by default: an editor turns it on
+    /// for the Scene views nobody is using.
+    pub keep_still: bool,
     /// Seconds for material shaders in this view, in place of the frame's
     /// Play clock. An editor sets it to animate materials while editing.
     pub shader_time: Option<f32>,
@@ -1725,6 +1748,7 @@ impl Default for NavigationOptions {
             temporal_aa: false,
             picture: None,
             lod_switching: LodSwitching::Plain,
+            keep_still: false,
             shader_time: None,
             show_stats: false,
             collider_overlay_available: false,
@@ -2037,6 +2061,8 @@ struct DrawScene<'a> {
     lod_memory: Option<&'a lod_memory::View>,
     /// The wind Foliage with a Wind Response sways in.
     wind: rot_scene::wind::Wind,
+    /// Wind Zones where the frame places them.
+    wind_zones: &'a [rot_scene::wind_zone::ZoneAt],
     /// The post-processing to draw: the scene's, or what a running game set.
     post_process: Option<&'a rot_scene::PostProcess>,
     /// Post Process Volumes; each view resolves them over `post_process`
@@ -2106,6 +2132,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             lod_place: Default::default(),
             lod_memory: None,
             wind: scene.wind.unwrap_or_default(),
+            wind_zones: &[],
             post_process: scene.post_process.as_ref(),
             post_volumes: &[],
             flares: &[],
@@ -2168,6 +2195,7 @@ impl<'a> DrawScene<'a> {
             shader_values: frame.shader_values().map(Arc::as_ref),
             lod_bias: 1.0,
             wind: frame.wind(),
+            wind_zones: prepared.map_or(&[], rot_scene::HierarchyDraw::wind_zones),
             post_process: frame.post_process(),
             post_volumes: prepared.map_or(&[], rot_scene::HierarchyDraw::post_volumes),
             flares: prepared.map_or(&[], rot_scene::HierarchyDraw::flares),
@@ -2549,6 +2577,8 @@ struct FrameEvidence {
     view_content_epoch: u64,
     /// The sample of a picture this draw is.
     picture: Option<PictureSample>,
+    /// The host lets the view keep an unchanged image.
+    keep_still: bool,
     profiler: Option<profiler::Receipt>,
     debugger: Option<Box<frame_debugger::Invocation>>,
 }
@@ -3958,6 +3988,7 @@ fn render_draw_scene_to(
     let world_ui = navigation.world_ui.clone();
     let atlases = navigation.atlases.clone();
     let draw = DrawScene {
+        shader_time: material_shader::view_time(navigation.shader_time, draw.shader_time),
         motion_vectors: post_velocity::wanted(post, navigation),
         world_ui: world_ui.as_ref(),
         atlases: atlases.as_deref(),
@@ -4052,6 +4083,7 @@ fn render_draw_scene_to(
         let receipt = FrameReceipt(Arc::new(FrameEvidence {
             view_key: navigation.view_key,
             view_content_epoch: navigation.view_content_epoch,
+            keep_still: navigation.keep_still,
             scene_callback_queued: true,
             picture: navigation.picture,
             profiler: navigation.profiler.clone(),
@@ -4343,7 +4375,7 @@ fn build_draw_groups<const CAPTURE: bool>(
             shadow_enabled,
             draw.lod_bias,
         );
-        view.wind_strength = draw.wind.strength;
+        view.wind_strength = draw.wind.strength + foliage_wind::most_lean(draw.wind_zones);
         let selections = draw.foliage_selections(meshes, &view);
         build_draw_groups_for_rows::<CAPTURE>(
             draw,
@@ -4448,8 +4480,15 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     let mut lod_tracker = draw.lod_memory.map(lod_memory::View::tracker);
     type JointBoundsCache<'a> = BTreeMap<&'a str, Option<Vec<Option<(Vec3, Vec3)>>>>;
     let mut mesh_joint_bounds: JointBoundsCache<'_> = BTreeMap::new();
-    let mut shape_rows: Vec<Mat4> = Vec::new();
     let mut culled_objects = 0usize;
+    // Wind Zones have rows before the shapes', in a view with plants to lean.
+    let mut zones = match draw.foliage.iter().any(|row| row.wind_response > 0.0) {
+        true => {
+            foliage_wind::Zones::new(draw.wind_zones, draw.shader_time, draw.skin_matrices.len())
+        }
+        false => Default::default(),
+    };
+    let mut shape_rows = std::mem::take(&mut zones.rows);
     let first_foliage = draw.first_foliage();
     // Baked lighting draws only with its texture loaded.
     let baked_texels = draw.static_rows.and_then(|rows| {
@@ -4825,7 +4864,8 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                     let (center, mut extents) =
                         frustum::world_aabb(matrix, local_bounds.0, local_bounds.1);
                     if let Some(response) = sway {
-                        let lean = foliage_wind::reach(draw.wind, response, 2.0 * extents.y);
+                        let lean =
+                            foliage_wind::reach(draw.wind, &zones, response, 2.0 * extents.y);
                         extents += Vec3::new(lean, 0.0, lean);
                     }
                     (center, extents + Vec3::splat(vertex_pad))
@@ -4936,7 +4976,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 is_selected,
             );
             if let (Some(response), Some((center, extents))) = (sway, local_bounds) {
-                instance.color = foliage_wind::tag(response, center.y - extents.y);
+                instance.color = foliage_wind::tag(response, center.y - extents.y, &zones);
             }
             if let Some(share) = share {
                 instance.normal[0][3] = share.lane();
@@ -7369,6 +7409,29 @@ impl SceneCallback {
             );
             return;
         }
+        // A view nobody is using shows the image it has while it would draw
+        // the same one again.
+        let still = still_image::StillImage::of(
+            self,
+            (applied_hdr, format, samples, size),
+            screen.pixels_per_point,
+        );
+        if let Some(next) = &still {
+            if view.still.as_ref().is_some_and(|last| last.shows(next))
+                && view
+                    .retained_image_eligible
+                    .load(std::sync::atomic::Ordering::Acquire)
+            {
+                self.receipt
+                    .retained(view.generation, view.image_configuration);
+                self.prepared
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                view.metrics.lock().expect("metrics lock").kept_frames += 1;
+                return;
+            }
+        }
+        view.still = None;
+        let mut settled = view.retiring_target.is_none();
         let mut debugger = self.receipt.0.debugger.as_ref().and_then(|invocation| {
             frame_debugger::Builder::begin(
                 invocation,
@@ -8445,6 +8508,7 @@ impl SceneCallback {
             );
             // Auto exposure still adapting, or TAA still settling.
             if post_out.repaint || taa_plan.is_some_and(|plan| plan.repaint) {
+                settled = false;
                 self.context.request_repaint();
             }
             // The last of a picture's samples shows their average.
@@ -8544,6 +8608,13 @@ impl SceneCallback {
             metrics.lighting_uploads += 1;
             metrics.lighting_upload_bytes += LIGHTING_BYTES;
         }
+        settled &= !shadow.pending
+            && !self
+                .receipt
+                .0
+                .pending_surface_shader
+                .load(std::sync::atomic::Ordering::Acquire);
+        view.still = still.filter(|_| settled);
         metrics.shadow_status = shadow.status;
         metrics.shadow_pending = shadow.pending;
         metrics.shadow_requested_map_size = shadow.requested_size;

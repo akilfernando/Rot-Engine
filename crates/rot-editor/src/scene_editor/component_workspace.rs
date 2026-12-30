@@ -38,7 +38,7 @@ pub(super) mod component_animation_player;
 #[path = "component_audio.rs"]
 pub(super) mod component_audio;
 #[path = "component_markers.rs"]
-mod component_markers;
+pub(super) mod component_markers;
 #[path = "component_particles.rs"]
 pub(super) mod component_particles;
 #[path = "component_post_volume.rs"]
@@ -152,8 +152,12 @@ mod component_spot;
 #[path = "component_text_preview.rs"]
 pub(super) mod component_text_preview;
 
+#[path = "component_folders_mcp.rs"]
+mod component_folders_mcp;
 #[path = "component_hierarchy_branch.rs"]
 mod component_hierarchy_branch;
+#[path = "component_hierarchy_folders.rs"]
+mod component_hierarchy_folders;
 #[path = "component_hierarchy_runtime.rs"]
 mod component_hierarchy_runtime;
 #[path = "component_hierarchy_search.rs"]
@@ -195,6 +199,8 @@ mod component_authoring_guides;
 mod component_project_switch;
 use component_project_switch::ProjectSwitch;
 
+#[path = "apply_play_values.rs"]
+mod apply_play_values;
 #[path = "component_commands.rs"]
 mod component_commands;
 #[path = "component_hud.rs"]
@@ -221,8 +227,12 @@ mod scene_drop;
 mod scene_isolation;
 #[path = "scene_saved_views.rs"]
 mod scene_saved_views;
+#[path = "scene_view.rs"]
+mod scene_view;
 #[path = "scene_view_move.rs"]
 mod scene_view_move;
+#[path = "scene_views.rs"]
+mod scene_views;
 use component_commands::{Handled, ObjectClipboard};
 
 #[path = "component_material.rs"]
@@ -509,6 +519,9 @@ mod script_hint_tests;
 #[path = "script_layout_tests.rs"]
 mod script_layout_tests;
 #[cfg(test)]
+#[path = "simulate_tests.rs"]
+mod simulate_tests;
+#[cfg(test)]
 #[path = "target_group_mcp_tests.rs"]
 mod target_group_mcp_tests;
 #[cfg(test)]
@@ -527,6 +540,8 @@ enum DeferredSelection {
     Object(Option<String>),
     /// Another open scene, by its number, and an object of it.
     OtherScene(u64, Option<String>),
+    /// What is in a folder, added to the selection when true.
+    Folder(String, bool),
     Frame(usize),
 }
 
@@ -546,7 +561,9 @@ struct ViewFlags {
 }
 
 struct HierarchyRename {
+    /// The object's; a folder has none.
     index: usize,
+    folder: bool,
     id: String,
     revision: u64,
     name: String,
@@ -614,7 +631,12 @@ impl HierarchyRename {
 
 enum HierarchyDestination {
     Parent(Option<String>),
-    Sibling { id: String, before: bool },
+    /// The top of the scene, in no folder.
+    Top,
+    Sibling {
+        id: String,
+        before: bool,
+    },
 }
 
 impl HierarchyDestination {
@@ -626,6 +648,7 @@ impl HierarchyDestination {
     ) -> Result<u64, SceneError> {
         match self {
             Self::Parent(parent) => session.reparent_many(revision, ids, parent.as_deref()),
+            Self::Top => session.put_in_folder(revision, ids, None),
             Self::Sibling { id, before } => session.place_many_next_to(revision, ids, id, *before),
         }
     }
@@ -680,14 +703,15 @@ fn hierarchy_drop(
             id: id.into(),
             before,
         },
-        _ => HierarchyDestination::Parent(target.map(str::to_owned)),
+        (Some(id), None) => HierarchyDestination::Parent(Some(id.to_owned())),
+        (None, _) => HierarchyDestination::Top,
     };
     Some((drag.object_id.clone(), destination))
 }
 
 fn sibling_move_items(
     ui: &mut egui::Ui,
-    objects: &[ObjectNode],
+    scene: &rot_scene::component_scene::ComponentScene,
     index: usize,
     selection: &HashSet<String>,
     by_name: bool,
@@ -701,7 +725,13 @@ fn sibling_move_items(
         }
         return None;
     }
+    let objects = &scene.objects;
     let parent = &objects[index].parent;
+    let folder = scene.folders.folder_of(&objects[index].id);
+    // At the top, the objects of one folder are listed together.
+    let beside = |object: &&ObjectNode| {
+        &object.parent == parent && scene.folders.folder_of(&object.id) == folder
+    };
     let mut first = index;
     let mut last = index;
     if selection.len() > 1 && selection.contains(&objects[index].id) {
@@ -710,19 +740,15 @@ fn sibling_move_items(
             .enumerate()
             .filter(|(_, object)| selection.contains(&object.id))
         {
-            if &object.parent != parent {
+            if !beside(&object) {
                 return None;
             }
             first = first.min(index);
             last = last.max(index);
         }
     }
-    let previous = objects[..first]
-        .iter()
-        .rfind(|object| &object.parent == parent);
-    let next = objects[last + 1..]
-        .iter()
-        .find(|object| &object.parent == parent);
+    let previous = objects[..first].iter().rfind(&beside);
+    let next = objects[last + 1..].iter().find(&beside);
     for (target, before, label) in [
         (previous, true, Text::ComponentMoveUp),
         (next, false, Text::ComponentMoveDown),
@@ -909,8 +935,10 @@ pub(super) struct ComponentWorkspace {
     textures: rot_app::TextureMap,
     /// `textures` as the last frame's language draws them.
     shown_textures: rot_app::language_textures::ShownTextures,
-    navigation: rot_render::NavigationOptions,
-    viewport_aspect: Option<f32>,
+    /// The Scene view: its camera, draw mode and switches.
+    view: scene_view::SceneView,
+    /// The other Scene views, and which one the commands and tools use.
+    views: scene_views::SceneViews,
     preview: Result<rot_render::component_preview::ComponentPreview, rot_scene::SceneError>,
     preview_world: Vec<DMat4>,
     component_markers: component_markers::Guides,
@@ -943,13 +971,18 @@ pub(super) struct ComponentWorkspace {
     /// The rows in Name order while the Hierarchy is sorted by name.
     hierarchy_name_order: Option<component_hierarchy_sort::NameOrder>,
     collapsed_objects: HashSet<String>,
+    /// What the Hierarchy lists when the scene has folders.
+    arranged: component_hierarchy_folders::Arranged,
+    /// Hidden and locked, by a folder's place in the scene's list.
+    folder_flags: Vec<ViewFlags>,
+    /// The folder a click chose. See [`Self::folder`].
+    current_folder: Option<String>,
+    /// A folder row to focus, and whether to scroll to it.
+    folder_focus: Option<(String, bool)>,
     /// Full rows in display order: the open rows, sorted when by name.
     /// `None` is every row in scene order.
     visible_rows: Option<Vec<usize>>,
     hierarchy_focus: Option<(usize, bool)>,
-    /// When Animate Materials was ticked in the Scene view; `None` is off.
-    /// Not saved: each session starts with it off.
-    animate_materials: Option<std::time::Instant>,
     hierarchy_clipboard_focus: Option<egui::Id>,
     scene_clipboard_focus: bool,
     scene_clipboard_anchor: Option<egui::Id>,
@@ -1361,10 +1394,13 @@ impl ComponentWorkspace {
             collider_fit_feedback: None,
             rows,
             collapsed_objects: HashSet::new(),
+            arranged: Default::default(),
+            folder_flags: Vec::new(),
+            current_folder: None,
+            folder_focus: None,
             hierarchy_name_order: None,
             visible_rows: None,
             hierarchy_focus: None,
-            animate_materials: None,
             hierarchy_clipboard_focus: None,
             scene_clipboard_focus: false,
             scene_clipboard_anchor: None,
@@ -1523,16 +1559,8 @@ impl ComponentWorkspace {
             meshes,
             textures,
             scene_canvases: Default::default(),
-            navigation: rot_render::NavigationOptions {
-                wording: &crate::strings::VIEWPORT,
-                show_editor_grid: true,
-                lens_effects: false,
-                lod_switching: rot_render::LodSwitching::Steady,
-                reset: fit,
-                selection_feedback: true,
-                ..Default::default()
-            },
-            viewport_aspect: None,
+            view: scene_view::SceneView::new(fit),
+            views: Default::default(),
             selected_index: None,
             inspector_lock: None,
             inspected_index: None,
@@ -1672,6 +1700,7 @@ impl ComponentWorkspace {
                 .first()
                 .map(|object| object.id.clone()),
         );
+        editor.refresh_disclosure();
         editor
     }
 
@@ -1970,7 +1999,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn set_metrics(&mut self, metrics: Option<rot_render::MetricsHandle>) {
-        self.navigation.metrics = metrics;
+        self.view.navigation.metrics = metrics;
     }
 
     pub(super) fn live_views(&self) -> &[rot_render::ViewKey] {
@@ -1984,17 +2013,21 @@ impl ComponentWorkspace {
     pub(super) fn begin_profile_frame(&mut self, id: u64, seconds: Option<f32>) {
         let receipt = self.profiler.begin_frame(id, seconds);
         self.capture_profile_exception();
+        for (_, navigation) in self.open_navigations() {
+            navigation.profiler = None;
+        }
         if self.game_view_active() {
-            self.navigation.profiler = None;
             self.game_view.navigation.profiler = receipt;
         } else {
-            self.navigation.profiler = receipt;
+            self.view.navigation.profiler = receipt;
             self.game_view.navigation.profiler = None;
         }
     }
 
     pub(super) fn set_frame_cpu_seconds(&mut self, seconds: Option<f32>) {
-        self.navigation.frame_cpu_seconds = seconds;
+        for (_, navigation) in self.open_navigations() {
+            navigation.frame_cpu_seconds = seconds;
+        }
         self.game_view.navigation.frame_cpu_seconds = seconds;
     }
 
@@ -2574,7 +2607,10 @@ impl ComponentWorkspace {
         workspace.flush();
         match workspace.scene_view(&self.path) {
             Ok(state) => {
-                let flagged = !state.hidden.is_empty() || !state.locked.is_empty();
+                let flagged = !state.hidden.is_empty()
+                    || !state.locked.is_empty()
+                    || !state.hidden_folders.is_empty()
+                    || !state.locked_folders.is_empty();
                 self.restore_view_camera(&state);
                 self.scene_view = state;
                 if flagged {
@@ -2584,6 +2620,7 @@ impl ComponentWorkspace {
             Err(error) => self.error = Some(error),
         }
         self.workspace = workspace;
+        self.refresh_disclosure();
         if self.open_scenes.is_empty() {
             self.restore_open_scenes();
         } else {
@@ -2594,7 +2631,7 @@ impl ComponentWorkspace {
 
     /// The scene is closing: its Scene view camera is remembered first.
     pub(super) fn take_workspace(&mut self) -> Workspace {
-        self.remember_view_camera();
+        self.remember_view_cameras();
         std::mem::replace(&mut self.workspace, Workspace::detached())
     }
 
@@ -2642,12 +2679,14 @@ impl ComponentWorkspace {
                 self.hierarchy_focus = focus;
             }
             DeferredSelection::Objects(ids) => {
+                self.current_folder = None;
                 self.asset_browser.selected = None;
                 self.selection = ids.into_iter().collect();
                 self.selection_anchor = None;
                 self.rebuild_draft();
             }
             DeferredSelection::Object(id) => self.select(id),
+            DeferredSelection::Folder(id, additive) => self.select_folder(id, additive),
             DeferredSelection::OtherScene(number, id) => {
                 if let Err(error) = self.activate_scene(number, id) {
                     self.error = Some(error);
@@ -2659,6 +2698,7 @@ impl ComponentWorkspace {
     }
 
     fn select(&mut self, id: Option<String>) {
+        self.current_folder = None;
         self.asset_browser.selected = None;
         self.selection.clear();
         self.selection.extend(id.iter().cloned());
@@ -2667,6 +2707,7 @@ impl ComponentWorkspace {
     }
 
     fn rebuild_draft(&mut self) {
+        self.check_folder();
         self.rejected_camera_output_revision = None;
         self.transform_tool.cancel_surface();
         self.inspector_error = None;
@@ -2716,6 +2757,7 @@ impl ComponentWorkspace {
     }
 
     fn select_row(&mut self, row: usize, modifiers: egui::Modifiers) {
+        self.current_folder = None;
         self.asset_browser.selected = None;
         let objects = &self.session.scene().objects;
         let id = objects[self.row_at(row).0].id.clone();
@@ -2805,6 +2847,25 @@ impl ComponentWorkspace {
             }
         });
         let order = self.hierarchy_name_order.as_ref().map(|order| &order.rows);
+        let scene = self.session.scene();
+        if !scene.folders.list.is_empty() {
+            let listed = component_hierarchy_folders::arrange(
+                &scene.folders,
+                &self.scene_view.closed_folders,
+                &scene.objects,
+                &self.rows,
+                order.map(Vec::as_slice),
+                &self.collapsed_objects,
+                order.is_some(),
+            );
+            self.visible_rows = Some(listed.visible);
+            self.arranged = component_hierarchy_folders::Arranged {
+                visible: Vec::new(),
+                ..listed
+            };
+            return;
+        }
+        self.arranged = Default::default();
         if self.collapsed_objects.is_empty() {
             self.visible_rows = order.cloned();
             return;
@@ -2892,6 +2953,8 @@ impl ComponentWorkspace {
     }
 
     fn reveal_hierarchy_ancestors(&mut self, index: usize) {
+        let id = self.session.scene().objects[index].id.clone();
+        self.reveal_folder_of(&id);
         let objects = &self.session.scene().objects;
         let mut parent = self.parents[index];
         let mut changed = false;
@@ -2917,6 +2980,7 @@ impl ComponentWorkspace {
         let object = &self.session.scene().objects[index];
         self.hierarchy_rename = Some(HierarchyRename {
             index,
+            folder: false,
             id: object.id.clone(),
             revision: self.session.revision(),
             name: object.name.clone(),
@@ -2988,6 +3052,14 @@ impl ComponentWorkspace {
             return Err(SceneError::Invalid(
                 Text::HierarchyRenameStale.plain().into(),
             ));
+        }
+        if draft.folder {
+            self.session
+                .rename_folder(draft.revision, &draft.id, &draft.name)?;
+            self.session
+                .label_edit(draft.revision, Text::AssetRename.plain());
+            self.refresh();
+            return Ok(());
         }
         let object = self
             .session
@@ -3109,6 +3181,7 @@ impl ComponentWorkspace {
         self.hierarchy_name_order = None;
         self.prefab_marks.invalidate();
         self.hierarchy_focus = None;
+        self.folder_focus = None;
         self.hierarchy_rename = None;
         self.refresh_disclosure();
         self.refresh_view();
@@ -3135,16 +3208,23 @@ impl ComponentWorkspace {
         let mut hidden = BTreeSet::new();
         let mut locked = BTreeSet::new();
         let mut lights_only = BTreeSet::new();
+        self.folder_flags =
+            component_hierarchy_folders::folder_flags(&scene.folders, &self.scene_view);
+        let from_folder =
+            component_hierarchy_folders::from_folder(&scene.folders, &self.folder_flags);
         if !self.scene_view.hidden.is_empty()
             || !self.scene_view.locked.is_empty()
             || !isolated_out.is_empty()
+            || !from_folder.is_empty()
         {
             self.view_flags
                 .resize(scene.objects.len(), ViewFlags::default());
             for &(index, _) in &self.rows {
                 let id = &scene.objects[index].id;
-                let parent =
-                    self.parents[index].map_or(ViewFlags::default(), |i| self.view_flags[i]);
+                let parent = self.parents[index].map_or_else(
+                    || from_folder.get(id).copied().unwrap_or_default(),
+                    |parent| self.view_flags[parent],
+                );
                 // Hide in Viewport passes to children; isolation does not,
                 // so an isolated child of a left-out parent stays shown.
                 let eye = parent.eye || self.scene_view.hidden.contains(id);
@@ -3811,7 +3891,8 @@ impl ComponentWorkspace {
         name: &str,
         ids: &[&str],
     ) -> Result<String, (&'static str, String)> {
-        if !self.scene_view.locked.is_empty() {
+        if !self.scene_view.locked.is_empty() || self.folder_flags.iter().any(|flags| flags.locked)
+        {
             let selected: HashSet<_> = ids.iter().copied().collect();
             let objects = &self.session.scene().objects;
             let mut root_depth = None;
@@ -3822,7 +3903,10 @@ impl ComponentWorkspace {
                 if root_depth.is_none() && selected.contains(objects[index].id.as_str()) {
                     root_depth = Some(depth);
                 }
-                if root_depth.is_some() && self.view_flags[index].locked {
+                // Empty when nothing listed is hidden or locked.
+                if root_depth.is_some()
+                    && self.view_flags.get(index).is_some_and(|flags| flags.locked)
+                {
                     return Err(("objects_locked", Text::GroupSelectionLocked.plain().into()));
                 }
             }
@@ -4265,6 +4349,7 @@ impl ComponentWorkspace {
 
     fn create_menu(&mut self, ui: &mut egui::Ui) {
         self.menu_action(ui, Action::CreateEmpty);
+        self.folder_menu(ui);
         ui.menu_button(Text::Component3dObject.plain(), |ui| {
             for action in [
                 Action::CreateCube,
@@ -4637,10 +4722,15 @@ impl ComponentWorkspace {
                 self.error = None;
                 return Handled::Done;
             }
-            Action::Play | Action::Pause | Action::Step => {
+            Action::Simulate if self.runtime.in_play_mode() && !self.runtime.simulating() => {
+                self.error = Some(Text::SimulateStopPlay.plain().into());
+                return Handled::Done;
+            }
+            Action::Play | Action::Simulate | Action::Pause | Action::Step => {
                 self.clear_animation_preview();
                 self.runtime.queue_shortcut(match action {
                     Action::Play => PlayShortcut::Play,
+                    Action::Simulate => PlayShortcut::Simulate,
                     Action::Pause => PlayShortcut::Pause,
                     _ => PlayShortcut::Step,
                 });
@@ -4648,6 +4738,10 @@ impl ComponentWorkspace {
             }
             Action::MuteGameAudio => {
                 self.toggle_mute_game_audio();
+                return Handled::Done;
+            }
+            Action::ApplyPlayValues => {
+                self.apply_selected_play_values();
                 return Handled::Done;
             }
             Action::PlayFromSceneView => {
@@ -4683,6 +4777,14 @@ impl ComponentWorkspace {
             }
             Action::SplitSceneAndGame => {
                 self.split_scene_and_game();
+                return Handled::Done;
+            }
+            Action::AddSceneView => {
+                self.add_scene_view();
+                return Handled::Done;
+            }
+            Action::FourViews => {
+                self.toggle_four_views();
                 return Handled::Done;
             }
             Action::ToggleHierarchy => {
@@ -4838,12 +4940,23 @@ impl ComponentWorkspace {
                 self.group_selection_from_ui(None);
                 return Handled::Done;
             }
+            Action::NewFolder => {
+                self.new_folder_from_ui();
+                return Handled::Done;
+            }
+            Action::FolderFromSelection => {
+                self.folder_from_selection(None);
+                return Handled::Done;
+            }
             Action::SetGameCameraFromView => {
                 self.begin_camera_capture();
                 return Handled::Done;
             }
             Action::Rename => {
-                if let Some(index) = self
+                if let Some(folder) = self.current_folder.clone() {
+                    self.reveal_folder(&folder);
+                    self.begin_folder_rename(&folder, true);
+                } else if let Some(index) = self
                     .selected_index
                     .filter(|&index| self.visible_row_of(index).is_some())
                 {
@@ -4896,51 +5009,51 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::ShadingLit => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Lit;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Lit;
                 return Handled::Done;
             }
             Action::ShadingUnlit => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Unlit;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Unlit;
                 return Handled::Done;
             }
             Action::ShadingWireframe => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Wireframe;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Wireframe;
                 return Handled::Done;
             }
             Action::ShadingNormals => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Normals;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Normals;
                 return Handled::Done;
             }
             Action::ShadingRoughness => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Roughness;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Roughness;
                 return Handled::Done;
             }
             Action::ShadingMetallic => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Metallic;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Metallic;
                 return Handled::Done;
             }
             Action::ShadingAlbedo => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Albedo;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Albedo;
                 return Handled::Done;
             }
             Action::ShadingAo => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Ao;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Ao;
                 return Handled::Done;
             }
             Action::ShadingDepth => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Depth;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Depth;
                 return Handled::Done;
             }
             Action::ShadingClusters => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Clusters;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Clusters;
                 return Handled::Done;
             }
             Action::ShadingCascades => {
-                self.navigation.shading_mode = rot_render::ShadingMode::Cascades;
+                self.view.navigation.shading_mode = rot_render::ShadingMode::Cascades;
                 return Handled::Done;
             }
             Action::ShadingCycle => {
-                self.navigation.shading_mode = self.navigation.shading_mode.next();
+                self.view.navigation.shading_mode = self.view.navigation.shading_mode.next();
                 return Handled::Done;
             }
             Action::CreateCanvas
@@ -4984,7 +5097,10 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::Delete => {
-                self.delete(None);
+                match self.current_folder.clone() {
+                    Some(folder) => self.delete_folder(&folder),
+                    None => self.delete(None),
+                }
                 return Handled::Done;
             }
             Action::Undo | Action::Redo => {
@@ -5013,7 +5129,7 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::Projection => {
-                self.navigation.toggle_projection = true;
+                self.view.navigation.toggle_projection = true;
                 return Handled::Done;
             }
             Action::Front
@@ -5024,7 +5140,7 @@ impl ComponentWorkspace {
             | Action::Bottom
             | Action::Isometric
             | Action::FreeView => {
-                self.navigation.view_preset = component_commands::view_preset(action);
+                self.view.navigation.view_preset = component_commands::view_preset(action);
                 return Handled::Done;
             }
             Action::Quit => {
@@ -5325,7 +5441,7 @@ impl ComponentWorkspace {
         if running && direction.is_some() {
             return Err("Stop Play to frame scene objects.");
         }
-        let aspect = self.viewport_aspect.ok_or("Open the Scene view first.")?;
+        let aspect = self.view.aspect.ok_or("Open the Scene view first.")?;
         let scene = self.session.scene();
         let mut ids = HashSet::new();
         let mut lights = Vec::new();
@@ -5374,11 +5490,11 @@ impl ComponentWorkspace {
                 lights.into_iter(),
                 &self.meshes,
                 aspect,
-                self.navigation.camera,
+                self.view.navigation.camera,
             )
             .ok_or("The selected objects are not in the running scene.")?;
-            self.navigation.camera = Some(camera);
-            self.navigation.clear_fit_error = true;
+            self.view.navigation.camera = Some(camera);
+            self.view.navigation.clear_fit_error = true;
             return Ok(camera);
         }
         let camera = self
@@ -5391,13 +5507,13 @@ impl ComponentWorkspace {
                     lights.into_iter(),
                     &self.meshes,
                     aspect,
-                    self.navigation.camera,
+                    self.view.navigation.camera,
                     direction,
                 )
             })
             .ok_or("The selected hierarchy has no visible geometry or lights to frame.")?;
-        self.navigation.camera = Some(camera);
-        self.navigation.clear_fit_error = true;
+        self.view.navigation.camera = Some(camera);
+        self.view.navigation.clear_fit_error = true;
         Ok(camera)
     }
 
@@ -5427,20 +5543,25 @@ impl ComponentWorkspace {
                     .runtime
                     .frame_is_current(frame, self.session.revision())
         });
-        self.navigation.collider_overlay_available = true;
-        self.navigation.capture_camera_label = (!self.runtime.in_play_mode()
+        self.view.navigation.collider_overlay_available = true;
+        self.view.navigation.capture_camera_label = (!self.runtime.in_play_mode()
             && self.prefab_stage.is_none())
         .then_some(Text::SetGameCameraFromView.plain());
-        self.navigation.enabled = !blocked && !self.viewport_edit_active();
+        self.view.navigation.enabled = !blocked && !self.viewport_edit_active();
         let mut tool = None;
         let mut scene_icons = self.workspace.prefs.scene_icons;
         let mut script_gizmos = self.workspace.prefs.script_gizmos;
-        self.navigation.flat_view = self.workspace.prefs.scene_2d;
-        let mut animate_materials = self.animate_materials.is_some();
+        // The first view keeps its 2D switch with the settings.
+        let first_view = self.views.current() == 0;
+        if first_view {
+            self.view.navigation.flat_view = self.workspace.prefs.scene_2d;
+        }
+        let mut animate_materials = self.view.animate_materials.is_some();
         // Material shaders and film grain see this view's own clock while
         // editing with the box ticked, and the game clock in Play. Repaint only when there is
         // a shader to animate, so an idle editor stays idle.
-        self.navigation.shader_time = self
+        self.view.navigation.shader_time = self
+            .view
             .animate_materials
             .filter(|_| editing)
             .map(|since| since.elapsed().as_secs_f32());
@@ -5464,11 +5585,12 @@ impl ComponentWorkspace {
                 });
         // A screen color shader that takes time moves with it too.
         let timed_screen = self
+            .view
             .navigation
             .screen_color
             .as_ref()
             .is_some_and(rot_render::PreparedScreenColor::uses_time);
-        if self.navigation.shader_time.is_some()
+        if self.view.navigation.shader_time.is_some()
             && (grain
                 || swaying
                 || timed_screen
@@ -5496,7 +5618,7 @@ impl ComponentWorkspace {
             ui,
             scene,
             selection.as_slice(),
-            &mut self.navigation,
+            &mut self.view.navigation,
             Some(rot_render::ViewportMenus {
                 shortcut: &|command| component_chrome::viewport_shortcut(&self.workspace, command),
                 extra: &mut |ui| {
@@ -5533,11 +5655,11 @@ impl ComponentWorkspace {
             }),
         );
         tool = tool.or(view_action);
-        if animate_materials != self.animate_materials.is_some() {
-            self.animate_materials = animate_materials.then(std::time::Instant::now);
+        if animate_materials != self.view.animate_materials.is_some() {
+            self.view.animate_materials = animate_materials.then(std::time::Instant::now);
         }
-        if self.navigation.flat_view != self.workspace.prefs.scene_2d {
-            self.workspace.prefs.scene_2d = self.navigation.flat_view;
+        if first_view && self.view.navigation.flat_view != self.workspace.prefs.scene_2d {
+            self.workspace.prefs.scene_2d = self.view.navigation.flat_view;
             self.workspace.changed();
             self.workspace.flush();
         }
@@ -5558,7 +5680,7 @@ impl ComponentWorkspace {
         {
             self.scene_clipboard_focus = true;
         }
-        self.viewport_aspect = rect.is_positive().then(|| rect.width() / rect.height());
+        self.view.aspect = rect.is_positive().then(|| rect.width() / rect.height());
         // Measure owns a plain primary press, so it starts no box selection.
         surface.input_owned = self.viewport_edit_active()
             || (self.transform_tool.surface_armed
@@ -5585,26 +5707,41 @@ impl ComponentWorkspace {
         let particle_selection = self
             .selected_index
             .filter(|&index| editing && index < self.preview_world.len() && active(index));
-        let particles = self.particle_preview.draw(
-            ui,
-            &mut surface,
-            authored,
-            collider_key,
-            &self.meshes,
-            particle_selection,
-            &self.preview_world,
-            active,
-            authored.gravity,
-            blocked,
-        );
-        let sprite = self.sprite_preview.draw(
-            ui,
-            &mut surface,
-            authored,
-            particle_selection,
-            self.physics_settings.sorting_layers(),
-            blocked,
-        );
+        // The previews' controls are in the view in use; the others show the
+        // same particles and sprite.
+        let (particles, sprite) = if self.views.drawing_used() {
+            let particles = self.particle_preview.draw(
+                ui,
+                &mut surface,
+                authored,
+                collider_key,
+                &self.meshes,
+                particle_selection,
+                &self.preview_world,
+                active,
+                authored.gravity,
+                blocked,
+            );
+            let sprite = self.sprite_preview.draw(
+                ui,
+                &mut surface,
+                authored,
+                particle_selection,
+                self.physics_settings.sorting_layers(),
+                blocked,
+            );
+            if self.views.several() {
+                let shown = &mut self.views.previews;
+                if shown.0.is_some() != particles.is_some() || shown.1.is_some() != sprite.is_some()
+                {
+                    ui.ctx().request_repaint();
+                }
+                *shown = (particles.clone(), sprite.clone());
+            }
+            (particles, sprite)
+        } else {
+            self.views.previews.clone()
+        };
         surface.set_preview_sprite(sprite);
         // Line Renderers show while editing, where a drag or a scrub puts them.
         let lines = if editing {
@@ -5653,7 +5790,7 @@ impl ComponentWorkspace {
                     .map(|draw| draw.scene())
             })
             .unwrap_or(scene);
-        self.navigation.screen_color = self.screen_color.for_view(
+        self.view.navigation.screen_color = self.screen_color.for_view(
             self.screen_color_renderer.as_ref(),
             ui.ctx(),
             displayed_scene.screen_color.as_ref(),
@@ -5674,7 +5811,7 @@ impl ComponentWorkspace {
                 .map(rot_render::frame_screen_colors)
                 .unwrap_or_default(),
         };
-        self.navigation.screen_colors = self.screen_color.for_sources(
+        self.view.navigation.screen_colors = self.screen_color.for_sources(
             self.screen_color_renderer.as_ref(),
             ui.ctx(),
             sources,
@@ -5694,17 +5831,17 @@ impl ComponentWorkspace {
                 .and_then(rot_scene::SceneDrawFrame::ui_world),
         }
         .cloned();
-        self.navigation.world_ui =
+        self.view.navigation.world_ui =
             self.scene_canvases
                 .painter(ui.ctx(), canvases.as_ref(), &self.textures);
-        self.navigation.atlases = self.sprite_atlases.map();
+        self.view.navigation.atlases = self.sprite_atlases.map();
         let interaction = if let Some(preview) = preview {
             preview.render(
                 ui,
                 selection.as_slice(),
                 &self.meshes,
                 &self.textures,
-                &mut self.navigation,
+                &mut self.view.navigation,
                 surface,
             )
         } else if let Some(draw) = frame.as_ref().and_then(|frame| frame.draw_frame.as_ref()) {
@@ -5720,7 +5857,7 @@ impl ComponentWorkspace {
                 selection.as_slice(),
                 &self.meshes,
                 self.shown_textures.for_frame(&self.textures, &draw),
-                &mut self.navigation,
+                &mut self.view.navigation,
                 surface,
             )
         } else {
@@ -5730,7 +5867,7 @@ impl ComponentWorkspace {
                 selection.as_slice(),
                 &self.meshes,
                 &self.textures,
-                &mut self.navigation,
+                &mut self.view.navigation,
                 surface,
             )
         };
@@ -5787,7 +5924,7 @@ impl ComponentWorkspace {
             });
         }
         #[cfg(any(target_os = "linux", windows))]
-        if editing {
+        if editing && self.views.drawing_used() {
             self.lighting_overlay(ui, interaction.rect, blocked);
         }
         #[cfg(unix)]
@@ -5839,24 +5976,31 @@ impl ComponentWorkspace {
         if frame.is_none() {
             self.draw_decal_outlines(ui, &interaction);
         }
-        let (moving, collider_hovered, handle_hovered) = self.scene_pointer_tools(
-            ui,
-            &interaction,
-            edit_blocked || measuring,
-            gizmos_shown,
-            editing,
-            frame.as_ref(),
-        );
+        let tools = self.views.drawing_tools();
+        let (moving, collider_hovered, handle_hovered) = if tools {
+            self.scene_pointer_tools(
+                ui,
+                &interaction,
+                edit_blocked || measuring,
+                gizmos_shown,
+                editing,
+                frame.as_ref(),
+            )
+        } else {
+            self.show_transform_handles(ui, &interaction, frame.as_ref());
+            self.show_measure(ui, &interaction);
+            (false, false, false)
+        };
         #[cfg(any(target_os = "linux", windows))]
-        let sculpting = !moving && self.draw_terrain_tool(ui, &interaction, edit_blocked);
+        let sculpting = tools && !moving && self.draw_terrain_tool(ui, &interaction, edit_blocked);
         #[cfg(not(any(target_os = "linux", windows)))]
         let sculpting = false;
+        let sculpting = sculpting
+            || (tools && !moving && self.draw_foliage_tool(ui, &interaction, edit_blocked));
         let sculpting =
-            sculpting || (!moving && self.draw_foliage_tool(ui, &interaction, edit_blocked));
-        let sculpting =
-            sculpting || (!moving && self.draw_tile_tool(ui, &interaction, edit_blocked));
-        let sculpting =
-            sculpting || (!moving && self.draw_measure(ui, &interaction, blocked, frame.as_ref()));
+            sculpting || (tools && !moving && self.draw_tile_tool(ui, &interaction, edit_blocked));
+        let sculpting = sculpting
+            || (tools && !moving && self.draw_measure(ui, &interaction, blocked, frame.as_ref()));
         let marker_owner = marker
             .filter(|_| {
                 !moving
@@ -5868,12 +6012,12 @@ impl ComponentWorkspace {
                 let owner = self.show_marker_hover(ui, &interaction, marker);
                 interaction.response.clicked().then(|| owner.to_owned())
             });
-        if editing && !moving && !ctx.will_discard() {
+        if editing && !moving && !ctx.will_discard() && self.views.drawing_used() {
             self.camera_authoring
-                .submit_scene_view(self.navigation.camera, &interaction);
+                .submit_scene_view(self.view.navigation.camera, &interaction);
         }
         self.settle_view_camera(&ctx);
-        if std::mem::take(&mut self.navigation.capture_camera_requested) {
+        if std::mem::take(&mut self.view.navigation.capture_camera_requested) {
             self.begin_camera_capture();
         }
         #[cfg(any(unix, windows))]
@@ -5882,7 +6026,7 @@ impl ComponentWorkspace {
                 ui,
                 frame.as_ref(),
                 &interaction,
-                capture::CaptureCamera::Scene(self.navigation.camera),
+                capture::CaptureCamera::Scene(self.view.navigation.camera),
             )
         });
         #[cfg(not(any(unix, windows)))]
@@ -5904,7 +6048,7 @@ impl ComponentWorkspace {
                         matrices: (interaction.view, interaction.projection),
                         rect: interaction.rect,
                         pointer,
-                        pivot: self.navigation.camera.map(|camera| camera.target),
+                        pivot: self.view.navigation.camera.map(|camera| camera.target),
                         snap: self.transform_tool.snap || ctrl,
                     };
                     self.place_asset_in_view(&asset, view);
@@ -6591,7 +6735,9 @@ impl ComponentWorkspace {
         let ctx = ui.ctx().clone();
         rot_app::rot_set_clipboard_key_routing(&ctx, false);
         // A popped-out Scene view keeps it while its window has focus.
-        let scene_window_focused = self.popped.window_focused(Pane::Scene);
+        let scene_window_focused = Pane::SCENES
+            .iter()
+            .any(|pane| self.popped.window_focused(*pane));
         if ctx.input(|input| !input.focused && !scene_window_focused || input.pointer.any_pressed())
         {
             self.scene_clipboard_focus = false;
@@ -6674,7 +6820,7 @@ impl ComponentWorkspace {
                 .hierarchy_rename
                 .take()
                 .expect("active Hierarchy rename");
-            self.hierarchy_focus = Some((draft.index, false));
+            self.focus_renamed(&draft);
         }
         #[cfg(any(target_os = "linux", windows))]
         let build_open = self.build.is_open() || self.build_after_save.is_some();
@@ -6809,6 +6955,7 @@ impl ComponentWorkspace {
             self.workspace
                 .component_shortcuts(&ctx, shortcuts_blocked, object_clipboard)
         }) {
+            self.use_view_under_pointer();
             self.command_from_ui(&ctx, action);
         }
         self.editor_script_shortcuts(&ctx, shortcuts_blocked);
@@ -6890,6 +7037,8 @@ impl ComponentWorkspace {
                             | Action::CreateSpotLight
                             | Action::CreateAreaLight
                             | Action::GroupSelection
+                            | Action::NewFolder
+                            | Action::FolderFromSelection
                             | Action::PlaceSelectionOnGround
                             | Action::SaveAsPrefab
                             | Action::CreateRagdoll
@@ -6925,6 +7074,8 @@ impl ComponentWorkspace {
                             | Action::ToggleScene
                             | Action::ToggleGame
                             | Action::SplitSceneAndGame
+                            | Action::AddSceneView
+                            | Action::FourViews
                             | Action::MaximizePanel
                             | Action::PopOutPanel
                             | Action::SaveLayoutAs
@@ -6955,9 +7106,11 @@ impl ComponentWorkspace {
                             | Action::DebugStepOut
                             | Action::DebugStop
                             | Action::Play
+                            | Action::Simulate
                             | Action::Pause
                             | Action::Step
                             | Action::PlayFromSceneView
+                            | Action::ApplyPlayValues
                             | Action::MuteGameAudio
                             | Action::ShadingLit
                             | Action::ShadingUnlit
@@ -7019,7 +7172,9 @@ impl ComponentWorkspace {
                         && (action != Action::PaintFoliage || self.can_paint_foliage())
                         && (!matches!(action, Action::PaintTiles | Action::EraseTiles)
                             || self.can_paint_tiles())
-                        && (action != Action::Rename || self.selected_index.is_some())
+                        && (action != Action::Rename
+                            || self.selected_index.is_some()
+                            || self.folder().is_some())
                         && (action != Action::IsolateSelection || self.isolate_refusal().is_none())
                         && (action != Action::ExitIsolation || self.isolating())
                         && (!matches!(action, Action::MoveToView | Action::AlignWithView)
@@ -7033,6 +7188,8 @@ impl ComponentWorkspace {
                                 | Action::GoToView4
                         ) || self.views_refusal().is_none()
                             && self.scene_view.views.len() > go_to_view_index(action))
+                        && (action != Action::ApplyPlayValues
+                            || self.apply_play_values_refusal().is_none())
                         && (action != Action::PlayFromSceneView
                             || self.play_from_view_refusal().is_none())
                         && (action != Action::CreateRagdoll || self.ragdoll_root().is_some())
@@ -7044,11 +7201,13 @@ impl ComponentWorkspace {
                         && (!matches!(
                             action,
                             Action::GroupSelection
+                                | Action::FolderFromSelection
                                 | Action::PlaceSelectionOnGround
                                 | Action::Duplicate
                                 | Action::Delete
                                 | Action::Frame
-                        ) || !self.selection.is_empty())
+                        ) || !self.selection.is_empty()
+                            || action == Action::Delete && self.folder().is_some())
                 },
             );
             if keep_open {
@@ -8169,9 +8328,9 @@ mod tests {
         scene.save_new(&path).unwrap();
         let mut editor =
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
-        editor.viewport_aspect = Some(1.5);
+        editor.view.aspect = Some(1.5);
         let expected_camera = editor.frame_objects(Some(&child), None).unwrap();
-        editor.navigation.camera = None;
+        editor.view.navigation.camera = None;
         editor.toggle_disclosure(0);
         assert!(editor.visible_row_of(1).is_none());
 
@@ -8182,12 +8341,12 @@ mod tests {
         editor.select_and_frame_hierarchy_name(0);
         assert_eq!(editor.target_ids(None), [child]);
         assert!(editor.inspector_scrub.is_some());
-        assert_eq!(editor.navigation.camera, None);
+        assert_eq!(editor.view.navigation.camera, None);
 
         editor.rebuild_draft();
         editor.select_and_frame_hierarchy_name(0);
         assert_eq!(editor.target_ids(None), [assembly]);
-        assert_eq!(editor.navigation.camera, Some(expected_camera));
+        assert_eq!(editor.view.navigation.camera, Some(expected_camera));
         assert!(editor.visible_row_of(1).is_none());
         assert!(editor.error.is_none());
         assert_eq!(editor.session.scene(), &scene);
@@ -8313,7 +8472,7 @@ mod tests {
         editor.collapsed_objects.insert("rig".into());
         editor.refresh_disclosure();
         assert!(editor.visible_row_of(1).is_none());
-        editor.viewport_aspect = Some(0.5);
+        editor.view.aspect = Some(0.5);
 
         let top = editor
             .frame_objects(Some("near"), Some(rot_render::ViewPreset::Top))
@@ -8348,11 +8507,11 @@ mod tests {
         assert!((mixed.distance - 3. * (64_f32 + 4. + 8.5 * 8.5).sqrt()).abs() < 1e-5);
         for id in ["hidden", "disabled-leaf", "disabled-component", "empty"] {
             assert!(editor.frame_objects(Some(id), None).is_err());
-            assert_eq!(editor.navigation.camera, Some(mixed));
+            assert_eq!(editor.view.navigation.camera, Some(mixed));
         }
-        editor.viewport_aspect = Some(f32::NAN);
+        editor.view.aspect = Some(f32::NAN);
         assert!(editor.frame_objects(Some("rig"), None).is_err());
-        assert_eq!(editor.navigation.camera, Some(mixed));
+        assert_eq!(editor.view.navigation.camera, Some(mixed));
         assert_eq!(editor.session.revision(), 1);
         assert!(editor.collapsed_objects.contains("rig"));
     }
@@ -9960,24 +10119,30 @@ mod tests {
         let path = dir.path().join("scene.json");
         let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
         let mut editor = ComponentWorkspace::new(path, ComponentSession::new(scene).unwrap());
-        assert_eq!(editor.navigation.shading_mode, rot_render::ShadingMode::Lit);
+        assert_eq!(
+            editor.view.navigation.shading_mode,
+            rot_render::ShadingMode::Lit
+        );
         editor.command(Action::ShadingWireframe);
         assert_eq!(
-            editor.navigation.shading_mode,
+            editor.view.navigation.shading_mode,
             rot_render::ShadingMode::Wireframe
         );
         editor.command(Action::ShadingClusters);
         assert_eq!(
-            editor.navigation.shading_mode,
+            editor.view.navigation.shading_mode,
             rot_render::ShadingMode::Clusters
         );
         editor.command(Action::ShadingCycle);
         assert_eq!(
-            editor.navigation.shading_mode,
+            editor.view.navigation.shading_mode,
             rot_render::ShadingMode::Cascades
         );
         editor.command(Action::ShadingCycle);
-        assert_eq!(editor.navigation.shading_mode, rot_render::ShadingMode::Lit);
+        assert_eq!(
+            editor.view.navigation.shading_mode,
+            rot_render::ShadingMode::Lit
+        );
     }
 
     #[test]

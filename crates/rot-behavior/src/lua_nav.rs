@@ -19,8 +19,8 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
     nav.raw_set(
         "path",
         lua.create_function(|lua, (from, to, options): (Value, Value, Value)| {
-            let from = point(&from, "path", "from")?;
-            let to = point(&to, "path", "to")?;
+            let from = point(&from, "host.nav.path", "from")?;
+            let to = point(&to, "host.nav.path", "to")?;
             let agent = settings(lua, &options, "path")?;
             let result = {
                 let snapshot = current_callback(lua)?;
@@ -35,7 +35,7 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
     nav.raw_set(
         "nearest",
         lua.create_function(|lua, (at, max_distance, options): (Value, Value, Value)| {
-            let at = point(&at, "nearest", "point")?;
+            let at = point(&at, "host.nav.nearest", "point")?;
             let max_distance = match max_distance {
                 Value::Integer(value) => Some(value as f64),
                 Value::Number(value) => Some(value),
@@ -63,8 +63,8 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
     nav.raw_set(
         "reachable",
         lua.create_function(|lua, (from, to, options): (Value, Value, Value)| {
-            let from = point(&from, "reachable", "from")?;
-            let to = point(&to, "reachable", "to")?;
+            let from = point(&from, "host.nav.reachable", "from")?;
+            let to = point(&to, "host.nav.reachable", "to")?;
             let agent = settings(lua, &options, "reachable")?;
             let result = {
                 let snapshot = current_callback(lua)?;
@@ -80,7 +80,7 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
         "sample",
         lua.create_function(
             |lua, (center, radius, count, options): (Value, Value, Value, Value)| {
-                let center = point(&center, "sample", "center")?;
+                let center = point(&center, "host.nav.sample", "center")?;
                 let error =
                     |message: String| mlua::Error::runtime(format!("host.nav.sample: {message}"));
                 let radius = match radius {
@@ -143,10 +143,10 @@ fn path_table(lua: &Lua, path: &NavPath) -> mlua::Result<Table> {
 }
 
 /// `{x, y, z}` of finite numbers within [`MAX_COORDINATE`] of 0.
-fn point(value: &Value, call: &str, what: &str) -> mlua::Result<[f64; 3]> {
+pub(crate) fn point(value: &Value, call: &str, what: &str) -> mlua::Result<[f64; 3]> {
     let wrong = || {
         mlua::Error::runtime(format!(
-            "host.nav.{call}: {what} must be a table {{x, y, z}} of finite numbers \
+            "{call}: {what} must be a table {{x, y, z}} of finite numbers \
              within {MAX_COORDINATE} of 0"
         ))
     };

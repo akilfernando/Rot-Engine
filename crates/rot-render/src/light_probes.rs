@@ -74,6 +74,18 @@ impl Plan {
         plan
     }
 
+    /// What a kept image compares (`still_image`).
+    pub(super) fn sum(&self, sum: &mut crate::still_image::Sum) {
+        for probe in &self.probes {
+            sum.bytes(&probe.center.to_array());
+            sum.bytes(&[probe.radius, probe.blend]);
+            sum.bytes(&probe.sh);
+        }
+        for volume in &self.volumes {
+            volume.sum(sum);
+        }
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.probes.is_empty() && self.volumes.is_empty()
     }

@@ -552,6 +552,7 @@ struct RigidBodyFields {
     linear_damping: Number,
     angular_damping: Number,
     gravity_scale: Number,
+    wind: Number,
     locks: lock::Locks,
     ccd: Field<bool>,
 }
@@ -659,13 +660,14 @@ impl SharedComponent {
                 lock_translation,
                 lock_rotation,
                 ccd,
-                ..
+                wind,
             } => Properties::RigidBody(Box::new(RigidBodyFields {
                 body_type: Field::new(*body_type),
                 mass: Number::new(*mass).within(0.001..=1_000_000.0),
                 linear_damping: Number::new(*linear_damping).within(0.0..=1_000.0),
                 angular_damping: Number::new(*angular_damping).within(0.0..=1_000.0),
                 gravity_scale: Number::new(*gravity_scale).within(-100.0..=100.0),
+                wind: Number::new(*wind).within(rot_scene::wind_zone::AMOUNT),
                 locks: lock::Locks::new(*lock_translation, *lock_rotation),
                 ccd: Field::new(*ccd),
             })),
@@ -805,9 +807,10 @@ impl SharedComponent {
                     lock_translation,
                     lock_rotation,
                     ccd,
-                    ..
+                    wind,
                 },
             ) => {
+                fields.wind.observe(*wind);
                 fields.locks.observe(*lock_translation, *lock_rotation);
                 fields.body_type.observe(body_type);
                 fields.mass.observe(*mass);
@@ -919,6 +922,7 @@ impl SharedComponent {
                         || fields.linear_damping.dirty()
                         || fields.angular_damping.dirty()
                         || fields.gravity_scale.dirty()
+                        || fields.wind.dirty()
                         || fields.locks.dirty()
                         || fields.ccd.edit.is_some()
                 }
@@ -1165,6 +1169,16 @@ impl SharedComponent {
                                 )
                             },
                         );
+                        edit.submit |= ui_kit::with_row_tip(
+                            ui,
+                            Some(Text::WindAmountHint.plain()),
+                            |ui| {
+                                ui_kit::property_row(ui, Text::WindAmount.plain(), |ui| {
+                                    let width = ui.available_width();
+                                    fields.wind.show(ui, Text::WindAmount, width)
+                                })
+                            },
+                        );
                         if matches!(
                             fields.body_type.current(),
                             None | Some(RigidBodyType::Dynamic)
@@ -1295,9 +1309,10 @@ impl SharedComponent {
                     lock_translation,
                     lock_rotation,
                     ccd,
-                    ..
+                    wind,
                 },
             ) => {
+                *wind = fields.wind.write(*wind, Text::WindAmount)?;
                 fields.locks.write(lock_translation, lock_rotation);
                 fields.body_type.write(body_type);
                 *mass = fields.mass.write(*mass, Text::ComponentMass)?;
@@ -1737,6 +1752,7 @@ mod tests {
                 lock_translation: [false; 3],
                 lock_rotation,
                 ccd: false,
+                wind: 0.0,
             },
         };
         let first = &mut scene.objects[0];

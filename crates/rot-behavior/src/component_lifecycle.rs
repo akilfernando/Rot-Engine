@@ -208,6 +208,7 @@ impl Engine {
                 sprite_states: world.sprites.states(),
                 two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                 look_at: Arc::clone(world.two_bone_ik.looks()),
+                loose: Arc::clone(&world.loose),
                 blackboards: Arc::clone(world.ai.trees.boards()),
                 noise_room: world.ai.trees.noise_room(),
                 target_groups: Arc::clone(world.target_groups.members()),

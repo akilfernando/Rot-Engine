@@ -187,7 +187,7 @@ impl ComponentWorkspace {
         viewport: &rot_render::ViewportInteraction,
         frame: Option<&Frame>,
     ) {
-        if !self.navigation.show_colliders && self.selection.is_empty() {
+        if !self.view.navigation.show_colliders && self.selection.is_empty() {
             return;
         }
         let live = frame.and_then(|f| f.component_scene.as_ref());
@@ -226,8 +226,8 @@ impl ComponentWorkspace {
             let object = &scene.objects[row];
             let component = &object.components[slot];
             let selected = self.selection.contains(&object.id);
-            if (!selected && !self.navigation.show_colliders)
-                || (!self.navigation.show_colliders
+            if (!selected && !self.view.navigation.show_colliders)
+                || (!self.view.navigation.show_colliders
                     && shaping.as_deref() == Some(object.id.as_str())
                     && matches!(
                         component.kind,

@@ -114,6 +114,10 @@ pub struct ParticleSystem {
     /// A steady acceleration on every particle, in the simulation space.
     #[serde(skip_serializing_if = "is_no_force")]
     pub force: [f32; 3],
+    /// How much the scene's Wind and Wind Zones push the particles: at 1,
+    /// wind of strength 1 speeds them up by [`crate::wind_zone::PUSH`].
+    #[serde(skip_serializing_if = "is_zero")]
+    pub wind: f32,
     #[serde(skip_serializing_if = "is_local")]
     pub simulation_space: SimulationSpace,
     #[serde(skip_serializing_if = "is_ten")]
@@ -311,6 +315,7 @@ impl Default for ParticleSystem {
             gravity_modifier: 0.0,
             drag: 0.0,
             force: [0.0; 3],
+            wind: 0.0,
             simulation_space: SimulationSpace::Local,
             emission_rate: 10.0,
             bursts: Vec::new(),
@@ -428,6 +433,9 @@ impl ParticleSystem {
             .all(|axis| (-1000.0..=1000.0).contains(axis))
         {
             return Err(invalid("force"));
+        }
+        if !crate::wind_zone::AMOUNT.contains(&self.wind) {
+            return Err(invalid("wind"));
         }
         if !scalar.contains(&self.emission_rate) {
             return Err(invalid("emission rate"));
@@ -733,6 +741,7 @@ pub(crate) mod tests {
             gravity_modifier: -1.0,
             drag: 1.5,
             force: [0.5, 2.0, -3.0],
+            wind: 0.75,
             simulation_space: SimulationSpace::World,
             emission_rate: 20.0,
             bursts: vec![Burst {

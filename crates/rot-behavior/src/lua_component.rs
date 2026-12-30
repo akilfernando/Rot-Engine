@@ -2671,6 +2671,7 @@ pub(super) struct ObjectLookup {
     tags: HashMap<String, Vec<usize>>,
     parents: Vec<Option<usize>>,
     children: Vec<Vec<usize>>,
+    wind_zones: std::cell::OnceCell<rot_scene::wind_zone::WindZones>,
     /// Measured Paths for `Path` handles, by component ID.
     path_caches: RefCell<HashMap<String, Arc<rot_scene::path::PathCache>>>,
     raw_protections: Protections,
@@ -3147,6 +3148,7 @@ impl ObjectLookup {
             tags,
             parents: hierarchy.parents.clone(),
             children,
+            wind_zones: Default::default(),
             path_caches: RefCell::default(),
             raw_protections: protections,
             protected,
@@ -3345,6 +3347,8 @@ pub(super) struct CallbackWrites {
     /// Animators `play_from_pose` starts from the pose last drawn, by
     /// component ID.
     pub(super) animators_from_pose: BTreeMap<String, crate::animator_from_pose::Request>,
+    /// Bones `set_loose` and restores give to physics or back, in call order.
+    pub(super) loose: Vec<crate::loose_bones::Ask>,
     /// Rigid Bodies and Character Controllers scripts dropped through
     /// one-way platforms, by component ID, with the seconds.
     pub(super) drops: BTreeMap<String, f64>,
@@ -3412,6 +3416,7 @@ pub(super) struct CallbackSnapshot {
     sprite_states: Option<Arc<crate::sprite_animation::SpriteStates>>,
     two_bone_ik_weights: Arc<crate::two_bone_ik::Weights>,
     look_at: Arc<crate::look_at::Shared>,
+    loose: Arc<crate::loose_bones::LooseBones>,
     blackboards: Arc<crate::behavior_tree::Boards>,
     pub(super) noise_room: crate::hearing::NoiseRoom,
     /// Target Groups' members as the tick began, by component ID.
@@ -3681,6 +3686,20 @@ impl CallbackSnapshot {
             .insert(index, enabled);
     }
 
+    /// The wind at a world point: the scene's and that of the zones there.
+    pub(super) fn wind_at(&self, point: [f64; 3]) -> [f32; 3] {
+        let lookup = &self.lookup;
+        let zones = lookup
+            .wind_zones
+            .get_or_init(|| rot_scene::wind_zone::WindZones::of(&lookup.scene));
+        let shown = |index| {
+            crate::wind_air::shown(&lookup.parents, index, |index| self.object_enabled(index))
+        };
+        let placed = zones.placed(&lookup.scene, shown, &self.world_matrices);
+        rot_scene::wind_zone::WindField::over(self.scene.wind_now(), &placed, self.scene.wind_time)
+            .at(point.map(|axis| axis as f32))
+    }
+
     fn object_enabled(&self, index: usize) -> bool {
         let own = self
             .net_hidden
@@ -3729,6 +3748,8 @@ pub(super) struct CallbackContext<'a> {
     pub(super) two_bone_ik_weights: Arc<crate::two_bone_ik::Weights>,
     /// Committed Look At targets scripts set and turns, by component ID.
     pub(super) look_at: Arc<crate::look_at::Shared>,
+    /// Bones physics had as the tick began.
+    pub(super) loose: Arc<crate::loose_bones::LooseBones>,
     /// Committed Behavior Tree blackboards, by component ID.
     pub(super) blackboards: Arc<crate::behavior_tree::Boards>,
     /// How many more noises the tick takes.
@@ -3782,6 +3803,7 @@ impl CurrentCallback {
             sprite_states: ctx.sprite_states,
             two_bone_ik_weights: ctx.two_bone_ik_weights,
             look_at: ctx.look_at,
+            loose: ctx.loose,
             blackboards: ctx.blackboards,
             noise_room: ctx.noise_room,
             target_groups: ctx.target_groups,
@@ -4082,6 +4104,7 @@ impl CurrentCallback {
             || !writes.vehicle_inputs.is_empty()
             || !writes.animators_enabled.is_empty()
             || !writes.animators_from_pose.is_empty()
+            || !writes.loose.is_empty()
             || !writes.drops.is_empty()
             || !writes.tiles.is_empty()
             || !writes.target_groups.is_empty();
@@ -4786,6 +4809,8 @@ pub(super) mod nav_area;
 #[path = "lua_two_bone_ik.rs"]
 mod two_bone_ik;
 
+#[path = "lua_animator_loose.rs"]
+mod animator_loose;
 #[path = "lua_animator_pose.rs"]
 mod animator_pose;
 
@@ -6737,6 +6762,7 @@ impl UserData for AnimatorHandle {
             },
         );
         animator_pose::add_methods(methods);
+        animator_loose::add_methods(methods);
     }
 }
 

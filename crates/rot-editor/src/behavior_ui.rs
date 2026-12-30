@@ -6,6 +6,7 @@ mod hud_activation;
 mod input_recording;
 mod open_parts;
 mod play_start;
+mod simulate;
 use crate::strings::Text;
 #[cfg(test)]
 use command_catalog::{command_claim, command_clicked, command_field_focus, command_key};
@@ -13,6 +14,7 @@ pub(crate) use input_recording::RecordingArm;
 use input_recording::{InputRecording, RecordingSettings};
 pub(crate) use open_parts::OpenPart;
 pub(crate) use play_start::PlayStart;
+use simulate::StartFrom;
 mod runtime_commands;
 mod runtime_debug;
 pub(crate) use runtime_debug::node_wire;
@@ -2294,6 +2296,8 @@ pub(super) struct RuntimeUi {
     play_start_request: Option<play_start::PlayStart>,
     play_start: Option<play_start::PlayStart>,
     open_parts: open_parts::OpenParts,
+    /// The run is Simulate's. Read it through `simulating`.
+    simulate: bool,
 }
 /// Play-mode shortcuts (Ctrl+P, Ctrl+Shift+P, Ctrl+Alt+P), as in Unity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2303,6 +2307,8 @@ pub enum PlayShortcut {
     /// Pause, or resume when paused.
     Pause,
     Step,
+    /// Enter Play mode with no player input, or Stop when in it.
+    Simulate,
 }
 #[derive(Clone, Copy)]
 pub(super) enum RuntimeSource<'a> {
@@ -2655,9 +2661,14 @@ impl RuntimeUi {
                 egui::Stroke::new(2.0, border),
                 egui::StrokeKind::Inside,
             );
-            if paused {
+            if paused || self.simulating() {
                 let badge = painter.layout_no_wrap(
-                    "Paused".into(),
+                    if paused {
+                        "Paused"
+                    } else {
+                        Text::Simulating.plain()
+                    }
+                    .into(),
                     egui::TextStyle::Body.resolve(ui.style()),
                     ui.visuals().text_color(),
                 );
@@ -3068,6 +3079,7 @@ impl RuntimeUi {
             worker.set_audio_muted(self.audio_muted);
             worker.set_play_players(self.play_players.max(1));
             worker.set_net_conditions(self.net_conditions);
+            worker.set_simulate(self.simulate);
             worker.set_audio_monitor(self.bus_monitor.clone());
             #[cfg(test)]
             if self.offline_audio {
@@ -3137,7 +3149,7 @@ impl RuntimeUi {
                         assets,
                     )?;
                 // Play gives the scene the project's Input Actions.
-                let mut runtime_scene = resolved.unwrap_or_else(|| scene.clone());
+                let mut runtime_scene = resolved.unwrap_or_else(|| scene.clone()).without_folders();
                 runtime_scene.actions.clone_from(actions);
                 let component_scene = Arc::new(play_start::with_play_start(
                     &mut self.play_start,
@@ -3260,6 +3272,8 @@ impl RuntimeUi {
             .unwrap()
             .advance(generation, revision)
             .map_err(|error| error.to_string())?;
+        // The earlier run has ended, so only this one reads the choice.
+        self.worker.as_ref().unwrap().set_simulate(self.simulate);
         #[cfg(any(target_os = "linux", windows))]
         self.invalidate_authored_fault_run();
         Ok(key)
@@ -3700,6 +3714,7 @@ impl RuntimeUi {
             return;
         }
         self.restart_play = false;
+        self.simulate = false;
         self.play_view_from_editor = false;
         self.play_view_boundary = true;
         self.clear_play_start();
@@ -3793,7 +3808,7 @@ impl RuntimeUi {
             blocked,
             assets,
             None,
-            |_, _| {},
+            |_, _, _| {},
         )
     }
 
@@ -3806,7 +3821,7 @@ impl RuntimeUi {
         blocked: bool,
         assets: Option<&rot_assets::AssetStore>,
         workspace: Option<&crate::workspace::Workspace>,
-        mut before_start: impl FnMut(Operation, bool),
+        mut before_start: impl FnMut(Operation, bool, bool),
     ) -> Option<RunKey> {
         let mut reset = None;
         let focus_controls = std::mem::take(&mut self.focus_controls);
@@ -3825,16 +3840,24 @@ impl RuntimeUi {
             // Play and Step run the current scene in one action: when the run
             // is not ready for it, they reset from the scene first.
             let ctx = ui.ctx().clone();
-            let mut start = |runtime: &mut Self, operation: Operation, from_editor: bool| {
+            let mut start = |runtime: &mut Self, operation: Operation, from: StartFrom| {
                 let enters_play = !runtime.play_view_continues();
-                let recording = if from_editor && enters_play && operation == Operation::Play {
-                    runtime.take_recording_arm(source, assets)
-                } else {
-                    None
-                };
-                before_start(operation, !runtime.in_play_mode());
-                let moved =
-                    from_editor && enters_play && runtime.take_play_start(recording.is_some());
+                let from_editor = from != StartFrom::Restart;
+                let simulate = from == StartFrom::Simulate;
+                if from_editor && enters_play {
+                    runtime.simulate = simulate;
+                }
+                let recording =
+                    if from == StartFrom::Play && enters_play && operation == Operation::Play {
+                        runtime.take_recording_arm(source, assets)
+                    } else {
+                        None
+                    };
+                before_start(operation, !runtime.in_play_mode(), runtime.simulate);
+                // Simulate never runs on from a run that was reset for Play.
+                let moved = from_editor
+                    && enters_play
+                    && (runtime.take_play_start(recording.is_some() || simulate) || simulate);
                 runtime.open_parts.set_alone(recording.is_some());
                 let key = if let Some(key) = runtime
                     .worker
@@ -3877,24 +3900,25 @@ impl RuntimeUi {
                 };
                 runtime.visible = true;
                 if from_editor && enters_play {
-                    runtime.play_view_from_editor = true;
+                    runtime.play_view_from_editor = !simulate;
                     runtime.play_view_boundary = true;
                 }
                 Some(key)
             };
             let shortcut = if idle { self.shortcut.take() } else { None };
             if idle && std::mem::take(&mut self.restart_play) {
-                start(self, Operation::Play, false);
+                start(self, Operation::Play, StartFrom::Restart);
             }
             use crate::{editor_theme::PlaybackIcon, workspace::Action};
             let hint = |action| workspace.map_or_else(String::new, |w| w.shortcut_hint(action));
             let in_play_mode = self.in_play_mode();
+            let simulating = self.simulating();
             let play_hint = hint(Action::Play);
             let play_button = crate::editor_theme::playback_button(
                 ui,
                 idle,
                 PlaybackIcon::Play,
-                in_play_mode,
+                in_play_mode && !simulating,
                 &play_hint,
             );
             self.restore_control_focus(&play_button);
@@ -3902,6 +3926,14 @@ impl RuntimeUi {
                 play_button.request_focus();
                 play_button.scroll_to_me(Some(egui::Align::Center));
             }
+            let simulate_button = crate::editor_theme::playback_button(
+                ui,
+                idle && (!in_play_mode || simulating),
+                PlaybackIcon::Simulate,
+                simulating,
+                &hint(Action::Simulate),
+            );
+            self.restore_control_focus(&simulate_button);
             let pause_button = crate::editor_theme::playback_button(
                 ui,
                 idle && in_play_mode,
@@ -3930,8 +3962,19 @@ impl RuntimeUi {
                     let key = self.worker.as_ref().unwrap().current_key();
                     self.pending = Some(Request::Pause(key));
                     self.arm_control_focus(response, key, Operation::Pause);
-                } else if let Some(key) = start(self, Operation::Play, true) {
+                } else if let Some(key) = start(self, Operation::Play, StartFrom::Play) {
                     self.arm_control_focus(response, key, Operation::Play);
+                }
+            }
+            let simulate = shortcut == Some(PlayShortcut::Simulate);
+            if simulating && (simulate || simulate_button.clicked() && self.playing) {
+                self.stop_from_editor(generation, source.revision());
+                if let Some(key) = self.current_run() {
+                    self.arm_control_focus(&simulate_button, key, Operation::Stop);
+                }
+            } else if simulate && !in_play_mode || simulate_button.clicked() {
+                if let Some(key) = start(self, Operation::Play, StartFrom::Simulate) {
+                    self.arm_control_focus(&simulate_button, key, Operation::Play);
                 }
             }
             let step_button = crate::editor_theme::playback_button(
@@ -3943,7 +3986,7 @@ impl RuntimeUi {
             );
             self.restore_control_focus(&step_button);
             if step_button.clicked() || (shortcut == Some(PlayShortcut::Step) && !self.playing) {
-                if let Some(key) = start(self, Operation::Step, true) {
+                if let Some(key) = start(self, Operation::Step, StartFrom::Play) {
                     self.arm_control_focus(&step_button, key, Operation::Step);
                 }
             }

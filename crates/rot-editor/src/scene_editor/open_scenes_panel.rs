@@ -1,6 +1,6 @@
 //! The other open scenes in the Hierarchy: a heading with the file name of
 //! each, and its objects under it.
-use super::open_scenes::OnDisk;
+use super::open_scenes::{Listed, ListedObject, OnDisk, OpenScene};
 use super::*;
 use crate::scene_editor::toolbar_icons::Icon;
 use crate::ui_kit::tokens::{CONTROL_HEIGHT, ICON, TREE_INDENT};
@@ -11,6 +11,7 @@ const LARGEST_SHARE: f32 = 0.45;
 enum Clicked {
     Fold(usize),
     Branch(usize, String),
+    Folder(usize, String),
     Close(usize),
     Activate(u64, Option<String>),
     /// An object of the active scene was dropped on the heading.
@@ -103,6 +104,7 @@ impl ComponentWorkspace {
                 scene.expanded = !scene.expanded;
             }
             Some(Clicked::Branch(index, id)) => self.open_scenes.others[index].toggle(&id),
+            Some(Clicked::Folder(index, id)) => self.fold_folder_beside(index, &id),
             Some(Clicked::Close(index)) => self.ask_to_close_beside(index),
             Some(Clicked::Activate(number, object)) if !blocked => {
                 self.select_from_panel(ui.ctx(), DeferredSelection::OtherScene(number, object))
@@ -216,9 +218,66 @@ impl ComponentWorkspace {
         clicked
     }
 
+    fn open_scene_folder(
+        ui: &mut egui::Ui,
+        scene: &OpenScene,
+        index: usize,
+        row: &component_hierarchy_folders::FolderRow,
+    ) -> Option<Clicked> {
+        let folder = scene
+            .document
+            .session
+            .scene()
+            .folders
+            .list
+            .get(row.folder)?;
+        let mut clicked = None;
+        ui.push_id(("open_scene_folder", index, &folder.id), |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_XS;
+                let indent = (TREE_INDENT * (row.depth + 1) as f32)
+                    .min((ui.available_width() - 4.0 * CONTROL_HEIGHT).max(0.0));
+                ui.add_space(indent);
+                let closed = &scene.document.scene_view.closed_folders;
+                if !row.holds {
+                    ui.add_space(CONTROL_HEIGHT);
+                } else if hierarchy_disclosure(ui, &folder.name, closed.contains(&folder.id))
+                    .clicked()
+                {
+                    clicked = Some(Clicked::Folder(index, folder.id.clone()));
+                }
+                let color = editor_theme::colors(ui).secondary;
+                let (icon, _) =
+                    ui.allocate_exact_size(egui::vec2(ICON, ROW_HEIGHT), egui::Sense::hover());
+                let stroke = egui::Stroke::new(1.2, color);
+                Icon::Folder.paint(ui.painter(), icon.center(), stroke);
+                let text = egui::RichText::new(&folder.name).color(color);
+                if ui
+                    .add(egui::Button::new(text).frame(false).truncate())
+                    .on_hover_text(format!(
+                        "{}\n{}",
+                        folder.name,
+                        Text::OpenScenesActivate.plain()
+                    ))
+                    .clicked()
+                {
+                    clicked = Some(Clicked::Activate(scene.number(), None));
+                }
+            });
+        });
+        clicked
+    }
+
     fn open_scene_row(&self, ui: &mut egui::Ui, index: usize, row: usize) -> Option<Clicked> {
         let scene = &self.open_scenes.others[index];
-        let (at, depth, parent) = scene.row(row)?;
+        let ListedObject {
+            index: at,
+            depth,
+            parent,
+        } = match scene.row(row)? {
+            Listed::Folder(row) => return Self::open_scene_folder(ui, scene, index, &row),
+            Listed::Object(at, deeper) => scene.object_at(at, deeper)?,
+        };
         let object = scene.document.session.scene().objects.get(at)?;
         let mut clicked = None;
         ui.push_id(("open_scene", index, &object.id), |ui| {

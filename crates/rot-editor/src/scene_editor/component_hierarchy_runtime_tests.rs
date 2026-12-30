@@ -148,6 +148,8 @@ impl Authored {
             rows: &self.rows,
             visible: None,
             collapsed: &self.collapsed,
+            folders: &[],
+            deeper: &[],
             revision: 0,
             layout: self.layout,
         }
@@ -168,6 +170,7 @@ fn listed(rows: &RuntimeRows, authored: &Authored) -> Vec<(String, usize, bool)>
                 true,
             ),
             Row::More => (format!("{} more", rows.hidden), 0, false),
+            Row::Folder(_) => unreachable!("no folders here"),
         })
         .collect()
 }
@@ -709,7 +712,7 @@ fn runtime_rows_in_play_select_inspect_refuse_edits_and_go() {
     assert_eq!(play.selected(), Some(crate_id.as_str()));
 
     // Frame Selected fits the running copy.
-    play.editor.viewport_aspect = Some(1.5);
+    play.editor.view.aspect = Some(1.5);
     play.editor.command(Action::Frame);
     assert_ne!(
         play.editor.error.as_deref(),
@@ -938,6 +941,8 @@ fn benchmark_hierarchy_with_spawned_objects() {
             rows: &rows,
             visible: None,
             collapsed: &collapsed,
+            folders: &[],
+            deeper: &[],
             revision: 0,
             layout: 0,
         };

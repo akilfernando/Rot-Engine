@@ -38,7 +38,7 @@ Hierarchy,Expand or collapse a whole branch at once,Alt-click foldout,,common,do
 Hierarchy,See objects created while the game runs,Hierarchy in Play Mode,Outliner during PIE,common,done,Play lists spawned and loaded objects as read-only Runtime rows; search and Inspector reach them (P5B-226)
 Hierarchy,Keep very large hierarchies responsive,,,advanced,partial,Rows are virtualized; large production scenes are listed as missing
 Hierarchy,Edit several scenes loaded side by side,Multi-Scene editing,Levels window (sublevels),advanced,done,One scene is active and a click edits another; Save All Scenes and Undo for each (P5B-290)
-Hierarchy,Organize objects in folders that are not objects,,Outliner folders,advanced,none,P5B-305 planned
+Hierarchy,Organize objects in folders that are not objects,,Outliner folders,advanced,done,New Folder and Folder from Selection with eye and lock; the game has no folders (P5B-305)
 Hierarchy,Sort the list alphabetically,Alphabetical sorting,Outliner column sort,advanced,done,A Hierarchy Order menu lists siblings by name with numbers in order; display only (P5B-260)
 Inspector,See and edit the selected object's components,Inspector,Details panel,common,done,
 Inspector,Rename an object and set its tags and layer,Inspector header,Details (Tags),common,done,
@@ -78,7 +78,7 @@ Scene view,Drag a model or prefab from the assets into the view,Drag and drop,Dr
 Scene view,Move the selected object or camera to the current view,Align With View,Snap Object to View,common,done,"Move to View, Align with View and Set Game Camera from View (P5B-153)"
 Scene view,Hide everything except the selection,Isolation view,Hide Unselected,common,done,Isolate Selection (Shift+H) with a notice and Exit Isolation; lights keep lighting (P5B-153)
 Scene view,Save and recall view positions,,Bookmarks (Ctrl+number),advanced,done,Each scene remembers its camera; up to 10 named Saved Views with Shift+F1 to F4 (P5B-259)
-Scene view,Show several viewports at once,Multiple Scene views,Viewport layouts,advanced,none,P5B-298 planned
+Scene view,Show several viewports at once,Multiple Scene views,Viewport layouts,advanced,done,Up to four Scene views with Four Views in Window; draw modes are not remembered (P5B-298)
 Scene view,Measure a distance in the view,,Measure (middle-drag),advanced,done,Tools → Measure reads the distance and offsets between two clicked points (P5B-259)
 Game view and Play,Start and stop the game inside the editor,Play Mode,Play In Editor,common,done,
 Game view and Play,Pause and advance one frame,Pause and Step,Pause and Frame Skip,common,done,guide play-and-build.md
@@ -98,7 +98,7 @@ Game view and Play,Start play from where the editor camera is,,Play From Here,co
 Game view and Play,Write automated tests that play the game,Test Framework Play Mode tests,Functional Tests,advanced,partial,"One recorded-input check per scene, checked at the last tick; not written in Lua"
 Game view and Play,Run all play tests and list the failures,Test Runner,Session Frontend Automation,advanced,done,Run All Play Checks (P5B-114)
 Game view and Play,Run play tests from the command line or CI,Test Runner batch mode,Automation RunTests,advanced,done,rot-editor --test
-Game view and Play,Run physics without controlling a player,,Simulate,advanced,none,P5B-298 planned
+Game view and Play,Run physics without controlling a player,,Simulate,advanced,done,Simulate runs the game with no player input; Apply to Scene keeps places (P5B-298)
 Game view and Play,Run several players at once for a networked game,Multiplayer Play Mode,Number of Players,advanced,done,The Players choice beside Play starts 2 to 4 players on one machine (P5B-242)
 Game view and Play,Preview a phone screen and its safe area,Device Simulator,Mobile Previewer,advanced,done,Three phone shapes both ways round and a Canvas Safe Area switch; sizes are rounded (P5B-293)
 Assets and import,Bring in a 3D model by copying or dropping it into the project,Model Importer,Import into Content Browser,common,done,"glTF, GLB and OBJ; drag and drop onto the editor; guide/assets.md"
@@ -265,10 +265,10 @@ Physics,Shared friction and bounce assets with combine rules,Physic Material,Phy
 Physics,See colliders and contacts while playing,Physics Debugger,Show Collision,common,done,
 Physics,A ragdoll from a rigged character,Ragdoll Wizard,Physics Asset,common,done,P5B-111
 Physics,A drivable wheeled vehicle,Wheel Collider,Chaos Vehicles,common,done,Ray-cast wheels with an engine torque curve and up to 8 gears and a handbrake (P5B-115 and 224)
-Physics,Blend from a ragdoll back to animation; partial ragdolls,,Physical Animation,advanced,partial,play_from_pose blends out of a ragdoll (P5B-282); a partly loose ragdoll is not built
+Physics,Blend from a ragdoll back to animation; partial ragdolls,,Physical Animation,advanced,done,set_loose gives a limb to physics and takes it back; play_from_pose blends out of a ragdoll (P5B-299 and 282)
 Physics,Cloth,Cloth component,Chaos Cloth,advanced,none,
 Physics,Breakable objects,,Chaos Destruction,advanced,done,A Breakable turns into pieces when hit; Create Pieces cuts a convex mesh; joints break past a limit (P5B-275)
-Physics,Wind and force volumes,Wind Zone,Physics Volume and fields,advanced,partial,Force Volume pushes and drags Dynamic bodies in a box (P5B-250); wind reaches foliage only and has no volume
+Physics,Wind and force volumes,Wind Zone,Physics Volume and fields,advanced,done,Wind Zone moves plants and particles and bodies; Force Volume pushes bodies in a box (P5B-299 and 250)
 Animation,Play an imported clip on a character with loop and speed,Animator and Animation Clip,Animation Sequence,common,done,Animator Clip and Playback Speed; animation.md
 Animation,Preview and scrub a clip in the editor,Animation preview,Animation Editor preview,common,done,Animator Preview with Previous and Next Key
 Animation,Switch clips with a state machine,Animator Controller,Animation Blueprint State Machine,common,done,animation.md

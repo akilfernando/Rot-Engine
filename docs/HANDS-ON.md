@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 174 open rows of size `user` in
+This covers all 177 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (156 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (159 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 622 minutes of checks plus
+  grouped so each project is opened once. About 652 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 174 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, AR1, AS1, AT1, AU1, AV1, AV2, AW1, AX1, AY1, AZ1, BA1, BB1, BC1, BC2, BD1, BE1, BF1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, AR1, AS1, AT1, AU1, AV1, AV2, AW1, AX1, AY1, AZ1, BA1, BB1, BC1, BC2, BD1, BE1, BF1, BG1, BH1, BI1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -1192,6 +1192,36 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/timeline ~/rot-hand
 - Do: 1. Choose **Window → Render Sequence**, press **Browse…** and pick an empty folder. 2. Set **Samples** to 8 and press **Render**. Select objects while it runs. 3. Press **Copy Command**, run it in a terminal and play the film.
 - Works: The picture in the window follows the film, the editor stays quick, and the chime sounds as the door moves.
 - Fault: Sound and picture drift apart, movement steps or flickers, or the editor stands still.
+
+## BG. Save objects copy (`~/rot-hands-on/save-objects`, open `crates.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/save-objects ~/rot-hands-on/save-objects`. Needs an editor installed from main after P5B-298.
+
+### BG1. Scene view — Four views, and a stack that falls (10 min)
+- Open: the copy above.
+- Do: 1. Choose **Window → Four Views**. Select a crate and drag it up in **Scene 3**. Orbit in one view and press F in another. 2. Choose **Edit → Simulate** and press a few keys. When the crate lies still, choose **Edit → Apply to Scene**, then **Stop**. 3. Press Ctrl+Z.
+- Works: Each view keeps its own camera, the crate moves in all four, and it stays where it landed until Ctrl+Z. Keys do nothing in the game while it simulates.
+- Fault: A drag jumps or goes on in another view, a view shows an old picture, or other objects move after **Apply to Scene**.
+
+## BH. Windy yard copy (`~/rot-hands-on/windy-yard`, open `windy-yard.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/windy-yard ~/rot-hands-on/windy-yard`. Needs an editor installed from main after P5B-299.
+
+### BH1. Physics — A hit arm, and wind with a place (10 min)
+- Open: the copy above.
+- Do: 1. Press **Play** and watch the ball hit the dummy's arm a few times, and the fan switch on and off. **Stop**. 2. Select **Fan Wind**, change **Strength** and **Size**, and press **Play** again.
+- Works: The arm swings loose and comes back with no jump while the rest goes on. Smoke, grass and leaves lean together inside the box and stand still outside it.
+- Fault: The arm snaps back, bends the wrong way or shakes, or the grass and the smoke disagree about the wind.
+
+## BI. Rot Yard gallery copy (`~/rot-hands-on/hierarchy-folders`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/rot-yard ~/rot-hands-on/hierarchy-folders`, and open `gallery.scene.json`. Needs an editor installed from main after P5B-305.
+
+### BI1. Hierarchy — Sort a scene into folders (10 min)
+- Open: the copy above.
+- Do: 1. Select two lights and choose **Object → Folder from Selection**. Name it. 2. Drag a third light onto the folder, and drag one out again. 3. Use the folder's eye and lock, fold it, and search for its name. 4. Press **Play**, then **Stop**, save, close the scene and open it again.
+- Works: Objects keep their places in the level. The eye and lock count for everything in the folder. Folders are there after opening again, and Ctrl+Z takes back each step.
+- Fault: An object is lost, moves in the level, or lands in another folder than the one shown while dragging.
 
 ## Decisions and things only you can supply
 

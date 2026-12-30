@@ -1,6 +1,9 @@
 # Architecture and project decisions
 
+- [Folders in the Hierarchy](2026-12-30-hierarchy-folders.md) records where P5B-305 keeps folders, what an older editor says to them, and why a game never sees one.
 - [Save a Timeline as pictures and sound](2026-12-30-render-sequence.md) records how P5B-300 plays a game off screen at exact steps, and why it runs in the player.
+- [Several Scene views, and Simulate](2026-12-30-several-scene-views.md) records how P5B-298 shares one editor between four views, and runs a scene with no player.
+- [Loose bones and wind with a place](2026-12-30-loose-bones-and-placed-wind.md) records how P5B-299 gives part of a character to physics while the Animator plays the rest, and how it joins the two again.
 - [Light shafts in fog](2026-12-30-light-shafts-in-fog.md) records how P5B-291 adds up the light in the fog, what sees it and what it costs.
 - [Right-to-left text](2026-12-30-right-to-left-text.md) records how P5B-301 orders and joins Arabic and Hebrew beside epaint, and mirrors a Canvas.
 - [The view under water](2026-12-30-underwater-view.md) records how P5B-285 finds what is under water and draws a camera in it.

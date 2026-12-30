@@ -59,7 +59,8 @@ impl LiveInspectorState {
 #[derive(Default)]
 pub(super) struct LiveOutcome {
     pub patch: Option<LiveComponentPatch>,
-    pub apply_to_scene: Option<ObjectNode>,
+    /// Apply to Scene was pressed, for every object shown.
+    pub apply_to_scene: bool,
 }
 
 #[cfg(test)]
@@ -102,6 +103,16 @@ pub(super) fn frame_transform_values(
     } else {
         None
     }
+}
+
+/// Where the running scene has the object that the open scene has at
+/// `index`. The places differ once the game destroys an object before it.
+fn live_index(frame: &Frame, index: usize, id: &str) -> Option<usize> {
+    let objects = &frame.component_scene.as_deref()?.objects;
+    if objects.get(index).is_some_and(|object| object.id == id) {
+        return Some(index);
+    }
+    objects.iter().position(|object| object.id == id)
 }
 
 /// Reconstruct the effective live `ObjectNode` from the published worker frame + visual overrides.
@@ -305,6 +316,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::PostProcessVolume(_), Component::PostProcessVolume(_))
             | (Component::CameraArea(_), Component::CameraArea(_))
             | (Component::ForceVolume(_), Component::ForceVolume(_))
+            | (Component::WindZone(_), Component::WindZone(_))
             | (Component::Breakable(_), Component::Breakable(_))
             | (Component::AnimationPlayer(_), Component::AnimationPlayer(_))
             | (Component::Path(_), Component::Path(_))
@@ -423,8 +435,9 @@ pub(super) fn show(
 
     let read_only = runtime.is_some();
     let live_object = selected_index
-        .and_then(|idx| effective_live_object(frame, idx))
-        .filter(|live| authored.is_some_and(|a| a.id == live.id))
+        .zip(authored)
+        .and_then(|(index, object)| live_index(frame, index, &object.id))
+        .and_then(|index| effective_live_object(frame, index))
         .or(runtime);
     let merged_for_scene = authored
         .zip(live_object.as_ref())
@@ -439,17 +452,14 @@ pub(super) fn show(
             Text::ComponentPlayTick.plain(),
             frame.tick
         ));
-        if let Some(merged) = merged_for_scene {
-            if ui
-                .add_enabled(
-                    differs_from_scene,
-                    egui::Button::new(Text::ComponentApplyToScene.plain()),
-                )
+        // Several objects are compared when they are applied, not each frame.
+        let several = selection.len() > 1;
+        if merged_for_scene.is_some() || several {
+            let button = egui::Button::new(Text::ComponentApplyToScene.plain());
+            outcome.apply_to_scene |= ui
+                .add_enabled(differs_from_scene || several, button)
                 .on_hover_text(Text::ComponentApplyToSceneHint.plain())
-                .clicked()
-            {
-                outcome.apply_to_scene = Some(merged);
-            }
+                .clicked();
         }
     });
 
@@ -606,6 +616,9 @@ pub(super) fn show(
                             }
                             Component::ForceVolume(volume) => {
                                 super::component_force_volume::fields(ui, volume);
+                            }
+                            Component::WindZone(zone) => {
+                                super::component_wind_zone::fields(ui, zone);
                             }
                             Component::Breakable(breakable) => {
                                 super::component_breakable::numbers(ui, breakable);
@@ -849,6 +862,7 @@ pub(super) fn show(
                                 lock_translation,
                                 lock_rotation,
                                 ccd,
+                                wind,
                             } => {
                                 component_inspector::rigid_body_fields(
                                     ui,
@@ -860,6 +874,7 @@ pub(super) fn show(
                                     lock_translation,
                                     lock_rotation,
                                     ccd,
+                                    wind,
                                 );
                             }
                             Component::Joint {

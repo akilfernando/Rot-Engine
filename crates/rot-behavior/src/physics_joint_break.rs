@@ -81,6 +81,24 @@ impl JointBreaks {
     pub(super) fn loaded(&self) -> &[(usize, LoadedJoint)] {
         &self.loaded
     }
+
+    /// The joints on object `owner` to another object: their component IDs,
+    /// what they connect to and their handles.
+    pub(super) fn joints_of(
+        &self,
+        owner: usize,
+    ) -> impl Iterator<Item = (&str, usize, ImpulseJointHandle)> {
+        self.slots
+            .iter()
+            .filter(move |slot| slot.owner == owner)
+            .filter_map(|slot| Some((slot.component_id.as_str(), slot.connected?, slot.handle)))
+    }
+
+    /// A broken joint as it would be put back.
+    pub(super) fn removed_mut(&mut self, component_id: &str) -> Option<&mut GenericJoint> {
+        let removed = self.broken.get_mut(component_id)?.as_mut()?;
+        Some(&mut removed.data)
+    }
 }
 
 impl JointSlot {

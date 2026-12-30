@@ -1039,7 +1039,8 @@ fn material_graph_node_preview_follows_time_only_with_animate_materials() {
     assert_eq!(requests(), still);
     assert!(!ui.repaint, "a stopped clock asks for no frames");
     // On: the Time node follows the clock and keeps repainting.
-    editor.animate_materials = Some(std::time::Instant::now() - std::time::Duration::from_secs(2));
+    editor.view.animate_materials =
+        Some(std::time::Instant::now() - std::time::Duration::from_secs(2));
     for _ in 0..10 {
         ui.frame(&mut editor, Vec::new());
         std::thread::sleep(std::time::Duration::from_millis(5));

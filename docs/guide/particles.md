@@ -70,6 +70,9 @@ each have a [lens flare](look.md#lens-flares).
    sparks stall; with **Gravity Modifier** they settle to a steady fall.
    **Force** is a steady push in any direction, for wind or lift: it
    follows the object's axes in Local space and the world's in World.
+   **Wind** is how much the scene's Wind and any [Wind
+   Zone](physics.md#blow-with-a-wind-zone) push each particle where it is;
+   with **Drag** it drifts at a steady speed.
 2. In **Emission**, set a rate or add timed bursts. Choose a cone, sphere
    or box in **Shape**. Use **Color over Lifetime** and **Size over Lifetime**
    to fade particles or change their size. For more than a start and end

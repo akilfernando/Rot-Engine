@@ -56,6 +56,7 @@ mod component_target_group;
 mod component_two_bone_ik;
 mod component_vehicle;
 mod component_view;
+mod component_wind_zone;
 mod component_workspace;
 mod connection;
 mod display_ui;
@@ -206,6 +207,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "scene_model_place",
     "scene_prefab",
     "scene_group_create",
+    "scene_folder_edit",
     "scene_place_on_ground",
     "scene_copy_local_transform",
     "scene_reparent",
