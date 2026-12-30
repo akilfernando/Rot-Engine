@@ -5,6 +5,7 @@ use super::super::project_startup::{
     configurations::DEFAULT_CONFIGURATION, BuildFormat, Observation, ProjectDirectory,
 };
 use super::*;
+use rot_scene::component_scene::{Component, ComponentScene};
 
 /// Read the Startup Scene, its Start Transition target and Scenes in Build
 /// from disk, as Build does while its dialog prepares.
@@ -245,6 +246,17 @@ impl BuildStartup {
     }
 }
 
+/// Net Sync beside World Parts: a host brings no part for another player.
+fn net_parts_warning(scene: &ComponentScene) -> Option<String> {
+    let has = |kind: fn(&Component) -> bool| {
+        let mut parts = scene.objects.iter().flat_map(|object| &object.components);
+        parts.any(|part| part.enabled && kind(&part.kind))
+    };
+    let both = has(|kind| matches!(kind, Component::WorldPart(_)))
+        && has(|kind| matches!(kind, Component::NetSync(_)));
+    both.then(|| Text::WorldPartNetWarning.plain().to_owned())
+}
+
 impl BuildRequest {
     /// The scene files this request and the scenes it carries bake in as
     /// additive parts: the same parts the build cooks.
@@ -271,10 +283,12 @@ impl BuildRequest {
             || self.scene.scene().id.clone(),
             |name| name.to_string_lossy().into_owned(),
         );
+        let net = net_parts_warning(self.scene.scene());
         let warnings = self
             .placed_prefabs
             .warnings()
             .iter()
+            .chain(&net)
             .chain(self.script_prefabs.warnings())
             .chain(&self.language_assets.warnings);
         for warning in warnings {

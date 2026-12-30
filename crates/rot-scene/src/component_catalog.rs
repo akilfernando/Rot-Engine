@@ -323,7 +323,7 @@ fn world_part_entry() -> Value {
         "size": optional("number[3]", part.size, "Box width, height and depth, each above 0 and at most 20000."),
         "load_distance": optional("number", part.load_distance, "0..20000 world units from the box. Within it the part is made ready beside the game and placed 60 fixed ticks later, all of it in one tick; at the start of Play, or with the camera inside the box, at once."),
         "unload_distance": optional("number", part.unload_distance, "Above load_distance, at most 20000. Beyond it the part's objects are taken away, wherever scripts moved them, but for those host.keep or a keep_across_scenes keeps. When it comes back it starts as its scene file has it, but for the objects of the last host.save.objects or host.save.restore."),
-        "from": optional("object ID or null", Value::Null, "The object the distance is measured from, for example the player. null: the active camera.")
+        "from": optional("object ID or null", Value::Null, "The object the distance is measured from, for example the player. null: the active camera. Each game of a network session measures from its own, so the host does not place a part that only a client is near; keep the ground of synced objects in the scene itself. Split screen counts one camera.")
     })
 }
 

@@ -310,6 +310,53 @@ fn a_world_part_plays_as_it_is_built_and_as_its_open_scene_is_shown() {
     );
 }
 
+/// A scene that a closed World Part's scene brings is open beside: it comes
+/// with that part, and is not started a second time.
+#[test]
+fn an_open_scene_that_a_closed_part_brings_starts_once() {
+    let directory = folder();
+    let root = directory.path();
+    let (_, store) = project(root);
+    let holder = |id: &str, file: &str, from: &str| {
+        let mut holder = object(id, id, Vec::new());
+        holder.components.push(component(serde_json::json!({
+            "id": format!("{id}-part"), "enabled": true, "type": "world_part",
+            "scene": file, "from": from
+        })));
+        holder
+    };
+    let mut yard = empty("yard");
+    yard.objects.push(object("post", "Post", Vec::new()));
+    yard.objects
+        .push(holder("inner", "room.scene.json", "post"));
+    yard.save_new(root.join("yard.scene.json")).unwrap();
+    let mut world = empty("world");
+    world.objects.push(object("runner", "Runner", Vec::new()));
+    world
+        .objects
+        .push(holder("outer", "yard.scene.json", "runner"));
+    let open = [open_part(&root.join("room.scene.json"))];
+    let (played, _) = resolved_with_open_scenes(&world, &open, Some(&store)).unwrap();
+    let seen = run(&played.unwrap(), 3);
+    let (objects, _) = seen.last().unwrap();
+    let floors = objects.iter().filter(|object| object.name == "Room Floor");
+    assert_eq!(floors.count(), 1);
+
+    // A build says what World Parts mean for a game with others in it.
+    let warnings = |world: &ComponentScene, file: &str| {
+        world.save_new(root.join(file)).unwrap();
+        let session = ComponentSession::open(root.join(file)).unwrap();
+        let request = BuildRequest::capture(&session, Some(&store)).unwrap();
+        request.prefab_warnings()
+    };
+    assert!(warnings(&world, "alone.scene.json").is_empty());
+    let sync = component(serde_json::json!({"id":"sync","enabled":true,"type":"net_sync"}));
+    world.objects[0].components.push(sync);
+    let said = warnings(&world, "session.scene.json");
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("session.scene.json") && said[0].contains("World Parts"));
+}
+
 /// A built game reads the pictures of a World Part when the part comes. One
 /// that a script may load too, or that the world uses, is there from the
 /// start.

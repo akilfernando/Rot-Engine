@@ -429,10 +429,12 @@ impl ScriptPrefabs {
             scene.runtime_prefabs.insert(key, prefab);
         }
         let key = |file: &String| rot_scene::component_scene::scene_part_key(file);
-        // One a World Part names comes and goes with distance, as it is
-        // shown.
-        let shown = std::iter::once(&*scene).chain(self.open.values());
-        let named: BTreeSet<String> = shown.flat_map(world_part_scenes).collect();
+        // One a World Part names, also a part that is not open, comes and
+        // goes with distance, as it is shown.
+        let closed = self.scenes.values().map(|(_, part)| part);
+        let all = std::iter::once(&*scene).chain(self.open.values());
+        let named = all.chain(closed).flat_map(world_part_scenes);
+        let named: BTreeSet<String> = named.collect();
         let open = self.open.keys().filter(|file| !named.contains(*file));
         scene.open_parts = open.map(key).collect();
         Ok(())
