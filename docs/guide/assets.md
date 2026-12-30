@@ -569,8 +569,14 @@ takes the whole file. Rot names scenes with unsaved changes first and offers
 A file you took out of Git with `git rm --cached` is listed as deleted. The
 commit takes it out and leaves your file in the folder. When a file took the
 place of a folder, or the other way round, tick both or neither. A link goes
-in as a link, never as the files it leads to. A file that you staged and then
-deleted cannot go in: discard it, or leave it out.
+in as a link, never as the files it leads to. Two kinds of files cannot go in,
+as the commit would drop their staged text: one that you staged and then
+deleted, and one whose staged text differs while the file is as in the last
+commit. Discard them, or leave them out.
+
+The commit goes to the branch the pane shows. If another one was chosen since,
+in a terminal for example, nothing is committed. Look at the list, then commit
+again.
 
 A tick goes away when the line turns into another change, for example when a
 modified file is deleted.
@@ -600,6 +606,9 @@ file; delete it when no Git program is running. Then look at `git status`. If
 it lists files of the last commit as staged changes, run `git reset`, or the
 next commit undoes that one. `git reset` keeps your files and unstages
 everything.
+
+If Git does not say whether a commit was made, Rot tells you so. Look for it in
+**History**. When it is not there, the ticked files are staged; commit again.
 
 ### Discard changes
 

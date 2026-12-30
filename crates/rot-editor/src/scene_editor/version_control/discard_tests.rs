@@ -858,3 +858,27 @@ fn a_file_that_is_only_staged_goes_alone_where_its_place_is_taken() {
     assert_eq!(picture(&repo), before);
     assert_eq!(repo.staged(), Vec::<String>::new());
 }
+
+/// `git merge` lets go of the staged files before it says that it goes on.
+#[cfg(unix)]
+#[test]
+fn a_merge_that_begins_just_before_the_lock_stops_a_discard() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(mut repo) = Repo::new() else { return };
+    let git = repo.top.join(".git");
+    let program = repo.root.path().join("merging-git");
+    let script = format!(
+        "#!/bin/sh\ncase \"$*\" in *porcelain=v2*) [ -e '{0}/index.lock' ] && \
+         cp '{0}/refs/heads/main' '{0}/MERGE_HEAD';; esac\nexec git \"$@\"\n",
+        git.display()
+    );
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    repo.git.program = program.into();
+    repo.write("Assets/a.lua", "return 2\n");
+    let before = picture(&repo);
+    let result = discard(&repo, &["Assets/a.lua"]);
+    assert_eq!(result, Err(Failure::Busy(super::super::Busy::Merge)));
+    assert_eq!(picture(&repo), before);
+    assert!(!git.join("index.lock").exists());
+}

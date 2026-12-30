@@ -1165,3 +1165,91 @@ fn a_tick_goes_when_the_row_becomes_another_change() {
     fixture.read_again();
     fixture.until("0 ticked");
 }
+
+/// The pane shows `main`; a terminal beside the editor chose another branch
+/// since, which has the same files.
+#[test]
+fn a_commit_does_not_go_to_a_branch_the_pane_never_showed() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    fixture.write("Assets/gate.lua", "return { 2 }\n");
+    fixture.read_again();
+    fixture.until("main");
+    fixture.click("tick Assets/gate.lua");
+    fixture.click("message");
+    fixture.type_text("For main");
+    let project = fixture.project();
+    assert!(setup(
+        &fixture.git,
+        &project,
+        &["switch", "-q", "-c", "release"]
+    ));
+    fixture.click("commit");
+    let start = Instant::now();
+    while fixture
+        .editor
+        .version_control_pane
+        .working
+        .outcome
+        .is_none()
+    {
+        fixture.frame(vec![]);
+        assert!(start.elapsed() < Duration::from_secs(120));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let release = printed(
+        &fixture.git,
+        &project,
+        &["log", "-1", "--format=%s", "release"],
+    );
+    assert_eq!(
+        release.trim(),
+        "Start",
+        "{:?}",
+        fixture.editor.version_control_pane.working.outcome
+    );
+}
+
+/// The answer was about the list that was shown when Commit was pressed.
+#[cfg(unix)]
+#[test]
+fn a_question_that_was_open_does_not_commit_to_another_branch() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    let project = fixture.project();
+    let hook = project.join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fixture.write("Assets/gate.lua", "return { 2 }\n");
+    fixture.read_again();
+    fixture.until("1 changed");
+    fixture.click("tick Assets/gate.lua");
+    fixture.click("message");
+    fixture.type_text("For main");
+    fixture.click("commit");
+    fixture.until("runs these programs");
+    let switch = ["switch", "-q", "-c", "release"];
+    assert!(setup(&fixture.git, &project, &switch));
+    // The pane itself may see it, behind the question.
+    fixture.read_again();
+    fixture.click("Run and Commit");
+    let start = Instant::now();
+    while fixture
+        .editor
+        .version_control_pane
+        .working
+        .outcome
+        .is_none()
+    {
+        fixture.frame(vec![]);
+        assert!(start.elapsed() < Duration::from_secs(120));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(fixture.head(), "Start");
+    let outcome = &fixture.editor.version_control_pane.working.outcome;
+    assert!(matches!(outcome, Some(Err(text)) if text.contains("release")));
+}

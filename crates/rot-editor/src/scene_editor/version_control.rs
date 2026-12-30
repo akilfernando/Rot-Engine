@@ -175,6 +175,14 @@ pub(crate) enum Failure {
     Unsafe(String),
     /// This file was staged and is gone: no commit can hold its text.
     OnlyStaged(String),
+    /// The folder has this file as the last commit does; only its staged text
+    /// differs, which a commit of the folder's file would drop.
+    StagedText(String),
+    /// This branch is chosen now, and the pane showed another one.
+    OtherBranch(String),
+    /// Git did not say whether the branch took this commit; then what else
+    /// went wrong.
+    Unsure(String, String),
     /// This file is below a ticked one and is not ticked.
     Below(String),
     /// Something else wrote this file while it was being replaced.
@@ -212,6 +220,17 @@ impl Failure {
             Self::OnlyStaged(file) => Text::VersionControlOnlyStaged
                 .plain()
                 .replace("{file}", file),
+            Self::StagedText(file) => Text::VersionControlStagedOnly
+                .plain()
+                .replace("{file}", file),
+            Self::OtherBranch(branch) => Text::VersionControlOtherBranch
+                .plain()
+                .replace("{branch}", branch),
+            Self::Unsure(id, more) => {
+                let id = id.get(..7).unwrap_or(id);
+                let text = Text::VersionControlUnsure.plain().replace("{id}", id);
+                format!("{text}\n{more}").trim_end().to_owned()
+            }
             Self::Below(file) => Text::VersionControlBelow.plain().replace("{file}", file),
             Self::Moved(file) => Text::VersionControlMoved.plain().replace("{file}", file),
             Self::NotHere(file) => Text::VersionControlFileNotHere

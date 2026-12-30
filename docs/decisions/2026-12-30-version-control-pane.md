@@ -1,8 +1,8 @@
 # The Version Control pane
 
-Package P5B-304. `scene_editor/version_control/` works with the user's own
-`git` through `run.rs`: names after `--` or on standard input, no shell, a
-time limit, and a process group that ends as a whole.
+Package P5B-304. `scene_editor/version_control/` runs the user's own `git`
+through `run.rs`: names after `--` or on standard input, no shell, a time
+limit, and a process group that ends as a whole.
 
 **Programs a repository can name** (looked up in `git help config`):
 
@@ -18,22 +18,22 @@ time limit, and a process group that ends as a whole.
   repository with plain words. Others are asked about each time.
 - Not reached: credential helpers, `core.sshCommand`, merge drivers, aliases.
 
-**Commit** does not ask Git to take files by name, as `git commit --only`
-does: what a name stands for depends on what else is there. It holds the
-index lock, builds the last commit plus the exact entries of the ticked files
-in a copy of the index, and runs the hooks there with `git hook run` (Git
-2.36; older ones refuse a repository with hooks). `commit-tree` writes the
-commit, and the branch moves only if its difference from its parent is that
-set of entries. A hook that adds to it stops the commit, and so does one that
-changed since the answer. The new index is on disk before the branch moves. A
-copy keeps the original's time, or Git would miss changes of that moment.
+**Commit** does not ask Git to take files by name, as `git commit --only` does:
+what a name stands for depends on what else is there. Under the index lock it
+builds the last commit plus the exact entries of the ticked files in a copy of
+the index (with the original's time, or Git would miss changes of that moment)
+and runs the hooks there with `git hook run` (Git 2.36; older ones refuse a
+repository with hooks). The branch moves only if it is the one the pane showed,
+no merge began, the hooks are as agreed, and the commit differs from its parent
+by those entries, with none added or left out. The new index is on disk before.
 
-**Moves** are one row only by the same asset ID, the same content or a name
-that changed in case; Git's own guess is not used.
+**Left open:** branch, merge and lock file are looked at milliseconds before
+they are used, as Git has no step for both; another program can come between.
+**Moves** are one row only by asset ID, equal content or a change of case.
 
 **Discard** copies each file to `discarded/` in the recovery folder and reads
 it back. Under the index lock present files are set aside, then new ones
 placed; any failure puts all back. When `.gitattributes` files are among them,
 Git gets a folder with these as they will be: `--attr-source` needs Git 2.41.
 
-**Cost**, 5,000 files, 1,000 commits, load 18: pane 562 ms, a frame 2.7 ms (debug).
+**Cost**, 5,000 files, 1,000 commits, load 18: pane 562 ms, a frame 2.7 ms.

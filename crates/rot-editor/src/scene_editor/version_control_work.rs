@@ -362,7 +362,7 @@ impl ComponentWorkspace {
             git.commit(
                 &project,
                 &ask.files,
-                Some(&ask.listed.changes),
+                Some(&ask.listed),
                 &ask.message,
                 Agreed {
                     before: before.as_deref(),

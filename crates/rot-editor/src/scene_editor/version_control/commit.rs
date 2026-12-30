@@ -11,7 +11,7 @@ use super::hooks::Hooks;
 use super::kept::Gate;
 use super::repository::{find_key, Repository};
 use super::staged::{from_top, Copies, Lock, Ticked};
-use super::{run::Call, Failure, FileStatus, Git};
+use super::{run::Call, Failure, FileStatus, Git, Status};
 use crate::strings::Text;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
@@ -55,6 +55,11 @@ fn said(messages: &str) -> String {
         .map(|line| line.chars().take(MAX_LINE).collect())
         .collect();
     lines[lines.len().saturating_sub(MAX_LINES)..].join("\n")
+}
+
+/// Said when the branch moved and the staged files did not follow.
+fn still_staged(error: std::io::Error) -> String {
+    format!("{} {error}", Text::VersionControlStillStaged.plain())
 }
 
 /// What the person agreed to before a commit runs hooks, by fingerprint.
@@ -170,6 +175,19 @@ impl Git {
         Ok((output.ok && !id.is_empty()).then_some(id))
     }
 
+    /// The chosen branch as `git status` names it; `None` without one.
+    fn branch(&self, project: &Path, cancelled: &AtomicBool) -> Result<Option<String>, Failure> {
+        let call = Call {
+            args: &["symbolic-ref", "--quiet", "HEAD"],
+            ..Call::default()
+        };
+        let output = self.call(project, call, cancelled)?;
+        let name = String::from_utf8_lossy(&output.stdout);
+        let name = name.trim_end_matches('\n');
+        let short = name.strip_prefix("refs/heads/").unwrap_or(name);
+        Ok((output.ok && !short.is_empty()).then(|| short.to_owned()))
+    }
+
     /// The author a commit made now has, for the hooks, which `git commit`
     /// tells it too. `None` when the user's Git settings hold no name or no
     /// e-mail address. It is neither kept nor shown.
@@ -270,7 +288,7 @@ impl Git {
         &self,
         project: &Path,
         files: &[String],
-        listed: Option<&[Change]>,
+        listed: Option<&Status>,
         message: &str,
         agreed: Agreed<'_>,
         cancelled: &AtomicBool,
@@ -284,7 +302,23 @@ impl Git {
         // From here to the end no other Git program changes what is staged.
         let mut lock = Lock::take(&repository)?;
         let status = self.status_of(project, &repository, cancelled)?;
-        let changes = chosen(&status.changes, files, listed)?;
+        // A merge lets go of the staged files before it says that it goes on.
+        if let Some(busy) = status.busy {
+            return Err(Failure::Busy(busy));
+        }
+        // The person chose the branch as well, by the name the pane showed.
+        let other = |seen: &&Status| {
+            (seen.detached, &seen.branch) != (status.detached, &status.branch)
+                || seen.detached && seen.head != status.head
+        };
+        if listed.as_ref().is_some_and(other) {
+            return Err(Failure::OtherBranch(status.branch));
+        }
+        let changes = chosen(
+            &status.changes,
+            files,
+            listed.map(|status| &status.changes[..]),
+        )?;
         // No commit would hold its text, and nothing else does.
         let only_staged =
             |change: &&&Change| change.kind == FileStatus::Deleted && change.old.is_none();
@@ -346,8 +380,16 @@ impl Git {
         if !exact {
             return Err(not_exact());
         }
-        if expected.is_empty() {
-            return Err(Failure::NotChanged(files[0].clone()));
+        // And the reverse: each ticked file goes in, or none does.
+        let left_out = changes
+            .iter()
+            .find(|change| !expected.contains_key(&from_top(&repository, &change.path)));
+        if let Some(change) = left_out {
+            return Err(if change.staged {
+                Failure::StagedText(change.path.clone())
+            } else {
+                Failure::NotChanged(change.path.clone())
+            });
         }
         let call = Call {
             args: &["write-tree"],
@@ -420,6 +462,18 @@ impl Git {
         lock.write(&after)
             .map_err(|error| Failure::Failed(error.to_string()))?;
         still_agreed(hooks.as_ref())?;
+        // Neither a merge that begins nor a new branch asks for the lock.
+        if let Some(busy) = self.busy(project, &repository, cancelled)? {
+            return Err(Failure::Busy(busy));
+        }
+        let branch = self.branch(project, cancelled)?;
+        if branch.as_ref() != (!status.detached).then_some(&status.branch) {
+            let detached = || Text::VersionControlNoBranch.plain().into();
+            return Err(Failure::OtherBranch(branch.unwrap_or_else(detached)));
+        }
+        if !lock.ours() {
+            return Err(Failure::Failed(Text::VersionControlLockLost.plain().into()));
+        }
         if cancelled.load(Relaxed) || !gate.enter() {
             return Err(Failure::Failed(Text::VersionControlStopped.plain().into()));
         }
@@ -446,10 +500,19 @@ impl Git {
             },
             cancelled,
         );
-        // What the branch says counts, whatever became of the command.
-        let now = match self.head(project, &AtomicBool::new(false)) {
-            Err(_) if matches!(&moved, Ok(output) if output.ok) => Some(id.clone()),
-            now => now?,
+        // Git said that the branch moved, or the branch says so.
+        let now = if matches!(&moved, Ok(output) if output.ok) {
+            Some(id.clone())
+        } else {
+            match self.head(project, &AtomicBool::new(false)) {
+                Ok(now) if now.is_some() || head.is_none() => now,
+                // It may have moved. Staged files that are ahead of it do no
+                // harm; ones that are behind would undo the commit.
+                _ => {
+                    let note = lock.install().err().map(still_staged);
+                    return Err(Failure::Unsure(id, note.unwrap_or_default()));
+                }
+            }
         };
         if now.as_deref() != Some(&id) {
             return Err(match moved {
@@ -463,14 +526,17 @@ impl Git {
         let mut notes = Vec::new();
         // What `git merge --squash` left for this commit's message. `git
         // commit` takes it away too, or the next one would start with it.
-        for name in ["SQUASH_MSG", "MERGE_MSG"] {
-            let _ = std::fs::remove_file(repository.git_dir.join(name));
+        // Unless a merge began just now and the message is its own.
+        if matches!(
+            self.busy(project, &repository, &AtomicBool::new(false)),
+            Ok(None)
+        ) {
+            for name in ["SQUASH_MSG", "MERGE_MSG"] {
+                let _ = std::fs::remove_file(repository.git_dir.join(name));
+            }
         }
         if let Err(error) = lock.install() {
-            notes.push(format!(
-                "{} {error}",
-                Text::VersionControlStillStaged.plain()
-            ));
+            notes.push(still_staged(error));
         }
         if hooks.is_some() {
             let mut env = author;

@@ -298,6 +298,9 @@ impl Git {
             // while the files are exchanged.
             let lock = Lock::take(&repository)?;
             let now = self.status_of(project, &repository, cancelled)?;
+            if let Some(busy) = now.busy {
+                return Err(Failure::Busy(busy));
+            }
             if now.head != status.head {
                 return Err(Failure::HeadMoved);
             }
