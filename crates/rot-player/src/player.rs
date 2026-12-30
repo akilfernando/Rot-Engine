@@ -2196,6 +2196,8 @@ impl Application for PlayerApp {
 
 #[cfg(test)]
 mod tests {
+    mod windows_locale;
+
     use super::*;
     use rot_app::creation::{STARTUP_TARGET_DIRECTORY, STARTUP_TRANSITION_NAME};
     use rot_scene::component_scene::{ComponentScene, ScriptFile};
