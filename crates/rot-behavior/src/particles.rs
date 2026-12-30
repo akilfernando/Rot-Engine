@@ -1277,28 +1277,10 @@ impl ParticleRuntime {
             self.drop_frame();
         } else if emitted || redraw || dt > 0.0 || ribbons_changed || trailing {
             self.drop_frame();
-            let available = self
-                .frames
-                .iter_mut()
-                .position(|frame| Arc::get_mut(frame).is_some());
-            let mut transient;
-            let frame = if let Some(index) = available {
-                &mut self.frames[index]
-            } else if self.frames.len() < FRAME_POOL_SIZE {
-                self.frames.push(Arc::new(ParticleFrame::default()));
-                self.frames.last_mut().expect("just inserted a frame")
-            } else {
-                transient = Arc::new(ParticleFrame::default());
-                &mut transient
-            };
+            let mut transient = None;
+            let frame = spare_frame(&mut self.frames, &mut transient);
             let buffer = Arc::get_mut(frame).expect("frame is not shared");
-            buffer.particles.clear();
             buffer.particles.reserve(budget.billboards());
-            buffer.systems.clear();
-            buffer.looks.clear();
-            buffer.trail_points.clear();
-            buffer.meshes.clear();
-            buffer.mesh_systems.clear();
             for emitter in self.emitters.values() {
                 emitter.extract(poses[emitter.owner].as_mat4(), buffer);
             }
@@ -1313,6 +1295,42 @@ impl ParticleRuntime {
         }
         self.frame.clone()
     }
+}
+
+/// An empty frame to publish: one of `frames` that nobody shows any more, or
+/// a new one, which goes into `transient` when the pool is full.
+fn spare_frame<'a>(
+    frames: &'a mut Vec<Arc<ParticleFrame>>,
+    transient: &'a mut Option<Arc<ParticleFrame>>,
+) -> &'a mut Arc<ParticleFrame> {
+    let spare = (frames.iter_mut()).position(|frame| Arc::get_mut(frame).is_some());
+    let Some(index) = spare else {
+        if frames.len() < FRAME_POOL_SIZE {
+            frames.push(Arc::default());
+            return frames.last_mut().expect("just inserted a frame");
+        }
+        return transient.insert(Arc::default());
+    };
+    let frame = &mut frames[index];
+    let buffer = Arc::get_mut(frame).expect("frame is not shared");
+    // Every list is named, so a new one has to be emptied here.
+    let ParticleFrame {
+        particles,
+        systems,
+        looks,
+        trail_points,
+        meshes,
+        mesh_systems,
+        gpu,
+    } = buffer;
+    particles.clear();
+    systems.clear();
+    looks.clear();
+    trail_points.clear();
+    meshes.clear();
+    mesh_systems.clear();
+    gpu.clear();
+    frame
 }
 
 /// A disposable Scene-view simulation for one selected object's systems

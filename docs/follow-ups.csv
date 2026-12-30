@@ -1491,7 +1491,7 @@ Rendering at scale,left out,"Levels of detail for a whole World Part, so that fa
 Physics,flaw,"A Character Controller pushed down hard (4 m/s) sinks 0.05 at the seam of two floor boxes and stops for up to 18 ticks; seen in the large-world sample, with and without parts",P5B-297,small,open
 Particles and effects,left out,"Simulate on GPU leaves out Collision, Trails, Sub Emitters and Render As Mesh; no collision with the scene's depth and no sorting inside a system",P5B-306,package,open
 Particles and effects,flaw,"A Simulate on GPU particle counts toward Max Particles for the longest Start Lifetime, so a wide range holds births back sooner than on the CPU",P5B-306,small,open
-Particles and effects,flaw,"After a lost graphics device, Simulate on GPU particles born more than 4,096 ticks ago do not come back; the count still includes them until they end",P5B-306,small,open
+Particles and effects,flaw,"After a lost graphics device, or 4,096 ticks in which no view drew the system, Simulate on GPU particles born before those ticks do not come back; the count still includes them",P5B-306,small,open
 Particles and effects,flaw,A rollback or a rewound game replays each Simulate on GPU system from its oldest step in the next drawn frame; its cost with long lifetimes was not measured,P5B-306,small,open
 Particles and effects,flaw,"A Simulate on GPU system the card had no memory for is not tried again until it starts over, and only the log says so, not the Console",P5B-306,small,open
 Particles and effects,not verified,"Simulate on GPU's graphics probes, pixel comparison and cost at 100,000 and 1,000,000 have not run yet; they wait for the night's --gpu run on the Intel adapter",P5B-306,small,open

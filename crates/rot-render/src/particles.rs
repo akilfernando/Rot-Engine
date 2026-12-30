@@ -28,8 +28,9 @@ pub(super) struct Draw {
     sheet: bool,
     /// This system's trail points, two or more, drawn before its billboards.
     trail: Option<Range<u32>>,
-    /// The system Simulates on GPU, and its billboards are on the card.
-    simulated: Option<Arc<GpuRun>>,
+    /// The system Simulates on GPU, and its billboards are on the card. A
+    /// view that is not drawn again keeps its draws, but not the billboards.
+    simulated: Option<Weak<GpuRun>>,
 }
 
 /// What a pipeline draws, beyond its blend and texture.
@@ -115,7 +116,7 @@ pub(super) fn draws(
             looks: shows_looks(&system.settings).then_some(0),
             sheet: system.settings.sheet_frames() > 1,
             trail: None,
-            simulated: Some(Arc::clone(&system.run)),
+            simulated: Some(Arc::downgrade(&system.run)),
         })
     }));
     // Stable ties preserve the order within the particle snapshot.
@@ -644,6 +645,24 @@ mod tests {
             },
             ..Default::default()
         }
+    }
+
+    /// A view keeps its draws until it is drawn again, which for a hidden one
+    /// may be never. They do not keep an ended system's memory.
+    #[test]
+    fn draws_do_not_hold_an_ended_system() {
+        let settings = rot_scene::particles::ParticleSystem::default();
+        let mut system = rot_scene::particles::gpu_run::GpuSystem::new(1, &settings);
+        system.emit(3, Mat4::IDENTITY);
+        let frame = ParticleFrame {
+            gpu: vec![system.frame(None, None, Mat4::IDENTITY).unwrap()],
+            ..Default::default()
+        };
+        let run = Arc::downgrade(&frame.gpu[0].run);
+        let draws = super::draws(Some(&frame), &Default::default(), |_| false, |_| 0.0);
+        assert_eq!(draws.len(), 1);
+        drop((system, frame));
+        assert_eq!(run.strong_count(), 0);
     }
 
     #[test]

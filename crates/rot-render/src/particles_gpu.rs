@@ -28,16 +28,21 @@ use std::{
 };
 use wgpu::util::DeviceExt;
 
+mod sent;
+use sent::{Record, Sent};
+
 /// `Particle` in the shader.
 const PARTICLE_BYTES: u64 = size_of::<gpu_rule::GpuParticle>() as u64;
 const INSTANCE_BYTES: u64 = 32;
 const LOOK_BYTES: u64 = 8;
 const WORKGROUP: u32 = 64;
-/// Particles times steps run for one frame while catching up, so a system
-/// started over in the middle of a long effect cannot hold the card for so
-/// long that its driver resets it. The rest runs in the frames after.
+/// Particles times steps run for one frame while catching up, by all systems
+/// and views together, so effects started over in the middle cannot hold the
+/// card for so long that its driver resets it. The rest runs in the frames
+/// after.
 const WORK: u64 = 32 << 20;
-/// Steps a frame always runs: more than a slow frame falls behind by.
+/// Steps a frame always runs of each system: more than a slow frame falls
+/// behind by. All a scene may hold take no more than [`WORK`] for them.
 const LEAST_STEPS: u64 = 16;
 /// And the most, whose rows and wind zones fit the smallest buffer.
 const MOST_STEPS: u64 = 512;
@@ -350,6 +355,7 @@ impl Cursor {
     }
 }
 
+#[derive(Clone)]
 struct Buffers {
     held: Held,
     particles: wgpu::Buffer,
@@ -379,10 +385,7 @@ impl<'a> Group<'a> {
 /// The particles of one system.
 struct Sim {
     run: Weak<GpuRun>,
-    cursor: Cursor,
-    buffers: Option<Buffers>,
-    /// The pose and settings the billboards were written with.
-    shown: Option<(Mat4, Arc<ParticleSystem>)>,
+    record: Record<Buffers>,
     /// The device could not hold it, which the log has said.
     refused: bool,
 }
@@ -392,6 +395,36 @@ pub(super) struct GpuParticles {
     /// Made for the first system.
     shader: Option<Shader>,
     sims: Vec<Sim>,
+    frame: Frame,
+}
+
+/// What the views of one frame share.
+#[derive(Default)]
+struct Frame {
+    number: Option<u64>,
+    /// Left of [`WORK`].
+    work: u64,
+    /// A system has steps waiting for the next frame.
+    unfinished: bool,
+}
+
+impl Frame {
+    /// A view of frame `number` is drawn.
+    fn begin(&mut self, number: u64) {
+        if self.number != Some(number) {
+            *self = Self {
+                number: Some(number),
+                work: WORK,
+                unfinished: false,
+            };
+        }
+    }
+
+    fn spend(&mut self, plan: &Plan) {
+        let steps = plan.steps.end - plan.steps.start;
+        let held = plan.head.saturating_sub(plan.tail);
+        self.work = self.work.saturating_sub(steps * held);
+    }
 }
 
 struct Shader {
@@ -465,11 +498,22 @@ impl GpuParticles {
         self.sims.retain(|sim| sim.run.strong_count() != 0);
     }
 
+    /// A view of the host's frame `number` is drawn.
+    pub(super) fn begin(&mut self, number: u64) {
+        self.sweep();
+        self.frame.begin(number);
+    }
+
+    /// Whether a system drawn this frame has steps waiting for the next.
+    pub(super) fn unfinished(&self) -> bool {
+        self.frame.unfinished
+    }
+
     /// Bytes of graphics memory the particles take.
     pub(super) fn bytes(&self) -> u64 {
         self.sims
             .iter()
-            .filter_map(|sim| sim.buffers.as_ref())
+            .filter_map(|sim| sim.record.state.buffers.as_ref())
             .map(|buffers| {
                 buffers.particles.size()
                     + buffers.instances.size()
@@ -479,17 +523,19 @@ impl GpuParticles {
     }
 
     /// Brings every system in the frame up to its last step, once, and
-    /// writes its billboards where they or the object moved. True while
-    /// steps wait for the next frame.
+    /// writes its billboards where they or the object moved. While much is
+    /// waiting, some of it is left for the next frame: see
+    /// [`Self::unfinished`].
     pub(super) fn simulate(
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         frame: &ParticleFrame,
         timer: &mut crate::profiler::PassTimer<'_>,
-    ) -> bool {
+    ) {
         let shader = self.shader.get_or_insert_with(|| Shader::new(device));
-        let mut unfinished = false;
+        let sent = Sent::default();
+        encoder.on_submitted_work_done(sent.when_done());
         let mut dispatches = Vec::new();
         for system in &frame.gpu {
             let run = Arc::downgrade(&system.run);
@@ -497,21 +543,25 @@ impl GpuParticles {
                 (self.sims.iter().position(|sim| sim.run.ptr_eq(&run))).unwrap_or_else(|| {
                     self.sims.push(Sim {
                         run,
-                        cursor: Cursor::default(),
-                        buffers: None,
-                        shown: None,
+                        record: Record::default(),
                         refused: false,
                     });
                     self.sims.len() - 1
                 });
             let sim = &mut self.sims[index];
             if !sim.refused {
-                sim.advance(device, encoder, system, shader, &mut dispatches);
-                unfinished |= sim.cursor.next < system.steps.range().end;
+                sim.advance(
+                    device,
+                    encoder,
+                    system,
+                    (shader, &sent, &mut self.frame),
+                    &mut dispatches,
+                );
+                self.frame.unfinished |= sim.record.state.cursor.next < system.steps.range().end;
             }
         }
         if dispatches.is_empty() {
-            return unfinished;
+            return;
         }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("Particle simulation"),
@@ -522,16 +572,14 @@ impl GpuParticles {
             pass.set_bind_group(0, bind, &[]);
             pass.dispatch_workgroups(*groups, 1, 1);
         }
-        unfinished
     }
 
     /// Draws a system's billboards with the pipeline already set, oldest
     /// first as the CPU path does.
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, run: &Arc<GpuRun>, looks: bool) {
-        let run = Arc::downgrade(run);
+    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, run: &Weak<GpuRun>, looks: bool) {
         let Some(buffers) = (self.sims.iter())
-            .find(|sim| sim.run.ptr_eq(&run))
-            .and_then(|sim| sim.buffers.as_ref())
+            .find(|sim| sim.run.ptr_eq(run))
+            .and_then(|sim| sim.record.state.buffers.as_ref())
         else {
             return;
         };
@@ -557,16 +605,19 @@ impl Sim {
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         system: &DrawGpuSystem,
-        shader: &Shader,
+        (shader, sent, frame): (&Shader, &Sent, &mut Frame),
         dispatches: &mut Vec<(wgpu::BindGroup, u32)>,
     ) {
-        let mut plan = self.cursor.plan(system, WORK);
+        self.record.settle();
+        let before = self.record.state.clone();
+        let mut plan = before.cursor.plan(system, frame.work);
+        frame.spend(&plan);
         let needs_looks = shows_looks(&system.settings);
-        let shown = self.shown.as_ref().is_some_and(|(pose, settings)| {
+        let shown = before.shown.as_ref().is_some_and(|(pose, settings)| {
             *pose == system.pose && Arc::ptr_eq(settings, &system.settings)
         });
-        let has_looks =
-            !needs_looks || (self.buffers.as_ref()).is_some_and(|buffers| buffers.looks.is_some());
+        let has_looks = !needs_looks
+            || (before.buffers.as_ref()).is_some_and(|buffers| buffers.looks.is_some());
         if plan.steps.is_empty() && !plan.fresh && shown && has_looks {
             return;
         }
@@ -592,9 +643,11 @@ impl Sim {
         ) {
             return;
         }
-        self.cursor.follow(&plan, system);
-        self.shown = Some((system.pose, Arc::clone(&system.settings)));
-        let buffers = self.buffers.as_ref().expect("room was just made");
+        let state = &mut self.record.state;
+        state.cursor.follow(&plan, system);
+        state.shown = Some((system.pose, Arc::clone(&system.settings)));
+        self.record.went_on(sent, before);
+        let buffers = (self.record.state.buffers.as_ref()).expect("room was just made");
         let held = buffers.held;
         if held.count() == 0 {
             return;
@@ -687,7 +740,8 @@ impl Sim {
         (fresh, looks): (bool, bool),
         most: u32,
     ) -> bool {
-        if let Some(buffers) = &mut self.buffers {
+        let state = &mut self.record.state;
+        if let Some(buffers) = &mut state.buffers {
             let has_looks = !looks || buffers.looks.is_some();
             if held.count() <= buffers.held.capacity && has_looks {
                 buffers.held = Held {
@@ -697,7 +751,7 @@ impl Sim {
                 return true;
             }
         }
-        let before = self.buffers.as_ref().map(|buffers| buffers.held);
+        let before = state.buffers.as_ref().map(|buffers| buffers.held);
         let capacity = held
             .count()
             .next_power_of_two()
@@ -737,12 +791,12 @@ impl Sim {
                  memory left for them.",
                 held.count()
             );
-            self.buffers = None;
+            self.record.let_go();
             self.refused = true;
             return false;
         }
-        if let Some(old) = self.buffers.replace(made).filter(|_| !fresh) {
-            let new = self.buffers.as_ref().expect("just made");
+        if let Some(old) = state.buffers.replace(made).filter(|_| !fresh) {
+            let new = state.buffers.as_ref().expect("just made");
             // What was held and is held still; what is new is not there yet.
             let kept = held.tail.max(old.held.tail)..held.head.min(old.held.head);
             for (from, to, count) in old.held.moves(held, kept) {

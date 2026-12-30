@@ -29,7 +29,7 @@ const TICK: f64 = 1.0 / 60.0;
 const SIZE: [u32; 2] = [256, 192];
 
 /// A system, its object's pose and its air, played by hand.
-struct Game {
+pub(super) struct Game {
     system: GpuSystem,
     settings: ParticleSystem,
     pose: Mat4,
@@ -50,7 +50,7 @@ impl Game {
         }
     }
 
-    fn tick(&mut self) {
+    pub(super) fn tick(&mut self) {
         self.system.begin();
         self.system.step(Moment {
             dt: TICK,
@@ -63,7 +63,13 @@ impl Game {
         self.system.emit(self.births, self.pose);
     }
 
-    fn frame(&self) -> DrawGpuSystem {
+    /// An edit in Play, from the next tick on.
+    fn change(&mut self, change: impl FnOnce(&mut ParticleSystem)) {
+        change(&mut self.settings);
+        self.system.set(&self.settings);
+    }
+
+    pub(super) fn frame(&self) -> DrawGpuSystem {
         let texture = self.settings.texture.as_deref().map(Arc::from);
         self.system
             .frame(None, texture, self.pose)
@@ -156,7 +162,7 @@ fn read(harness: &Harness) -> Vec<GpuParticle> {
     let [sim] = &shared.simulated.sims[..] else {
         panic!("one system");
     };
-    let buffers = sim.buffers.as_ref().unwrap();
+    let buffers = sim.record.state.buffers.as_ref().unwrap();
     let (device, queue) = (&harness.render.device, &harness.render.queue);
     let copy = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("Particle readback"),
@@ -192,7 +198,7 @@ fn read(harness: &Harness) -> Vec<GpuParticle> {
 }
 
 /// Settings that between them take every branch of the shader.
-fn kinds() -> Vec<(&'static str, Game)> {
+pub(super) fn kinds() -> Vec<(&'static str, Game)> {
     let base = ParticleSystem {
         simulate_on_gpu: true,
         start_lifetime: [9.0, 12.0],
@@ -264,13 +270,32 @@ fn kinds() -> Vec<(&'static str, Game)> {
     ]
 }
 
-/// A position or speed may be off by this much, and by this share of how far
-/// it is from the middle: 600 ticks of rounding that each card does its way.
-const NEAR: f32 = 2e-3;
+/// How far a position or speed may be off, over 1 + its distance from the
+/// middle. Each card rounds 600 ticks its own way, so nearly every particle
+/// is this near the rule. `rounding_stays_within_what_a_card_is_allowed`
+/// works out on the CPU what rounding alone does.
+const NEAR: f32 = 5e-4;
+/// Of a hundred particles this many may be farther off, up to [`FAR`]: one
+/// that reaches the hard edge of a wind zone a tick later, or that noise
+/// carries away from where it was. A mistake in the rule moves them all.
+const STRAYS_IN_100: usize = 2;
+const FAR: f32 = 0.05;
 
-fn compare(name: &str, card: &[GpuParticle], rule: &[GpuParticle]) -> f32 {
+/// The farthest off of nearly all particles, and of all.
+#[derive(Debug)]
+pub(super) struct Off {
+    nearly_all: f32,
+    farthest: f32,
+}
+
+fn compare(name: &str, card: &[GpuParticle], rule: &[GpuParticle]) -> Off {
+    judge(name, card, rule).unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// How far the card's particles are from the rule's, or that they are too far.
+pub(super) fn judge(name: &str, card: &[GpuParticle], rule: &[GpuParticle]) -> Result<Off, String> {
     assert_eq!(card.len(), rule.len(), "{name}");
-    let mut farthest = 0.0_f32;
+    let mut offs = Vec::new();
     for (index, (card, rule)) in card.iter().zip(rule).enumerate() {
         assert_eq!(
             (card.age, card.frame),
@@ -288,16 +313,31 @@ fn compare(name: &str, card: &[GpuParticle], rule: &[GpuParticle]) -> f32 {
                 "{name} {index}"
             );
         }
-        for (card, rule) in [
-            (card.position, rule.position),
-            (card.velocity, rule.velocity),
-        ] {
-            let off = (card - rule).length() / (1.0 + rule.length());
-            assert!(off <= NEAR, "{name} {index}: {card} for {rule}");
-            farthest = farthest.max(off);
-        }
+        let off = |card: Vec3, rule: Vec3| (card - rule).length() / (1.0 + rule.length());
+        let (place, speed) = (
+            off(card.position, rule.position),
+            off(card.velocity, rule.velocity),
+        );
+        assert!(
+            place.is_finite() && speed.is_finite(),
+            "{name} {index}: {card:?}"
+        );
+        offs.push(place.max(speed));
     }
-    farthest
+    offs.sort_by(f32::total_cmp);
+    let strays = offs.len() * STRAYS_IN_100 / 100;
+    let at = |back: usize| offs.len().checked_sub(back).map_or(0.0, |at| offs[at]);
+    let off = Off {
+        nearly_all: at(1 + strays),
+        farthest: at(1),
+    };
+    if off.nearly_all > NEAR || off.farthest > FAR {
+        let count = offs.len();
+        return Err(format!(
+            "{name}: {strays} of {count} may be farther off than {NEAR}, and none than {FAR}: {off:?}"
+        ));
+    }
+    Ok(off)
 }
 
 #[test]
@@ -316,7 +356,7 @@ fn the_card_moves_particles_as_the_rule_does_gpu_probe() {
             draw(&harness, gpu_frame(vec![frame.clone()]), false);
             if matches!(tick, 1 | 60 | 600) {
                 let off = compare(name, &read(&harness), &gpu_rule::particles(&frame));
-                eprintln!("GPU probe: {name}, tick {tick}: farthest off {off:.2e}");
+                eprintln!("GPU probe: {name}, tick {tick}: {off:?}");
             }
         }
     }
@@ -357,13 +397,129 @@ fn a_pause_a_lost_renderer_and_a_restart_keep_the_particles_gpu_probe() {
     draw(&harness, gpu_frame(vec![game.frame()]), false);
     compare(name, &read(&harness), &gpu_rule::particles(&game.frame()));
 
-    // An ended system's memory goes with its last frame.
+    // An ended system's memory goes, though no view is drawn again.
     drop(game);
-    draw(&harness, Arc::default(), false);
+    maintain_assets(&harness.render, &harness.context).unwrap();
     let renderer = harness.render.renderer.read();
     let resources = renderer.callback_resources.get::<Resources>().unwrap();
     let shared = resources.shared.particle_pipelines.as_ref().unwrap();
     assert_eq!(shared.simulated.bytes(), 0);
+}
+
+/// Frames dropped after they are encoded, as while a window is resized: the
+/// first ones, one that makes larger buffers, twenty in a row, and the last
+/// one before a pause.
+#[test]
+#[ignore = "requires GPU Vulkan adapter"]
+fn a_dropped_frame_loses_no_ticks_gpu_probe() {
+    for (name, mut game) in kinds() {
+        let harness = Harness::new(SIZE, 1);
+        for tick in 1..=120 {
+            game.tick();
+            if tick == 60 {
+                game.system.emit(2_000, game.pose);
+            }
+            let dropped = tick <= 2 || tick % 7 == 0 || matches!(tick, 60 | 80..100 | 120);
+            harness.drop_next.set(dropped);
+            draw(&harness, gpu_frame(vec![game.frame()]), false);
+        }
+        let paused = game.frame();
+        let picture = draw(&harness, gpu_frame(vec![paused.clone()]), false);
+        let off = compare(name, &read(&harness), &gpu_rule::particles(&paused));
+        eprintln!("GPU probe: {name}, with dropped frames: {off:?}");
+        harness.reinstall();
+        let again = draw(&harness, gpu_frame(vec![paused]), false);
+        assert!(
+            apart(&picture, &again) <= 1,
+            "{name}: a new renderer shows the same"
+        );
+    }
+}
+
+/// Settings edited in play, several times between two drawn frames, so one
+/// frame moves its particles by several sets of them.
+#[test]
+#[ignore = "requires GPU Vulkan adapter"]
+fn settings_changed_in_play_follow_the_rule_gpu_probe() {
+    let harness = Harness::new([64, 64], 1);
+    for (name, mut game) in kinds() {
+        for turn in 0..60 {
+            for change in 0..3 {
+                game.change(|settings| match (turn + change) % 5 {
+                    0 => settings.drag = 1.5 - settings.drag,
+                    1 => settings.start_speed = [0.1, 0.4 + change as f32],
+                    2 => {
+                        let noise = settings.noise.take();
+                        settings.noise = noise.xor(Some(ParticleNoise::default()));
+                    }
+                    3 => settings.shape = ParticleShape::Sphere { radius: 0.5 },
+                    _ => settings.spin = [turn as f32, 90.0],
+                });
+                game.tick();
+                game.tick();
+            }
+            draw(&harness, gpu_frame(vec![game.frame()]), false);
+        }
+        let off = compare(name, &read(&harness), &gpu_rule::particles(&game.frame()));
+        eprintln!("GPU probe: {name}, settings changed in play: {off:?}");
+    }
+}
+
+/// Turning and a sheet turned on, and off, while particles live: at once in
+/// a paused game, and as it plays on.
+#[test]
+#[ignore = "requires GPU Vulkan adapter"]
+fn turning_and_a_sheet_turned_on_in_mid_life_show_gpu_probe() {
+    type Change = fn(&mut ParticleSystem);
+    let harness = Harness::new(SIZE, 1);
+    let empty = draw(&harness, Arc::default(), false);
+    let mut game = Game::new(
+        ParticleSystem {
+            simulate_on_gpu: true,
+            texture: Some("sheet".into()),
+            start_lifetime: [1.0, 2.0],
+            start_speed: [0.2, 0.6],
+            start_size: [0.2, 0.4],
+            shape: ParticleShape::Sphere { radius: 0.8 },
+            max_particles: 1_000,
+            ..Default::default()
+        },
+        Mat4::IDENTITY,
+        1,
+    );
+    let changes: [(&str, Change); 5] = [
+        ("plain", |_| ()),
+        ("spin on", |settings| settings.spin = [90.0, 200.0]),
+        ("sheet on", |settings| {
+            (settings.sheet_columns, settings.sheet_rows) = (2, 2);
+            settings.sheet_mode = SheetMode::Lifetime;
+        }),
+        ("spin off", |settings| settings.spin = [0.0; 2]),
+        ("sheet off", |settings| {
+            (settings.sheet_columns, settings.sheet_rows) = (1, 1);
+        }),
+    ];
+    for (name, change) in changes {
+        game.change(change);
+        for ticks in [0, 40] {
+            for _ in 0..ticks {
+                game.tick();
+                draw(&harness, gpu_frame(vec![game.frame()]), false);
+            }
+            if game.system.held() == 0 {
+                continue;
+            }
+            let frame = game.frame();
+            let card = draw(&harness, gpu_frame(vec![frame.clone()]), false);
+            let cpu = draw(&harness, cpu_frame(&frame), false);
+            let (off, seen) = (apart(&card, &cpu), apart(&card, &empty));
+            eprintln!(
+                "GPU probe: {name}, {ticks} ticks on: {off} apart, {seen} from an empty view"
+            );
+            assert!(seen > 40, "{name} shows");
+            assert!(off <= 3, "{name}, {ticks} ticks on: {off} apart");
+        }
+    }
 }
 
 /// The most two pictures differ in a channel.
@@ -710,5 +866,66 @@ fn gpu_particle_cost_timing() {
                 load().trim()
             );
         }
+    }
+}
+
+/// How long the frames take that bring a new renderer up to date, with one
+/// to eight systems of about 250,000 particles and 4,096 ticks each. They
+/// share one allowance, so more systems take more frames, not longer ones.
+#[test]
+#[ignore = "benchmark: replaying up to 2,000,000 particles on a GPU"]
+fn gpu_particle_replay_timing() {
+    let harness = Harness::new([64, 64], 1);
+    let settings = ParticleSystem {
+        simulate_on_gpu: true,
+        start_lifetime: [70.0, 70.0],
+        start_size: [0.01, 0.02],
+        max_particles: 250_000,
+        ..Default::default()
+    };
+    let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
+    eprintln!(
+        "{}; load {}",
+        harness.render.adapter.get_info().name,
+        load.trim()
+    );
+    for systems in [1, 2, 4, 8] {
+        let mut games: Vec<_> = (0..systems)
+            .map(|_| Game::new(settings.clone(), Mat4::IDENTITY, 61))
+            .collect();
+        for game in &mut games {
+            (0..4_096).for_each(|_| game.tick());
+        }
+        harness.reinstall();
+        let shoot = || {
+            let frame = gpu_frame(games.iter().map(Game::frame).collect());
+            let start = Instant::now();
+            draw(&harness, frame, false);
+            let renderer = harness.render.renderer.read();
+            let resources = renderer.callback_resources.get::<Resources>().unwrap();
+            let shared = resources.shared.particle_pipelines.as_ref().unwrap();
+            let unfinished = shared.simulated.unfinished();
+            (start.elapsed().as_secs_f64() * 1e3, unfinished)
+        };
+        let mut times = Vec::new();
+        loop {
+            let (time, unfinished) = shoot();
+            times.push(time);
+            if !unfinished {
+                break;
+            }
+            assert!(times.len() < 600, "it catches up");
+        }
+        let still = shoot().0;
+        let total: f64 = times.iter().sum();
+        times.sort_by(f64::total_cmp);
+        eprintln!(
+            "{systems} systems: {} frames, median {:.1} ms, longest {:.1} ms, {:.2} s in all; a \
+             frame that moves nothing {still:.1} ms",
+            times.len(),
+            times[times.len() / 2],
+            times[times.len() - 1],
+            total / 1e3
+        );
     }
 }

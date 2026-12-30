@@ -69,8 +69,10 @@ pub struct GpuStep {
 }
 
 const BLOCK: usize = 32;
-/// Steps kept: a little over a minute at 60 ticks a second. A system whose
-/// particles live longer loses the older ones with a lost graphics device.
+/// Steps kept: a little over a minute at 60 ticks a second, and as many at a
+/// time scale of 0.1, where they are a tenth as much of a particle's life.
+/// A system whose particles live longer loses the older ones with a lost
+/// graphics device, and when no view draws it for more steps than this.
 pub const MAX_STEPS: u64 = 4_096;
 
 /// A system's steps, oldest first. Cloning shares them, and a clone never

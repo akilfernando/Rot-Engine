@@ -592,6 +592,9 @@ pub struct Metrics {
     pub gpu_color_us: Vec<f64>,
     pub shadow_status: ShadowStatus,
     pub shadow_pending: bool,
+    /// Particles that Simulate on GPU have more ticks to run than one frame
+    /// may, and are shown as they were some ticks ago.
+    pub particles_pending: bool,
     pub shadow_requested_map_size: u32,
     pub shadow_applied_map_size: u32,
     pub shadow_map_size: u32,
@@ -806,6 +809,10 @@ fn maintain_render_work(
         };
         if let Some(visible) = visible {
             resources.retire_hidden(&render.queue, ctx, visible);
+        }
+        if let Some(particles) = &mut resources.shared.particle_pipelines {
+            // The views of an ended game may not be drawn again.
+            particles.simulated.sweep();
         }
         let unfinished = resources.arm_assets(&render.queue, ctx)?;
         if visible.is_some_and(|visible| visible.is_empty()) && !unfinished {
@@ -8068,11 +8075,12 @@ impl SceneCallback {
         let slot = timestamps.and_then(|t| t.free().map(|slot| (t, slot)));
         let mut timer = slot.map_or_else(profiler::PassTimer::off, |(t, slot)| t.timer(slot));
         if let Some(shared) = &mut r.particle_pipelines {
-            shared.simulated.sweep();
+            (shared.simulated).begin(self.context.cumulative_frame_nr());
             let snapshot = self.particles.as_ref().and_then(|p| p.snapshot.as_ref());
             if let Some(snapshot) = snapshot.filter(|frame| !frame.gpu.is_empty()) {
                 let particles = &mut shared.simulated;
-                if particles.simulate(device, encoder, snapshot, &mut timer) {
+                particles.simulate(device, encoder, snapshot, &mut timer);
+                if particles.unfinished() {
                     self.context.request_repaint();
                 }
             }
@@ -8633,6 +8641,8 @@ impl SceneCallback {
         view.still = still.filter(|_| settled);
         metrics.shadow_status = shadow.status;
         metrics.shadow_pending = shadow.pending;
+        metrics.particles_pending =
+            (r.particle_pipelines.as_ref()).is_some_and(|shared| shared.simulated.unfinished());
         metrics.shadow_requested_map_size = shadow.requested_size;
         metrics.shadow_applied_map_size = if shadow.rendered { shadow.map_size } else { 0 };
         metrics.shadow_map_size = shadow.map_size;
