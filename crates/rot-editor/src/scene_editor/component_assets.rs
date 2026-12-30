@@ -89,6 +89,8 @@ enum ContextAction {
     #[cfg(target_os = "linux")]
     CreatePhysicsMaterial(PathBuf),
     #[cfg(target_os = "linux")]
+    CreateSpriteAtlas(PathBuf),
+    #[cfg(target_os = "linux")]
     OpenScript {
         id: String,
         source: PathBuf,
@@ -443,6 +445,8 @@ pub(super) const TIMELINE_FILE_KIND: &str = "Timeline";
 pub(super) const MATERIAL_FUNCTION_KIND: &str = "Material Function";
 /// The row kind of a Physics Material file.
 pub(super) const PHYSICS_MATERIAL_KIND: &str = "Physics Material";
+/// The row kind of a Sprite Atlas file.
+pub(super) const SPRITE_ATLAS_KIND: &str = "Sprite Atlas";
 
 /// The row kind of a keyed-motion or function file by its ending.
 fn motion_kind(source: &str) -> &'static str {
@@ -452,18 +456,21 @@ fn motion_kind(source: &str) -> &'static str {
         MATERIAL_FUNCTION_KIND
     } else if source.ends_with(rot_assets::PHYSICS_MATERIAL_EXTENSION) {
         PHYSICS_MATERIAL_KIND
+    } else if source.ends_with(rot_assets::SPRITE_ATLAS_EXTENSION) {
+        SPRITE_ATLAS_KIND
     } else {
         ANIMATION_CLIP_KIND
     }
 }
 
 /// Whether `source` is listed from the clips list: an Animation Clip,
-/// Timeline, Material Function or Physics Material file.
+/// Timeline, Material Function, Physics Material or Sprite Atlas file.
 fn listed_with_clips(source: &str) -> bool {
     source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
         || source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
         || source.ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION)
         || source.ends_with(rot_assets::PHYSICS_MATERIAL_EXTENSION)
+        || source.ends_with(rot_assets::SPRITE_ATLAS_EXTENSION)
 }
 
 impl Default for Browser {
@@ -644,6 +651,16 @@ impl Browser {
     pub(super) fn open_new_physics_material(&mut self, parent: PathBuf) {
         self.open = true;
         self.start_file_dialog(FileDialog::PhysicsMaterial {
+            parent,
+            name: String::new(),
+        });
+    }
+
+    /// Create → Sprite Atlas: a name dialog for a new, empty file.
+    #[cfg(target_os = "linux")]
+    pub(super) fn open_new_sprite_atlas(&mut self, parent: PathBuf) {
+        self.open = true;
+        self.start_file_dialog(FileDialog::SpriteAtlas {
             parent,
             name: String::new(),
         });
@@ -1658,6 +1675,18 @@ impl Browser {
                                         self.context_action = Some(
                                             ContextAction::CreatePhysicsMaterial(folder.clone()),
                                         );
+                                        ui.close();
+                                    }
+                                    #[cfg(target_os = "linux")]
+                                    if ui
+                                        .add_enabled(
+                                            folder.starts_with("Assets"),
+                                            egui::Button::new(Text::AssetNewSpriteAtlas.plain()),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.context_action =
+                                            Some(ContextAction::CreateSpriteAtlas(folder.clone()));
                                         ui.close();
                                     }
                                     #[cfg(target_os = "linux")]
@@ -2867,6 +2896,11 @@ impl ComponentWorkspace {
             #[cfg(target_os = "linux")]
             Some(ContextAction::CreatePhysicsMaterial(parent)) => {
                 self.asset_browser.open_new_physics_material(parent);
+                ctx.request_repaint();
+            }
+            #[cfg(target_os = "linux")]
+            Some(ContextAction::CreateSpriteAtlas(parent)) => {
+                self.asset_browser.open_new_sprite_atlas(parent);
                 ctx.request_repaint();
             }
             #[cfg(target_os = "linux")]

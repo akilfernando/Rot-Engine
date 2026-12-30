@@ -32,6 +32,7 @@ mod reflection_tools;
 mod runtime_tools;
 mod shader_value_tools;
 mod sorting_layer_tools;
+mod sprite_atlas_tools;
 mod terrain_shape_tools;
 mod timeline_file_tools;
 mod timeline_tools;
@@ -851,6 +852,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if physics_material_tools::supported(name) {
         return physics_material_tools::valid(name, arguments);
+    }
+    if sprite_atlas_tools::supported(name) {
+        return sprite_atlas_tools::valid(name, arguments);
     }
     if music_tools::supported(name) {
         return music_tools::valid(name, arguments);
@@ -1865,7 +1869,7 @@ fn tools() -> Value {
             }));
         }
         if name=="asset_import" {properties.insert("normal_policy".into(),json!({"type":"string","enum":["flat","authored_when_complete"],"description":"OBJ mesh import interpretation: flat geometric normals, or complete valid authored corner normals with flat fallback when incomplete. Omitted uses the existing flat route; Texture and GLB imports reject this field. Import another asset identity to change an accepted interpretation."}));}
-        if name=="asset_import" {properties.insert("texture_role".into(),json!({"type":"string","enum":["base_color_srgb","roughness_linear","metallic_linear","normal_linear","emissive_srgb","occlusion_linear","data_linear"],"description":"Immutable PNG, JPEG, TGA or HDR role. Omission uses base_color_srgb. data_linear: four linear channels, for shader_textures. HDR supports only the base color and emissive role IDs, both interpreted as linear HDR. Cannot combine with normal_policy."}));}
+        if name=="asset_import" {properties.insert("texture_role".into(),json!({"type":"string","enum":["base_color_srgb","roughness_linear","metallic_linear","normal_linear","emissive_srgb","occlusion_linear","data_linear"],"description":"Immutable PNG, JPEG, TGA or HDR role. Omission uses base_color_srgb. data_linear: four linear channels, for shader_textures, height and coat maps. HDR supports only the base color and emissive role IDs, both interpreted as linear HDR. Cannot combine with normal_policy."}));}
         if matches!(name, "scene_create" | "scene_rename" | "scene_delete") {
             properties.insert("object_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"Immutable object identity, distinct from its display name."}));
             required.push("object_id");
@@ -1965,6 +1969,7 @@ fn tools() -> Value {
     tools.extend(timeline_file_tools::list());
     tools.extend(material_function_tools::list());
     tools.extend(physics_material_tools::list());
+    tools.extend(sprite_atlas_tools::list());
     tools.extend(sorting_layer_tools::list());
     tools.extend(game_variable_tools::list());
     tools.extend(shader_value_tools::list());
@@ -4404,6 +4409,9 @@ mod tests {
                 "project_physics_material_inspect",
                 "project_physics_material_create",
                 "project_physics_material_edit",
+                "project_sprite_atlas_inspect",
+                "project_sprite_atlas_create",
+                "project_sprite_atlas_edit",
                 "project_sorting_layers_set",
                 "project_game_variables_set",
                 "project_shader_values_set",

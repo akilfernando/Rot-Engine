@@ -173,6 +173,8 @@ struct Values {
     layers: SortingLayers,
     /// The project's meshes, for Path Meshes that follow the ground.
     meshes: rot_scene::path_mesh::MeshMap,
+    /// Prefab Mode: Lit sprites without a Light 2D keep their colours.
+    in_prefab: bool,
     /// Owner index, component index, field and value at the previewed time.
     shown: Vec<(usize, usize, String, TimelineValue)>,
 }
@@ -200,7 +202,11 @@ impl Values {
         )
         .and_then(|(mut projection, _)| {
             projection.set_ground(&self.scene, &self.meshes)?;
-            Ok(projection)
+            Ok(if self.in_prefab {
+                projection.with_own_sprite_colors()
+            } else {
+                projection
+            })
         })
         .map_err(|error| ("preview_unavailable", error.to_string()))
     }
@@ -657,6 +663,7 @@ impl AnimationPreview {
                         }
                     }
                     Box::new(Values {
+                        in_prefab: editor.prefab_stage.is_some(),
                         tracks,
                         scene: scene.clone(),
                         hidden,

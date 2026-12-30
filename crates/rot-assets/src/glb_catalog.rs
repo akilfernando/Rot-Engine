@@ -183,7 +183,7 @@ fn material_warning(info: &ModelInfo, material: &str, expected: &str) -> bool {
     })
 }
 
-fn same_material_structure(old: &ModelInfo, new: &ModelInfo) -> bool {
+pub(crate) fn same_material_structure(old: &ModelInfo, new: &ModelInfo) -> bool {
     old.materials.len() == new.materials.len()
         && old
             .materials
@@ -207,6 +207,18 @@ fn same_material_structure(old: &ModelInfo, new: &ModelInfo) -> bool {
                 upgraded.emission_strength = next.emission_strength;
                 upgraded.uv_tiling = next.uv_tiling;
                 upgraded.uv_offset = next.uv_offset;
+                upgraded.coat = next.coat;
+                upgraded.coat_roughness = next.coat_roughness;
+                if old.ignored_clearcoat() {
+                    upgraded.coat_texture.clone_from(&next.coat_texture);
+                    upgraded
+                        .coat_roughness_texture
+                        .clone_from(&next.coat_roughness_texture);
+                    if prior.textures().next().is_none() {
+                        upgraded.linear = next.linear;
+                        upgraded.repeat = next.repeat;
+                    }
+                }
                 if prior.roughness_texture.is_none()
                     && next.roughness_texture.is_some()
                     && (old_omitted_roughness(old, name)
@@ -464,6 +476,7 @@ pub(super) fn decode_generation_cached(
             vertex_colors: !info.omitted_vertex_colors(),
             unlit_materials: !info.ignored_unlit_materials(),
             emissive_strength: !info.ignored_emissive_strength(),
+            clearcoat: !info.ignored_clearcoat(),
             blend_shapes: !info.omitted_blend_shapes(),
         },
     )?;
@@ -561,6 +574,13 @@ impl Registry {
                 !(0.0..=glb::MAX_EMISSION_STRENGTH).contains(&material.emission_strength)
             }) {
                 return Err(error("invalid static model emission strength"));
+            }
+            if model.materials.values().any(|material| {
+                [material.coat, material.coat_roughness]
+                    .into_iter()
+                    .any(|value| !(0.0..=1.0).contains(&value))
+            }) {
+                return Err(error("invalid static model coat"));
             }
             if model.materials.values().any(|material| {
                 !material
@@ -691,10 +711,10 @@ impl AssetStore {
             return None;
         }
         model.materials.values().find_map(|material| {
-            TextureRole::ALL
-                .into_iter()
-                .find(|&role| material.texture(role) == Some(id))
-                .map(|role| (model, role))
+            material
+                .textures()
+                .find(|&(_, texture)| texture == id)
+                .map(|(role, _)| (model, role))
         })
     }
 
@@ -1451,6 +1471,7 @@ mod tests {
                 vertex_colors: true,
                 unlit_materials: true,
                 emissive_strength: true,
+                clearcoat: true,
                 blend_shapes: true,
             },
         )
@@ -1960,6 +1981,7 @@ mod tests {
                 vertex_colors: true,
                 unlit_materials: true,
                 emissive_strength: true,
+                clearcoat: true,
                 blend_shapes: true,
             },
         )
@@ -2074,6 +2096,7 @@ mod tests {
                 vertex_colors: true,
                 unlit_materials: true,
                 emissive_strength: true,
+                clearcoat: true,
                 blend_shapes: true,
             },
         )

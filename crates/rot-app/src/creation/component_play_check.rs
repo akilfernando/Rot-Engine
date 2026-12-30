@@ -91,7 +91,8 @@ fn content_digests(
         };
         (b'M', id, path, limit)
     });
-    let textures = manifest.textures.iter().map(|(id, path)| {
+    let pages = (manifest.atlas_pages.iter()).map(|(id, page)| (id, &page.path));
+    let textures = manifest.textures.iter().chain(pages).map(|(id, path)| {
         use rot_assets::{cooked_texture, TextureSourceFormat};
         let limit = if extension(path) == Some(cooked_texture::EXTENSION) {
             cooked_texture::MAX_BYTES

@@ -422,6 +422,8 @@ fn shade(
     if material.response == MaterialResponse::Unlit {
         return Some(preview_color(color, alpha));
     }
+    // The coat keeps the mesh's own normal.
+    let coat_normal = if normal.z < 0.0 { -normal } else { normal };
     if let Some(map) = maps[5].as_ref() {
         let t = tangent.truncate();
         if let Some(t) = (t - normal * t.dot(normal)).try_normalize() {
@@ -451,7 +453,22 @@ fn shade(
     let rgb = color * diffuse * (1.0 - 0.5 * metallic)
         + Vec3::splat(0.14).lerp(color * 0.68, metallic) * specular
         + emission;
+    let rgb = coated(rgb, coat_normal, material);
     Some(preview_color(rgb, alpha))
+}
+
+/// The clear coat over a lit colour, by its strength alone: its maps and
+/// the height map show in the scene and the material preview.
+fn coated(rgb: Vec3, normal: Vec3, material: &OpaqueMaterial) -> Vec3 {
+    if !material.has_coat() || material.response.is_legacy() {
+        return rgb;
+    }
+    let reflected = material.coat * (0.04 + 0.96 * (1.0 - normal.z).clamp(0.0, 1.0).powi(5));
+    let highlight = normal
+        .dot(HALF_VECTOR)
+        .max(0.0)
+        .powf(4.0 + 60.0 * (1.0 - material.coat_roughness.clamp(0.08, 1.0)));
+    rgb * (1.0 - reflected) + Vec3::splat(0.3 * reflected + 0.4 * material.coat * highlight)
 }
 
 fn preview_color(rgb: Vec3, alpha: f32) -> egui::Color32 {

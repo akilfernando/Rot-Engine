@@ -16,6 +16,9 @@ mod color;
 mod shapes;
 pub(crate) use shapes::ClipShapeTrack;
 #[cfg(test)]
+#[path = "glb_clearcoat.rs"]
+mod clearcoat_tests;
+#[cfg(test)]
 #[path = "glb_emissive.rs"]
 mod emissive_tests;
 #[cfg(test)]
@@ -167,6 +170,12 @@ impl ModelInfo {
     /// `KHR_materials_emissive_strength` in its ignored-extension summary.
     pub fn ignored_emissive_strength(&self) -> bool {
         self.ignored_extension(EMISSIVE_STRENGTH_EXTENSION)
+    }
+
+    /// Whether the import predates the clear coat and left a declared
+    /// `KHR_materials_clearcoat` in its ignored-extension summary.
+    pub fn ignored_clearcoat(&self) -> bool {
+        self.ignored_extension(CLEARCOAT_EXTENSION)
     }
 
     fn ignored_extension(&self, extension: &str) -> bool {
@@ -335,6 +344,27 @@ pub struct ModelMaterial {
         deserialize_with = "present"
     )]
     pub occlusion_texture: Option<String>,
+    /// `KHR_materials_clearcoat`'s strength; its roughness is kept as the
+    /// file has it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub coat: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub coat_roughness: f32,
+    /// Linear data whose red channel multiplies the coat.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub coat_texture: Option<String>,
+    /// Linear data whose green channel multiplies the coat's roughness; the
+    /// same resource as `coat_texture` where the file packs both in one.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub coat_roughness_texture: Option<String>,
     #[serde(
         default = "identity_uv_tiling",
         skip_serializing_if = "is_identity_uv_tiling"
@@ -393,8 +423,27 @@ impl ModelMaterial {
             TextureRole::Normal => self.normal_texture.as_deref(),
             TextureRole::Emissive => self.emissive_texture.as_deref(),
             TextureRole::Occlusion => self.occlusion_texture.as_deref(),
+            // The coat's maps are data, two to a material: see `textures`.
             TextureRole::Data => None,
         }
+    }
+
+    /// Every texture the material reads, each resource once.
+    pub fn textures(&self) -> impl Iterator<Item = (TextureRole, &str)> {
+        let roughness = self
+            .coat_roughness_texture
+            .as_deref()
+            .filter(|&id| self.coat_texture.as_deref() != Some(id));
+        TextureRole::ALL
+            .into_iter()
+            .filter_map(|role| Some((role, self.texture(role)?)))
+            .chain(
+                self.coat_texture
+                    .as_deref()
+                    .into_iter()
+                    .chain(roughness)
+                    .map(|id| (TextureRole::Data, id)),
+            )
     }
 }
 
@@ -414,11 +463,11 @@ impl ModelInfo {
                     .chain(&node.lod_mesh_ids)
                     .map(|id| (id.as_str(), AssetKind::Mesh))
             })
-            .chain(self.materials.values().flat_map(|material| {
-                TextureRole::ALL
-                    .into_iter()
-                    .filter_map(|role| material.texture(role).map(|id| (id, AssetKind::Texture)))
-            }))
+            .chain(
+                self.materials.values().flat_map(|material| {
+                    material.textures().map(|(_, id)| (id, AssetKind::Texture))
+                }),
+            )
     }
 }
 
@@ -792,10 +841,47 @@ struct Material {
 
 pub(super) const UNLIT_EXTENSION: &str = "KHR_materials_unlit";
 pub(super) const EMISSIVE_STRENGTH_EXTENSION: &str = "KHR_materials_emissive_strength";
+pub(super) const CLEARCOAT_EXTENSION: &str = "KHR_materials_clearcoat";
 /// Matches the scene material's safety limit.
 pub const MAX_EMISSION_STRENGTH: f32 = 1000.0;
 
+/// A material's `KHR_materials_clearcoat`, with the extension's defaults.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Clearcoat {
+    #[serde(default)]
+    clearcoat_factor: f64,
+    #[serde(default)]
+    clearcoat_roughness_factor: f64,
+    #[serde(default, deserialize_with = "present")]
+    clearcoat_texture: Option<TextureBinding>,
+    #[serde(default, deserialize_with = "present")]
+    clearcoat_roughness_texture: Option<TextureBinding>,
+    #[serde(default, deserialize_with = "present")]
+    clearcoat_normal_texture: Option<TextureBinding>,
+}
+
 impl Material {
+    /// The authored clear coat: `None` when the extension member is absent,
+    /// `Some(None)` when it is malformed.
+    fn clearcoat(&self) -> Option<Option<Clearcoat>> {
+        let extensions: BTreeMap<String, &RawValue> =
+            serde_json::from_str(self.extensions.as_ref()?.get()).ok()?;
+        let marker = extensions.get(CLEARCOAT_EXTENSION)?.get();
+        if !marker.trim_start().starts_with('{') {
+            return Some(None);
+        }
+        Some(
+            serde_json::from_str::<Clearcoat>(marker)
+                .ok()
+                .filter(|coat| {
+                    [coat.clearcoat_factor, coat.clearcoat_roughness_factor]
+                        .into_iter()
+                        .all(|value| (0.0..=1.0).contains(&value))
+                }),
+        )
+    }
+
     /// The authored `emissiveStrength`: `None` when the extension member is
     /// absent, `Some(None)` when it or its value is malformed.
     fn emissive_strength(&self) -> Option<Option<f64>> {
@@ -1744,6 +1830,7 @@ struct Decoder<'a> {
     /// The current importer honors Unlit markers and the file declares them.
     unlit_declared: bool,
     emissive_strength_declared: bool,
+    clearcoat_declared: bool,
     required_uv_transform: bool,
     mesh_bytes: usize,
     texture_bytes: usize,
@@ -2418,6 +2505,17 @@ impl Decoder<'_> {
                 strength.min(f64::from(MAX_EMISSION_STRENGTH)) as f32
             }
         };
+        let clearcoat = match material.clearcoat().filter(|_| self.clearcoat_declared) {
+            Some(None) => {
+                return Err(error(format!(
+                    "GLB material {name:?} {CLEARCOAT_EXTENSION} requires an object with factors from 0 to 1"
+                )))
+            }
+            // An Unlit surface reflects nothing.
+            coat => coat
+                .flatten()
+                .filter(|coat| coat.clearcoat_factor > 0.0 && !unlit),
+        };
         // Lighting inputs of an Unlit material are only a fallback, so a
         // transform they cannot honor never blocks the import.
         let required_fallback_uv = self.required_uv_transform && !unlit;
@@ -2556,6 +2654,14 @@ impl Decoder<'_> {
             normal_texture: None,
             emissive_texture: None,
             occlusion_texture: None,
+            coat: clearcoat
+                .as_ref()
+                .map_or(0.0, |coat| coat.clearcoat_factor as f32),
+            coat_roughness: clearcoat
+                .as_ref()
+                .map_or(0.0, |coat| coat.clearcoat_roughness_factor as f32),
+            coat_texture: None,
+            coat_roughness_texture: None,
             uv_tiling: IDENTITY_UV.0,
             uv_offset: IDENTITY_UV.1,
             linear: true,
@@ -2660,6 +2766,10 @@ impl Decoder<'_> {
                         "emissive" => {
                             "emissive map omitted because it requires a tightly stored image"
                         }
+                        "coat" => "coat map omitted because it requires a tightly stored image",
+                        "coat roughness" => {
+                            "coat roughness map omitted because it requires a tightly stored image"
+                        }
                         _ => "occlusion map omitted because it requires a tightly stored image",
                     }
                     .into(),
@@ -2674,6 +2784,8 @@ impl Decoder<'_> {
                         "roughness" => "roughness map omitted (unsupported image format)",
                         "normal" => "normal map omitted (unsupported image format)",
                         "emissive" => "emissive map omitted (unsupported image format)",
+                        "coat" => "coat map omitted (unsupported image format)",
+                        "coat roughness" => "coat roughness map omitted (unsupported image format)",
                         _ => "occlusion map omitted (unsupported image format)",
                     }
                     .into(),
@@ -2696,6 +2808,10 @@ impl Decoder<'_> {
                         }
                         "normal" => "normal map omitted because it needs a different sampler",
                         "emissive" => "emissive map omitted because it needs a different sampler",
+                        "coat" => "coat map omitted because it needs a different sampler",
+                        "coat roughness" => {
+                            "coat roughness map omitted because it needs a different sampler"
+                        }
                         _ => "occlusion map omitted because it needs a different sampler",
                     }.into());
                 return Ok(None);
@@ -2873,6 +2989,88 @@ impl Decoder<'_> {
                 }
             }
         }
+        if let Some(coat) = &clearcoat {
+            if coat.clearcoat_roughness_factor < f64::from(MIN_DIELECTRIC_ROUGHNESS) {
+                fallbacks.push("coat roughness drawn as 0.08".into());
+            }
+            if coat.clearcoat_normal_texture.is_some() {
+                fallbacks.push("coat normal map omitted".into());
+            }
+            // The image a map was read from, so both share one resource
+            // where a file packs them together.
+            let mut coat_image = None;
+            for (binding, label, messages) in [
+                (
+                    &coat.clearcoat_texture,
+                    "coat",
+                    [
+                        "coat map omitted because it requires TEXCOORD_0",
+                        "coat map omitted because its UV transform is unsupported",
+                        "coat map omitted because UV rotation is unsupported",
+                        "coat map omitted because it needs different tiling or offset",
+                    ],
+                ),
+                (
+                    &coat.clearcoat_roughness_texture,
+                    "coat roughness",
+                    [
+                        "coat roughness map omitted because it requires TEXCOORD_0",
+                        "coat roughness map omitted because its UV transform is unsupported",
+                        "coat roughness map omitted because UV rotation is unsupported",
+                        "coat roughness map omitted because it needs different tiling or offset",
+                    ],
+                ),
+            ] {
+                let Some(binding) = binding else {
+                    continue;
+                };
+                let [tex_coord, transform, rotation, different] = messages;
+                let Some((buffer_view, mime)) = read_compatible_slot(
+                    binding,
+                    label,
+                    tex_coord,
+                    transform,
+                    rotation,
+                    different,
+                    &mut definition,
+                    &mut bound_uv_and_sampler,
+                    &mut secondary_sampler_warning,
+                    &mut fallbacks,
+                )?
+                else {
+                    continue;
+                };
+                let slot = if label == "coat" {
+                    &mut definition.coat_texture
+                } else {
+                    &mut definition.coat_roughness_texture
+                };
+                if let Some((_, id)) = coat_image.as_ref().filter(|(view, _)| *view == buffer_view)
+                {
+                    *slot = Some(String::clone(id));
+                    continue;
+                }
+                let (_, bytes) = self.view(buffer_view)?;
+                let (texture, exported) = if mime == "image/png" {
+                    (
+                        texture::decode_png_with_role(bytes, TextureRole::Data)?,
+                        bytes.to_vec(),
+                    )
+                } else {
+                    texture::decode_jpeg_with_role(bytes, TextureRole::Data)?
+                };
+                let id = resource_id(&self.model.info.id, &label.replace(' ', "-"), &name);
+                pending_resources.push((
+                    id.clone(),
+                    ModelResource {
+                        bytes: Some(exported),
+                        payload: Payload::Texture(texture),
+                    },
+                ));
+                coat_image = Some((buffer_view, id.clone()));
+                *slot = Some(id);
+            }
+        }
         fallbacks.extend(
             secondary_sampler_warning
                 .into_iter()
@@ -2906,10 +3104,10 @@ impl Decoder<'_> {
         material: Option<String>,
     ) -> Result<(String, bool), AssetError> {
         let textured = material.as_ref().is_some_and(|material| {
-            let material = &self.model.info.materials[material];
-            TextureRole::ALL
-                .into_iter()
-                .any(|role| material.texture(role).is_some())
+            self.model.info.materials[material]
+                .textures()
+                .next()
+                .is_some()
         });
         let resource = self
             .mesh(source_mesh, primitive, textured)
@@ -3562,6 +3760,7 @@ pub(super) struct ImportFeatures {
     pub vertex_colors: bool,
     pub unlit_materials: bool,
     pub emissive_strength: bool,
+    pub clearcoat: bool,
     pub blend_shapes: bool,
 }
 
@@ -3581,6 +3780,7 @@ impl ImportFeatures {
         vertex_colors: true,
         unlit_materials: true,
         emissive_strength: true,
+        clearcoat: true,
         blend_shapes: true,
     };
 }
@@ -3608,11 +3808,13 @@ pub(super) fn decode_accepted(
         vertex_colors,
         unlit_materials,
         emissive_strength,
+        clearcoat,
         blend_shapes,
     } = features;
     let material_extensions: Vec<&str> = [
         (unlit_materials, UNLIT_EXTENSION),
         (emissive_strength, EMISSIVE_STRENGTH_EXTENSION),
+        (clearcoat, CLEARCOAT_EXTENSION),
     ]
     .into_iter()
     .filter_map(|(honored, name)| honored.then_some(name))
@@ -3708,6 +3910,7 @@ pub(super) fn decode_accepted(
     };
     let unlit_declared = declared(unlit_materials, UNLIT_EXTENSION);
     let emissive_strength_declared = declared(emissive_strength, EMISSIVE_STRENGTH_EXTENSION);
+    let clearcoat_declared = declared(clearcoat, CLEARCOAT_EXTENSION);
     let mut decoder = Decoder {
         doc,
         bin,
@@ -3724,6 +3927,7 @@ pub(super) fn decode_accepted(
         vertex_colors,
         unlit_declared,
         emissive_strength_declared,
+        clearcoat_declared,
         required_uv_transform,
         mesh_bytes: 0,
         texture_bytes: 0,
@@ -4446,6 +4650,7 @@ mod tests {
                 vertex_colors: true,
                 unlit_materials: true,
                 emissive_strength: true,
+                clearcoat: true,
                 blend_shapes: true,
             },
         )

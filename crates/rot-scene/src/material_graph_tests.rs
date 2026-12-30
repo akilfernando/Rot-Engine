@@ -525,6 +525,7 @@ fn all_outputs() -> MaterialGraph {
         metallic: Some("band".into()),
         opacity: Some("fade".into()),
         vertex_offset: None,
+        coat: None,
         normal: None,
     };
     graph
@@ -664,6 +665,7 @@ fn material_graph_outputs_check_types_names_and_the_code_budget() {
             metallic: None,
             opacity: None,
             vertex_offset: None,
+            coat: None,
             normal: None,
         },
     ));

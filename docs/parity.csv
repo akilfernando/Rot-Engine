@@ -150,8 +150,8 @@ Materials,Preview a material on a sample shape while editing it,Material Inspect
 Materials,Change a material's color or values from script at runtime,Material.SetColor,Dynamic Material Instance,common,done,MeshRenderer:set_material_value per object; maps and shader not changeable (P5B-156)
 Materials,Swap an object's material from script,Renderer.material,Set Material,common,done,MeshRenderer:set_material with a material script property (P5B-156)
 Materials,Project a texture onto surfaces as a decal,Decal Projector,Decal Actor,common,done,Colour normal map roughness and metallic decals on opaque surfaces (P5B-105 and 227); not on blended ones
-Materials,"Use clear coat, sheen, transmission or subsurface",Lit shader features (HDRP),Shading Models,advanced,none,glTF clear coat is ignored with a warning or refused if required; P5B-292 planned
-Materials,Add height-map parallax to a surface,Height Map,Bump Offset,advanced,none,P5B-292 planned
+Materials,"Use clear coat, sheen, transmission or subsurface",Lit shader features (HDRP),Shading Models,advanced,partial,Clear coat with maps and from glTF (P5B-292); no sheen or transmission or subsurface
+Materials,Add height-map parallax to a surface,Height Map,Bump Offset,advanced,done,Height Map shifts every map of a material; outline and shadows stay flat (P5B-292)
 Shaders,Build a custom surface look by wiring nodes,Shader Graph,Material Editor,common,done,"26 node kinds with noise and a Normal output; Float and Color values only (P5B-204)"
 Shaders,Write a surface shader in code,HLSL shader,Custom node,common,done,WGSL with vars branches counted loops and helper functions up to 8 KiB under a cost budget (P5B-237); look.md
 Shaders,Animate a material over time,Time node,Time node,common,done,Time in graph and time argument in WGSL; guide/look.md
@@ -600,9 +600,9 @@ Networking,Simulate lag and packet loss while testing,Network Simulator,Network 
 2D,Set or clear tiles from script,Tilemap.SetTile,Set Tile,common,done,Tilemap:set_cell and set_cells; not saved with the game (P5B-133)
 2D,Use tiles that connect to their neighbours automatically,Rule Tile,,common,done,"Rule Tiles: a 4 × 4 block picked by four neighbours; no inner corners, random or animated tiles (P5B-166)"
 2D,Animate tiles,Animated Tile,,advanced,done,A Tilemap's animated tiles play frames from game time (P5B-256); one speed a tile and no per-cell offset
-2D,Light sprites with 2D lights,Light 2D,,advanced,none,P5B-287 planned
+2D,Light sprites with 2D lights,Light 2D,,advanced,done,Light 2D on Lit sprites and tilemaps: point and cone and global; no shadows or normal maps (P5B-287)
 2D,Animate a bone-rigged 2D character,2D Animation (Sprite Skin),,advanced,none,P5B-294 planned
-2D,Pack sprites into an atlas,Sprite Atlas,,advanced,none,P5B-287 planned
+2D,Pack sprites into an atlas,Sprite Atlas,,advanced,done,Sprite Atlas packs at build time; sprites and tilemaps draw from its pages but not UI (P5B-287)
 2D,Keep pixel art crisp at any resolution,Pixel Perfect Camera,,advanced,done,Pixel Size draws at a fixed size in whole-number steps and Snap to Pixels rounds the camera (P5B-257)
 Visual scripting,Create a visual script and attach it to an object,Script Graph and Script Machine,Blueprint Class,common,done,guide/visual-scripts.md; P5B-60
 Visual scripting,Run actions on start and every frame,On Start and On Update,Event BeginPlay and Event Tick,common,done,

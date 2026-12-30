@@ -1413,7 +1413,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `LensFlare`, `MeshRenderer`, `Camera`, `RigidBody`, `Collider`, `Decal`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `Breakable`, `Path`, `TargetGroup`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `LensFlare`, `Light2D`, `MeshRenderer`, `Camera`, `RigidBody`, `Collider`, `Decal`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `Breakable`, `Path`, `TargetGroup`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 | `Object:add_component(kind [, fields])` | Adds a component to a live object, or to one spawned this tick, and returns its handle. See [Add and remove components](#add-and-remove-components). |
 | `Object:remove_component(kind [, which])` | Removes the first component of the kind, the one numbered `which` from 1, or the one with that component ID. Raises an error when there is none. |
 | `Object:script(name [, id])` | Returns a [Script](#script) handle for the first Script on this object whose file is `name`, exact and case-sensitive: `"Door"` for `Assets/Door.lua`. With `id`, only the Script with that component ID matches. Returns `nil` when missing. A disabled Script still has a handle; see `Script.enabled`. |
@@ -1452,7 +1452,7 @@ return {
 | `MeshRenderer` | A white cube. |
 | `Collider` | A blocker shaped as a box 1 unit wide, high and deep. |
 | `RigidBody` | A Dynamic body with mass 1. |
-| `SpriteRenderer`, `Decal`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `AudioSource`, `ForceVolume`, `LookAt`, `NavObstacle`, `LensFlare` | What **Add Component** gives in the editor. A Decal shows nothing without a `texture`. |
+| `SpriteRenderer`, `Decal`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `AudioSource`, `ForceVolume`, `LookAt`, `NavObstacle`, `LensFlare`, `Light2D` | What **Add Component** gives in the editor. A Decal shows nothing without a `texture`. |
 
 `fields` has the names the component has in a scene file, plus `enabled`. A
 list is a Lua list, a vector is `{ x, y, z }`, and a field with choices is a
@@ -1644,6 +1644,23 @@ switched on starts at the full value of how much of its source shows.
 | `LensFlare:set_intensity(value)` | Stages intensity in `[0, 100]`; raises an error naming the range otherwise. |
 | `LensFlare:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
+### Light 2D
+
+`Object:component("Light2D")` changes a light on Lit sprites and tilemaps
+during Play. Changes show when the tick commits.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `Light2D.enabled` | Component enabled flag, including a change made earlier in this tick. |
+| `Light2D.intensity` | Intensity in `[0, 100]`. |
+| `Light2D.color` | RGB color, each channel in `[0, 1]`. |
+| `Light2D.outer_radius` | How far a Point light reaches, in scene units. |
+| `Light2D:set_enabled(enabled)` | Stages the Boolean enabled flag. |
+| `Light2D:set_intensity(value)` | Stages intensity in `[0, 100]`; raises an error naming the range otherwise. |
+| `Light2D:set_color({r, g, b})` | Stages RGB channels in `[0, 1]`. |
+| `Light2D:set_outer_radius(value)` | Stages the outer radius in `[0.01, 10000]`. An inner radius past it is cut to it. |
+| `Light2D:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
+
 ### MeshRenderer
 
 | Signature | Behavior and limits |
@@ -1656,7 +1673,7 @@ switched on starts at the full value of how much of its source shows.
 | `MeshRenderer:set_cast_shadows(mode)` | Stages `"on"`, `"off"` or `"shadows_only"`; any other value raises `set_cast_shadows expects "on", "off" or "shadows_only"`. Applies when the tick commits; the end of Play returns the saved value. |
 | `MeshRenderer.material` | The asset ID of the material the renderer draws after the last tick, or `nil` without one. |
 | `MeshRenderer:set_material(material [, slot])` | Stages a swap to the material with that asset ID, usually an `"asset"` script property. The scene keeps a copy of every material a script property names, so Play and a built game have it; an ID it does not have raises an error naming it. `slot` may only be 1: a Mesh Renderer draws one material, and a model's other materials are on its child objects. Applies when the tick commits. |
-| `MeshRenderer:set_material_value(name, value)` | Stages a value for this renderer alone: other renderers using the material and the material file are unchanged. Names: `tint` and `emission_color` (`{r, g, b}` in `[0, 1]`), `opacity` (`[0, 1]`, Blend or Mask materials only), `emission_intensity` (`[0, 1000]`), `metallic` and `occlusion_strength` (`[0, 1]`), `roughness` (`[0, 1]`, Nonmetallic surfaces only), `normal_scale` (`[0, 2]`), `uv_tiling` and `uv_offset` (`{x, y}`), and the material's shader or graph parameters by name (a number, or a table of the parameter's 2 to 4 numbers). Other names and wrong types raise an error naming the value and what it accepts. Values stay across a swap and apply to the new material. Maps, the shader, its switches and the alpha mode cannot be changed. |
+| `MeshRenderer:set_material_value(name, value)` | Stages a value for this renderer alone: other renderers using the material and the material file are unchanged. Names: `tint` and `emission_color` (`{r, g, b}` in `[0, 1]`), `opacity` (`[0, 1]`, Blend or Mask materials only), `emission_intensity` (`[0, 1000]`), `metallic` and `occlusion_strength` (`[0, 1]`), `roughness` (`[0, 1]`, Nonmetallic surfaces only), `normal_scale` (`[0, 2]`), `height` (metres in `[0, 1]`, materials with a Height Map only), `coat` and `coat_roughness` (`[0, 1]`, Nonmetallic surfaces without Terrain Layers only), `uv_tiling` and `uv_offset` (`{x, y}`), and the material's shader or graph parameters by name (a number, or a table of the parameter's 2 to 4 numbers). A shader parameter named `height`, `coat` or `coat_roughness` keeps the name. Other names and wrong types raise an error naming the value and what it accepts. Values stay across a swap and apply to the new material. Maps, the shader, its switches and the alpha mode cannot be changed. |
 | `MeshRenderer:material_value(name)` | The value after the last tick: this renderer's own when set, else its material's. |
 | `MeshRenderer:reset_material_values()` | Stages a return to the material's own values. |
 | `MeshRenderer:set_shape(name, weight)` | Stages the weight of the mesh's blend shape with that name, kept from 0 (at rest) to 1. A name the mesh does not have, or a weight that is not finite, raises an error. |

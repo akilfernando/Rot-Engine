@@ -2,8 +2,9 @@
 //! refreshing the instances an edit reaches, and the material editor rows
 //! of an instance, each inherited from its parent or overridden.
 use super::{
-    material_parameters, material_switches, project_directory, publish_material_history,
-    texture_choice_field, textures, validate_texture, ComponentWorkspace, Draft, TEXTURE_SLOTS,
+    material_parameters, material_surface_layers, material_switches, project_directory,
+    publish_material_history, texture_choice_field, textures, validate_texture, ComponentWorkspace,
+    Draft, TEXTURE_SLOTS,
 };
 use crate::scene_editor::component_field;
 use crate::{strings::Text, ui_kit};
@@ -588,6 +589,7 @@ pub(super) fn rows(ui: &mut egui::Ui, draft: &mut Draft) -> RowsAction {
             &draft.base_colors,
         ),
     );
+    material_surface_layers::height_rows(ui, &mut value, &draft.data_maps, &mut field);
     if value.response != MaterialResponse::Unlit {
         field(
             ui,
@@ -693,6 +695,7 @@ pub(super) fn rows(ui: &mut egui::Ui, draft: &mut Draft) -> RowsAction {
                 &mut value.occlusion_strength,
             ),
         );
+        material_surface_layers::coat_rows(ui, &mut value, &draft.data_maps, &mut field);
     }
     // The shader comes from the parent; its parameters are rows.
     ui_kit::property_row(ui, Text::MaterialSurfaceShader.plain(), |ui| {

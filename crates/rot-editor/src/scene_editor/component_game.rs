@@ -1104,6 +1104,7 @@ impl ComponentWorkspace {
                 self.shown_textures
                     .textures(&self.textures, language_assets.as_ref()),
             );
+            self.game_view.navigation.atlases = self.sprite_atlases.map();
             rot_render::render_game_draw_frame(
                 &mut viewport_ui,
                 draw,

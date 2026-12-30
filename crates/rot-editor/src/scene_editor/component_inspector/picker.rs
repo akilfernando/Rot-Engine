@@ -182,6 +182,7 @@ impl ComponentPicker {
                     AddComponent::Water,
                     AddComponent::Decal,
                     AddComponent::LensFlare,
+                    AddComponent::Light2d,
                     AddComponent::LineRenderer,
                     AddComponent::TrailRenderer,
                     AddComponent::TwoBoneIk,

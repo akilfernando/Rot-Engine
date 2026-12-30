@@ -26,6 +26,10 @@ pub(super) struct Choices<'a> {
 /// their settings.
 pub(super) fn show(ui: &mut egui::Ui, material: &mut OpaqueMaterial, choices: &Choices) {
     ui_kit::section_title(ui, Text::MaterialTerrainLayers.plain());
+    if material.terrain_layers.is_empty() && material.uses_layer_slots() {
+        ui.weak(rot_scene::surface_layers::LAYERS_SHARED_WITH_TERRAIN);
+        return;
+    }
     let shown = (material.terrain_layers.len() + 1).min(ROWS.len());
     for (index, text) in ROWS.into_iter().enumerate().take(shown) {
         let current = material.terrain_layers.get(index).cloned();

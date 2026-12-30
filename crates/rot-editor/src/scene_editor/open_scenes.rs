@@ -279,7 +279,7 @@ impl OpenScene {
 pub(super) struct OpenScenes {
     pub(super) others: Vec<OpenScene>,
     /// The active scene with what the others draw, as last projected.
-    view: Option<Box<ComponentScene>>,
+    pub(super) view: Option<Box<ComponentScene>>,
     /// Why the others are not drawn, when they are not.
     pub(super) not_drawn: Option<String>,
     looked: Option<Instant>,
@@ -453,6 +453,9 @@ impl ComponentWorkspace {
         )
         .map(|(mut preview, world)| {
             let _ = preview.set_ground(active, &self.meshes);
+            if self.prefab_stage.is_some() {
+                preview = preview.with_own_sprite_colors();
+            }
             (
                 preview.with_object_layers(active, &self.physics_settings),
                 world,

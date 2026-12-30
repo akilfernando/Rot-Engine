@@ -668,6 +668,23 @@ pub(super) struct Checked {
     pub(super) named: Vec<&'static str>,
 }
 
+impl Checked {
+    /// A source that declares none of `contracts` functions.
+    pub(super) fn nothing(contracts: usize) -> Self {
+        Self {
+            functions: String::new(),
+            forms: vec![None; contracts],
+            slots: vec![Vec::new(); contracts],
+            parameters: Vec::new(),
+            called: Vec::new(),
+            calls: 0,
+            call_spans: Vec::new(),
+            cost: 0,
+            named: Vec::new(),
+        }
+    }
+}
+
 /// The name a contract's optional seconds-of-Play argument must have when
 /// parameters may follow it.
 const TIME: &str = "time";

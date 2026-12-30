@@ -31,6 +31,7 @@ pub(super) enum AddComponent {
     Water,
     Decal,
     LensFlare,
+    Light2d,
     LineRenderer,
     TrailRenderer,
     TwoBoneIk,
@@ -102,6 +103,7 @@ impl AddComponent {
             Self::Water => Text::Water,
             Self::Decal => Text::Decal,
             Self::LensFlare => Text::LensFlare,
+            Self::Light2d => Text::Light2d,
             Self::LineRenderer => Text::LineRenderer,
             Self::TrailRenderer => Text::TrailRenderer,
             Self::TwoBoneIk => Text::TwoBoneIk,
@@ -174,6 +176,7 @@ impl AddComponent {
                 }),
                 Self::Decal => Component::Decal(Default::default()),
                 Self::LensFlare => Component::LensFlare(Default::default()),
+                Self::Light2d => Component::Light2d(Default::default()),
                 Self::LineRenderer => Component::LineRenderer(Default::default()),
                 Self::TrailRenderer => Component::TrailRenderer(Default::default()),
                 Self::TwoBoneIk => Component::TwoBoneIk(Default::default()),
@@ -501,6 +504,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::Water(_) => Text::Water,
         Component::Decal(_) => Text::Decal,
         Component::LensFlare(_) => Text::LensFlare,
+        Component::Light2d(_) => Text::Light2d,
         Component::LineRenderer(_) => Text::LineRenderer,
         Component::TrailRenderer(_) => Text::TrailRenderer,
         Component::TwoBoneIk(_) => Text::TwoBoneIk,
@@ -578,6 +582,9 @@ pub(super) struct ComponentControls<'a> {
     pub references: &'a References<'a>,
     pub actions: &'a rot_scene::input::ActionMap,
     pub scene_objects: &'a [ObjectNode],
+    /// Every open scene's objects, for the Light 2Ds in them. None in Prefab
+    /// Mode, where Lit sprites show their own colours.
+    pub lighting_objects: Option<&'a [ObjectNode]>,
     pub driven_by_layout: bool,
     pub link_bindings: &'a [rot_behavior::nav_preview::NavLinkBinding],
     pub asset_browser: &'a Browser,
@@ -657,6 +664,7 @@ pub(super) fn components(
         references,
         actions,
         scene_objects,
+        lighting_objects,
         driven_by_layout,
         asset_browser,
         allow_new_material,
@@ -768,6 +776,7 @@ pub(super) fn components(
                 | Component::Water(_)
                 | Component::Decal(_)
                 | Component::LensFlare(_)
+                | Component::Light2d(_)
                 | Component::LineRenderer(_)
                 | Component::TrailRenderer(_)
                 | Component::TwoBoneIk(_)
@@ -1698,14 +1707,34 @@ pub(super) fn components(
                     .or(mesh_reveal.take());
                 }),
             ),
-            Component::Tilemap(value) => super::component_workspace::component_tilemap::fields(
-                ui,
-                value,
-                assets,
-                sorting_layers,
-            ),
+            Component::Tilemap(value) => {
+                super::component_workspace::component_tilemap::fields(
+                    ui,
+                    value,
+                    assets,
+                    sorting_layers,
+                );
+                let keys = (value.layers.iter()).map(|layer| {
+                    let order = value.sorting_order.saturating_add(layer.order);
+                    sorting_layers.sort_key(value.sorting_layer, order)
+                });
+                super::component_workspace::component_light_2d::dark_hint(
+                    ui,
+                    value.lit,
+                    lighting_objects,
+                    sorting_layers,
+                    keys,
+                );
+            }
             Component::SpriteRenderer(sprite) => {
-                component_game_ui::sprite_fields(ui, sprite, assets, sorting_layers)
+                component_game_ui::sprite_fields(ui, sprite, assets, sorting_layers);
+                super::component_workspace::component_light_2d::dark_hint(
+                    ui,
+                    sprite.lit,
+                    lighting_objects,
+                    sorting_layers,
+                    [sorting_layers.sort_key(sprite.sorting_layer, sprite.sorting_order)],
+                );
             }
             Component::Water(water) => {
                 super::component_workspace::component_water::fields(ui, water, legacy_display)
@@ -1717,6 +1746,9 @@ pub(super) fn components(
                 legacy_display,
                 sorting_layers,
             ),
+            Component::Light2d(light) => {
+                super::component_workspace::component_light_2d::fields(ui, light, sorting_layers)
+            }
             Component::LensFlare(flare) => {
                 super::component_workspace::component_lens_flare::fields(
                     ui,

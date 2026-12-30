@@ -24,6 +24,9 @@ enum Slot {
     Occlusion,
     TerrainLayer,
     ShaderTexture,
+    Height,
+    Coat,
+    CoatRoughness,
     UiImage,
     ParticleTexture,
     Sprite,
@@ -45,6 +48,9 @@ impl Slot {
             Self::Occlusion => "occlusion",
             Self::TerrainLayer => "terrain_layer",
             Self::ShaderTexture => "shader_texture",
+            Self::Height => "height",
+            Self::Coat => "coat",
+            Self::CoatRoughness => "coat_roughness",
             Self::UiImage => "ui_image",
             Self::ParticleTexture => "particle_system",
             Self::Sprite => "sprite_renderer",
@@ -65,6 +71,9 @@ impl Slot {
             Self::Occlusion => Text::TextureUsesOcclusion.plain(),
             Self::TerrainLayer => Text::TextureUsesTerrainLayer.plain(),
             Self::ShaderTexture => Text::TextureUsesShaderTexture.plain(),
+            Self::Height => Text::MaterialHeightMap.plain(),
+            Self::Coat => Text::MaterialCoatMap.plain(),
+            Self::CoatRoughness => Text::MaterialCoatRoughnessMap.plain(),
             Self::UiImage => Text::UiImage.plain(),
             Self::ParticleTexture => Text::ParticleSystem.plain(),
             Self::Sprite => Text::SpriteRenderer.plain(),
@@ -152,6 +161,9 @@ impl TextureUses {
                     .iter()
                     .any(|layer| layer == asset_id),
                 material.shader_texture_ids().any(|id| id == asset_id),
+                material.height_texture.as_deref() == Some(asset_id),
+                material.coat_texture.as_deref() == Some(asset_id),
+                material.coat_roughness_texture.as_deref() == Some(asset_id),
             ];
             if flags.into_iter().any(|used| used) {
                 slots.insert(material_id.as_str(), (result.materials.len(), flags));
@@ -183,9 +195,12 @@ impl TextureUses {
             Slot::Occlusion,
             Slot::TerrainLayer,
             Slot::ShaderTexture,
+            Slot::Height,
+            Slot::Coat,
+            Slot::CoatRoughness,
         ];
         let mut push =
-            |material, flags: [bool; 8], renderer, enabled, effectively_enabled, prefab_owned| {
+            |material, flags: [bool; 11], renderer, enabled, effectively_enabled, prefab_owned| {
                 for (used, slot) in flags.into_iter().zip(slot_kinds) {
                     if used {
                         result.rows.push(Use {

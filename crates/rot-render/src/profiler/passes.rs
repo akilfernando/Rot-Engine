@@ -19,6 +19,7 @@ use std::sync::{
 pub enum GpuPass {
     Shadows,
     Cluster,
+    Lights2d,
     Scene,
     Selection,
     Velocity,
@@ -33,9 +34,10 @@ pub enum GpuPass {
 }
 
 impl GpuPass {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Shadows,
         Self::Cluster,
+        Self::Lights2d,
         Self::Scene,
         Self::Selection,
         Self::Velocity,
@@ -54,6 +56,7 @@ impl GpuPass {
         match self {
             Self::Shadows => "Shadows",
             Self::Cluster => "Light Clusters",
+            Self::Lights2d => "2D Lights",
             Self::Scene => "Scene Color",
             Self::Selection => "Selection Mask",
             Self::Velocity => "Velocity",
@@ -73,6 +76,7 @@ impl GpuPass {
         match self {
             Self::Shadows => "shadows",
             Self::Cluster => "light_clusters",
+            Self::Lights2d => "lights_2d",
             Self::Scene => "scene_color",
             Self::Selection => "selection_mask",
             Self::Velocity => "velocity",
@@ -98,6 +102,7 @@ impl GpuPass {
             Pass::Brdf | Pass::Environment { .. } | Pass::Composite => return None,
             Pass::Shadow | Pass::ShadowCascade(_) | Pass::LocalShadows => Self::Shadows,
             Pass::Cluster => Self::Cluster,
+            Pass::Lights2d => Self::Lights2d,
             Pass::Color => Self::Scene,
             Pass::Selection => Self::Selection,
             Pass::Velocity => Self::Velocity,

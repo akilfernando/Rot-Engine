@@ -164,6 +164,8 @@ with mode `hole` or `fill_hole`.
    (Linear)**, and a **Normal Strength** from 0 (flat) to 2. A layer's
    normal map repeats at its Tiling and blends by its paint, as its
    colour does. A texture that is not a normal map gets a note.
+   Terrain Layers use the slots of a **Height Map** and a **Coat**, so a
+   material has either the layers or those, not both.
 2. In **Tools → Sculpt Terrain**, choose **Paint** and pick a **Layer**,
    named after its texture file. The Base Color texture is the first.
 3. Drag to paint. **Strength** from 0 to 1 is how far one stamp moves the

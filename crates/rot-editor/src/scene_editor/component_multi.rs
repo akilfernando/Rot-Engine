@@ -27,6 +27,8 @@ mod game_ui;
 mod kinds;
 #[path = "component_multi_light.rs"]
 mod light;
+#[path = "component_multi_light_2d.rs"]
+mod light_2d;
 #[path = "component_multi_lock.rs"]
 mod lock;
 #[path = "component_multi_script.rs"]
@@ -574,6 +576,7 @@ enum Properties {
     Audio(Box<audio::Fields>),
     Light(Box<light::Fields>),
     Flare(Box<flare::Fields>),
+    Light2d(Box<light_2d::Fields>),
     Particles(Box<component_particles::MultiFields>),
     Camera(Box<camera::Fields>),
     Sprite(Box<kinds::SpriteFields>),
@@ -678,6 +681,9 @@ impl SharedComponent {
                 .map(|fields| Properties::Light(Box::new(fields)))
                 .unwrap_or(Properties::EnabledOnly),
             Component::LensFlare(flare) => Properties::Flare(Box::new(flare::Fields::new(flare))),
+            Component::Light2d(light) => {
+                Properties::Light2d(Box::new(light_2d::Fields::new(light)))
+            }
             Component::ParticleSystem(system) => {
                 Properties::Particles(Box::new(component_particles::MultiFields::new(system)))
             }
@@ -867,6 +873,7 @@ impl SharedComponent {
             ),
             (Properties::Agent(fields), Component::NavAgent(agent)) => fields.observe(agent),
             (Properties::Flare(fields), Component::LensFlare(flare)) => fields.observe(flare),
+            (Properties::Light2d(fields), Component::Light2d(light)) => fields.observe(light),
             (
                 Properties::Script(fields),
                 Component::Script {
@@ -926,6 +933,7 @@ impl SharedComponent {
                 Properties::Controller(fields) => fields.dirty(),
                 Properties::Agent(fields) => fields.dirty(),
                 Properties::Flare(fields) => fields.dirty(),
+                Properties::Light2d(fields) => fields.dirty(),
                 Properties::Script(fields) => fields.dirty(),
                 Properties::EnabledOnly => false,
             }
@@ -1182,6 +1190,7 @@ impl SharedComponent {
                     Properties::Controller(fields) => edit.merge(fields.show(ui)),
                     Properties::Agent(fields) => edit.merge(fields.show(ui)),
                     Properties::Flare(fields) => edit.merge(fields.show(ui)),
+                    Properties::Light2d(fields) => edit.merge(fields.show(ui)),
                     Properties::Script(fields) => {
                         edit.merge(fields.show(ui, assets.scripts, assets.references))
                     }
@@ -1358,6 +1367,7 @@ impl SharedComponent {
             })?,
             (Properties::Agent(fields), Component::NavAgent(agent)) => fields.write(agent)?,
             (Properties::Flare(fields), Component::LensFlare(flare)) => fields.write(flare)?,
+            (Properties::Light2d(fields), Component::Light2d(light)) => fields.write(light)?,
             (properties, Component::Script { binding, .. }) => {
                 if self.enabled.edit.is_some() {
                     binding.enabled = component.enabled;

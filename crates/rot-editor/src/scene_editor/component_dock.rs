@@ -2326,6 +2326,7 @@ impl ComponentWorkspace {
                     self.asset_label_controls(ui, blocked);
                     self.sound_audition_controls(ui, blocked);
                     self.physics_material_inspector(ui, blocked);
+                    self.sprite_atlas_inspector(ui, blocked);
                     self.texture_import_controls(ui, blocked);
                     #[cfg(any(target_os = "linux", windows))]
                     self.import_scale_controls(ui, blocked);
@@ -2682,6 +2683,15 @@ impl ComponentWorkspace {
                                     references: &references,
                                     actions: &self.input_action_map,
                                     scene_objects: &self.session.scene().objects,
+                                    lighting_objects: self.prefab_stage.is_none().then(|| {
+                                        self.open_scenes
+                                            .view
+                                            .as_ref()
+                                            .map_or(&self.session.scene().objects, |view| {
+                                                &view.objects
+                                            })
+                                            .as_slice()
+                                    }),
                                     driven_by_layout,
                                     asset_browser: &self.asset_browser,
                                     allow_new_material: allow_new,

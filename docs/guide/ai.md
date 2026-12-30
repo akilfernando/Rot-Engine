@@ -776,6 +776,16 @@ the `data_linear` role. On Linux an app can set this `texture_role` with
 ones the shader calls in `shader_textures_used`. A material cannot have
 both `shader_textures` and `terrain_layers`.
 
+`height_texture` with `height` in metres gives a surface depth, and `coat`
+with `coat_roughness`, `coat_texture` and `coat_roughness_texture` a clear
+coat; see [Set the look](look.md#give-a-surface-depth-with-a-height-map).
+All three textures need the `data_linear` role. Omitted fields keep their
+values and null clears a texture. A material with `terrain_layers` takes
+neither, and one with `shader_textures` takes no coat textures: the call
+is refused and says which slots they share. `fn clear_coat(base: f32, uv:
+vec2<f32>, world: vec3<f32>) -> f32` in the shader returns the coat's
+strength.
+
 To build the same effect without WGSL, send a `material_graph` instead of
 `surface_shader`; `rot_tools` **describe** of `scene_material_set` lists
 every node kind. A `sample_texture` node reads `shader_textures` slot
@@ -786,7 +796,7 @@ the mesh UV. Set the slot's texture with `shader_textures` in the same
 call. `material_inspect` returns the graph with each node's slot and
 channel, and `shader_textures_used` lists the slots the connected graph
 samples. The `output` node requires `color` and takes optional
-`emission` (a Color) and `roughness`, `metallic` and `opacity` (Floats);
+`emission` (a Color) and `roughness`, `metallic`, `opacity` and `coat` (Floats);
 an omitted one keeps the material's own value, and `opacity` applies to
 `alpha_mode` `"blend"` only.
 

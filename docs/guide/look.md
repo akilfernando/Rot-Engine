@@ -824,7 +824,7 @@ parameters shows a picker and a **Linear data** tick for each slot the
 graph samples. An empty slot reads white. A material with terrain layers
 cannot sample a texture, because the layers use the same slots.
 
-**Output** has seven inputs. **Color** is the base colour and must be
+**Output** has eight inputs. **Color** is the base colour and must be
 connected. **Emission** takes a Color of light added on top of the lit
 surface; **Roughness**, **Metallic** and **Opacity** take Floats. **Normal**
 takes a Color read as a normal map texel is: red tilts toward +U, green
@@ -845,7 +845,9 @@ an **Unlit** material. **Vertex Offset** takes a Color read as X, Y and Z:
 the metres each vertex moves in world space, each held within 1 m, with
 its shadow. Its nodes run for each vertex, so **Base Color**, **Sample
 Texture**, **Fresnel** and **Normal From Height** cannot feed it; **Apply
-Graph** names the node.
+Graph** names the node. **Coat** takes a Float, the strength of a
+[clear coat](#add-a-clear-coat) from 0 to 1; its roughness is the
+material's **Coat Roughness**.
 
 ### Ripples and bumps
 
@@ -1111,6 +1113,11 @@ stripes, checks, gradients or a grid in world space.
     cobbles or cells. Both give the same value for the same point every
     frame, and hold a point more than a million units out at that
     distance. Every function may call them, `vertex_offset` too.
+18. To put a [clear coat](#add-a-clear-coat) on part of a surface, add a
+    function named `clear_coat`. It takes `base: f32`, the material's
+    **Coat** times its Coat Map, with `uv` and `world`, and returns the
+    coat's strength there, 0 to 1. Declaring it gives the material a coat
+    even where **Coat** is 0.
 
 ### Turn parts of a shader on and off per material
 
@@ -1398,8 +1405,8 @@ comes from; **Open Parent** edits that one. Each row is either inherited,
 dimmed and showing the parent's value, or overridden. Choose **Override**
 to change a row and **Revert** to take the parent's value again. The
 instance can override the tint, opacity, emission, metallic, roughness,
-normal and occlusion strength, tiling, offset, any of the maps, and the
-shader's parameters. The shader or graph, the alpha mode and the shader's
+normal and occlusion strength, height, coat, tiling, offset, any of the
+maps, and the shader's parameters. The shader or graph, the alpha mode and the shader's
 texture slots always come from the parent.
 
 When you edit the parent, every instance in the open scene follows in the
@@ -1458,6 +1465,79 @@ make it brighter than white. Enable Surface HDR and **Bloom** in **Scene
 Display** to see the glow spread around a lamp, a screen or a sign. The
 Legacy display stops at white. AI apps set the same value as
 `emission_intensity`.
+
+## Give a surface depth with a height map
+
+A height map makes the mortar of a brick wall look sunk as you walk past.
+The mesh stays flat; what its maps show moves with the view, as with
+Unity's Height Map or an Unreal parallax occlusion material.
+
+1. Import a grey picture of the height with **Import as Linear Data**.
+   White is the surface and black is the deepest point. Only its red
+   channel is read. A baked picture whose mortar is white has to be
+   inverted first.
+2. Open **Edit Material…** and pick it under **Height Map**. **Height** is
+   how deep black is, in metres, whatever the object's scale and
+   **Tiling**. New materials use 0.05; bricks look right between 0.01 and
+   0.03.
+3. Look along the wall in **Scene** or **Game**.
+
+Every map of the material moves together, and so does what a shader or a
+graph draws from the UV. Mirrored UVs, uneven scale, skinned meshes and
+meshes without tangents work.
+
+What a height map does not do:
+
+- The outline of the mesh stays straight, and at an edge the picture
+  carries on past the end of the texture: it repeats, or with **Wrap** on
+  **Clamp** it smears. Keep Height small next to the size of the object.
+- Shadows, depth, collisions and picking use the flat mesh. The bumps do
+  not shade each other; add a **Normal Map** made from the same picture.
+  In a **Mask** material the holes move with the view, and their shadow
+  does not.
+- Seen from less than about 12 degrees it flattens instead of smearing.
+- It is worked out in up to 48 steps, more at a slant, and dropped where
+  it would move less than half a pixel, so far surfaces cost little.
+- A material with **Terrain Layers** cannot have one; they share the same
+  texture slots, and the editor says so. Sprites, tilemaps, decals and
+  Legacy SDR do not show it.
+- A shader or graph that draws from the world position is not moved.
+
+## Add a clear coat
+
+Car paint, varnished wood and lacquer have a clear layer over their
+colour, with a sharp shine of its own.
+
+1. Open **Edit Material…**. With **Shading** on **PBR (Standard)**, raise
+   **Coat** to 1. Metallic paint works too: raise **Metallic**.
+2. **Coat Roughness** sets how soft the coat's shine is; it is drawn as at
+   least 0.08. The material's own **Roughness** keeps shading what lies
+   under it.
+3. For wear, pick a **Coat Map** or a **Coat Rough Map**, both imported
+   as Linear Data. Red multiplies Coat and green multiplies Coat
+   Roughness, so one picture can hold both.
+
+The coat shines under every light, the sky and Reflection Probes, and the
+colour under it gets a little darker, by what the coat reflects. The coat
+keeps the mesh's own smooth normal, so a **Normal Map** shows under it and
+does not bend it. It has no colour of its own and does not tint or bend
+what is below. **Unlit** and older Legacy materials have no coat, and
+Legacy SDR does not show it. The coat's maps share the slots of **Shader
+Textures**, and Coat shares those of **Terrain Layers**; use one or the
+other. The editor says so in place of the rows.
+
+An AI app sets `height_texture`, `height`, `coat`, `coat_roughness`,
+`coat_texture` and `coat_roughness_texture` with `scene_material_set`, and
+a script changes `height`, `coat` and `coat_roughness` with
+`set_material_value`.
+
+A material that uses neither is saved and drawn exactly as before. An
+older Rot refuses to open a file that uses one of them, so update every
+copy of the editor before you share such a material.
+
+Open the [surface layers sample](../../examples/content/surface-layers/layers.scene.json)
+for a brick wall with and without its height map, and a car body and a
+table top with and without a coat.
 
 ## Keep a material independent of lighting
 

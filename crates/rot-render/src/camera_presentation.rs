@@ -376,6 +376,7 @@ pub(super) fn scene_packet(
         motion_vectors: crate::post_velocity::wanted(post, navigation),
         lod_bias: navigation.quality.lod_bias.get(),
         world_ui: navigation.world_ui.as_ref(),
+        atlases: navigation.atlases.as_deref(),
         ..draw
     };
     let lod_memory = crate::lod_memory::begin(context, navigation, &draw, camera, camera_eye_mode);
@@ -386,6 +387,7 @@ pub(super) fn scene_packet(
         baked_starts,
         velocity,
         shapes,
+        lights_2d,
         ..
     } = build_draw_groups::<false>(
         &DrawScene {
@@ -408,6 +410,7 @@ pub(super) fn scene_packet(
         group.qualify_assets();
     }
     material_shader::set_view_values(&mut lighting, &groups, navigation, &draw);
+    lighting.lights_2d = lights_2d.map(Arc::new);
     SceneCallback {
         motion: draw.motion_frame(navigation),
         flares: crate::flares::ViewFlares::new(

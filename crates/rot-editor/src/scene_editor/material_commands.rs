@@ -169,6 +169,12 @@ pub(super) fn material(
                     "surface_shader",
                     "material_graph",
                     "shader_parameters",
+                    "height_texture",
+                    "height",
+                    "coat",
+                    "coat_roughness",
+                    "coat_texture",
+                    "coat_roughness_texture",
                 ],
             )
         })
@@ -208,6 +214,11 @@ pub(super) fn material(
                     format!("{key} must be two finite numbers"),
                 )
             })
+    };
+    // Omitted keeps each of these, and null clears a map.
+    let kept_slot = |key: &str, kept: fn(&OpaqueMaterial) -> &Option<String>| match map.get(key) {
+        None => Ok(prior.and_then(|prior| kept(prior).clone())),
+        Some(_) => optional_slot(key),
     };
     let shader_parameters = match map.get("shader_parameters") {
         None => prior.map_or_else(Default::default, |prior| prior.shader_parameters.clone()),
@@ -305,6 +316,34 @@ pub(super) fn material(
         normal_texture: optional_slot("normal_texture")?,
         emissive_texture: optional_slot("emissive_texture")?,
         occlusion_texture: optional_slot("occlusion_texture")?,
+        height_texture: kept_slot("height_texture", |prior| &prior.height_texture)?,
+        height: scalar(
+            "height",
+            0.0,
+            f64::from(rot_scene::MAX_HEIGHT),
+            prior.map_or(rot_scene::DEFAULT_HEIGHT, |prior| prior.height),
+            "Height",
+        )?,
+        coat: scalar(
+            "coat",
+            0.0,
+            1.0,
+            prior.map_or(0.0, |prior| prior.coat),
+            "Coat",
+        )?,
+        coat_roughness: scalar(
+            "coat_roughness",
+            0.0,
+            1.0,
+            prior.map_or(rot_scene::DEFAULT_COAT_ROUGHNESS, |prior| {
+                prior.coat_roughness
+            }),
+            "Coat Roughness",
+        )?,
+        coat_texture: kept_slot("coat_texture", |prior| &prior.coat_texture)?,
+        coat_roughness_texture: kept_slot("coat_roughness_texture", |prior| {
+            &prior.coat_roughness_texture
+        })?,
         // Omitted keeps the present layers; null or [] clears them.
         terrain_layers: match map.get("terrain_layers") {
             None => prior.map_or_else(Vec::new, |prior| prior.terrain_layers.clone()),

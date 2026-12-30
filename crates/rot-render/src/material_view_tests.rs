@@ -183,6 +183,7 @@ fn view_direction_and_fresnel_work_in_every_function() {
                     metallic: None,
                     opacity: Some("rim".into()),
                     vertex_offset: None,
+                    coat: None,
                     normal: None,
                 },
             ),

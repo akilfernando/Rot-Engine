@@ -58,6 +58,7 @@ impl TexturePackets {
                     quality: navigation.quality,
                     lod_switching: navigation.lod_switching,
                     world_ui: navigation.world_ui.clone(),
+                    atlases: navigation.atlases.clone(),
                     ..Default::default()
                 };
                 let scene = camera_presentation::scene_packet(

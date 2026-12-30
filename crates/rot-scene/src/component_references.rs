@@ -97,6 +97,7 @@ pub(super) fn visit(kind: &mut Component, each: &mut dyn FnMut(Named)) {
         | Component::Water(_)
         | Component::Decal(_)
         | Component::LensFlare(_)
+        | Component::Light2d(_)
         | Component::LineRenderer(_)
         | Component::TrailRenderer(_)
         | Component::ReflectionProbe(_)

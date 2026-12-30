@@ -464,6 +464,17 @@ pub fn expand_mip(format: TextureFormat, mip: &TextureMip) -> Option<Vec<u8>> {
     Some(pixels)
 }
 
+/// The picture as block compression leaves it, in RGBA.
+#[cfg(test)]
+pub(crate) fn through_blocks(source: &Texture, format: TextureFormat) -> Texture {
+    let cooked = decode(&encode(source, format, [0; 32]).unwrap(), source.role).unwrap();
+    let mut shown = source.clone();
+    for (to, from) in shown.mips.iter_mut().zip(&cooked.mips) {
+        to.bytes = expand_mip(format, from).unwrap();
+    }
+    shown
+}
+
 pub const fn expanded_channels(format: TextureFormat) -> Option<usize> {
     match format {
         TextureFormat::Bc1Srgb | TextureFormat::Bc3Srgb => Some(4),

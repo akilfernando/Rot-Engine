@@ -90,6 +90,8 @@ impl ComponentWorkspace {
                 .chain(&source.normal_texture)
                 .chain(&source.emissive_texture)
                 .chain(&source.occlusion_texture)
+                .chain(&source.coat_texture)
+                .chain(&source.coat_roughness_texture)
                 .any(|texture| !self.textures.contains_key(texture))
             {
                 return Err(invalid(
