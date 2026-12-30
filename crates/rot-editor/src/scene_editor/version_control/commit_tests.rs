@@ -1277,3 +1277,53 @@ fn a_commit_that_was_given_up_moves_no_branch() {
     assert_eq!(repo.text(&["ls-files", "--stage"]), index);
     assert!(!repo.top.join(".git/index.lock").exists());
 }
+
+/// Stop comes too late for the commit, and the hooks after it do not run.
+#[cfg(unix)]
+#[test]
+fn a_stop_after_the_commit_says_only_that() {
+    let Some(repo) = Repo::new() else { return };
+    let (moved, ran) = (repo.root.path().join("moved"), repo.root.path().join("ran"));
+    let wait = format!(
+        "[ \"$1\" = committed ] || exit 0\ntouch '{}'\nsleep 600",
+        moved.display()
+    );
+    repo.hook("reference-transaction", &wait);
+    repo.hook("post-commit", &format!("touch '{}'", ran.display()));
+    repo.write("Assets/a.lua", "return 2\n");
+    let files = ["Assets/a.lua".to_owned()];
+    let Ok(Committed::Ask(hooks)) = repo.commit(&["Assets/a.lua"]) else {
+        panic!("no question")
+    };
+    let cancelled = never();
+    let result = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let start = Instant::now();
+            while !moved.exists() && start.elapsed() < Duration::from_secs(120) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            cancelled.store(true, Relaxed);
+        });
+        let agreed = Agreed {
+            before: None,
+            now: Some(&hooks.fingerprint),
+        };
+        let gate = Gate::default();
+        repo.git.commit(
+            &repo.project,
+            &files,
+            None,
+            "The gate",
+            agreed,
+            &cancelled,
+            &gate,
+        )
+    });
+    let Ok(Committed::Made { note, .. }) = result else {
+        panic!("the commit is there: {result:?}")
+    };
+    assert_eq!(note.as_deref(), Some(Text::VersionControlStopped.plain()));
+    assert!(!ran.exists());
+    assert_eq!(repo.committed(), ["game/Assets/a.lua"]);
+    assert_eq!(repo.staged(), Vec::<String>::new());
+}

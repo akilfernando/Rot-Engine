@@ -306,10 +306,11 @@ impl Git {
         }
 
         // One nobody was asked about does not run.
+        let hooks_changed = || Failure::Failed(Text::VersionControlHooksChanged.plain().into());
         let still_agreed = |agreed: Option<&Hooks>| match agreed {
-            Some(_) if self.hooks(project, &repository, cancelled)?.as_ref() != agreed => Err(
-                Failure::Failed(Text::VersionControlHooksChanged.plain().into()),
-            ),
+            Some(_) if self.hooks(project, &repository, cancelled)?.as_ref() != agreed => {
+                Err(hooks_changed())
+            }
             _ => Ok(()),
         };
 
@@ -475,8 +476,13 @@ impl Git {
             let mut env = author;
             env.push(("GIT_INDEX_FILE", repository.git_dir.join("index").into()));
             for hook in [("post-index-change", &["0", "0"][..]), ("post-commit", &[])] {
-                if still_agreed(hooks.as_ref()).is_err() {
-                    notes.push(Text::VersionControlHooksLeftOut.plain().into());
+                if let Err(failure) = still_agreed(hooks.as_ref()) {
+                    // The commit is made, so the usual words do not fit.
+                    notes.push(if failure == hooks_changed() {
+                        Text::VersionControlHooksLeftOut.plain().into()
+                    } else {
+                        failure.text()
+                    });
                     break;
                 }
                 match self.run_hook(&repository, hook, &env, cancelled) {
