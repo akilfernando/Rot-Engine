@@ -4467,6 +4467,7 @@ editor_text! {
     VersionControlComponentOrder => "Component Order",
     VersionControlPrefabLink => "Prefab Link",
     VersionControlStopped => "Stopped.",
+    VersionControlHooksKilled => "A hook had to be ended by force. Files it put aside may not be back.",
     VersionControlTooMuch => "Git's answer is too long to read.",
     VersionControlHeldOpen => "Git ended, but a program it started did not.",
     VersionControlNoGit => "Git is not installed on this computer.",

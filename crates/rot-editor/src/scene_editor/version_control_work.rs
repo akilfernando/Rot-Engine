@@ -6,7 +6,8 @@ use super::super::{project_directory, ComponentWorkspace};
 use super::discard::{self, KeptList, Question};
 use super::{wrapped, VersionControlPane};
 use crate::scene_editor::version_control::{
-    Agreed, Committed, Failure, FileStatus, Gate, Hooks, Kept, Row, Status, Task, MAX_MESSAGE,
+    Agreed, Committed, Failure, FileStatus, Gate, Hooks, Kept, Row, Status, Task, LONGEST_STOP,
+    MAX_MESSAGE,
 };
 use crate::{editor_theme, strings::Text, ui_kit};
 use eframe::egui;
@@ -61,7 +62,7 @@ pub(super) enum Work {
 /// left alone: a drive that is gone can hold it for ever.
 const STOP_WAIT: Duration = Duration::from_secs(2);
 /// The same for a commit, whose hooks get some seconds to end by themselves.
-const COMMIT_STOP_WAIT: Duration = Duration::from_secs(6);
+const COMMIT_STOP_WAIT: Duration = LONGEST_STOP;
 
 fn waited(stopped: Option<Instant>, longest: Duration) -> bool {
     stopped.is_some_and(|stopped| stopped.elapsed() >= longest)
@@ -405,13 +406,14 @@ impl ComponentWorkspace {
         Some(Text::VersionControlCommitRuns.plain().into())
     }
 
-    /// The editor ends: Git and its hooks must not go on without it.
+    /// The editor ends: Git and its hooks must not go on without it, and get
+    /// the same time to put files back.
     pub(in crate::scene_editor) fn end_version_control_work(&mut self) {
         let work = &mut self.version_control_pane.working.work;
         if let Some(Work::Commit { task, stopped, .. }) = work {
             task.stop();
             if !waited(*stopped, COMMIT_STOP_WAIT) {
-                task.wait(Duration::from_secs(5));
+                task.wait(COMMIT_STOP_WAIT);
             }
         }
     }

@@ -2,7 +2,8 @@
 
 Package P5B-304. `scene_editor/version_control/` runs the user's own `git`
 through `run.rs`: names after `--` or on standard input, no shell, a time
-limit, and a process group that ends as a whole.
+limit, and a process group that gets INT, then TERM, then KILL, each when some
+of it still runs: hook managers put files back on INT. Windows has only KILL.
 
 **Programs a repository can name** (looked up in `git help config`):
 
@@ -25,11 +26,10 @@ the index (with the original's time, or Git would miss changes of that moment)
 and runs the hooks there with `git hook run` (Git 2.36; older ones refuse a
 repository with hooks). The branch moves only if it is the one the pane showed,
 no merge began, the hooks are as agreed, and the commit differs from its parent
-by those entries, with none added or left out. The new index is on disk before.
+by those entries, no more and no fewer. The new index is on disk before.
 
-**Left open:** branch, merge and lock file are looked at milliseconds before
-they are used, as Git has no step for both; another program can come between.
-**Moves** are one row only by asset ID, equal content or a change of case.
+**Left open:** milliseconds lie between the last look at branch, merge and lock
+file and the commit. **Moves** show by asset ID, equal content or case only.
 
 **Discard** copies each file to `discarded/` in the recovery folder and reads
 it back. Under the index lock present files are set aside, then new ones

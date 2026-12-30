@@ -600,8 +600,13 @@ and asks before the first run. If you cancel, nothing is committed.
   the files, then commit again.
 - Hooks need Git 2.36 or newer. With an older Git, commit in another tool.
 
-**Stop** ends a hook that takes too long; Rot stops it after 10 minutes. On
-Windows, a stopped commit can leave `.git/index.lock` behind. Rot names the
+**Stop** ends a hook that takes too long; Rot stops it after 10 minutes. Some
+hooks put changes that are not part of the commit aside and put them back when
+they end. Rot interrupts them as Ctrl+C does and gives them 16 seconds for it.
+A hook that still runs is ended by force, on Windows at once. Rot says so then:
+look for missing changes where that hook keeps them, before you go on.
+
+On Windows, a stopped commit can leave `.git/index.lock` behind. Rot names the
 file; delete it when no Git program is running. Then look at `git status`. If
 it lists files of the last commit as staged changes, run `git reset`, or the
 next commit undoes that one. `git reset` keeps your files and unstages

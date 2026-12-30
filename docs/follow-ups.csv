@@ -1417,7 +1417,7 @@ Networking,flaw,"A net_status handler that fails still ends the game, also in a 
 Networking,flaw,"Handlers can fill what lasts and is still shared: globals, Lua memory, timed UI changes, material copies, Target Group members, save slots",P5B-296,package,open
 Networking,left out,"Players share 1,024 network spawns, so one of them can leave no room for the others; there is no share for each player",P5B-296,small,open
 Editor shell,not verified,"Nobody has used the Version Control pane by hand: a commit, a hook question, a discard and Put Back in a real project",P5B-304,user,open
-Editor shell,not verified,"The Version Control pane on Windows and macOS: hooks through Git's own shell, ending a hook, file exchange, a missing Git",P5B-304,small,open
+Editor shell,not verified,"The Version Control pane on Windows and macOS: hooks in Git's own shell, waiting for a stopped hook, file exchange, a missing Git",P5B-304,small,open
 Editor shell,left out,"Perforce, file locking, push, pull, branches, merging and stashes in the Version Control pane",P5B-304,package,open
 Editor shell,flaw,"A hook script that uses other files (Husky, a hook manager) is not asked about again when only those files change",P5B-304,small,open
 Editor shell,flaw,Copies of discarded files are never removed by Rot and their total size is not shown; a person deletes them from the folder,P5B-304,small,open
