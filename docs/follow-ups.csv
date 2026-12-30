@@ -1406,3 +1406,12 @@ Localization,left out,"No control for a Text's own direction: it follows the sho
 2D,not verified,2D rig cost was timed in a debug build on one integrated GPU under load; no release build or discrete GPU was timed,P5B-294,hardware,open
 2D,left out,A 2D rig fits one frame: Sprite Editor clips and pictures that change per clip do not switch rigs,P5B-294,package,open
 2D,not verified,"A rigged sprite with Pixel Size, and Timeline keys on the bones of a 2D rig, were reasoned about and not tested",P5B-294,small,open
+Scene view,not verified,"Nobody has used Four Views, Simulate or Apply to Scene on several objects by hand; only tests and injected events have",P5B-298,user,open
+Scene view,left out,There is one Game view; a second one with its own camera or resolution cannot be opened,P5B-298,package,open
+Scene view,left out,The gizmo cannot move an object while Simulate or Play runs; Play Values can,P5B-298,package,open
+Scene view,left out,Extra Scene views' draw modes and overlays start afresh in each session; their cameras are remembered,P5B-298,small,open
+Scene view,flaw,"An idle Scene view skips the GPU draw, but its draw list is still built on the CPU each time the editor repaints",P5B-298,small,open
+Scene view,left out,MCP looks at the Scene view last used; an agent can neither name another view nor open one,P5B-298,small,open
+Scene view,flaw,An older editor that rewrites layout.json keeps the layouts but drops the extra Scene views,P5B-298,small,open
+Scene view,not verified,"Extra Scene views in windows of their own were tested in process only, not as real windows, and nothing was run on Windows",P5B-298,small,open
+"Terrain, foliage, water",flaw,terrain_shape_calls_write_the_file_as_one_undo_step_each failed once in a loaded full run and passed 3 of 3 alone,P5B-298,small,open

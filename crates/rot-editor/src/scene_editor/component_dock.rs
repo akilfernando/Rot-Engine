@@ -1162,6 +1162,17 @@ impl ComponentWorkspace {
             self.focused_view = rot_render::ViewKey::Game;
             self.focus_game_requested = game_popped || view_visible(tree, Pane::Game);
         }
+        // Simulate is watched in a Scene view: bring the last used one
+        // forward when none is shown. Stop goes back, as after Play.
+        if in_play && (!was_in_play || new_layout) && self.runtime.simulating() {
+            let tree = self.dock.as_ref().unwrap();
+            let shown = |pane| self.popped.contains(pane) || view_visible(tree, pane);
+            if shown_view(self.views.used, shown).is_none() {
+                self.game_view.before_play = Some(self.focused_pane(tree));
+                activate_view(self.dock.as_mut().unwrap(), Pane::SCENES[self.views.used]);
+            }
+            self.focused_view = rot_render::ViewKey::Scene;
+        }
     }
 
     /// Queue `request` if `dock_ui` holds the tree; true when queued.
@@ -2481,8 +2492,9 @@ impl ComponentWorkspace {
                         ui.ctx().request_repaint();
                     }
                 }
-                if let Some(updated_object) = outcome.apply_to_scene {
-                    if self.apply_play_values(updated_object) {
+                if outcome.apply_to_scene {
+                    let ids = self.inspected().clone();
+                    if self.apply_play_values_of(&ids) {
                         ui.ctx().request_repaint();
                     }
                 }

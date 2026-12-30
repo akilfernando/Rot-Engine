@@ -118,6 +118,7 @@ impl ComponentWorkspace {
                     | Action::SaveAs
                     | Action::OpenProject
                     | Action::Play
+                    | Action::Simulate
                     | Action::Pause
                     | Action::Step
                     | Action::PlayFromSceneView

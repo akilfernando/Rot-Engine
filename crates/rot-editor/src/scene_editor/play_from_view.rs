@@ -272,40 +272,6 @@ impl ComponentWorkspace {
         transform.rotation = [x as f32, y as f32, z as f32];
         Ok((transform, view))
     }
-
-    /// Play Values' Apply to Scene. The saved start of an object Play From
-    /// Scene View moved stays as saved. True when the scene changed.
-    pub(super) fn apply_play_values(&mut self, mut object: ObjectNode) -> bool {
-        if let Some(start) = self.runtime.play_start() {
-            if let Some(saved) = self
-                .session
-                .scene()
-                .objects
-                .iter()
-                .find(|o| o.id == object.id)
-            {
-                if start.keep_saved(saved, &mut object) {
-                    self.console.push(
-                        crate::console::Level::Warning,
-                        "Play",
-                        Text::PlayFromViewApplyKept.plain(),
-                    );
-                }
-            }
-        }
-        let revision = self.session.revision();
-        match self.session.put_object(revision, object) {
-            Ok(next) if next != revision => {
-                self.refresh();
-                true
-            }
-            Ok(_) => false,
-            Err(error) => {
-                self.error = Some(error.to_string());
-                false
-            }
-        }
-    }
 }
 
 #[cfg(test)]

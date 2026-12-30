@@ -287,7 +287,7 @@ fn the_followed_object_moves_restarts_keep_the_start_and_apply_keeps_the_saved_o
     let merged = super::super::component_live::merge_live_into_authored(&saved, &live);
     assert_ne!(merged.transform, saved.transform);
     let warnings = rig.editor.console.count(crate::console::Level::Warning);
-    rig.editor.apply_play_values(merged);
+    rig.editor.apply_play_values(vec![merged]);
     assert_eq!(rig.editor.session.scene().objects[index], saved);
     assert_eq!(
         rig.editor.console.count(crate::console::Level::Warning),

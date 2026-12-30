@@ -195,6 +195,8 @@ mod component_authoring_guides;
 mod component_project_switch;
 use component_project_switch::ProjectSwitch;
 
+#[path = "apply_play_values.rs"]
+mod apply_play_values;
 #[path = "component_commands.rs"]
 mod component_commands;
 #[path = "component_hud.rs"]
@@ -506,6 +508,9 @@ mod script_hint_tests;
 #[cfg(test)]
 #[path = "script_layout_tests.rs"]
 mod script_layout_tests;
+#[cfg(test)]
+#[path = "simulate_tests.rs"]
+mod simulate_tests;
 #[cfg(test)]
 #[path = "target_group_mcp_tests.rs"]
 mod target_group_mcp_tests;
@@ -4609,10 +4614,15 @@ impl ComponentWorkspace {
                 self.error = None;
                 return Handled::Done;
             }
-            Action::Play | Action::Pause | Action::Step => {
+            Action::Simulate if self.runtime.in_play_mode() && !self.runtime.simulating() => {
+                self.error = Some(Text::SimulateStopPlay.plain().into());
+                return Handled::Done;
+            }
+            Action::Play | Action::Simulate | Action::Pause | Action::Step => {
                 self.clear_animation_preview();
                 self.runtime.queue_shortcut(match action {
                     Action::Play => PlayShortcut::Play,
+                    Action::Simulate => PlayShortcut::Simulate,
                     Action::Pause => PlayShortcut::Pause,
                     _ => PlayShortcut::Step,
                 });
@@ -4620,6 +4630,10 @@ impl ComponentWorkspace {
             }
             Action::MuteGameAudio => {
                 self.toggle_mute_game_audio();
+                return Handled::Done;
+            }
+            Action::ApplyPlayValues => {
+                self.apply_selected_play_values();
                 return Handled::Done;
             }
             Action::PlayFromSceneView => {
@@ -6967,9 +6981,11 @@ impl ComponentWorkspace {
                             | Action::DebugStepOut
                             | Action::DebugStop
                             | Action::Play
+                            | Action::Simulate
                             | Action::Pause
                             | Action::Step
                             | Action::PlayFromSceneView
+                            | Action::ApplyPlayValues
                             | Action::MuteGameAudio
                             | Action::ShadingLit
                             | Action::ShadingUnlit
@@ -7045,6 +7061,8 @@ impl ComponentWorkspace {
                                 | Action::GoToView4
                         ) || self.views_refusal().is_none()
                             && self.scene_view.views.len() > go_to_view_index(action))
+                        && (action != Action::ApplyPlayValues
+                            || self.apply_play_values_refusal().is_none())
                         && (action != Action::PlayFromSceneView
                             || self.play_from_view_refusal().is_none())
                         && (action != Action::CreateRagdoll || self.ragdoll_root().is_some())

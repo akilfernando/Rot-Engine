@@ -283,6 +283,8 @@ pub(super) enum Action {
     Pause,
     Step,
     PlayFromSceneView,
+    Simulate,
+    ApplyPlayValues,
     MuteGameAudio,
     NextPanel,
     PreviousPanel,
@@ -416,7 +418,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 167 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 169 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -472,6 +474,8 @@ impl Action {
         Self::Pause,
         Self::Step,
         Self::PlayFromSceneView,
+        Self::Simulate,
+        Self::ApplyPlayValues,
         Self::MuteGameAudio,
         Self::NextPanel,
         Self::PreviousPanel,
@@ -649,6 +653,8 @@ impl Action {
             Self::Pause => Text::LabelPause.plain(),
             Self::Step => Text::LabelStep.plain(),
             Self::PlayFromSceneView => Text::PlayFromSceneView.plain(),
+            Self::Simulate => Text::Simulate.plain(),
+            Self::ApplyPlayValues => Text::ComponentApplyToScene.plain(),
             Self::MuteGameAudio => Text::MuteGameAudio.plain(),
             Self::NextPanel => Text::LabelNextPanel.plain(),
             Self::PreviousPanel => Text::LabelPreviousPanel.plain(),
@@ -826,6 +832,8 @@ impl Action {
             Self::Pause => "Pause",
             Self::Step => "Step",
             Self::PlayFromSceneView => "Play from scene view",
+            Self::Simulate => "Simulate",
+            Self::ApplyPlayValues => "Apply play values",
             Self::MuteGameAudio => "Mute game audio",
             Self::NextPanel => "Next panel",
             Self::PreviousPanel => "Previous panel",
@@ -1393,6 +1401,8 @@ impl Default for Preferences {
                         Action::GameUi,
                         Action::MuteGameAudio,
                         Action::PlayFromSceneView,
+                        Action::Simulate,
+                        Action::ApplyPlayValues,
                         Action::ToggleScene,
                         Action::ToggleGame,
                         Action::SplitSceneAndGame,
@@ -2647,6 +2657,7 @@ impl Workspace {
                     Action::FocusRuntime
                         | Action::GroupSelection
                         | Action::Play
+                        | Action::Simulate
                         | Action::Pause
                         | Action::Step
                         | Action::DebugContinue
