@@ -2951,6 +2951,8 @@ mod timeline_property_fields_tests;
 mod timeline_property_tests;
 #[cfg(test)]
 mod timeline_tests;
+#[cfg(test)]
+mod world_part_cost_tests;
 
 #[cfg(test)]
 mod look_at_tests;

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 #[path = "component_prefab_changes.rs"]
 mod changes;
@@ -568,9 +568,21 @@ pub(super) fn validate_instances(
 }
 
 /// Accepted prefab document carried in Play and portable builds.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct RuntimePrefab(Arc<ComponentScene>);
+pub struct RuntimePrefab(
+    Arc<ComponentScene>,
+    /// Set once the document was accepted. Copies share it, so a scene that
+    /// carries many is not held up by them each time it is validated.
+    #[serde(skip)]
+    Arc<OnceLock<()>>,
+);
+
+impl PartialEq for RuntimePrefab {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+    }
+}
 
 #[derive(Clone)]
 pub struct RuntimePrefabInstance {
@@ -612,7 +624,7 @@ impl RuntimePrefab {
             }
         }
         let source = PrefabSource::from_document(scene)?;
-        Ok(Self(source.scene))
+        Ok(Self(source.scene, Arc::new(OnceLock::from(()))))
     }
 
     pub fn scene(&self) -> &ComponentScene {
@@ -621,13 +633,19 @@ impl RuntimePrefab {
 
     pub(super) fn flip_joint_directions(&mut self) {
         Arc::make_mut(&mut self.0).flip_joint_directions();
+        self.1 = Arc::default();
     }
 
     pub(super) fn validate(&self) -> Result<(), SceneError> {
+        if self.1.get().is_some() {
+            return Ok(());
+        }
         if !self.0.prefabs.is_empty() {
             return Err(invalid("A runtime prefab cannot link other prefabs."));
         }
-        PrefabSource::from_shared_document(Arc::clone(&self.0)).map(|_| ())
+        PrefabSource::from_shared_document(Arc::clone(&self.0))?;
+        let _ = self.1.set(());
+        Ok(())
     }
 
     pub fn instantiate(
@@ -1879,6 +1897,33 @@ mod tests {
     use crate::{Scene, Session};
     use std::cell::RefCell;
     use std::sync::Arc;
+
+    #[test]
+    fn a_baked_part_is_checked_once_and_again_when_it_was_read_or_changed() {
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let source = PrefabSource::from_selection(&scene, "left").unwrap();
+        let mut baked = RuntimePrefab::new("left", source.scene().clone()).unwrap();
+        assert!(baked.1.get().is_some());
+
+        let mut bad = source.scene().clone();
+        bad.gravity = Some([f32::MAX; 3]);
+        let mut bytes = serde_json::to_vec(&bad).unwrap();
+        assert!(serde_json::from_slice::<RuntimePrefab>(&bytes)
+            .unwrap()
+            .validate()
+            .is_err());
+
+        bytes = serde_json::to_vec(&baked).unwrap();
+        let read: RuntimePrefab = serde_json::from_slice(&bytes).unwrap();
+        let copy = read.clone();
+        assert_eq!(read, baked);
+        assert!(copy.1.get().is_none());
+        read.validate().unwrap();
+        assert!(copy.1.get().is_some(), "a copy knows what was checked");
+
+        baked.flip_joint_directions();
+        assert!(baked.1.get().is_none());
+    }
 
     #[test]
     fn prefab_document_rejects_scene_owned_screen_color() {
