@@ -1529,7 +1529,7 @@ impl Module {
 #[path = "lua_api_docs_tests.rs"]
 mod docs_tests;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct SlotMeta {
     pub(super) component_id: String,
     pub(super) source_id: String,
@@ -1897,8 +1897,8 @@ impl Modules {
         calls: Rc<ScriptCalls>,
     ) -> Option<Rc<RefCell<Self>>> {
         // The scripts of scenes open beside this one come in at the start.
-        let opens_parts = !lookup.scene.open_parts.is_empty();
-        (opens_parts || instances.iter().any(Option::is_some)).then(|| {
+        // So do those of World Parts, now or later.
+        (lookup.scene.brings_scenes() || instances.iter().any(Option::is_some)).then(|| {
             let batch = BatchState::try_build(engine, &instances, slots)
                 .ok()
                 .flatten();
@@ -4121,6 +4121,13 @@ impl CurrentCallback {
 
     pub(super) fn take_scene_writes(&self) -> crate::scene_flow::SceneWrites {
         self.snapshot().scene.take()
+    }
+
+    /// Change what this tick does to the population, beside the scripts.
+    pub(super) fn change_topology(&self, change: impl FnOnce(&mut TopologyEdits)) {
+        let snapshot = self.snapshot();
+        snapshot.topology_dirty.set(true);
+        change(&mut snapshot.topology.borrow_mut());
     }
 
     pub(super) fn take_topology(&self) -> TopologyEdits {

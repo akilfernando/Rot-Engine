@@ -1,0 +1,41 @@
+//! The World Part card in the Inspector: each change is one Undo step, the
+//! unload distance stays the longer one, and the scene survives a save.
+use super::Rig;
+use crate::scene_editor::component_inspector::AddComponent;
+use crate::strings::Text;
+use eframe::egui;
+use rot_scene::component_scene::{Component, ComponentSession};
+use rot_scene::world_part::WorldPart;
+
+fn part(rig: &Rig) -> WorldPart {
+    match &rig.editor.session.scene().objects[0].components[0].kind {
+        Component::WorldPart(part) => part.clone(),
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn the_unload_distance_stays_beyond_the_load_distance() {
+    let mut rig = Rig::new(|scene| {
+        scene.objects[0]
+            .components
+            .push(AddComponent::WorldPart.instance("east-part".into()));
+    });
+    assert_eq!(part(&rig), WorldPart::default());
+    let mut set = |label: Text, value: &str, step: usize| {
+        rig.type_in(label, value);
+        rig.key(egui::Key::Enter);
+        rig.frame(vec![]);
+        assert_eq!(rig.editor.session.history_position(), (step, step));
+        assert_eq!(rig.editor.session.history_label(true), Some(label.plain()));
+        let part = part(&rig);
+        [part.load_distance, part.unload_distance]
+    };
+    assert_eq!(set(Text::WorldPartLoad, "120", 1), [120.0, 150.0]);
+    // Pushed past it, the gap of 30 stays.
+    assert_eq!(set(Text::WorldPartLoad, "400", 2), [400.0, 430.0]);
+    assert_eq!(set(Text::WorldPartUnload, "600", 3), [400.0, 600.0]);
+    assert!(rig.editor.save());
+    let saved = ComponentSession::open(&rig.editor.path).unwrap();
+    assert_eq!(saved.scene(), rig.editor.session.scene());
+}

@@ -1614,6 +1614,7 @@ pub fn project_editor_keeping_lights(
                 | Component::Path(_)
                 | Component::PathMesh(_)
                 | Component::TargetGroup(_)
+                | Component::WorldPart(_)
                 | Component::ParticleSystem(_)
                 | Component::LineRenderer(_)
                 | Component::TrailRenderer(_)

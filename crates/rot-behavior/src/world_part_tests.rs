@@ -1,0 +1,688 @@
+//! World Parts: scenes that come and go with distance.
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use rot_scene::component_scene::{
+    scene_part, scene_part_key, CameraView, Component, ComponentInstance, ComponentScene,
+    ObjectNode,
+};
+use rot_scene::world_part::{WorldPart, ARRIVAL_TICKS};
+use rot_scene::RigidBodyType;
+use rot_support::save_data::SaveStore;
+
+use crate::lua_component_tests::{attach_file_script, simple_object};
+use crate::physics::joint_break::tests::{body, joint};
+use crate::physics::tests::{base_scene, box_object, rb_component};
+use crate::{Engine, Limits, Runtime, SceneSession, WorldPartState};
+
+const FILE: &str = "yard.scene.json";
+
+/// A yard: a floor, a lamp that logs what it sees when it starts, and a coin
+/// that keeps a count and saves it.
+fn yard() -> ComponentScene {
+    let mut yard = base_scene();
+    yard.id = "yard".into();
+    yard.objects
+        .push(box_object("floor", [0.0, -0.5, 0.0], [5.0, 0.5, 5.0], None));
+    let mut coin = simple_object("coin", None);
+    coin.tags = vec!["keep".into()];
+    yard.objects.push(simple_object("lamp", None));
+    yard.objects.push(coin);
+    attach_file_script(
+        &mut yard,
+        "lamp",
+        "lamp-script",
+        "lamp-src",
+        "Assets/Lamp.lua",
+        r#"
+        return {
+            on_start = function(_, _, host)
+                local names = {}
+                for _, child in ipairs(host.self.parent:children()) do names[#names + 1] = child.name end
+                table.sort(names)
+                host.log(host.self.parent.parent.name .. " starts with " .. table.concat(names, ","))
+            end,
+            on_disable = function(_, _, host) host.log("off") end,
+            on_destroy = function(_, _, host) host.log("gone") end,
+        }
+        "#,
+        BTreeMap::new(),
+    );
+    attach_file_script(
+        &mut yard,
+        "coin",
+        "coin-script",
+        "coin-src",
+        "Assets/Coin.lua",
+        r#"
+        local count = 0
+        return {
+            on_start = function(_, _, host) host.log("coin starts") end,
+            on_update = function(t) count = count + 1 t.translation[2] = count end,
+            on_save = function() return { count = count } end,
+            on_load = function(_, _, data, host) count = data.count host.log("coin has " .. count) end,
+        }
+        "#,
+        BTreeMap::new(),
+    );
+    yard
+}
+
+fn world_part(id: &str, x: f32, from: Option<&str>) -> ObjectNode {
+    let mut object = simple_object(id, None);
+    object.transform.translation = [x, 0.0, 0.0];
+    object.components.push(ComponentInstance {
+        id: format!("{id}-part"),
+        enabled: true,
+        kind: Component::WorldPart(WorldPart {
+            scene: Some(FILE.into()),
+            size: [10.0; 3],
+            load_distance: 10.0,
+            unload_distance: 20.0,
+            from: from.map(str::to_owned),
+            ..WorldPart::default()
+        }),
+    });
+    object
+}
+
+/// A world with a runner that `code`, a function of the frame, puts on the
+/// x axis, and one part at 100 measured from it. `tick(host, f)` runs too.
+fn world(code: &str) -> ComponentScene {
+    let mut world = base_scene();
+    world.id = "world".into();
+    world.objects.push(simple_object("runner", None));
+    world
+        .objects
+        .push(world_part("east", 100.0, Some("runner")));
+    world
+        .runtime_prefabs
+        .insert(scene_part_key(FILE), scene_part(FILE, yard()).unwrap());
+    attach_file_script(
+        &mut world,
+        "runner",
+        "runner-script",
+        "runner-src",
+        "Assets/Runner.lua",
+        &format!(
+            "{code}
+            return {{ on_update = function(t, _, _, host)
+                t.translation[1] = place(host.frame())
+                if tick then tick(host, host.frame()) end
+            end }}"
+        ),
+        BTreeMap::new(),
+    );
+    world
+}
+
+struct Game {
+    engine: Engine,
+    run: Runtime,
+}
+
+impl Game {
+    fn new(scene: &ComponentScene) -> Self {
+        Self::with(scene, Duration::ZERO, None)
+    }
+
+    fn with(scene: &ComponentScene, delay: Duration, store: Option<&SaveStore>) -> Self {
+        // As Play and builds carry it.
+        let mut bytes = Vec::new();
+        scene.write_json(&mut bytes).unwrap();
+        let scene = ComponentScene::read_json(bytes.as_slice()).unwrap();
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        engine.part_delay = delay;
+        let mut session = SceneSession::new(Vec::new(), scene.id.clone());
+        if let Some(store) = store {
+            session = session.with_save_store(store.clone());
+        }
+        let run = engine
+            .reset_component_with_session(&scene, 0, false, session)
+            .unwrap();
+        Self { engine, run }
+    }
+
+    fn step(&mut self) -> Vec<String> {
+        self.engine.step(&mut self.run).unwrap();
+        self.logs()
+    }
+
+    fn steps(&mut self, count: u64) -> Vec<String> {
+        (0..count).flat_map(|_| self.step()).collect()
+    }
+
+    fn logs(&mut self) -> Vec<String> {
+        let logs = self.run.take_script_logs().into_iter();
+        logs.map(|log| log.message).collect()
+    }
+
+    fn states(&self) -> Vec<WorldPartState> {
+        let parts = self.run.world_parts().into_iter();
+        parts.map(|(_, state)| state).collect()
+    }
+
+    fn names(&self, name: &str) -> Vec<String> {
+        let scene = self.run.component_scene().unwrap();
+        let named = scene.objects.iter().filter(|object| object.name == name);
+        named.map(|object| object.id.clone()).collect()
+    }
+}
+
+/// The ticks on which the number of objects changed, and what the scripts
+/// said, over `ticks` ticks.
+fn history(scene: &ComponentScene, delay: Duration, ticks: u64) -> Vec<(u64, usize, Vec<String>)> {
+    let mut game = Game::with(scene, delay, None);
+    let count = |game: &Game| game.run.component_scene().unwrap().objects.len();
+    let mut seen = vec![(0, count(&game), game.logs())];
+    for tick in 1..=ticks {
+        let logs = game.step();
+        let objects = count(&game);
+        if objects != seen.last().unwrap().1 || !logs.is_empty() {
+            seen.push((tick, objects, logs));
+        }
+    }
+    seen
+}
+
+const WALK: &str = "function place(f) return 80 + f / 8 end";
+
+#[test]
+fn a_part_comes_whole_a_fixed_time_after_it_is_near_and_a_slow_disk_moves_nothing() {
+    let scene = world(WALK);
+    let quick = history(&scene, Duration::ZERO, 400);
+    // On tick 40 the runner is 10 from the box; the next tick sees it.
+    let arrives = 41 + ARRIVAL_TICKS;
+    assert_eq!(quick[1].0, arrives);
+    assert_eq!(quick[1].1, quick[0].1 + 4, "the root and three objects");
+    assert_eq!(
+        (quick[2].0, quick[2].2[0].as_str()),
+        (arrives + 1, "east starts with coin,floor,lamp"),
+        "scripts first run in a part that is all there"
+    );
+    assert_eq!(history(&scene, Duration::from_millis(300), 400), quick);
+}
+
+#[test]
+fn a_part_leaves_beyond_the_longer_distance_only_and_says_so() {
+    // Around the load distance, where one distance would flicker.
+    let mut game = Game::new(&world(
+        "function place(f) return f < 200 and 85 + (f % 2) * 4 - 2 or 60 end",
+    ));
+    let mut placed = Vec::new();
+    for tick in 1..=200 {
+        game.step();
+        if game.states() == [WorldPartState::Placed] {
+            placed.push(tick);
+        }
+    }
+    assert_eq!(placed.len() as u64, 200 - placed[0] + 1, "it never left");
+    let logs = game.steps(3);
+    assert_eq!(logs, ["off", "gone"], "its scripts heard of it, once");
+    assert_eq!(game.states(), [WorldPartState::Away]);
+    assert!(game.names("floor").is_empty());
+}
+
+#[test]
+fn a_teleport_places_the_part_at_once_and_a_passing_visit_places_nothing() {
+    let mut game = Game::new(&world("function place(f) return f < 10 and 0 or 100 end"));
+    game.steps(10);
+    assert_eq!(game.states(), [WorldPartState::Away]);
+    game.step();
+    assert_eq!(game.states(), [WorldPartState::Placed]);
+
+    // Near for 20 ticks only: too short to come.
+    let mut game = Game::new(&world(
+        "function place(f) return f > 10 and f <= 30 and 86 or 0 end",
+    ));
+    let before = game.run.component_scene().unwrap().objects.len();
+    game.steps(12);
+    let coming = WorldPartState::Coming {
+        tick: 12 + ARRIVAL_TICKS,
+    };
+    assert_eq!(game.states(), [coming]);
+    game.steps(90);
+    assert_eq!(game.states(), [WorldPartState::Away]);
+    assert_eq!(game.run.component_scene().unwrap().objects.len(), before);
+}
+
+#[test]
+fn what_is_near_is_there_before_the_first_tick() {
+    let mut scene = world("function place(f) return 100 end");
+    scene.objects[0].transform.translation = [89.0, 0.0, 0.0];
+    let mut game = Game::with(&scene, Duration::from_millis(50), None);
+    assert_eq!(game.states(), [WorldPartState::Placed]);
+    assert_eq!(game.names("floor").len(), 1);
+    assert_eq!(
+        game.step(),
+        ["east starts with coin,floor,lamp", "coin starts"]
+    );
+}
+
+#[test]
+fn a_part_that_cannot_come_is_named_once_and_the_game_goes_on() {
+    // One whose scene is not baked, one whose script does not compile.
+    let mut broken = yard();
+    for file in broken.script_files.values_mut() {
+        if file.path.ends_with("Lamp.lua") {
+            file.text = "return {{".into();
+        }
+    }
+    let mut scene = world("function place(f) return f < 300 and 100 or 0 end");
+    let mut west = world_part("west", 100.0, Some("runner"));
+    if let Component::WorldPart(part) = &mut west.components[0].kind {
+        part.scene = Some("nowhere.scene.json".into());
+    }
+    scene.objects.push(west);
+    scene.objects.push(world_part("north", 100.0, None));
+    scene
+        .runtime_prefabs
+        .insert(scene_part_key(FILE), scene_part(FILE, broken).unwrap());
+    let mut game = Game::new(&scene);
+    let logs = game.steps(200);
+    assert_eq!(logs.len(), 2, "{logs:#?}");
+    assert!(
+        logs[0].contains("\"west\" left out nowhere.scene.json: the scene is not in this game"),
+        "{logs:#?}"
+    );
+    assert!(logs[1].contains("\"east\" left out"), "{logs:#?}");
+    assert_eq!(
+        game.states(),
+        [
+            WorldPartState::Failed,
+            WorldPartState::Failed,
+            // Nothing to measure from without a camera.
+            WorldPartState::Away
+        ]
+    );
+    game.steps(102);
+    assert_eq!(
+        game.states()[0],
+        WorldPartState::Away,
+        "tried again next time"
+    );
+}
+
+#[test]
+fn two_parts_with_one_scene_have_their_own_objects_the_same_in_every_run() {
+    let mut scene = world("function place(f) return 100 end");
+    scene
+        .objects
+        .push(world_part("west", 104.0, Some("runner")));
+    let ids = || {
+        let mut game = Game::new(&scene);
+        game.steps(3);
+        assert_eq!(game.states(), [WorldPartState::Placed; 2]);
+        game.names("coin")
+    };
+    let first = ids();
+    assert_eq!(first.len(), 2);
+    assert_ne!(first[0], first[1]);
+    assert_eq!(first, ids());
+}
+
+#[test]
+fn a_disabled_world_part_takes_its_scene_away_and_a_destroyed_one_for_good() {
+    let mut game = Game::new(&world(
+        "function place(f) return 100 end
+         function tick(host, f)
+            if f == 10 then host.find('east'):set_enabled(false) end
+            if f == 20 then host.find('east'):set_enabled(true) end
+            if f == 30 then host.destroy(host.find('east')) end
+         end",
+    ));
+    game.steps(9);
+    assert_eq!(game.names("floor").len(), 1);
+    game.steps(3);
+    assert!(game.names("floor").is_empty());
+    game.steps(12);
+    assert_eq!(game.names("floor").len(), 1);
+    game.steps(10);
+    assert!(game.names("floor").is_empty());
+    assert!(game.states().is_empty());
+}
+
+#[test]
+fn a_part_that_comes_and_goes_leaves_nothing_behind() {
+    // In for 60 ticks, out for 60, by teleport.
+    let mut game = Game::new(&world(
+        "function place(f) return (f // 60) % 2 == 0 and 100 or 0 end
+         function tick(host, f) end",
+    ));
+    let size = |game: &Game| {
+        let world = game.run.component_world.as_ref().unwrap();
+        let modules = world.modules().unwrap().borrow();
+        (
+            world.scene.objects.len(),
+            world.scripts.len(),
+            modules.instances.len(),
+            modules.instances.iter().flatten().count(),
+            modules.lookup.slots.len(),
+            game.run.authoring.bindings.len(),
+            world.scene.materials.len() + world.scene.sources.len(),
+            world.runtime_rows(),
+        )
+    };
+    game.steps(110);
+    let away = size(&game);
+    game.steps(60);
+    let placed = size(&game);
+    let mut logs = Vec::new();
+    for _ in 0..20 {
+        logs.extend(game.steps(60));
+        assert_eq!(size(&game), away);
+        logs.extend(game.steps(60));
+        assert_eq!(size(&game), placed);
+    }
+    let count = |what: &str| logs.iter().filter(|log| *log == what).count();
+    assert_eq!((count("coin starts"), count("gone")), (20, 20));
+}
+
+#[test]
+fn what_a_script_keeps_stays_when_its_part_leaves_and_is_not_made_twice() {
+    let mut game = Game::new(&world(
+        "function place(f) return (f < 60 or f > 120) and 100 or 0 end
+         function tick(host, f)
+            if f == 5 then
+                local coin = host.find('coin')
+                host.keep(coin)
+                host.log('kept ' .. coin.name)
+            end
+         end",
+    ));
+    assert!(game.steps(50).contains(&"kept coin".to_owned()));
+    let coin = game.names("coin");
+    let place = |game: &Game| {
+        let world = game.run.component_world.as_ref().unwrap();
+        let row = world.object_indices[&coin[0]];
+        (
+            world.hierarchy.parents[row].is_some(),
+            world.world_matrices[row].w_axis.x,
+        )
+    };
+    assert_eq!(place(&game), (true, 100.0));
+    game.steps(40);
+    assert_eq!(game.states(), [WorldPartState::Away]);
+    assert!(game.names("floor").is_empty());
+    assert_eq!(game.names("coin"), coin);
+    assert_eq!(place(&game), (false, 100.0), "at the top, where it stood");
+    game.steps(60);
+    assert_eq!(game.states(), [WorldPartState::Placed]);
+    assert_eq!(game.names("coin"), coin, "the part came without another");
+    assert_eq!(game.names("lamp").len(), 1);
+}
+
+#[test]
+fn an_object_moved_out_of_its_part_leaves_with_it() {
+    let mut game = Game::new(&world(
+        "function place(f) return f < 60 and 100 or 0 end
+         function tick(host, f)
+            if f == 5 then local floor = host.find('floor') local pose = floor.transform
+                pose.translation = { -100, 0, 0 } floor:set_transform(pose) end
+         end",
+    ));
+    game.steps(20);
+    assert_eq!(game.names("floor").len(), 1);
+    game.steps(50);
+    assert!(game.names("floor").is_empty());
+}
+
+fn store() -> (tempfile::TempDir, SaveStore) {
+    let temp = tempfile::tempdir().unwrap();
+    let store = SaveStore::for_game(&temp.path().canonicalize().unwrap(), "Parts").unwrap();
+    (temp, store)
+}
+
+#[test]
+fn a_save_holds_the_objects_of_parts_and_waits_for_those_that_are_away() {
+    let (_temp, store) = store();
+    let mut scene = world(
+        "function place(f) return 100 end
+         function tick(host, f)
+            if f == 5 then
+                for _, coin in ipairs(host.find_all_with_tag('keep')) do
+                    if coin.parent.parent.name == 'west' then host.destroy(coin) end
+                end
+            end
+            if f == 8 then host.log('saved ' .. host.save.objects('level', 'keep')) end
+         end",
+    );
+    scene
+        .objects
+        .push(world_part("west", 100.0, Some("runner")));
+    let mut game = Game::with(&scene, Duration::ZERO, Some(&store));
+    let logs = game.steps(10);
+    assert!(logs.contains(&"saved 2".to_owned()), "{logs:?}");
+    assert!(game.run.flush_saves().is_empty());
+    let coins = game.names("coin");
+    let saved = store.load("default").unwrap().data["level"].clone();
+    assert_eq!(saved["version"], 2);
+    let records = saved["objects"].as_array().unwrap();
+    assert_eq!(records.len(), 2, "{saved:#}");
+    let kept = records.iter().find(|r| r["id"] == *coins[0]).unwrap();
+    assert_eq!(kept["part"], "east-part");
+    assert!(records.iter().any(|record| record["destroyed"] == true));
+
+    // Loaded far away, where both parts are out. A save there keeps what it
+    // was given of them, and the walk back finds it.
+    let mut scene = world(
+        "function place(f) return f < 30 and 0 or 100 end
+         function tick(host, f)
+            if f == 3 then host.log('restored ' .. tostring(host.save.restore('level'))) end
+            if f == 9 then host.log('saved ' .. host.save.objects('level', 'keep')) end
+         end",
+    );
+    scene
+        .objects
+        .push(world_part("west", 100.0, Some("runner")));
+    let mut game = Game::with(&scene, Duration::ZERO, Some(&store));
+    let logs = game.steps(20);
+    assert_eq!(logs, ["restored true", "saved 0"]);
+    assert!(game.run.flush_saves().is_empty());
+    let again = store.load("default").unwrap().data["level"].clone();
+    let sorted = |saved: &serde_json::Value| {
+        let mut records = saved["objects"].as_array().unwrap().clone();
+        records.sort_by_key(|record| record["id"].to_string());
+        records
+    };
+    assert_eq!(sorted(&again), sorted(&saved));
+    game.steps(11);
+    assert_eq!(game.states(), [WorldPartState::Placed; 2]);
+    assert_eq!(game.names("coin"), coins, "the destroyed one stays away");
+    let logs = game.step();
+    let own: Vec<_> = logs.iter().filter(|log| log.starts_with("coin")).collect();
+    assert_eq!(own, ["coin starts", "coin has 5"], "{logs:?}");
+}
+
+#[test]
+fn a_part_comes_back_as_the_last_save_has_it_and_else_as_its_file() {
+    let (_temp, store) = store();
+    let scene = |save: &str| {
+        world(&format!(
+            "function place(f) return (f < 60 or f > 120) and 100 or 0 end
+             function tick(host, f) {save} end"
+        ))
+    };
+    let mut game = Game::with(
+        &scene("if f == 40 then host.save.objects('level', { host.find('coin') }) end"),
+        Duration::ZERO,
+        Some(&store),
+    );
+    let logs = game.steps(130);
+    assert!(logs.contains(&"coin has 37".to_owned()), "{logs:?}");
+    let mut game = Game::with(&scene(""), Duration::ZERO, None);
+    let logs = game.steps(130);
+    assert!(
+        !logs.iter().any(|log| log.starts_with("coin has")),
+        "{logs:?}"
+    );
+}
+
+#[test]
+fn a_part_that_comes_starts_no_contact_again() {
+    let mut scene = world("function place(f) return f < 60 and 0 or 100 end");
+    scene.gravity = Some([0.0, -9.81, 0.0]);
+    scene.objects.push(box_object(
+        "ground",
+        [0.0, -0.5, 50.0],
+        [5.0, 0.5, 5.0],
+        None,
+    ));
+    scene.objects.push(box_object(
+        "crate",
+        [0.0, 0.3, 50.0],
+        [0.25; 3],
+        Some(rb_component("crate-rb", RigidBodyType::Dynamic)),
+    ));
+    attach_file_script(
+        &mut scene,
+        "crate",
+        "crate-script",
+        "crate-src",
+        "Assets/Crate.lua",
+        "return { on_collision_enter = function(_, _, other, host) host.log('hit ' .. other.name) end }",
+        BTreeMap::new(),
+    );
+    let mut game = Game::new(&scene);
+    let logs = game.steps(100);
+    assert_eq!(game.states(), [WorldPartState::Placed]);
+    let hits = logs.iter().filter(|log| *log == "hit ground").count();
+    assert_eq!(hits, 1, "{logs:?}");
+}
+
+#[test]
+fn play_ends_and_starts_again_while_a_part_is_made_ready() {
+    let scene = world("function place(f) return f < 5 and 0 or 86 end");
+    let mut game = Game::with(&scene, Duration::from_millis(200), None);
+    game.steps(10);
+    assert!(matches!(game.states()[..], [WorldPartState::Coming { .. }]));
+    let (logs, error) = game.engine.stop_components(&game.run);
+    assert!(logs.is_empty() && error.is_none());
+    // The same engine starts anew while the thread is still at work.
+    game.run = game.engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(game.states(), [WorldPartState::Away]);
+    game.steps(80);
+    assert_eq!(game.states(), [WorldPartState::Placed]);
+}
+
+#[test]
+fn a_paused_game_brings_its_parts_and_moves_nothing_in_them() {
+    let mut game = Game::new(&world(
+        "function place(f) return 100 end
+         function tick(host, f) if f == 1 then host.set_time_scale(0) end end",
+    ));
+    game.steps(5);
+    assert_eq!(game.states(), [WorldPartState::Placed]);
+}
+
+#[test]
+fn the_active_camera_is_what_a_part_is_measured_from() {
+    let mut scene = world("function place(f) return 0 end");
+    if let Component::WorldPart(part) = &mut scene.objects[1].components[0].kind {
+        part.from = None;
+    }
+    let mut eye = simple_object("eye", None);
+    eye.components.push(ComponentInstance {
+        id: "eye-camera".into(),
+        enabled: true,
+        kind: Component::Camera {
+            priority: 0,
+            output: None,
+            post_processing: Default::default(),
+            hidden_layers: 0,
+            view: CameraView::transform_perspective(60.0),
+        },
+    });
+    scene.objects.push(eye);
+    scene.gameplay_camera = Some("eye-camera".into());
+    attach_file_script(
+        &mut scene,
+        "eye",
+        "eye-script",
+        "eye-src",
+        "Assets/Eye.lua",
+        "return { on_update = function(t, _, _, host) if host.frame() > 5 then t.translation[1] = 101 end end }",
+        BTreeMap::new(),
+    );
+    let mut game = Game::new(&scene);
+    game.steps(6);
+    assert_eq!(game.states(), [WorldPartState::Away]);
+    game.step();
+    assert_eq!(game.states(), [WorldPartState::Placed]);
+
+    // Play from a camera that stands near has the part from the start.
+    let eye = scene.objects.last_mut().unwrap();
+    eye.transform.translation = [88.0, 0.0, 0.0];
+    assert_eq!(Game::new(&scene).states(), [WorldPartState::Placed]);
+
+    // One that follows somebody goes by where that object stands.
+    let eye = scene.objects.last_mut().unwrap();
+    eye.transform.translation = [0.0; 3];
+    eye.components.retain(|part| part.id == "eye-camera");
+    let Component::Camera { view, .. } = &mut eye.components[0].kind else {
+        unreachable!();
+    };
+    *view = serde_json::from_value(serde_json::json!({
+        "type": "third_person_follow", "target": "runner", "pivot_height": 1.0,
+        "arm_distance": 6.0, "elevation_degrees": 12.0, "vertical_fov_degrees": 55.0,
+        "probe_radius": 0.25, "recovery_speed": 3.0
+    }))
+    .unwrap();
+    assert_eq!(Game::new(&scene).states(), [WorldPartState::Away]);
+    scene.objects[0].transform.translation = [100.0, 0.0, 0.0];
+    assert_eq!(Game::new(&scene).states(), [WorldPartState::Placed]);
+}
+
+/// What the engine keeps of a component by its ID must not wait for the same
+/// component of the part's next visit.
+#[test]
+fn a_part_that_comes_back_has_none_of_what_was_done_to_it() {
+    use rot_scene::component_scene::JointKind;
+    let mut yard = base_scene();
+    yard.id = "yard".into();
+    let mut sign = body("sign", [0.0, 5.0, 0.0], [0.5, 0.25, 0.05], 2.0);
+    sign.components.push(joint(
+        "sign",
+        JointKind::Hinge,
+        None,
+        [0.0, 0.25, 0.0],
+        [100.0, 5.25, 0.0],
+        [Some(100.0), None],
+    ));
+    yard.objects.push(sign);
+    let mut wind = simple_object("wind", None);
+    wind.components.push(
+        serde_json::from_value(serde_json::json!({
+            "id": "wind-volume", "enabled": true, "type": "force_volume",
+            "size": [1.0, 1.0, 1.0], "force": [0.0, 1.0, 0.0]
+        }))
+        .unwrap(),
+    );
+    yard.objects.push(wind);
+    let mut scene = world(
+        "function place(f) return (f < 60 or f > 120) and 100 or 0 end
+         function tick(host, f)
+            if f == 3 or f == 40 or f == 125 then
+                local volume = host.find('wind'):component('ForceVolume')
+                host.log(f .. ' force ' .. volume.force[2] .. ' '
+                    .. tostring(host.find('sign'):component('Joint').broken))
+                if f == 3 then
+                    volume:set_force(0, 7, 0)
+                    host.find('sign'):component('RigidBody'):set_velocity({ 0, -90, 0 })
+                end
+            end
+         end",
+    );
+    scene.gravity = Some([0.0, -9.81, 0.0]);
+    scene
+        .runtime_prefabs
+        .insert(scene_part_key(FILE), scene_part(FILE, yard).unwrap());
+    let mut game = Game::new(&scene);
+    let logs = game.steps(125);
+    let seen = [
+        "3 force 1.0 false",
+        "40 force 7.0 true",
+        "125 force 1.0 false",
+    ];
+    assert_eq!(logs, seen);
+}

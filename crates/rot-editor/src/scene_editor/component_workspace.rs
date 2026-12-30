@@ -390,6 +390,8 @@ mod model_placement;
 #[cfg(test)]
 #[path = "component_inspector_search_tests.rs"]
 mod component_inspector_search_tests;
+#[path = "component_world_part.rs"]
+pub(super) mod component_world_part;
 #[path = "component_inspector_lock.rs"]
 mod inspector_lock;
 #[path = "component_inspector_search.rs"]

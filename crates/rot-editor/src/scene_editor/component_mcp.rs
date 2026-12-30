@@ -3383,6 +3383,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::Path(_) => "path",
         Component::PathMesh(_) => "path_mesh",
         Component::TargetGroup(_) => "target_group",
+        Component::WorldPart(_) => "world_part",
         Component::ParticleSystem(_) => "particle_system",
         Component::SpriteRenderer(_) => "sprite_renderer",
         Component::Tilemap(_) => "tilemap",

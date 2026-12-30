@@ -310,6 +310,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::Path(_), Component::Path(_))
             | (Component::PathMesh(_), Component::PathMesh(_))
             | (Component::TargetGroup(_), Component::TargetGroup(_))
+            | (Component::WorldPart(_), Component::WorldPart(_))
             | (Component::UiCanvas(_), Component::UiCanvas(_))
             | (Component::UiRect(_), Component::UiRect(_))
             | (Component::UiText(_), Component::UiText(_))
@@ -600,7 +601,8 @@ pub(super) fn show(
                             | Component::CameraArea(_)
                             | Component::AnimationPlayer(_)
                             | Component::Path(_)
-                            | Component::TargetGroup(_) => {}
+                            | Component::TargetGroup(_)
+                            | Component::WorldPart(_) => {}
                             Component::PathMesh(mesh) => {
                                 super::component_path_mesh::numbers(ui, mesh);
                             }

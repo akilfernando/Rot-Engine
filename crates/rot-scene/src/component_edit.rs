@@ -92,6 +92,7 @@ impl Keep {
             | Component::ForceVolume(_)
             | Component::Breakable(_)
             | Component::TargetGroup(_)
+            | Component::WorldPart(_)
             | Component::MeshRenderer { .. }
             | Component::Light { .. }
             | Component::Collider { .. }

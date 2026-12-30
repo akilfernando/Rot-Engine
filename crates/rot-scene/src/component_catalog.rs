@@ -61,6 +61,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "ui_toggle",
     "vehicle",
     "water",
+    "world_part",
 ];
 const PARTICLE_SHAPES: &[&str] = &["cone", "sphere", "box"];
 pub const COLLIDER_SHAPES: &[&str] = &["box", "sphere", "capsule", "mesh", "polygon"];
@@ -309,6 +310,20 @@ fn path_mesh_entry() -> Value {
 fn target_group_entry() -> Value {
     json!({
         "members": optional("array", json!([]), "At most 16 of {object: object ID, weight?: 0..100 default 1, radius?: 0..10000 world units default 1}, no object twice and not the group's own object. Each fixed tick in Play the group's object moves to the weighted centre of the members that are in the scene, enabled and weigh more than 0; with none it stays where it was. Name the group's object as a camera's target. The object must have no parent and no rigid_body, collider or character_controller. Its moved position is not saved into the scene. Lua TargetGroup:add, :remove and :members change the list for the Play session.")
+    })
+}
+
+/// The World Part. Kept apart so the catalog's other entries stay as they
+/// were.
+fn world_part_entry() -> Value {
+    let part = crate::world_part::WorldPart::default();
+    json!({
+        "scene": optional("string or null", Value::Null, "File name of a saved scene in the project folder. During Play its objects stand under this object while the camera is near, as host.load_additive places them; null places nothing. Many World Parts may name one scene. The scene may hold no Application script and no net_sync."),
+        "center": optional("number[3]", part.center, "Centre of the box around the part in the object's own space, each axis within 20000."),
+        "size": optional("number[3]", part.size, "Box width, height and depth, each above 0 and at most 20000."),
+        "load_distance": optional("number", part.load_distance, "0..20000 world units from the box. Within it the part is made ready beside the game and placed 60 fixed ticks later, all of it in one tick; at the start of Play, or with the camera inside the box, at once."),
+        "unload_distance": optional("number", part.unload_distance, "Above load_distance, at most 20000. Beyond it the part's objects are taken away, wherever scripts moved them, but for those host.keep or a keep_across_scenes keeps. When it comes back it starts as its scene file has it, but for the objects of the last host.save.objects or host.save.restore."),
+        "from": optional("object ID or null", Value::Null, "The object the distance is measured from, for example the player. null: the active camera.")
     })
 }
 
@@ -952,6 +967,7 @@ pub fn catalog() -> Value {
     catalog["path"] = path_entry();
     catalog["path_mesh"] = path_mesh_entry();
     catalog["target_group"] = target_group_entry();
+    catalog["world_part"] = world_part_entry();
     catalog["nav_obstacle"] = nav_obstacle_entry();
     catalog["animation_player"] = animation_player_entry();
     for (name, fields) in catalog.as_object_mut().unwrap() {
@@ -1072,6 +1088,7 @@ mod tests {
             Component::Path(_) => "path",
             Component::PathMesh(_) => "path_mesh",
             Component::TargetGroup(_) => "target_group",
+            Component::WorldPart(_) => "world_part",
         };
         ComponentInstance {
             id: id.into(),
@@ -1469,6 +1486,14 @@ mod tests {
                     weight: 2.0,
                     radius: 0.5,
                 }],
+            }),
+            Component::WorldPart(crate::world_part::WorldPart {
+                scene: Some("north.scene.json".into()),
+                center: [0.0, 5.0, 0.0],
+                size: [60.0, 20.0, 60.0],
+                load_distance: 40.0,
+                unload_distance: 60.0,
+                from: Some("runner".into()),
             }),
             Component::PostProcessVolume(crate::post_volume::PostProcessVolume {
                 global: true,

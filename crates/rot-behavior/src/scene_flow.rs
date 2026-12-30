@@ -406,6 +406,13 @@ impl Default for SceneFlow {
 }
 
 impl SceneFlow {
+    /// Hand data to objects World Parts placed, with the next tick.
+    pub(super) fn add_loads(&mut self, loads: &[lua_save::ObjectLoad]) {
+        if !loads.is_empty() {
+            Arc::make_mut(&mut self.loads).extend_from_slice(loads);
+        }
+    }
+
     pub(super) fn new(mut session: SceneSession) -> Self {
         let net = session.net.take().map_or_else(Default::default, |state| {
             crate::net::NetSession::continuing(&state)

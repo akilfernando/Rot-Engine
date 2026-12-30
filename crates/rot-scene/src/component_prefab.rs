@@ -1187,6 +1187,14 @@ impl PrefabSource {
                             member.object = scene_id(&member.object)?;
                         }
                     }
+                    // An object outside the prefab stays as named.
+                    Component::WorldPart(part) => {
+                        if let Some(from) = &mut part.from {
+                            if let Ok(id) = scene_id(from) {
+                                *from = id;
+                            }
+                        }
+                    }
                     Component::ParticleSystem(system) => {
                         for sub in &mut system.sub_emitters {
                             sub.target = scene_id(&sub.target)?;

@@ -257,6 +257,15 @@ impl PhysicsState {
         self.find_loaded_joints();
     }
 
+    /// Drop what is kept by ID of components that left the scene for good,
+    /// so that new ones with the same IDs start afresh.
+    pub(crate) fn forget_components(&mut self, ids: &[String]) {
+        for id in ids {
+            self.joint_breaks.broken.remove(id);
+            self.force_volumes.forget(id);
+        }
+    }
+
     pub(super) fn has_broken_joints(&self) -> bool {
         !self.joint_breaks.broken.is_empty()
     }

@@ -159,6 +159,7 @@ pub mod water;
 pub mod water_volume;
 pub mod wind;
 pub mod window_settings;
+pub mod world_part;
 pub use animation::{
     apply_blended_motion_poses, apply_blended_poses, apply_layered_motion_poses, AnimationBinding,
     AnimatorBlendChild, AnimatorBlendTree, AnimatorCondition, AnimatorEvent, AnimatorLayer,

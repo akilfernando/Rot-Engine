@@ -221,6 +221,7 @@ impl ComponentPicker {
                     AddComponent::Path,
                     AddComponent::PathMesh,
                     AddComponent::TargetGroup,
+                    AddComponent::WorldPart,
                 ] {
                     // A Button, a Slider, a Toggle or an Input Field needs a Rect
                     // Transform and excludes the others.
@@ -271,6 +272,11 @@ impl ComponentPicker {
                             .components
                             .iter()
                             .any(|part| matches!(part.kind, Component::Path(_)))
+                    {
+                        continue;
+                    }
+                    if matches!(kind, AddComponent::WorldPart)
+                        && rot_scene::world_part::part_of(&owner.components).is_some()
                     {
                         continue;
                     }

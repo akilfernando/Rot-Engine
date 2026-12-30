@@ -815,6 +815,17 @@ impl ComponentScene {
         })
     }
 
+    /// Whether scenes join this one without a script asking: those open
+    /// beside it in the editor, or its World Parts'.
+    pub fn brings_scenes(&self) -> bool {
+        !self.open_parts.is_empty()
+            || self
+                .objects
+                .iter()
+                .flat_map(|object| &object.components)
+                .any(|component| matches!(component.kind, Component::WorldPart(_)))
+    }
+
     pub fn validate(&self) -> Result<ObjectHierarchy, SceneError> {
         validate_id(&self.id)?;
         if let Some(source) = &self.screen_color {
@@ -974,6 +985,10 @@ impl ComponentScene {
                     }
                     Component::TargetGroup(_) => {
                         crate::target_group::validate_owner(owner, object, &hierarchy.parents)?
+                    }
+                    Component::WorldPart(part) => {
+                        part.validate(&component.id)?;
+                        crate::world_part::validate_owner(&object.id, &object.components)?
                     }
                     Component::ParticleSystem(system) => {
                         system.validate(&component.id)?;
@@ -2883,6 +2898,8 @@ pub enum Component {
     Path(crate::path::Path),
     PathMesh(crate::path_mesh::PathMesh),
     TargetGroup(crate::target_group::TargetGroup),
+    /// A scene that is in the game while the camera is near.
+    WorldPart(crate::world_part::WorldPart),
 
     Camera {
         view: CameraView,

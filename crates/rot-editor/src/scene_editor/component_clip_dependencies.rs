@@ -186,6 +186,10 @@ fn unsupported(
                     .filter(|id| !components.contains(id))
                     .map(|id| clear(id, Text::CameraAreaCamera))
             }),
+        Component::WorldPart(part) => part
+            .from
+            .as_deref()
+            .and_then(|id| outside(id, Text::WorldPartFrom)),
         Component::Vehicle(vehicle) => vehicle.wheels.iter().find_map(|wheel| {
             wheel
                 .object

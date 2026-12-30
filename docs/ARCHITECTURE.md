@@ -51,6 +51,14 @@ The editor's Play and the shipped player run the same runtime.
   so what another scene draws has IDs of its own. `component_scene_move.rs`
   in `rot-scene` moves objects as one Undo step in both sessions. Play bakes
   the others as additive parts (`ComponentScene::open_parts`).
+- **World Parts:** `rot-scene/src/world_part.rs` holds the component and its
+  distance rule. `rot-behavior/src/component_parts.rs` decides from the last
+  committed tick what comes and goes, `world_part_job.rs` makes a part ready
+  on another thread, and the placing tick is fixed beforehand and waits for
+  it. Placing and removing are spawns and destroys in `component_topology.rs`,
+  committed with the scripts' own; when a part fails the tick is committed
+  without it. `part_ledger.rs` knows which part an object came with and what
+  saves hold of it. A part's scene is baked as for `host.load_additive`.
 - **Changing and applying prefabs:** `component_prefab_swap.rs` plans Change
   Prefab and `component_prefab_apply.rs` applies a value to a chosen prefab.
   Children an instance added or removed are listed on its link

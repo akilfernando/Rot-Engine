@@ -80,6 +80,7 @@ pub(super) enum AddComponent {
     Path,
     PathMesh,
     TargetGroup,
+    WorldPart,
 }
 
 impl AddComponent {
@@ -97,6 +98,7 @@ impl AddComponent {
             Self::Path => Text::PathComponent,
             Self::PathMesh => Text::PathMesh,
             Self::TargetGroup => Text::TargetGroupComponent,
+            Self::WorldPart => Text::WorldPart,
             Self::ParticleSystem => Text::ParticleSystem,
             Self::SpriteRenderer => Text::SpriteRenderer,
             Self::Tilemap => Text::Tilemap,
@@ -163,6 +165,7 @@ impl AddComponent {
                 Self::Path => Component::Path(Default::default()),
                 Self::PathMesh => Component::PathMesh(Default::default()),
                 Self::TargetGroup => Component::TargetGroup(Default::default()),
+                Self::WorldPart => Component::WorldPart(Default::default()),
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
                 Self::SpriteRenderer => Component::SpriteRenderer(Default::default()),
                 Self::Tilemap => Component::Tilemap(Default::default()),
@@ -499,6 +502,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::Path(_) => Text::PathComponent,
         Component::PathMesh(_) => Text::PathMesh,
         Component::TargetGroup(_) => Text::TargetGroupComponent,
+        Component::WorldPart(_) => Text::WorldPart,
         Component::ParticleSystem(_) => Text::ParticleSystem,
         Component::SpriteRenderer(_) => Text::SpriteRenderer,
         Component::Tilemap(_) => Text::Tilemap,
@@ -639,6 +643,8 @@ pub(super) struct ComponentEdits {
     pub(super) mesh_reveal: Option<String>,
     pub(super) light_aim: Option<String>,
     pub(super) script_reveal: Option<Reveal>,
+    /// The scene file of a World Part to show beside this scene.
+    pub(super) open_beside: Option<String>,
     /// Console notes for saved group fields an edit dropped.
     pub(super) group_notes: Vec<String>,
     pub(super) script_property: Option<super::component_workspace::component_property::Request>,
@@ -704,6 +710,7 @@ pub(super) fn components(
     let mut script_property = None;
     let mut manual_property_menu_focus = None;
     let mut script_reveal = None;
+    let mut open_beside = None;
     let mut group_notes = Vec::new();
     let draft_name = draft.name.clone();
     let mut sensor_binding = None;
@@ -774,6 +781,7 @@ pub(super) fn components(
                 | Component::Path(_)
                 | Component::PathMesh(_)
                 | Component::TargetGroup(_)
+                | Component::WorldPart(_)
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
                 | Component::Tilemap(_)
@@ -1667,6 +1675,16 @@ pub(super) fn components(
                 &component.id,
                 scene_objects,
             ),
+            Component::WorldPart(part) => {
+                use super::component_workspace::component_world_part as card;
+                let asked = card::fields(ui, part, references);
+                if asked.open.is_some() {
+                    open_beside = asked.open;
+                }
+                if asked.reveal.is_some() {
+                    script_reveal = asked.reveal;
+                }
+            }
             Component::CameraArea(area) => super::component_camera_area::fields(
                 ui,
                 area,
@@ -1940,6 +1958,7 @@ pub(super) fn components(
         script_property,
         manual_property_menu_focus,
         script_reveal,
+        open_beside,
         group_notes,
         sound_cue,
         sensor_binding,

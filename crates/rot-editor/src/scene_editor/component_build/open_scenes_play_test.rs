@@ -265,3 +265,47 @@ fn unsaved_changes_play_and_what_an_additive_scene_cannot_have_is_refused() {
         "{error}"
     );
 }
+
+/// A World Part's scene is packed with the scene that holds the part, comes
+/// near its object and is not started as an open scene as well.
+#[test]
+fn a_world_part_plays_as_it_is_built_and_as_its_open_scene_is_shown() {
+    let directory = folder();
+    let root = directory.path();
+    let (_, store) = project(root);
+    let mut world = empty("world");
+    let mut runner = object("runner", "Runner", Vec::new());
+    runner.transform.translation = [1.0, 0.0, 0.0];
+    world.objects.push(runner);
+    for (id, x) in [("near", 0.0), ("far", 900.0)] {
+        let mut holder = object(id, id, Vec::new());
+        holder.transform.translation = [x, 0.0, 0.0];
+        holder.components.push(component(serde_json::json!({
+            "id": format!("{id}-part"), "enabled": true, "type": "world_part",
+            "scene": "room.scene.json", "from": "runner"
+        })));
+        world.objects.push(holder);
+    }
+    world.save_new(root.join("world.scene.json")).unwrap();
+    let session = ComponentSession::open(root.join("world.scene.json")).unwrap();
+    let game = built(root, &session, &store);
+    let (alone, _) = resolved_with_open_scenes(session.scene(), &[], Some(&store)).unwrap();
+    let expected = run(&game, 3);
+    assert_eq!(run(&alone.unwrap(), 3), expected);
+    let count = |seen: &[(Vec<ObjectNode>, Vec<String>)], name: &str| {
+        let (objects, _) = seen.last().unwrap();
+        objects.iter().filter(|object| object.name == name).count()
+    };
+    assert_eq!(count(&expected, "Room Floor"), 1, "the near one alone");
+
+    let mut open = open_part(&root.join("room.scene.json"));
+    let mut shown = open.scene.as_ref().clone();
+    shown.objects[0].name = "Unsaved Floor".into();
+    open.scene = std::sync::Arc::new(shown);
+    let (played, _) = resolved_with_open_scenes(session.scene(), &[open], Some(&store)).unwrap();
+    let seen = run(&played.unwrap(), 3);
+    assert_eq!(
+        [count(&seen, "Unsaved Floor"), count(&seen, "Room Floor")],
+        [1, 0]
+    );
+}

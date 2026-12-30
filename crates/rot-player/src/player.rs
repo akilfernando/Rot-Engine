@@ -58,6 +58,8 @@ mod kept_music_sample_tests;
 #[cfg(test)]
 mod language_assets_tests;
 #[cfg(test)]
+mod large_world_sample_tests;
+#[cfg(test)]
 mod lens_sample_tests;
 #[cfg(test)]
 mod light_shafts_sample_tests;

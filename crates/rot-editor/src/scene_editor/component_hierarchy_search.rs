@@ -103,6 +103,7 @@ fn addable_components() -> impl Iterator<Item = Component> {
         A::Path,
         A::PathMesh,
         A::TargetGroup,
+        A::WorldPart,
     ]
     .into_iter()
     .map(|kind| kind.instance(String::new()).kind)

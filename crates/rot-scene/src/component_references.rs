@@ -69,6 +69,7 @@ pub(super) fn visit(kind: &mut Component, each: &mut dyn FnMut(Named)) {
             group.members.iter_mut().map(|member| &mut member.object),
             each,
         ),
+        Component::WorldPart(part) => objects(&mut part.from, each),
         Component::UiRect(rect) => {
             objects(rect.follow.as_mut().map(|follow| &mut follow.object), each)
         }
@@ -389,6 +390,10 @@ mod tests {
             .map(|member| member["object"].as_str().unwrap())
             .collect();
         assert_eq!(members, ["a", "b"]);
+
+        let (cleared, value) = clear(json!({"type":"world_part","from":"gone"}));
+        assert_eq!(cleared, field("from"));
+        assert_eq!(value.get("from"), None);
 
         let (cleared, value) = clear(json!({"type":"script","source_kind":"asset","binding":{
             "object_id":"door","source_id":"door","enabled":true,

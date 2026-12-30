@@ -910,6 +910,19 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("underwater_distortion", &[T::WaterDistortion]),
         ],
     },
+    Entry {
+        key: "world_part",
+        headers: &[],
+        purpose: "Brings a scene into Play while the camera, or a chosen object, is near its box, and takes it away when far.",
+        fields: &[
+            f("scene", &[T::WorldPartScene, T::OpenBeside]),
+            f("center", &[T::ComponentCenter]),
+            f("size", &[T::ComponentSize]),
+            f("load_distance", &[T::WorldPartLoad]),
+            f("unload_distance", &[T::WorldPartUnload]),
+            f("from", &[T::WorldPartFrom]),
+        ],
+    },
 ];
 
 /// One component of every catalog type, as the Inspector would show it.
@@ -973,6 +986,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::Path,
         A::PathMesh,
         A::TargetGroup,
+        A::WorldPart,
     ]
     .into_iter()
     .map(|add| add.instance("sample".into()).kind)

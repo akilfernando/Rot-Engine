@@ -314,6 +314,8 @@ impl SpawnedScripts {
                     return None;
                 }
                 authoring.bindings.remove(&slot.component_id);
+                // A World Part can bring a component with this ID again.
+                slots[index] = SlotMeta::default();
                 Some(index)
             })
             .collect();

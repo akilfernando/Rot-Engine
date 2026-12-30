@@ -469,6 +469,11 @@ fn pose_from_world(matrix: DMat4, rotation: DQuat) -> Result<Pose, String> {
     ))
 }
 
+/// A mesh in the space its collider is cooked in.
+pub(crate) fn mesh_basis(world: DMat4, rotation: DQuat) -> DMat4 {
+    mesh_pose_and_transform(world, rotation, [0.0; 3]).1
+}
+
 fn mesh_pose_and_transform(world: DMat4, rotation: DQuat, offset: [f32; 3]) -> (Pose, DMat4) {
     let center = world.transform_point3(DVec3::from_array(offset.map(f64::from)));
     let mut basis = world;
@@ -1704,6 +1709,8 @@ impl PhysicsState {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// The next population's world. `made_ready` holds shapes cooked beside
+    /// the game.
     pub(crate) fn rebuild_preserving_velocities(
         previous: Option<&Self>,
         scene: &ComponentScene,
@@ -1716,10 +1723,12 @@ impl PhysicsState {
         fixed_dt: f64,
         collect_events: bool,
         layers: CollisionLayers<'_>,
+        made_ready: &[&CookedShapes],
     ) -> Result<Option<Self>, Diagnostic> {
         let known: Vec<_> = previous
             .map(|previous| &*previous.cooked)
             .into_iter()
+            .chain(made_ready.iter().copied())
             .collect();
         let Some(mut next) = Self::build_or_empty(
             scene,
