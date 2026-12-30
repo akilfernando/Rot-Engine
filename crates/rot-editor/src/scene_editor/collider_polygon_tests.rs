@@ -46,14 +46,14 @@ fn polygon_points_drag_and_edges_add_one_undo_step_each() {
     let mut editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
     editor.select(Some(object_id.clone()));
     editor.toggle_collider_mode("ramp".into());
-    editor.navigation.camera = Some(rot_render::CameraState {
+    editor.view.navigation.camera = Some(rot_render::CameraState {
         target: center.as_vec3().to_array(),
         yaw: 0.2,
         pitch: 0.15,
         distance: 6.0,
         orthographic: true,
     });
-    editor.navigation.reset = false;
+    editor.view.navigation.reset = false;
     let ctx = egui::Context::default();
     let draw = |editor: &mut ComponentWorkspace, events| {
         let mut output = ctx.run_ui(

@@ -346,7 +346,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn approve_exit(&mut self) {
-        self.remember_view_camera();
+        self.remember_view_cameras();
         if std::mem::take(&mut self.close_to_hub) {
             self.hub_requested = true;
         } else {
@@ -360,6 +360,8 @@ impl ComponentWorkspace {
             Some(Text::GameControlsRelease.plain().into())
         } else if !self.runtime.in_play_mode() {
             Some(Text::GameControlsNoPlay.plain().into())
+        } else if self.runtime.simulating() {
+            Some(Text::SimulateNoInput.plain().into())
         } else {
             self.show_pane(super::Pane::Game, false);
             self.focus_game_requested = true;
@@ -738,11 +740,14 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let mut editor = editor(&folder);
         editor.command(Action::Top);
-        assert_eq!(editor.navigation.view_preset, Some(ViewPreset::Top));
+        assert_eq!(editor.view.navigation.view_preset, Some(ViewPreset::Top));
         editor.command(Action::Isometric);
-        assert_eq!(editor.navigation.view_preset, Some(ViewPreset::Isometric));
+        assert_eq!(
+            editor.view.navigation.view_preset,
+            Some(ViewPreset::Isometric)
+        );
         editor.command(Action::Projection);
-        assert!(editor.navigation.toggle_projection);
+        assert!(editor.view.navigation.toggle_projection);
     }
 
     #[test]
@@ -821,6 +826,11 @@ mod tests {
                 "self.tool = Some(action)",
             ),
             slice(dock, "fn window_panel_items(", "fn assets_panel("),
+            slice(
+                include_str!("dock_views.rs"),
+                "fn scene_view_items(",
+                "let open: Vec<Pane>",
+            ),
             slice(chrome, "const TOOL_ACTIONS:", "impl ComponentWorkspace"),
             slice(
                 chrome,

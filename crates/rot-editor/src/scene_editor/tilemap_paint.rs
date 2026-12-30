@@ -100,6 +100,11 @@ impl Tool {
         self.stroke = None;
     }
 
+    /// Drop a held stroke without an edit.
+    pub(in crate::scene_editor::component_workspace) fn cancel_stroke(&mut self) {
+        self.stroke = None;
+    }
+
     /// The picked layer of a map with these layers.
     fn layer(&self, tilemap: &Tilemap) -> usize {
         self.layer.min(tilemap.layers.len().saturating_sub(1))

@@ -203,6 +203,34 @@ the running game has it in the current frame. Objects removed by the game
 are skipped, and objects the game creates do not appear in the Hierarchy,
 so they cannot be selected.
 
+### See the scene from several sides
+
+Choose **Window → Four Views** to see the level from **Top**, **Front** and
+**Right** around the view you have, and choose it again to go back to the
+one view. **Window → Add Scene View** opens one more, up to four; the first
+new one looks from the top, the next from the front and the last from the
+right. Each is a panel of its own, **Scene 2** to **Scene 4**: drag its tab
+to dock it elsewhere, or right-click the tab and choose **Pop Out**. Close
+the tab, or uncheck the view in **Window**, to end it.
+
+Each view has its own camera, projection, 2D setting, draw mode and
+overlays. The selection, the tool, snapping, Undo and Measure are the same
+in all of them. Click, box select, drag a gizmo, paint, drop an asset or
+use a shortcut such as **F** in any view, and it acts in the view under the
+pointer. A drag stays with the view it began in. The other views show the
+move while you drag.
+
+Menu commands, the command palette, **Frame Selected** from the Hierarchy,
+**Play From Scene View**, saved views, an AI app's screenshots and
+**Set Game Camera from View** use the view you last clicked, scrolled or
+chose by its tab. The scene remembers where each view was, as it does for
+the first, and layouts keep the views they were saved with.
+
+A view you do not use is drawn again only when what it shows changes, and
+a closed or covered one frees its graphics memory. Each view still costs
+its own drawing when objects move, so close the ones you do not need in a
+very large scene.
+
 ### Come back to a view
 
 Each scene remembers its Scene view camera. Close the scene, switch to

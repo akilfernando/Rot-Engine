@@ -76,7 +76,7 @@ fn editor(folder: &tempfile::TempDir) -> ComponentWorkspace {
     scene.save_new(&path).unwrap();
     let mut editor = ComponentWorkspace::new(path, ComponentSession::new(scene).unwrap());
     editor.adopt_workspace(Workspace::at_for_test(folder.path().join("editor.json")));
-    editor.navigation.camera = Some(CAMERA);
+    editor.view.navigation.camera = Some(CAMERA);
     editor
 }
 
@@ -235,7 +235,7 @@ fn frame_selected_in_play_frames_the_running_pose() {
     let mut store = rot_assets::AssetStore::open(folder.path()).unwrap();
     store.import("runner", "runner.lua").unwrap();
     editor.assets = Some(store);
-    editor.viewport_aspect = Some(1.5);
+    editor.view.aspect = Some(1.5);
     editor.selection = ["runner".to_owned()].into_iter().collect();
     let authored = editor.frame_objects(None, None).unwrap();
     assert!(authored.target[0].abs() < 1.0, "{authored:?}");
@@ -268,7 +268,7 @@ fn frame_selected_in_play_frames_the_running_pose() {
     let running = loop {
         frame(&mut editor);
         // No Scene view is drawn here; give framing its shape.
-        editor.viewport_aspect = Some(1.5);
+        editor.view.aspect = Some(1.5);
         let shown = editor
             .runtime
             .displayed_frame()
@@ -290,7 +290,7 @@ fn frame_selected_in_play_frames_the_running_pose() {
     };
     assert!(editor.runtime.in_play_mode());
     assert!((running.target[0] - 40.0).abs() < 1.0, "{running:?}");
-    assert_eq!(editor.navigation.camera, Some(running));
+    assert_eq!(editor.view.navigation.camera, Some(running));
     // The scene file is untouched by the running pose and by framing.
     assert_eq!(editor.session.revision(), 0);
     assert_eq!(

@@ -90,6 +90,11 @@ impl PoppedPanes {
         self.panes.iter().any(|popped| popped.pane == pane)
     }
 
+    /// A Scene view has a window of its own.
+    fn has_scene_view(&self) -> bool {
+        Pane::SCENES.iter().any(|pane| self.contains(*pane))
+    }
+
     /// Forget `pane`'s window; true when it had one.
     pub(super) fn remove(&mut self, pane: Pane) -> bool {
         let before = self.panes.len();
@@ -273,7 +278,7 @@ impl ComponentWorkspace {
         Some(
             ctx.and_then(|ctx| self.pane_in_use(ctx, true))
                 .or(self.dock_layouts.recent)
-                .unwrap_or_else(|| focused_view(tree, self.focused_view)),
+                .unwrap_or_else(|| focused_view(tree, self.focused_view, self.views.used)),
         )
     }
 
@@ -407,7 +412,7 @@ impl ComponentWorkspace {
             });
             return;
         }
-        if pane != Pane::Scene {
+        if pane.scene_view().is_none() {
             self.hold_asset_drop_released_outside(&ctx);
         }
         if pane == Pane::Game {
@@ -487,6 +492,12 @@ impl ComponentWorkspace {
                     | Action::PopOutPanel
             )
         }) {
+            // In the Scene view under the pointer, else the one in this
+            // window.
+            if let Some(slot) = pane.scene_view() {
+                self.use_view(slot);
+            }
+            self.use_view_under_pointer();
             self.command_from_ui(&ctx, action);
         }
         self.editor_script_shortcuts(&ctx, shortcuts_blocked);
@@ -530,9 +541,8 @@ impl ComponentWorkspace {
             self.hierarchy_clipboard_focus = None;
         }
         let key = match pane {
-            Pane::Scene => Some(rot_render::ViewKey::Scene),
             Pane::Game => Some(rot_render::ViewKey::Game),
-            _ => None,
+            pane => pane.scene_view().map(|_| rot_render::ViewKey::Scene),
         };
         let draw = PaneDraw {
             palette: editor_theme::colors(ui),
@@ -567,7 +577,7 @@ impl ComponentWorkspace {
         &mut self,
         ctx: &egui::Context,
     ) {
-        if !self.popped.contains(Pane::Scene) {
+        if !self.popped.has_scene_view() {
             return;
         }
         let Some(asset) = egui::DragAndDrop::payload::<AssetDrag>(ctx) else {
@@ -597,7 +607,7 @@ impl ComponentWorkspace {
     ) -> Option<std::sync::Arc<AssetDrag>> {
         let (_, held_at) = self.popped.held_drop.as_ref()?;
         let (now, down) = ui.input(|input| (input.time, input.pointer.any_down()));
-        if now - held_at > HELD_DROP_SECONDS || !self.popped.contains(Pane::Scene) {
+        if now - held_at > HELD_DROP_SECONDS || !self.popped.has_scene_view() {
             self.popped.held_drop = None;
             return None;
         }

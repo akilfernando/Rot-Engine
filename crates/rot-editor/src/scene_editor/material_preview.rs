@@ -97,6 +97,7 @@ impl ComponentWorkspace {
         // Shader and graph materials move only with Animate Materials on.
         let animated = material.surface_shader.is_some() || material.material_graph.is_some();
         preview.navigation.shader_time = self
+            .view
             .animate_materials
             .filter(|_| animated)
             .map(|since| since.elapsed().as_secs_f32());

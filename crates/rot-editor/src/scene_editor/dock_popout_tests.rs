@@ -47,7 +47,7 @@ fn nodes(output: &egui::FullOutput) -> Vec<Node> {
 
 /// What the test renderer saw and will send for popped-out windows.
 #[derive(Default)]
-struct Windows {
+pub(super) struct Windows {
     /// Each window drawn since `pass` last cleared it: id and title.
     shown: Vec<(egui::ViewportId, String)>,
     /// Events for a window's next pass.
@@ -69,7 +69,23 @@ struct Windows {
     commands: HashMap<egui::ViewportId, Vec<egui::ViewportCommand>>,
 }
 
+pub(super) fn viewport_id_of(pane: Pane) -> egui::ViewportId {
+    viewport_id(pane)
+}
+
 impl Windows {
+    pub(super) fn send(&mut self, window: egui::ViewportId, events: Vec<egui::Event>) {
+        self.events.insert(window, events);
+    }
+
+    pub(super) fn focus_window(&mut self, window: egui::ViewportId) {
+        self.focused.insert(window);
+    }
+
+    pub(super) fn close_window(&mut self, window: egui::ViewportId) {
+        self.close.insert(window);
+    }
+
     fn record(&mut self, output: &egui::FullOutput) {
         for (id, viewport) in &output.viewport_output {
             if *id != egui::ViewportId::ROOT {
@@ -88,7 +104,7 @@ const WINDOW: egui::Vec2 = egui::vec2(420.0, 600.0);
 /// Draw popped-out windows in-process: native viewports on, with a
 /// renderer that runs each window's pass at once, as eframe would, but
 /// never opens a window.
-fn install(ctx: &egui::Context) -> Rc<RefCell<Windows>> {
+pub(super) fn install(ctx: &egui::Context) -> Rc<RefCell<Windows>> {
     ctx.set_embed_viewports(false);
     ctx.enable_accesskit();
     let windows = Rc::new(RefCell::new(Windows::default()));
@@ -238,7 +254,11 @@ fn click(
     pass(rig, editor, windows, true, vec![button(at, false)]);
 }
 
-fn settle_windows(rig: &mut Rig, editor: &mut ComponentWorkspace, windows: &Rc<RefCell<Windows>>) {
+pub(super) fn settle_windows(
+    rig: &mut Rig,
+    editor: &mut ComponentWorkspace,
+    windows: &Rc<RefCell<Windows>>,
+) {
     for _ in 0..3 {
         pass(rig, editor, windows, true, vec![]);
     }
@@ -537,7 +557,7 @@ fn pane_active_and_pane_drawn_count_a_popped_out_pane() {
     );
 }
 
-fn key(key: egui::Key, modifiers: egui::Modifiers) -> Vec<egui::Event> {
+pub(super) fn key(key: egui::Key, modifiers: egui::Modifiers) -> Vec<egui::Event> {
     [true, false]
         .into_iter()
         .map(|pressed| egui::Event::Key {
@@ -973,7 +993,7 @@ fn switching_layouts_leaves_a_pane_hidden_in_the_other_layout_hidden() {
 // --- P5B-248: the Scene view in its own window -------------------------
 
 /// A one-unit cube at the origin and a wide floor below it.
-fn cube_and_floor() -> ComponentScene {
+pub(super) fn cube_and_floor() -> ComponentScene {
     use rot_scene::component_scene::{Component, ComponentInstance, Geometry, ObjectNode};
     let object = |id: &str, translation: [f32; 3], scale: [f32; 3]| ObjectNode {
         tags: Vec::new(),
@@ -1041,9 +1061,9 @@ fn popped_scene(
         .borrow_mut()
         .focused
         .insert(viewport_id(Pane::Scene));
-    editor.navigation.camera = Some(OVERHEAD);
+    editor.view.navigation.camera = Some(OVERHEAD);
     unfocused(rig, &mut editor, &windows, 3);
-    assert_eq!(editor.navigation.camera, Some(OVERHEAD), "camera held");
+    assert_eq!(editor.view.navigation.camera, Some(OVERHEAD), "camera held");
     (editor, windows)
 }
 
@@ -1461,13 +1481,13 @@ fn mcp_lists_saved_views_and_frames_one_by_name() {
     };
     let gone = frame(&mut editor, "Back");
     assert_eq!(gone["error"]["code"], "no_saved_view", "{gone}");
-    assert_eq!(editor.navigation.camera, Some(OVERHEAD));
+    assert_eq!(editor.view.navigation.camera, Some(OVERHEAD));
     let moved = frame(&mut editor, "side");
     assert_eq!(moved["ok"], true, "{moved}");
     assert_eq!(moved["result"]["saved_view"], "side");
-    assert_eq!(editor.navigation.camera, Some(side));
+    assert_eq!(editor.view.navigation.camera, Some(side));
     unfocused(&mut rig, &mut editor, &windows, 2);
-    assert_eq!(editor.navigation.camera, Some(side));
+    assert_eq!(editor.view.navigation.camera, Some(side));
     assert_eq!(editor.session.revision(), 0);
     assert!(!editor.session.is_dirty());
 }
@@ -1617,7 +1637,7 @@ fn saved_views_save_and_move_the_popped_out_scene_view() {
         key(egui::Key::F1, egui::Modifiers::SHIFT),
     );
     unfocused(&mut rig, &mut editor, &windows, 2);
-    assert_eq!(editor.navigation.camera, Some(side));
+    assert_eq!(editor.view.navigation.camera, Some(side));
     assert!(!editor.session.is_dirty());
 }
 
@@ -1691,7 +1711,7 @@ fn measure_reads_two_surface_points_and_changes_nothing() {
         }],
     );
     unfocused(&mut rig, &mut editor, &windows, 1);
-    assert!(editor.navigation.camera.unwrap().distance < OVERHEAD.distance);
+    assert!(editor.view.navigation.camera.unwrap().distance < OVERHEAD.distance);
     // Escape leaves the tool and forgets the measurement.
     send(
         &mut rig,
@@ -1773,7 +1793,7 @@ fn measure_on_empty_ground_uses_the_view_plane_only_when_orthographic() {
         orthographic: true,
         ..OVERHEAD
     };
-    editor.navigation.camera = Some(flat);
+    editor.view.navigation.camera = Some(flat);
     unfocused(&mut rig, &mut editor, &windows, 2);
     click_view(&mut rig, &mut editor, &windows, empty);
     let [point] = editor.measure.points() else {

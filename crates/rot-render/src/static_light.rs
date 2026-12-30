@@ -102,6 +102,23 @@ impl Plan {
         }
     }
 
+    /// What a kept image compares (`still_image`).
+    pub(super) fn sum(&self, sum: &mut crate::still_image::Sum) {
+        if let Some(texture) = &self.texture {
+            sum.shared(texture);
+        }
+        for row in &self.rows {
+            sum.add((row.start, row.map));
+        }
+        for lightmap in &self.lightmaps {
+            match &lightmap.mesh {
+                MeshRef::Shared(mesh) => sum.shared(mesh),
+                MeshRef::Cube => sum.add(0_u8),
+            }
+            sum.printed(&lightmap.entry);
+        }
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.texture.is_none()
     }

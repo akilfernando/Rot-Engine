@@ -40,6 +40,15 @@ The editor's Play and the shipped player run the same runtime.
   `rot-behavior/src/scene_flow.rs` commits Lua requests and session globals.
   The player prepares the next scene on a worker. The editor loads saved
   destinations on its behavior worker and retains the open editing document.
+- **Scene views:** `scene_editor/scene_view.rs` holds what belongs to one
+  view, `scene_editor/scene_views.rs` the up to four of them: the one in use
+  is `ComponentWorkspace::view`, and the others take its place while they
+  draw. `scene_editor/dock_views.rs` has their panes and Four Views, and
+  `rot-render/src/still_image.rs` keeps the image of an unused view.
+- **Simulate** is Play with a flag: `behavior_worker/simulate.rs` hides the
+  player and the network from the run, `behavior_ui/simulate.rs` says which
+  kind of run it is, and `scene_editor/apply_play_values.rs` copies running
+  values to the scene.
 - **Prefab Mode:** `scene_editor/component_prefab_stage.rs` parks the host
   session while the draft uses the normal editing tools. Publishing commits the
   asset and its linked instances together. `component_build/placed_prefabs.rs`

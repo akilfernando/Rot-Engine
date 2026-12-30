@@ -323,6 +323,7 @@ pub fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
 #[derive(Clone, Copy)]
 pub enum PlaybackIcon {
     Play,
+    Simulate,
     Pause,
     Step,
     Stop,
@@ -339,6 +340,7 @@ pub fn playback_button(
 ) -> egui::Response {
     let label = match icon {
         PlaybackIcon::Play => crate::strings::Text::LabelPlay.plain(),
+        PlaybackIcon::Simulate => crate::strings::Text::Simulate.plain(),
         PlaybackIcon::Pause => crate::strings::Text::LabelPause.plain(),
         PlaybackIcon::Step => crate::strings::Text::LabelStep.plain(),
         PlaybackIcon::Stop => crate::strings::Text::StopPlay.plain(),
@@ -384,6 +386,13 @@ pub fn playback_button(
                     p.line_segment([point(6.0, -6.0), point(6.0, 6.0)], Stroke::new(2.0, color));
                 }
             }
+            // An outlined Play: the game runs, and nobody plays it.
+            PlaybackIcon::Simulate => {
+                p.add(egui::Shape::closed_line(
+                    vec![point(-4.0, -5.5), point(5.5, 0.0), point(-4.0, 5.5)],
+                    Stroke::new(1.5, color),
+                ));
+            }
             PlaybackIcon::Pause => {
                 for x in [-4.0, 3.0] {
                     p.rect_filled(
@@ -405,6 +414,7 @@ pub fn playback_button(
     paint_focus_ring(ui, &response);
     let tip = match icon {
         PlaybackIcon::Play => crate::strings::Text::PlayTip,
+        PlaybackIcon::Simulate => crate::strings::Text::SimulateTip,
         PlaybackIcon::Pause => crate::strings::Text::PauseTip,
         PlaybackIcon::Step => crate::strings::Text::StepTip,
         PlaybackIcon::Stop => crate::strings::Text::StopTip,
