@@ -901,7 +901,7 @@ pub fn publish_project_terrain(
     Terrain::parse(after)?;
     let path = terrain_path(project_root, source)?;
     let root = std::fs::canonicalize(project_root)?;
-    let _lock = crate::lock(&root)?;
+    let _lock = crate::lock_soon(&root)?;
     if crate::read_bounded(&path, MAX_TERRAIN_BYTES)? != before {
         return Err(error("The terrain file changed on disk. Try again."));
     }

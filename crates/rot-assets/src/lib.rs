@@ -2579,6 +2579,22 @@ fn lock(root: &Path) -> Result<AssetLock, AssetError> {
     })?;
     Ok(AssetLock(file))
 }
+/// The lock for one short write that a person waits for, such as Undo. A scan
+/// of the project often holds it for a moment only.
+fn lock_soon(root: &Path) -> Result<AssetLock, AssetError> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    loop {
+        match lock(root) {
+            Err(busy)
+                if busy.to_string().contains("catalog Busy")
+                    && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            done => return done,
+        }
+    }
+}
 fn is_direct_entry(metadata: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
@@ -4053,6 +4069,53 @@ mod tests {
         drop(held);
         let _next = super::lock(root.path()).unwrap();
         drop(duplicate);
+    }
+
+    /// Undo of a file while a scan reads the project waits for the scan; one
+    /// that goes on is still told, and nothing is written.
+    #[test]
+    fn a_short_write_waits_for_a_scan_that_is_nearly_done() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("Assets")).unwrap();
+        let terrain = |first: u16| {
+            let ground = crate::terrain::Terrain {
+                size: [8.0, 8.0],
+                height: 4.0,
+                columns: 2,
+                rows: 2,
+                heights: vec![first, 0, 0, 0],
+                weights: None,
+                holes: None,
+            };
+            ground.to_bytes().unwrap()
+        };
+        let (before, after) = (terrain(0), terrain(9));
+        let path = root.path().join("Assets/Hill.terrain");
+        std::fs::write(&path, &before).unwrap();
+        let publish = || {
+            crate::terrain::publish_project_terrain(
+                root.path(),
+                "Assets/Hill.terrain",
+                &before,
+                &after,
+            )
+        };
+        let held = super::lock(root.path()).unwrap();
+        assert!(publish().unwrap_err().to_string().contains("Busy"));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+
+        let (started, begin) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let write = scope.spawn(|| {
+                started.send(()).unwrap();
+                publish()
+            });
+            begin.recv().unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            drop(held);
+            write.join().unwrap().unwrap();
+        });
+        assert_eq!(std::fs::read(&path).unwrap(), after);
     }
 
     #[test]
