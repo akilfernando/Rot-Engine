@@ -274,6 +274,25 @@ moment.
 [The Animator API](../LUA-API.md#get-up-from-a-pose) lists what each call
 returns and what ends the blend early.
 
+### Let an arm go loose
+
+A character with a ragdoll can keep running while physics has one arm. In a
+script, `animator:set_loose(arm, 1)` gives the bone `arm` and all below it to
+physics; `animator:set_loose(arm, 0)` gives them back. Between 0 and 1 the
+bones are pulled to the animation, so a hit is: let go, push, and lower the
+weight over a second.
+
+```lua
+animator:set_loose(arm, 1)
+arm:component("RigidBody"):add_impulse({4, 1, 0})
+animator:set_loose(arm, 0, {seconds = 0.8})
+```
+
+The bodies stay **Kinematic** in the Inspector. A Rigid Body's **Mass** and
+**Angular Damping** set how heavily the loose part swings.
+[The Animator API](../LUA-API.md#let-part-of-a-character-loose) lists what
+happens to IK, layers, skins, saves and network games.
+
 ## Drive a car with a Vehicle
 
 A **Vehicle** turns a Dynamic Rigid Body into a car that rolls on ray-cast

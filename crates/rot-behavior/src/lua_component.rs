@@ -3341,6 +3341,10 @@ pub(super) struct CallbackWrites {
     /// Animators `play_from_pose` starts from the pose last drawn, by
     /// component ID.
     pub(super) animators_from_pose: BTreeMap<String, crate::animator_from_pose::Request>,
+    /// Bones `set_loose` gives to physics or back, in call order.
+    pub(super) loose: Vec<crate::loose_bones::Request>,
+    /// Loose bones a restore puts back at or below an object.
+    pub(super) loose_restores: Vec<(usize, Vec<crate::loose_bones::Restored>)>,
     /// Rigid Bodies and Character Controllers scripts dropped through
     /// one-way platforms, by component ID, with the seconds.
     pub(super) drops: BTreeMap<String, f64>,
@@ -3408,6 +3412,7 @@ pub(super) struct CallbackSnapshot {
     sprite_states: Option<Arc<crate::sprite_animation::SpriteStates>>,
     two_bone_ik_weights: Arc<crate::two_bone_ik::Weights>,
     look_at: Arc<crate::look_at::Shared>,
+    loose: Arc<crate::loose_bones::LooseBones>,
     blackboards: Arc<crate::behavior_tree::Boards>,
     pub(super) noise_room: crate::hearing::NoiseRoom,
     /// Target Groups' members as the tick began, by component ID.
@@ -3725,6 +3730,8 @@ pub(super) struct CallbackContext<'a> {
     pub(super) two_bone_ik_weights: Arc<crate::two_bone_ik::Weights>,
     /// Committed Look At targets scripts set and turns, by component ID.
     pub(super) look_at: Arc<crate::look_at::Shared>,
+    /// Bones physics had as the tick began.
+    pub(super) loose: Arc<crate::loose_bones::LooseBones>,
     /// Committed Behavior Tree blackboards, by component ID.
     pub(super) blackboards: Arc<crate::behavior_tree::Boards>,
     /// How many more noises the tick takes.
@@ -3778,6 +3785,7 @@ impl CurrentCallback {
             sprite_states: ctx.sprite_states,
             two_bone_ik_weights: ctx.two_bone_ik_weights,
             look_at: ctx.look_at,
+            loose: ctx.loose,
             blackboards: ctx.blackboards,
             noise_room: ctx.noise_room,
             target_groups: ctx.target_groups,
@@ -4078,6 +4086,8 @@ impl CurrentCallback {
             || !writes.vehicle_inputs.is_empty()
             || !writes.animators_enabled.is_empty()
             || !writes.animators_from_pose.is_empty()
+            || !writes.loose.is_empty()
+            || !writes.loose_restores.is_empty()
             || !writes.drops.is_empty()
             || !writes.tiles.is_empty()
             || !writes.target_groups.is_empty();
@@ -4782,6 +4792,8 @@ pub(super) mod nav_area;
 #[path = "lua_two_bone_ik.rs"]
 mod two_bone_ik;
 
+#[path = "lua_animator_loose.rs"]
+mod animator_loose;
 #[path = "lua_animator_pose.rs"]
 mod animator_pose;
 
@@ -6733,6 +6745,7 @@ impl UserData for AnimatorHandle {
             },
         );
         animator_pose::add_methods(methods);
+        animator_loose::add_methods(methods);
     }
 }
 

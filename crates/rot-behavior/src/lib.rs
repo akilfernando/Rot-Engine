@@ -164,6 +164,7 @@ pub use behavior_tree::{BehaviorTreeSnapshot, SpotCandidate, SpotReport};
 mod control_sets;
 mod interactions;
 mod look_at;
+mod loose_bones;
 pub mod nav_preview;
 mod navigation;
 mod net_reach;

@@ -145,7 +145,7 @@ impl PhysicsState {
     /// exists.
     pub(super) fn step_world(&mut self, events: &dyn EventHandler) {
         if self.one_way.is_empty() {
-            self.world.step_with_events(&(), events);
+            self.loose.step(&mut self.world, &(), events);
         } else {
             let dropping = self
                 .one_way
@@ -158,7 +158,7 @@ impl PhysicsState {
                 dropping,
                 calls: AtomicU64::new(0),
             };
-            self.world.step_with_events(&hooks, events);
+            self.loose.step(&mut self.world, &hooks, events);
             self.one_way.hook_calls += hooks.calls.into_inner();
         }
         let dt = self.world.integration_parameters.dt;

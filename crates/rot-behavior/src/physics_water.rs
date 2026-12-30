@@ -14,7 +14,6 @@ use glam::{DMat4, DVec3};
 use rapier3d_f64::math::Vector;
 use rot_scene::component_scene::{Component, ComponentScene};
 use rot_scene::water::Water;
-use rot_scene::RigidBodyType;
 
 use super::PhysicsState;
 
@@ -120,7 +119,7 @@ impl PhysicsState {
         let up = -gravity;
         let axes = [Vector::X, Vector::Y, Vector::Z];
         for slot in &self.body_slots {
-            if slot.body_type != RigidBodyType::Dynamic || slot.driven {
+            if !slot.simulated() {
                 continue;
             }
             let Some(body) = self.world.bodies.get(slot.handle) else {

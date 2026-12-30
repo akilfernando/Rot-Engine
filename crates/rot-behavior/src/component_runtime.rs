@@ -143,6 +143,8 @@ pub(crate) struct ComponentWorld {
     pub(super) met_others: bool,
     pub(crate) predict: component_predict::PredictRuntime,
     pub(crate) two_bone_ik: TwoBoneIkRuntime,
+    /// Bones scripts gave to physics.
+    pub(crate) loose: Arc<super::loose_bones::LooseBones>,
     pub(crate) audio_emitters: Option<Arc<BTreeMap<String, usize>>>,
     audio_requests: Option<audio::CueRequests>,
     spare_local: ScratchPool<Transform>,
@@ -306,6 +308,14 @@ impl RebuiltPopulation {
             if !animation_starts.is_empty() {
                 retain_animation_rows(animation_starts, &keep_animators);
             }
+        }
+        if !world.loose.is_empty() {
+            let animations = Arc::clone(&world.animations);
+            Arc::make_mut(&mut world.loose).remap(
+                self.remap.as_deref(),
+                (&self.scene, &self.hierarchy),
+                |id| animations.iter().any(|row| row.component_id == id),
+            );
         }
         if !self.spawned_animations.is_empty() {
             Arc::make_mut(&mut world.animations)
@@ -2911,6 +2921,7 @@ impl Engine {
         if let Some(ik) = staged_ik {
             world_mut.two_bone_ik = ik;
         }
+        world_mut.prune_loose();
         let _ = animator_updates;
         for (object, &enabled) in &patch.object_enabled {
             world_mut.net_sync.set_hidden_enabled(object, enabled);
@@ -3286,6 +3297,7 @@ impl Engine {
                 sprite_states: world.sprites.states(),
                 two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                 look_at: Arc::clone(world.two_bone_ik.looks()),
+                loose: Arc::clone(&world.loose),
                 blackboards: Arc::clone(world.ai.trees.boards()),
                 noise_room: world.ai.trees.noise_room(),
                 target_groups: Arc::clone(world.target_groups.members()),
@@ -4144,6 +4156,7 @@ impl Engine {
                         sprite_states: sprites.states(),
                         two_bone_ik_weights: Arc::default(),
                         look_at: Arc::default(),
+                        loose: Arc::default(),
                         blackboards: Arc::default(),
                         target_groups: Arc::default(),
                         nav: Arc::default(),
@@ -4516,6 +4529,7 @@ impl Engine {
                 met_others: false,
                 predict: Default::default(),
                 two_bone_ik,
+                loose: Default::default(),
                 audio_emitters,
                 audio_requests,
                 spare_local: ScratchPool::default(),
@@ -4536,11 +4550,12 @@ impl Engine {
             world.timeline = TimelineRuntime::new(&world.scene);
             world.net_sync = NetSyncRuntime::new(&world.scene);
             world.target_groups = super::target_group::TargetGroups::new(&world.scene);
+            let mut staged = None;
             if let Some(writes) = reset_writes.as_ref() {
                 world.target_groups.commit(&writes.target_groups);
+                staged = world.start_loose(writes);
             }
             if !world.two_bone_ik.is_empty() {
-                let mut staged = None;
                 let physics = world.physics.as_ref().map(|physics| physics.borrow());
                 let solved = world.two_bone_ik.step(
                     &PoseTick {
@@ -4559,20 +4574,20 @@ impl Engine {
                 );
                 drop(physics);
                 world.two_bone_ik.commit(solved);
-                if let Some(local) = staged {
-                    let (next_world, next_rot, next_draw) = world.resolve_staged_transforms(
-                        &world.scene,
-                        &world.hierarchy,
-                        &world.colliders,
-                        &world.draw_plan,
-                        &local,
-                        &world.visual_overrides,
-                    )?;
-                    world.local_transforms = Arc::new(local);
-                    world.world_matrices = Arc::new(next_world);
-                    world.world_rotations = Arc::new(next_rot);
-                    runtime.draw_frame = next_draw;
-                }
+            }
+            if let Some(local) = staged {
+                let (next_world, next_rot, next_draw) = world.resolve_staged_transforms(
+                    &world.scene,
+                    &world.hierarchy,
+                    &world.colliders,
+                    &world.draw_plan,
+                    &local,
+                    &world.visual_overrides,
+                )?;
+                world.local_transforms = Arc::new(local);
+                world.world_matrices = Arc::new(next_world);
+                world.world_rotations = Arc::new(next_rot);
+                runtime.draw_frame = next_draw;
             }
             runtime.scene_flow.net.set_synced(world.net_sync.ids());
             let spawnable = world.scene.runtime_prefabs.keys().cloned().collect();
@@ -4650,6 +4665,7 @@ impl Engine {
                 let physics_rc = Rc::new(RefCell::new(physics));
                 if let Some(writes) = reset_writes.as_ref() {
                     let mut phys_mut = physics_rc.borrow_mut();
+                    world.sync_loose(&mut phys_mut, 0.0);
                     if !writes.character_moves.is_empty() {
                         phys_mut
                             .commit_character_moves(&writes.character_moves, self.limits.fixed_dt);
@@ -5273,6 +5289,14 @@ impl Engine {
                 .as_ref()
                 .is_some_and(|follow| follow.followers[index])
         };
+        let mut staged_loose = world.staged_loose();
+        if let Some(loose) = staged_loose.as_mut().filter(|_| simulate) {
+            loose.advance(dt);
+            loose.before_sample(
+                None,
+                staged_transforms.get_or_insert_with(|| world.local_transforms.as_ref().clone()),
+            );
+        }
         if let Some(anim_states) = staged_animator_states.as_mut().filter(|_| simulate) {
             let mut scratch = world.pose_scratch.borrow_mut();
             for (index, animation) in world.animations.iter().enumerate() {
@@ -5458,6 +5482,13 @@ impl Engine {
                 }
             }
         }
+        if let Some(loose) = staged_loose.as_mut().filter(|_| simulate) {
+            loose.after_sample(
+                None,
+                &world.local_transforms,
+                staged_transforms.get_or_insert_with(|| world.local_transforms.as_ref().clone()),
+            );
+        }
         // Root motion moves its targets after every Animator has posed.
         let mut root_writes = RootMotionWrites::default();
         if !root_moves.is_empty() {
@@ -5478,6 +5509,13 @@ impl Engine {
                 // Shown again in this tick, it has no controller until the
                 // tick ends.
                 if !world.hierarchy.effectively_enabled[root.target] {
+                    continue;
+                }
+                // A root bone physics has takes nobody along.
+                if staged_loose
+                    .as_ref()
+                    .is_some_and(|loose| loose.holds(root.node))
+                {
                     continue;
                 }
                 let moved = root_motion::apply(
@@ -5543,6 +5581,7 @@ impl Engine {
                     sprite_states: world.sprites.states(),
                     two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                     look_at: Arc::clone(world.two_bone_ik.looks()),
+                    loose: Arc::clone(&world.loose),
                     blackboards: Arc::clone(world.ai.trees.boards()),
                     noise_room: world.ai.trees.noise_room(),
                     target_groups: Arc::clone(world.target_groups.members()),
@@ -6550,6 +6589,14 @@ impl Engine {
                     if !params_dirty && !explicit_play {
                         continue;
                     }
+                    let animator = world.animations[idx].component_id.as_str();
+                    if let Some(loose) = &staged_loose {
+                        loose.before_sample(
+                            Some(animator),
+                            staged_transforms
+                                .get_or_insert_with(|| world.local_transforms.as_ref().clone()),
+                        );
+                    }
                     match &world.animations[idx].mode {
                         ResolvedAnimatorMode::SingleClip {
                             clip,
@@ -6607,6 +6654,14 @@ impl Engine {
                             }
                         }
                     }
+                    if let Some(loose) = &mut staged_loose {
+                        loose.after_sample(
+                            Some(animator),
+                            &world.local_transforms,
+                            staged_transforms
+                                .get_or_insert_with(|| world.local_transforms.as_ref().clone()),
+                        );
+                    }
                 }
             }
         }
@@ -6647,6 +6702,25 @@ impl Engine {
         if has_external_xform {
             force_resync = true;
         }
+        // Bones scripts gave to physics or back.
+        world.stage_loose(
+            &mut staged_loose,
+            writes.as_ref(),
+            staged_animator_states
+                .as_deref()
+                .unwrap_or(&world.animator_states),
+            &follows,
+            net_view
+                .as_ref()
+                .filter(|_| net_active)
+                .map(|view| &*view.state),
+            &mut staged_transforms,
+            (
+                if simulate { dt } else { 0.0 },
+                if dt > 0.0 { dt } else { unscaled_dt },
+            ),
+            &mut anim_warnings,
+        );
         // Two Bone IK bends its chains last, over every other writer.
         let span = self.system_span(System::TwoBoneIk);
         let staged_ik = (!world.two_bone_ik.is_empty()).then(|| {
@@ -6659,17 +6733,24 @@ impl Engine {
                     looks: writes.as_ref().map(|writes| &writes.look_at),
                     physics: physics.as_deref(),
                     dt: elapsed,
-                    ease: &animators_ease(
-                        staged_animator_states
+                    ease: &|object| {
+                        let states = staged_animator_states
                             .as_deref()
-                            .unwrap_or(&world.animator_states),
-                    ),
+                            .unwrap_or(&world.animator_states);
+                        let back = staged_loose
+                            .as_ref()
+                            .map_or(1.0, |loose| loose.ease(object));
+                        animators_ease(states)(object).min(back)
+                    },
                 },
                 object_enabled,
                 &mut staged_transforms,
             )
         });
         force_resync |= staged_ik.as_ref().is_some_and(|staged| staged.moved);
+        if let Some((loose, local)) = staged_loose.as_mut().zip(staged_transforms.as_mut()) {
+            loose.after_ik(&world.local_transforms, local);
+        }
         drop(span);
         let camera_switch = writes
             .as_ref()
@@ -7018,6 +7099,9 @@ impl Engine {
             });
         // Keep the last published draw frame until post-physics validation succeeds.
         let mut staged_draw = None;
+        if let Some(loose) = staged_loose {
+            world_mut.loose = Arc::new(loose);
+        }
         let topology_changed = rebuilt.is_some();
         let had_pre_physics_transforms = staged_transforms.is_some();
         let layers_changed = layer_overrides.is_some();
@@ -7154,6 +7238,7 @@ impl Engine {
                         &mut physics,
                     );
                 }
+                world_mut.sync_loose(&mut physics, if simulate { dt } else { 0.0 });
                 if let Some(writes) = writes.as_ref() {
                     if !writes.character_moves.is_empty() {
                         physics.commit_character_moves(&writes.character_moves, dt);

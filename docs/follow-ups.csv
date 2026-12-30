@@ -1253,7 +1253,7 @@ Rendering at scale,not verified,"Cross-fade was seen slowed down in the editor's
 Animation,left out,"The Inspector's state list and the live Play Values list states flat, without the groups they are in; the graph and transition lists show them",P5B-282,small,open
 Animation,left out,"play_from_pose blends only in the game that calls it: Net Sync sends the state change, so other games see the get-up clip start at once",P5B-282,small,open
 Animation,not verified,Nobody has grouped Animator states or judged a get-up by eye; tests and screenshots used injected input,P5B-282,user,open
-Physics,left out,"A partly loose ragdoll: a Dynamic arm under a running Animator is put back on the clip each tick; sampling must skip loose bones and moving parents must not carry their bodies",P5B-282,package,open
+Physics,left out,"A partly loose ragdoll: a Dynamic arm under a running Animator is put back on the clip each tick; sampling must skip loose bones and moving parents must not carry their bodies",P5B-282,package,done
 Animation,flaw,"play_from_pose has no floor contact: a limb passed 4 to 28 cm under the track in 3 of 25 rises of a draft of the Get Up sample, and in none of 33 as shipped",P5B-282,small,open
 Game UI,not verified,"Nobody has read or pressed a Canvas in the world by hand: presses, drags and pictures come from tests, probes and injected events",P5B-283,user,open
 Game UI,left out,A gamepad and the keyboard do not move focus on a World Canvas; a game binds an Input Action instead,P5B-283,package,open
@@ -1416,3 +1416,7 @@ Networking,flaw,"Scripts on objects a player spawned share the host's limits for
 Networking,flaw,"A net_status handler that fails still ends the game, also in a built one; only handlers of joins, leaves, scenes, messages and values are caught",P5B-296,small,open
 Networking,flaw,"Handlers can fill what lasts and is still shared: globals, Lua memory, timed UI changes, material copies, Target Group members, save slots",P5B-296,package,open
 Networking,left out,"Players share 1,024 network spawns, so one of them can leave no room for the others; there is no share for each player",P5B-296,small,open
+Physics,left out,A Joint's Break Force is not measured while the bone it holds is loose through Animator:set_loose,P5B-299,small,open
+Physics,flaw,A loose bone with a Mesh collider that is not convex swings by a rough mass and inertia; Create Ragdoll makes capsules and boxes,P5B-299,small,open
+Physics,left out,A loose bone passes through all of its own character; there is no switch to let an arm rest on the body,P5B-299,small,open
+Animation,left out,Looseness is not sent to other games: a hit arm swings only in the game that calls set_loose,P5B-299,package,open

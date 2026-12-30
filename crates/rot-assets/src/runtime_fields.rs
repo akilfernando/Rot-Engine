@@ -710,6 +710,11 @@ pub const NOT_FIELDS: &[(&str, &str, &str)] = &[
     ("Animator", "set_bool", "an Animator parameter"),
     ("Animator", "set_float", "an Animator parameter"),
     ("Animator", "set_int", "an Animator parameter"),
+    (
+        "Animator",
+        "set_loose",
+        "how loose a bone is, not a saved field",
+    ),
     ("Animator", "set_trigger", "an Animator parameter"),
     (
         "Animator",

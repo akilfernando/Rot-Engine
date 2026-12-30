@@ -1089,7 +1089,8 @@ enabled switch, a Dynamic Rigid Body's velocity and spin, each Force
 Volume's switch, Force and Drag, and each script's `on_save` table, keyed by the script's file name (`Crate`, then `Crate#2`
 for a second one on the object). It also holds the weight, target and
 current turn of each [Look At](#look-at) on the object or below it, so a
-saved character's head carries on turning from where it was. It reads the state at the start of the
+saved character's head carries on turning from where it was, and every
+[loose bone](#let-part-of-a-character-loose) there. It reads the state at the start of the
 tick, as `Object.transform` does. An authored object is named by its ID. An
 authored object that is gone (or a destroyed handle in the list) is saved
 as destroyed. An object from `host.spawn` is saved by the prefab or
@@ -1101,8 +1102,8 @@ child, a spawn under another spawned object, and an object from
 A restore checks the whole save first, then:
 
 - listed authored objects get their pose, switch, velocity and Force
-  Volume values, and their Look At components their weight, target and
-  turn;
+  Volume values, their Look At components their weight, target and
+  turn, and their loose bones their pose, speed and weight;
 - a saved spawn that has gone is spawned again, with its switch and, on
   the next tick, its velocity;
 - an object saved as destroyed is destroyed;
@@ -3082,6 +3083,8 @@ State and parameter methods require an active Animator with an authored state ma
 | `Animator:play(state [, crossfade])` | Plays the named state with a crossfade in `[0, 10]` seconds. The default is `0`. |
 | `Animator:play_from_pose([state [, seconds]])` | Starts the Animator from the pose its bones have now and blends to `state` (the entry state when omitted) over `seconds` in `[0, 10]`, `0.5` when omitted. It also switches the Animator on, so it works after `enabled = false`, and on an Animator that is running. See [Get up from a pose](#get-up-from-a-pose). |
 | `Animator:body_pose([object])` | Where the character's body is as the tick began, as a table `{position, ground, rotation, side, lying}`. See [Get up from a pose](#get-up-from-a-pose). |
+| `Animator:set_loose(object, weight [, options])` | Gives the bone `object` and every bone below it to physics while the Animator plays the rest. At `weight` 1 physics alone moves them, at 0 the clip does, and in between they are pulled to the clip. `options` is a table with `seconds`, in `[0, 10]`, to reach the weight over that long, and `strength`, above 0 and at most 60. See [Let part of a character loose](#let-part-of-a-character-loose). |
+| `Animator:loose(object)` | How loose a bone is, from 0 to 1, with changes made at once earlier in this tick. A fade reads as far as it has come. |
 
 #### Get up from a pose
 
@@ -3147,6 +3150,64 @@ outside the range raise an error. An Animator that plays one clip on a
 button cannot start this way. In `on_start` there is no pose yet and the
 state starts at once. In a network session the blend shows only in the game
 that calls it; with **Sync Animator** on, other games see the state change.
+
+#### Let part of a character loose
+
+A hit on an arm of a [ragdoll](guide/physics.md#make-a-ragdoll) that goes on
+running takes three calls in one tick:
+
+```lua
+local animator = host.self:component("Animator")
+local arm = host.find("LeftArm")
+animator:set_loose(arm, 1)
+arm:component("RigidBody"):add_impulse({4, 1, 0})
+animator:set_loose(arm, 0, {seconds = 0.8})
+```
+
+The arm lets go at the speed the clip gave it, takes the push, and is pulled
+back harder and harder until the clip has it again. `set_loose` works in call
+order, so the push reaches a body that is already loose.
+
+What is loose:
+
+- `object` is below the Animator's object. It and every object below it with a
+  Kinematic or Dynamic **Rigid Body** gets the weight; none there is an error.
+  **Create Ragdoll** adds the bodies and the Joints that hold them.
+- A later call on a bone further down changes that part alone. A bone below a
+  loose one stays with physics even at weight 0, pulled at full strength.
+- The bone's own **Joint** holds it to the body above, from where the clip has
+  it: limits the clip goes past open that far. A bone without a Joint to a
+  bone above falls. A Spring or Slider Joint keeps the pose it was made with.
+- A loose bone passes through the rest of its own character, and hits the
+  world and other characters. `RigidBody` calls work on it, and its
+  `body_type` still reads what the scene gives it.
+- **Strength** is how fast the bone swings back to the clip at weight 0, in
+  swings a second, 5 when omitted. It allows for what hangs from the bone, and
+  weight 0.5 swings half as fast. Weight 1 has no pull.
+- At weight 0 the bone is the clip's. What is left between the two poses goes
+  over a quarter of a second, starting at the bone's own speed.
+
+What else moves the character:
+
+- The clip a loose bone is pulled to is the Animator's whole pose, with layers,
+  blends, Timeline clips, Two Bone IK and Look At. IK works from the clip's
+  pose, so a hand it places stays off its target while the arm is loose.
+- Bones without a Rigid Body, such as fingers, play their clip from where
+  their loose parent is, and skins bend with both.
+- Root Motion goes on, unless the root bone itself is loose.
+- An object placed more than 1 unit away or turned more than 30 degrees in one
+  tick takes its loose bones along at once.
+- `Animator.enabled = false` ends it: the bones stay where they are, for a
+  script to make Dynamic.
+- `host.save.objects` keeps every loose bone on a saved object or below it:
+  its weight, fade, strength, pose, velocity and spin. A restore brings those
+  back, and gives any other bone there back to its clip. The Animator's own
+  clip time is not saved.
+- In a network session looseness is not sent. While another game controls an
+  Animator with Sync Animator, or a bone with Net Sync, `set_loose` leaves it
+  alone and the Console says so.
+- A bone of a [2D character](guide/2d.md) works the same way, with
+  a Rigid Body that locks Position Z and Rotation X and Y, and a Hinge about Z.
 
 ### Two Bone IK
 
