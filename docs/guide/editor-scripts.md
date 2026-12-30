@@ -69,7 +69,7 @@ scripts under `Assets/`.
 Add `shortcut`, and those keys choose the command as **Tools** does, like a
 `[MenuItem]` hotkey in Unity. A command with `arguments` opens its dialog.
 The keys show beside the command in **Tools** and the command palette, and
-under **Editor Scripts** in **Help → Keyboard Shortcuts**.
+under **Editor Scripts** in **Help → Keyboard Shortcuts…**.
 
 ```lua
 return {
