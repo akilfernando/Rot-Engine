@@ -601,7 +601,10 @@ fn wind_tags_only_swaying_groups_and_leaves_other_instances_alone() {
     for (before, after) in plain.iter().zip(&swaying) {
         assert_ne!(before.color[3], crate::foliage_wind::TAG);
         // The built-in cube's lowest point is at y = -0.5.
-        assert_eq!(after.color, crate::foliage_wind::tag(0.5, -0.5));
+        assert_eq!(
+            after.color,
+            crate::foliage_wind::tag(0.5, -0.5, &Default::default())
+        );
         let mut untagged = *after;
         untagged.color = before.color;
         assert!(bytemuck::bytes_of(&untagged) == bytemuck::bytes_of(before));
@@ -616,4 +619,72 @@ fn wind_tags_only_swaying_groups_and_leaves_other_instances_alone() {
         }),
     );
     assert!(bytemuck::cast_slice::<_, u8>(&gusty) == bytemuck::cast_slice::<_, u8>(&swaying));
+}
+
+/// Two Wind Zones, one of them switched off with its object: only what a
+/// view's plants read is sent, and nothing in a scene without them.
+#[test]
+fn wind_zones_follow_the_bones_and_the_tag_says_where() {
+    use rot_scene::component_scene::ComponentInstance;
+    use rot_scene::wind_zone::WindZone;
+    let built = |response: f32, zones: &[bool]| {
+        let mut scene = field(4, |foliage| foliage.wind_response = response);
+        for (index, on) in zones.iter().enumerate() {
+            let mut object = scene.objects[0].clone();
+            object.id = format!("fan{index}");
+            object.enabled = *on;
+            object.transform = Default::default();
+            object.transform.translation = [index as f32, 1.0, 0.0];
+            object.components = vec![ComponentInstance {
+                id: format!("fan{index}-zone"),
+                enabled: true,
+                kind: Component::WindZone(WindZone::default()),
+            }];
+            scene.objects.push(object);
+        }
+        scene.validate().unwrap();
+        let preview = project(&scene).unwrap();
+        // The editor's preview and a running game's frame.
+        let frame =
+            rot_scene::ComponentDrawPlan::build_initial_frame(&scene, 0, &Default::default())
+                .unwrap();
+        let of = |draw: DrawScene<'_>| {
+            let (vp, eye_mode) = view_from(Vec3::new(0.0, 20.0, 30.0));
+            let (meshes, materials) = (BTreeMap::new(), BTreeMap::new());
+            let groups = build_draw_groups::<false>(
+                &draw,
+                draw.scene,
+                &meshes,
+                &materials,
+                &[],
+                false,
+                vp,
+                eye_mode,
+                true,
+            );
+            let tags: Vec<_> = (groups.groups.iter())
+                .flat_map(|group| group.instances.iter().map(|instance| instance.color))
+                .collect();
+            (tags, groups.shapes.clone())
+        };
+        let editor = of(preview.draw_scene());
+        assert_eq!(editor, of(DrawScene::from_frame(&frame)));
+        editor
+    };
+    let (tags, rows) = built(0.5, &[true, false, true]);
+    assert_eq!(tags.len(), 16);
+    assert!(tags.iter().all(|tag| *tag == [0.5, -0.5, 1.0, -1.0]));
+    assert_eq!(rows.len(), 4, "two zones, two matrices each");
+    assert_eq!(rows[0].col(3).truncate(), Vec3::new(0.0, 1.0, 0.0));
+    assert_eq!(rows[2].col(3).truncate(), Vec3::new(2.0, 1.0, 0.0));
+    assert_eq!(
+        [rows[1].col(1).y, rows[3].col(1).y],
+        [1.0, 0.0],
+        "how many follow"
+    );
+    // Off, with no plant to move, or with no zone, nothing is sent.
+    for (response, zones) in [(0.5, &[false][..]), (0.0, &[true]), (0.5, &[])] {
+        let (tags, rows) = built(response, zones);
+        assert!(rows.is_empty() && tags.iter().all(|tag| tag[2] != 1.0 || tag[3] != -1.0));
+    }
 }

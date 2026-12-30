@@ -963,6 +963,7 @@ impl ComponentScene {
                     Component::PostProcessVolume(volume) => volume.validate(&component.id)?,
                     Component::CameraArea(area) => area.validate(&component.id)?,
                     Component::ForceVolume(volume) => volume.validate(&component.id)?,
+                    Component::WindZone(zone) => zone.validate(&component.id)?,
                     Component::Breakable(breakable) => breakable.validate(&component.id)?,
                     Component::AnimationPlayer(player) => player.validate(&component.id)?,
                     Component::Path(_) => {
@@ -1319,6 +1320,7 @@ impl ComponentScene {
                         lock_translation: _,
                         lock_rotation: _,
                         ccd: _,
+                        wind,
                     } => {
                         rigid_body_count += 1;
                         if rigid_body_count > 1 {
@@ -1340,6 +1342,12 @@ impl ComponentScene {
                             *angular_damping,
                             *gravity_scale,
                         )?;
+                        if !crate::wind_zone::AMOUNT.contains(wind) {
+                            return Err(SceneError::Invalid(format!(
+                                "RigidBody {} wind must be finite in 0..=100",
+                                component.id
+                            )));
+                        }
                     }
                     Component::Joint {
                         kind,
@@ -2877,6 +2885,7 @@ pub enum Component {
     PostProcessVolume(crate::post_volume::PostProcessVolume),
     CameraArea(crate::camera_area::CameraArea),
     ForceVolume(crate::force_volume::ForceVolume),
+    WindZone(crate::wind_zone::WindZone),
     /// Breaks into the pieces of a prefab when hit hard enough.
     Breakable(crate::breakable::Breakable),
     AnimationPlayer(crate::animation_clip::AnimationPlayer),
@@ -3014,6 +3023,10 @@ pub enum Component {
         lock_rotation: [bool; 3],
         #[serde(default, skip_serializing_if = "is_false")]
         ccd: bool,
+        /// How much the wind pushes the body: at 1, wind of strength 1 speeds
+        /// it up by [`crate::wind_zone::PUSH`] whatever its mass.
+        #[serde(default, skip_serializing_if = "is_zero_f32")]
+        wind: f32,
     },
     Joint {
         #[serde(default, skip_serializing_if = "JointKind::is_fixed")]
@@ -3843,6 +3856,7 @@ mod tests {
                     lock_translation: [false; 3],
                     lock_rotation: [false; 3],
                     ccd: false,
+                    wind: 0.0,
                 },
             });
             wheel.components.push(ComponentInstance {
@@ -4019,6 +4033,7 @@ mod tests {
                     lock_translation: [false; 3],
                     lock_rotation: [false; 3],
                     ccd: false,
+                    wind: 0.0,
                 },
             )
         };
@@ -5394,6 +5409,7 @@ mod tests {
                 lock_translation: [false; 3],
                 lock_rotation: [false; 3],
                 ccd: false,
+                wind: 0.0,
             }
         );
         // Default fields are omitted from minimal JSON.
@@ -5434,6 +5450,7 @@ mod tests {
                 lock_translation: [false; 3],
                 lock_rotation: [false; 3],
                 ccd: false,
+                wind: 0.0,
             };
             assert!(bad.validate().is_err());
         }
@@ -5747,6 +5764,7 @@ mod tests {
                 lock_translation: [false; 3],
                 lock_rotation: [false; 3],
                 ccd: false,
+                wind: 0.0,
             },
         });
         assert!(combined.validate().is_err());

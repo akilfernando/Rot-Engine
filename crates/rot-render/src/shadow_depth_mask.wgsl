@@ -77,6 +77,41 @@ fn foliage_mix(value: u32) -> u32 {
     x *= 0x846ca68bu;
     return x ^ (x >> 16u);
 }
+// The wind of the Wind Zones at a point; `first` is the first one's place in
+// the matrices. The same sum as `rot_scene::wind_zone::PlacedZone::at`.
+fn zone_wind(first: u32, point: vec3<f32>) -> vec3<f32> {
+    var wind = vec3<f32>(0.0);
+    var row = first;
+    loop {
+        let shape = skin_matrices[row];
+        let blow = skin_matrices[row + 1u];
+        let offset = point - shape[3].xyz;
+        let place = vec3<f32>(dot(shape[0].xyz, offset), dot(shape[1].xyz, offset), dot(shape[2].xyz, offset));
+        let faces = max(max(abs(place.x), abs(place.y)), abs(place.z));
+        let edge = select(faces, length(place), shape[0].w > 0.5);
+        if edge <= 1.0 {
+            var direction = blow[0].xyz;
+            var along = dot(direction, offset);
+            if shape[1].w > 0.5 {
+                along = length(offset);
+                direction = select(offset / max(along, 1e-6), vec3<f32>(0.0), along < 1e-6);
+            }
+            let turn = blow[1].x - along / 8.0;
+            let gust = 1.0 - blow[0].w * ((1.0 + sin(6.28318530718 * (turn - floor(turn)))) * 0.5);
+            wind += direction * (shape[3].w * (1.0 - shape[2].w * edge) * gust);
+        }
+        if blow[1].y < 0.5 {
+            break;
+        }
+        row += 2u;
+    }
+    return wind;
+}
+// How far the zones lean a plant a metre tall: `rot_scene::wind_zone::plant_lean`.
+fn zone_lean(first: u32, point: vec3<f32>) -> vec3<f32> {
+    let wind = zone_wind(first, point);
+    return vec3<f32>(wind.x, 0.0, wind.z) / max(length(wind.xz), 1.0);
+}
 fn foliage_sway(tag: vec4<f32>, model: mat4x4<f32>, local: vec3<f32>, wind: vec4<f32>) -> vec3<f32> {
     if tag.w > -0.5 {
         return vec3<f32>(0.0);
@@ -85,7 +120,11 @@ fn foliage_sway(tag: vec4<f32>, model: mat4x4<f32>, local: vec3<f32>, wind: vec4
     let hash = foliage_mix(foliage_mix(bitcast<u32>(model[3].z) ^ 0x85ebca6bu) + bitcast<u32>(model[3].x));
     let phase = f32(hash >> 8u) / 16777216.0 * 6.28318530718;
     let sway = (1.0 + sin(6.28318530718 * wind.z + phase)) * 0.5;
-    return vec3<f32>(wind.x, 0.0, wind.y) * (tag.x * sway * height);
+    let swayed = vec3<f32>(wind.x, 0.0, wind.y) * (tag.x * sway * height);
+    if tag.z < 0.5 {
+        return swayed;
+    }
+    return swayed + zone_lean(u32(tag.z) - 1u, model[3].xyz) * (tag.x * height);
 }
 @vertex fn vs(rest: Vertex, @builtin(instance_index) instance_index: u32) -> Output {
     var v = rest;

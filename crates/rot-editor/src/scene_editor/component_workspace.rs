@@ -38,7 +38,7 @@ pub(super) mod component_animation_player;
 #[path = "component_audio.rs"]
 pub(super) mod component_audio;
 #[path = "component_markers.rs"]
-mod component_markers;
+pub(super) mod component_markers;
 #[path = "component_particles.rs"]
 pub(super) mod component_particles;
 #[path = "component_post_volume.rs"]

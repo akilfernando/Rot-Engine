@@ -258,6 +258,13 @@ pub(super) fn guides(
                     }
                     continue;
                 }
+                Component::WindZone(zone) => {
+                    let outlines = crate::scene_editor::component_wind_zone::outlines(zone);
+                    guides
+                        .outlines
+                        .extend(outlines.map(|outline| (owner, outline)));
+                    continue;
+                }
                 // The source it fades by, unless a Directional light gives it.
                 Component::LensFlare(flare) => {
                     let mut lights = (object.components.iter())
@@ -628,7 +635,7 @@ fn icon(
 }
 /// A shape in its object's space, drawn while the object is selected.
 #[derive(Clone, Debug, PartialEq)]
-enum Outline {
+pub(in crate::scene_editor) enum Outline {
     Box {
         center: DVec3,
         half: DVec3,
