@@ -278,11 +278,7 @@ fn a_sheet_of_another_size_shows_the_same_cell() {
     assert_eq!(english, sprite().uv_transform(3));
 }
 
-/// The localization sample's sign: its picture, its greeting and the date
-/// and price under it change with the French toggle.
-#[test]
-fn the_sign_sample_changes_its_picture_sound_date_and_price() {
-    use rot_scene::game_ui::{UiElement, UiInput};
+fn sign_player() -> PlayerApp {
     use std::{fs, path::Path};
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/localization");
     let temp = tempfile::tempdir().unwrap();
@@ -325,33 +321,44 @@ fn the_sign_sample_changes_its_picture_sound_date_and_price() {
     app.set_language_assets(Arc::new(
         LanguageAssets::parse_bytes(&read("localized-assets.csv")).unwrap(),
     ));
-    let mut runtime = rot_app::Runtime::new(app, DT).unwrap();
-    runtime.reset().unwrap();
-    let shown = |runtime: &rot_app::Runtime<PlayerApp>| {
-        let frame = runtime.app().runtime.as_ref().unwrap().draw_frame();
-        let ui = frame.ui().unwrap();
-        let text = |wanted: &str| {
-            let rows = ui.plan.layers.iter().flat_map(|layer| &layer.rows);
-            rows.flat_map(|row| &row.elements)
-                .find_map(|element| match element {
-                    UiElement::Text { id, value } if id == wanted => {
-                        Some(ui.text(id, value).into_owned())
-                    }
-                    _ => None,
-                })
-                .unwrap()
-        };
-        let greeting = "localization-greeting";
-        let sound = frame
-            .language_assets()
-            .map_or(greeting, |choices| choices.pick(greeting, |_| true));
-        (
-            runtime.app().content.textures()["localization-sign"].width,
-            sound.to_owned(),
-            text("opened-text"),
-            text("price-text"),
-        )
+    app.set_sounds(assets.sound_snapshots());
+    app
+}
+
+fn sign_frame(runtime: &rot_app::Runtime<PlayerApp>) -> (u32, String, String, String) {
+    use rot_scene::game_ui::UiElement;
+    let frame = runtime.app().runtime.as_ref().unwrap().draw_frame();
+    let ui = frame.ui().unwrap();
+    let text = |wanted: &str| {
+        let rows = ui.plan.layers.iter().flat_map(|layer| &layer.rows);
+        rows.flat_map(|row| &row.elements)
+            .find_map(|element| match element {
+                UiElement::Text { id, value } if id == wanted => {
+                    Some(ui.text(id, value).into_owned())
+                }
+                _ => None,
+            })
+            .unwrap()
     };
+    let greeting = "localization-greeting";
+    let sound = frame.language_assets().map_or(greeting, |choices| {
+        choices.pick(greeting, |id| runtime.app().sounds.contains_key(id))
+    });
+    (
+        runtime.app().content.textures()["localization-sign"].width,
+        sound.to_owned(),
+        text("opened-text"),
+        text("price-text"),
+    )
+}
+
+/// The localization sample's sign: its picture, its greeting and the date
+/// and price under it change with the French toggle.
+#[test]
+fn the_sign_sample_changes_its_picture_sound_date_and_price() {
+    use rot_scene::game_ui::UiInput;
+    let mut runtime = rot_app::Runtime::new(sign_player(), DT).unwrap();
+    runtime.reset().unwrap();
     let toggle = |runtime: &mut rot_app::Runtime<PlayerApp>, on: f32| {
         let input = UiInput::ValueChanged("french".into(), on);
         let app = runtime.app_mut();
@@ -363,10 +370,10 @@ fn the_sign_sample_changes_its_picture_sound_date_and_price() {
         "Open since March 1, 2026".to_owned(),
         "Entry: €4.50".to_owned(),
     );
-    assert_eq!(shown(&runtime), english);
+    assert_eq!(sign_frame(&runtime), english);
     toggle(&mut runtime, 1.0);
     assert_eq!(
-        shown(&runtime),
+        sign_frame(&runtime),
         (
             256,
             "localization-greeting-french".to_owned(),
@@ -375,7 +382,7 @@ fn the_sign_sample_changes_its_picture_sound_date_and_price() {
         )
     );
     toggle(&mut runtime, 0.0);
-    assert_eq!(shown(&runtime), english);
+    assert_eq!(sign_frame(&runtime), english);
     runtime.step().unwrap();
     let logs = runtime.app().runtime.as_ref().unwrap().script_logs();
     assert!(
@@ -383,4 +390,63 @@ fn the_sign_sample_changes_its_picture_sound_date_and_price() {
             .all(|log| log.level == rot_behavior::ScriptLogLevel::Info),
         "{logs:?}"
     );
+}
+
+#[test]
+fn windows_display_languages_select_first_picture_and_greeting() {
+    use rot_app::audio::OFFLINE_SAMPLE_RATE;
+    use rot_scene::game_ui::UiInput;
+    use rot_support::{platform::locale::languages_from_windows, save_data::SaveStore};
+
+    let profile = tempfile::tempdir().unwrap();
+    let store = SaveStore::for_game(&profile.path().canonicalize().unwrap(), "Sign").unwrap();
+    let launch = || {
+        let mut app = sign_player();
+        app.set_save_store(store.clone());
+        // The first preference is unavailable. The second matches the fr column.
+        let list = "de-DE\0fr-CA\0en-US\0\0".encode_utf16().collect::<Vec<_>>();
+        app.set_localization(
+            LocalizationSettings::default(),
+            languages_from_windows(&list).into(),
+        );
+        let mut runtime = rot_app::Runtime::new(app, DT).unwrap();
+        runtime.reset().unwrap();
+        runtime
+    };
+    let greeting = |runtime: &mut rot_app::Runtime<PlayerApp>| {
+        // Start the committed audio without advancing the scene. Only the
+        // sample's French greeting is still playing after 0.9 seconds.
+        runtime.set_running(true);
+        assert_eq!(runtime.tick(), 0);
+        let samples = runtime.app_mut().audio.render(OFFLINE_SAMPLE_RATE as usize);
+        let audible = |s: &[f32]| s.iter().any(|x| x.abs() > 0.001);
+        assert!(audible(&samples[..samples.len() / 2]), "silent greeting");
+        audible(&samples[samples.len() * 9 / 10..])
+    };
+
+    let mut first = launch();
+    let (width, clip, _, price) = sign_frame(&first);
+    assert_eq!(width, 256);
+    assert_eq!(clip, "localization-greeting-french");
+    assert_eq!(price, "Entrée : 4,50\u{a0}€");
+    assert!(greeting(&mut first));
+
+    first
+        .app_mut()
+        .dispatch_game_ui(
+            UiInput::ValueChanged("french".into(), 0.0),
+            Default::default(),
+        )
+        .unwrap();
+    drop(first);
+    assert_eq!(
+        store.load("default").unwrap().data["rot.settings"]["language"],
+        "en"
+    );
+    let mut reopened = launch();
+    let (width, clip, _, price) = sign_frame(&reopened);
+    assert_eq!(width, 128);
+    assert_eq!(clip, "localization-greeting");
+    assert_eq!(price, "Entry: €4.50");
+    assert!(!greeting(&mut reopened));
 }
