@@ -6,6 +6,7 @@ use crate::scene_editor::{component_field, lighting_viewport};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use glam::{DMat4, DVec3};
+use rot_scene::component_scene::Component;
 use rot_scene::world_part::{WorldPart, MAX_WORLD_PART_REACH};
 
 /// A row that names a scene or an object.
@@ -217,6 +218,31 @@ pub(super) fn draw(
 }
 
 impl super::ComponentWorkspace {
+    /// The view that fits the boxes of the World Parts among `ids`, whose
+    /// objects draw nothing themselves.
+    pub(super) fn framed_world_parts(
+        &self,
+        ids: &std::collections::HashSet<&str>,
+        aspect: f32,
+        direction: Option<rot_render::ViewPreset>,
+    ) -> Option<rot_render::CameraState> {
+        let objects = self.session.scene().objects.iter().enumerate();
+        let corners = objects
+            .filter(|(_, object)| ids.contains(object.id.as_str()))
+            .filter_map(|(index, object)| Some((self.preview_world.get(index)?, object)))
+            .flat_map(|(world, object)| {
+                let parts = object.components.iter().filter(|part| part.enabled);
+                parts.filter_map(move |part| match &part.kind {
+                    Component::WorldPart(part) => Some(edges(*world, part)),
+                    _ => None,
+                })
+            })
+            .flatten()
+            .flatten();
+        let current = self.navigation.camera;
+        rot_render::component_preview::framed_camera_around(corners, aspect, current, direction)
+    }
+
     /// Show a World Part's scene beside the active one.
     pub(super) fn open_part_beside(&mut self, file: &str) {
         let path = self.path.with_file_name(file);

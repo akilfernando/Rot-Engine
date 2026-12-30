@@ -5378,6 +5378,7 @@ impl ComponentWorkspace {
                 aspect,
                 self.navigation.camera,
             )
+            .or_else(|| self.framed_world_parts(&ids, aspect, None))
             .ok_or("The selected objects are not in the running scene.")?;
             self.navigation.camera = Some(camera);
             self.navigation.clear_fit_error = true;
@@ -5397,6 +5398,7 @@ impl ComponentWorkspace {
                     direction,
                 )
             })
+            .or_else(|| self.framed_world_parts(&ids, aspect, direction))
             .ok_or("The selected hierarchy has no visible geometry or lights to frame.")?;
         self.navigation.camera = Some(camera);
         self.navigation.clear_fit_error = true;

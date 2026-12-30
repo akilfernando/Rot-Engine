@@ -55,3 +55,39 @@ fn the_scene_and_object_rows_are_told_apart() {
         }
     }
 }
+
+/// A World Part draws nothing, so Frame Selected fits its box: the way to a
+/// far part, and to Play From Scene View there.
+#[test]
+fn frame_selected_fits_the_box_of_a_world_part() {
+    let mut rig = Rig::new(|scene| {
+        let mut part = AddComponent::WorldPart.instance("east-part".into());
+        part.kind = Component::WorldPart(WorldPart {
+            center: [0.0, 3.0, 0.0],
+            size: [40.0, 10.0, 40.0],
+            ..WorldPart::default()
+        });
+        scene.objects[0].transform.translation = [200.0, 0.0, 0.0];
+        scene.objects[0].components = vec![part];
+    });
+    rig.frame(vec![]);
+    let id = rig.editor.session.scene().objects[0].id.clone();
+    rig.editor.viewport_aspect = Some(1.0);
+    rig.editor.selection = [id.clone()].into();
+    let camera = rig.editor.frame_objects(None, None).unwrap();
+    assert_eq!(camera.target, [200.0, 3.0, 0.0]);
+    let (radius, distance) = (828.0_f32.sqrt(), camera.distance);
+    assert!(
+        distance > radius && distance < 4.0 * radius,
+        "{distance} for {radius}"
+    );
+    assert_eq!(rig.editor.navigation.camera, Some(camera));
+
+    // One that is off has nothing to show.
+    let mut off = rig.editor.session.scene().objects[0].clone();
+    off.components[0].enabled = false;
+    let revision = rig.editor.session.revision();
+    rig.editor.session.put_object(revision, off).unwrap();
+    rig.editor.refresh();
+    assert!(rig.editor.frame_objects(Some(&id), None).is_err());
+}
