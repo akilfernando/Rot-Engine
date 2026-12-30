@@ -54,9 +54,15 @@ pub(super) fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<GameIden
     Ok(Some(value))
 }
 
-pub(in crate::scene_editor) fn new_project_settings() -> Result<Vec<u8>, String> {
+pub(in crate::scene_editor) fn new_project_settings(name: &str) -> Result<Vec<u8>, String> {
+    // A valid folder name can exceed the player title's 128 UTF-8 bytes.
+    let title = name[..name.floor_char_boundary(128)].trim_end();
     let settings = Settings {
         game_identity: Some(GameIdentity::fresh()?),
+        player: super::PlayerWindow {
+            title: Some(title.to_owned()),
+            ..Default::default()
+        },
         ..Settings::default()
     };
     serde_json::to_vec_pretty(&settings).map_err(error)
@@ -104,6 +110,15 @@ mod tests {
     use std::fs;
 
     const EXAMPLE: &str = "1234567890abcdef1234567890abcdef";
+
+    #[test]
+    fn long_project_names_seed_a_valid_title_at_a_character_boundary() {
+        let name = format!("{} 夜", "a".repeat(126));
+        let settings: Settings =
+            serde_json::from_slice(&new_project_settings(&name).unwrap()).unwrap();
+        settings.player.validate_project().unwrap();
+        assert_eq!(settings.player.title, Some("a".repeat(126)));
+    }
 
     #[test]
     fn bundled_games_have_distinct_fixed_ids() {

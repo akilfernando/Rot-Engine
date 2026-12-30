@@ -1024,7 +1024,7 @@ Physics,left out,"host.save.restore puts back Force Volume values on objects in 
 Physics,left out,"Force Volume Enabled, Force and Drag are not Visual Script or Timeline fields; set_force, set_drag and set_enabled are Lua only",P5B-250,small,open
 Physics,not verified,"There is no networked rollback to cross a push; the check clones the physics state mid-push and steps both copies to the same bodies",P5B-250,package,open
 Physics,flaw,"Force Volumes skip only Net Sync bodies another game drives, as Water does; bodies a script or a joint motor drives are pushed like any other",P5B-250,small,open
-Physics,left out,"A Force Volume pushes no particles, foliage, cloth or Character Controllers, has only a box shape, and has no attractor, explosion or turbulence",P5B-250,package,open
+Physics,left out,"A Force Volume pushes no cloth or Character Controllers, has only a box shape, and has no attractor or turbulence. A Wind Zone moves plants and particles and blows outward",P5B-250,package,open
 Physics,not verified,"Force Volume step cost was measured in a test build (unoptimised) only; no release timing was taken under the no-release rule",P5B-250,small,open
 Physics,flaw,"A switched-off Force Volume draws no box when selected, as other switched-off components draw none, so the sample's Fan shows nothing until F turns it on",P5B-250,small,open
 Physics,flaw,"The Inspector cuts the Force Is Acceleration label to ""Force Is Acceler..."" at the default Inspector width; the hover tip shows the full meaning",P5B-250,small,open
@@ -1253,7 +1253,7 @@ Rendering at scale,not verified,"Cross-fade was seen slowed down in the editor's
 Animation,left out,"The Inspector's state list and the live Play Values list states flat, without the groups they are in; the graph and transition lists show them",P5B-282,small,open
 Animation,left out,"play_from_pose blends only in the game that calls it: Net Sync sends the state change, so other games see the get-up clip start at once",P5B-282,small,open
 Animation,not verified,Nobody has grouped Animator states or judged a get-up by eye; tests and screenshots used injected input,P5B-282,user,open
-Physics,left out,"A partly loose ragdoll: a Dynamic arm under a running Animator is put back on the clip each tick; sampling must skip loose bones and moving parents must not carry their bodies",P5B-282,package,open
+Physics,left out,"A partly loose ragdoll: a Dynamic arm under a running Animator is put back on the clip each tick; sampling must skip loose bones and moving parents must not carry their bodies",P5B-282,package,done
 Animation,flaw,"play_from_pose has no floor contact: a limb passed 4 to 28 cm under the track in 3 of 25 rises of a draft of the Get Up sample, and in none of 33 as shipped",P5B-282,small,open
 Game UI,not verified,"Nobody has read or pressed a Canvas in the world by hand: presses, drags and pictures come from tests, probes and injected events",P5B-283,user,open
 Game UI,left out,A gamepad and the keyboard do not move focus on a World Canvas; a game binds an Input Action instead,P5B-283,package,open
@@ -1435,3 +1435,17 @@ Scene view,left out,MCP looks at the Scene view last used; an agent can neither 
 Scene view,flaw,An older editor that rewrites layout.json keeps the layouts but drops the extra Scene views,P5B-298,small,open
 Scene view,not verified,"Extra Scene views in windows of their own were tested in process only, not as real windows, and nothing was run on Windows",P5B-298,small,open
 "Terrain, foliage, water",flaw,terrain_shape_calls_write_the_file_as_one_undo_step_each failed once in a loaded full run and passed 3 of 3 alone,P5B-298,small,done
+Physics,left out,A Joint's Break Force is not measured while the bone it holds is loose through Animator:set_loose,P5B-299,small,open
+Physics,flaw,A loose bone with a Mesh collider that is not convex swings by a rough mass and inertia; Create Ragdoll makes capsules and boxes,P5B-299,small,open
+Physics,left out,A loose bone passes through all of its own character; there is no switch to let an arm rest on the body,P5B-299,small,open
+Animation,left out,"A saved spawn that is spawned again, and a kept object in its next scene, start with no bone loose",P5B-299,small,open
+Animation,left out,Looseness is not sent to other games: a hit arm swings only in the game that calls set_loose,P5B-299,package,open
+Physics,left out,"A Wind Zone has no Lua handle: a script switches or turns its object but cannot change its Strength, Gusts or Falloff, and host.save has nothing of it",P5B-299,small,open
+Physics,left out,"Wind Zones do not move water, Character Controllers, vehicles' own air drag or sound",P5B-299,package,open
+"Terrain, foliage, water",left out,"A plant leans at once with a Wind Zone's gusts; it has no spring of its own, and Temporal AA gets no motion for it",P5B-299,package,open
+Physics,not verified,"Nobody has used loose bones, Wind Zones or the Windy Yard sample by hand: how a hit arm swings and comes back, and how the fan's wind looks and feels",P5B-299,user,open
+Hierarchy,not verified,"Nobody has used folders by hand: New Folder, Folder from Selection, dragging in and out, eye, lock and search",P5B-305,user,open
+Hierarchy,left out,"An asset dropped on a folder row does nothing; drop it in the Scene view or on an object, then sort the new object into the folder",P5B-305,small,open
+Hierarchy,left out,"Editor scripts and script panels cannot read or change folders; MCP can, with scene_folder_edit",P5B-305,small,open
+Hierarchy,flaw,"An older editor refuses a scene with folders by naming the unknown field, not the version that is needed",P5B-305,small,open
+Networking,flaw,a_loopback_host_answers_only_loopback_and_at_most_20_a_second failed once in a loaded full run and passed 3 of 3 alone,P5B-305,small,done

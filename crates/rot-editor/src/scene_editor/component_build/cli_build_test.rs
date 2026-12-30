@@ -140,6 +140,55 @@ fn command_line_build_matches_the_dialog_byte_for_byte() {
 }
 
 #[test]
+fn new_project_title_matches_build_and_relocated_player_without_renaming_saves() {
+    use super::super::project_startup::Observation;
+
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    let player = player_fixture(root);
+    let name = "Hop – 夜";
+    project_picker::create_basic_project(root, name);
+    let project = root.join("Moved");
+    fs::rename(root.join(name), &project).unwrap();
+    let path = project.join("scene.json");
+    let session = ComponentSession::open(&path).unwrap();
+    assert_eq!(session.scene().id, "main");
+    let key = Observation::read(&project)
+        .unwrap()
+        .build_game_key()
+        .unwrap();
+
+    let check = |folder: &str, title: &str, window: &str| {
+        let mut ui = BuildUi::default();
+        ui.open(&path, &session.scene().id, Observation::read(&project));
+        assert_eq!(ui.inspect()["player_window"]["title"], window);
+
+        let output = root.join("out");
+        headless(&project, &output, false, &player).unwrap();
+        let moved = root.join(folder);
+        fs::rename(output, &moved).unwrap();
+        let game = CreationManifest::load(&rot_app::ResourceRoot::new(&moved).unwrap()).unwrap();
+        assert_eq!(game.title, title);
+        assert_eq!(game.player.effective_title(&game.title), window);
+        assert_eq!(game.game_name.as_deref(), Some(key.as_str()));
+    };
+    check("Initial", name, name);
+    let set_name = |title| {
+        Observation::read(&project)
+            .unwrap()
+            .set_player_window(PlayerWindow {
+                title,
+                ..Default::default()
+            })
+            .unwrap();
+    };
+    set_name(Some("Hop Higher".into()));
+    check("Override", "Hop Higher", "Hop Higher");
+    set_name(None);
+    check("Cleared", "main", "Rot Engine | main");
+}
+
+#[test]
 fn games_with_equal_names_keep_separate_saves_through_rebuild_move_and_fork() {
     use crate::scene_editor::project_startup::{GameIdentity, Observation};
     use rot_support::save_data::SaveStore;

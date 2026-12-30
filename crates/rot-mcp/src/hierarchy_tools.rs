@@ -8,6 +8,7 @@ pub fn supported(name: &str) -> bool {
             | "scene_reparent"
             | "scene_place_on_ground"
             | "scene_copy_local_transform"
+            | super::folder_tools::NAME
     )
 }
 
@@ -52,6 +53,9 @@ pub fn valid(name: &str, args: &Value) -> bool {
     };
     if name == "scene_reparent" {
         return valid_reparent(map, args);
+    }
+    if name == super::folder_tools::NAME {
+        return super::folder_tools::valid(args);
     }
     if name == "scene_copy_local_transform" {
         let id = |value: &Value| {
@@ -275,6 +279,7 @@ pub fn list() -> Vec<Value> {
             reparent,
             vec!["expected_session_token", "expected_revision"],
         ),
+        super::folder_tools::tool(),
     ]
 }
 #[cfg(test)]

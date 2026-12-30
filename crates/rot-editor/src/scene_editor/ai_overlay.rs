@@ -16,7 +16,7 @@ use rot_scene::SceneDrawFrame;
 
 /// One Can See node's distance, angle and eye height.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Sight {
+pub(in crate::scene_editor) struct Sight {
     distance: f64,
     angle: f64,
     eye_height: f64,

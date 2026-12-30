@@ -664,6 +664,13 @@ before building.
    On the **Build** page, set the **Display Name**, **Product Version**,
    **Icon**, initial window size and mode, **Pixel Size** and **Quality**.
    These settings are also available under **Player** and share **Edit → Undo**.
+
+   New projects start with the project name as the **Display Name** (up to
+   128 UTF-8 bytes). Renaming the folder or changing the startup scene keeps
+   that name. Edit it here to change the exported game and window title.
+   Clear it to use the startup scene ID again. As in older projects without
+   a display name, the window then shows `Rot Engine | main` for a scene
+   named `main`. Changing the display name leaves the Game ID and saves intact.
 2. Choose **File → Build…**. If the open scene has unsaved changes, choose
    **Save and Continue** or **Cancel**. **Build and Run** uses the same prompt.
 3. In **Build Application**, check **Startup Scene** before building.

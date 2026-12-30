@@ -142,6 +142,7 @@ mod lua_shader;
 pub mod lua_vector;
 mod lua_wind;
 mod sandbox_names;
+mod wind_air;
 pub use sandbox_names::sandbox_globals;
 mod lua_window;
 pub mod net;
@@ -164,6 +165,7 @@ pub use behavior_tree::{BehaviorTreeSnapshot, SpotCandidate, SpotReport};
 mod control_sets;
 mod interactions;
 mod look_at;
+mod loose_bones;
 pub mod nav_preview;
 mod navigation;
 mod net_reach;
@@ -2951,6 +2953,8 @@ mod timeline_property_fields_tests;
 mod timeline_property_tests;
 #[cfg(test)]
 mod timeline_tests;
+#[cfg(test)]
+mod wind_tests;
 
 #[cfg(test)]
 mod look_at_tests;

@@ -248,13 +248,14 @@ fn sorted_drop_between_rows_parents_instead_of_reordering() {
 fn sorted_move_up_and_down_are_off() {
     let rig = Rig::new();
     let editor = rig.editor();
-    let objects = editor.session.scene().objects.clone();
+    let scene = editor.session.scene().clone();
+    let objects = &scene.objects;
     let middle = objects.iter().position(|o| o.id == "b10").unwrap();
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     let state = |by_name: bool| {
         let mut output = ctx.run_ui(Default::default(), |ui| {
-            assert!(sibling_move_items(ui, &objects, middle, &HashSet::new(), by_name).is_none());
+            assert!(sibling_move_items(ui, &scene, middle, &HashSet::new(), by_name).is_none());
         });
         output.textures_delta.clear();
         let nodes = output.platform_output.accesskit_update.unwrap().nodes;

@@ -20,7 +20,6 @@ use std::collections::BTreeMap;
 use glam::{DMat4, DQuat, DVec3};
 use rapier3d_f64::math::Vector;
 use rot_scene::component_scene::{Component, ComponentScene, ObjectHierarchy};
-use rot_scene::RigidBodyType;
 
 use super::PhysicsState;
 
@@ -210,7 +209,7 @@ impl PhysicsState {
             return;
         }
         for slot in &self.body_slots {
-            if slot.body_type != RigidBodyType::Dynamic || slot.driven {
+            if !slot.simulated() {
                 continue;
             }
             let Some(body) = self.world.bodies.get(slot.handle) else {

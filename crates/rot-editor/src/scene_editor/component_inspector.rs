@@ -75,6 +75,7 @@ pub(super) enum AddComponent {
     PostProcessVolume,
     CameraArea,
     ForceVolume,
+    WindZone,
     Breakable,
     AnimationPlayer,
     Path,
@@ -92,6 +93,7 @@ impl AddComponent {
             Self::PostProcessVolume => Text::PostVolume,
             Self::CameraArea => Text::CameraArea,
             Self::ForceVolume => Text::ForceVolume,
+            Self::WindZone => Text::WindZone,
             Self::Breakable => Text::Breakable,
             Self::AnimationPlayer => Text::AnimationPlayer,
             Self::Path => Text::PathComponent,
@@ -158,6 +160,7 @@ impl AddComponent {
                 Self::PostProcessVolume => Component::PostProcessVolume(Default::default()),
                 Self::CameraArea => Component::CameraArea(Default::default()),
                 Self::ForceVolume => Component::ForceVolume(Default::default()),
+                Self::WindZone => Component::WindZone(Default::default()),
                 Self::Breakable => Component::Breakable(Default::default()),
                 Self::AnimationPlayer => Component::AnimationPlayer(Default::default()),
                 Self::Path => Component::Path(Default::default()),
@@ -235,6 +238,7 @@ impl AddComponent {
                     lock_translation: [false; 3],
                     lock_rotation: [false; 3],
                     ccd: false,
+                    wind: 0.0,
                 },
                 Self::Joint => Component::Joint {
                     kind: JointKind::Fixed,
@@ -494,6 +498,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::PostProcessVolume(_) => Text::PostVolume,
         Component::CameraArea(_) => Text::CameraArea,
         Component::ForceVolume(_) => Text::ForceVolume,
+        Component::WindZone(_) => Text::WindZone,
         Component::Breakable(_) => Text::Breakable,
         Component::AnimationPlayer(_) => Text::AnimationPlayer,
         Component::Path(_) => Text::PathComponent,
@@ -769,6 +774,7 @@ pub(super) fn components(
                 | Component::PostProcessVolume(_)
                 | Component::CameraArea(_)
                 | Component::ForceVolume(_)
+                | Component::WindZone(_)
                 | Component::Breakable(_)
                 | Component::AnimationPlayer(_)
                 | Component::Path(_)
@@ -1116,6 +1122,7 @@ pub(super) fn components(
                 lock_translation,
                 lock_rotation,
                 ccd,
+                wind,
             } => {
                 submit |= rigid_body_fields(
                     ui,
@@ -1127,6 +1134,7 @@ pub(super) fn components(
                     lock_translation,
                     lock_rotation,
                     ccd,
+                    wind,
                 );
             }
             Component::Joint {
@@ -1648,6 +1656,7 @@ pub(super) fn components(
             Component::ForceVolume(volume) => {
                 super::component_force_volume::fields(ui, volume);
             }
+            Component::WindZone(zone) => super::component_wind_zone::fields(ui, zone),
             Component::Breakable(breakable) => {
                 if let Some(target) = super::component_breakable::fields(ui, breakable, references)
                 {
@@ -3169,6 +3178,7 @@ pub(super) fn rigid_body_fields(
     lock_translation: &mut [bool; 3],
     lock_rotation: &mut [bool; 3],
     ccd: &mut bool,
+    wind: &mut f32,
 ) -> bool {
     let mut submit = false;
     ui_kit::property_row_with_label(ui, Text::ComponentBodyType.plain(), |ui, label| {
@@ -3232,6 +3242,14 @@ pub(super) fn rigid_body_fields(
             0.05,
             -100.0..=100.0,
             Text::ComponentGravityScale,
+        );
+        submit |= number_field(
+            ui,
+            Text::WindAmount,
+            wind,
+            0.05,
+            rot_scene::wind_zone::AMOUNT,
+            Text::WindAmountHint,
         );
         axis_lock_row(ui, Text::ComponentFreezePosition, lock_translation);
         axis_lock_row(ui, Text::ComponentFreezeRotation, lock_rotation);

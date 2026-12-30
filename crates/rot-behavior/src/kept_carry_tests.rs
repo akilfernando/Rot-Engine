@@ -71,6 +71,7 @@ fn body(id: &str) -> [ComponentInstance; 2] {
                 lock_translation: [false; 3],
                 lock_rotation: [false; 3],
                 ccd: false,
+                wind: 0.0,
             },
         },
     ]

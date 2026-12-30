@@ -75,6 +75,7 @@ pub struct ComponentPreview {
     flares: Option<Box<PreviewFlares>>,
     /// Waters with Underwater on; none in a scene without one.
     waters: Option<Box<PreviewWaters>>,
+    wind_zones: PreviewWindZones,
     /// Light 2Ds that give light; none in a scene without one.
     lights_2d: Option<Box<PreviewLights2d>>,
     /// Without a Light 2D, Lit sprites show their own colours.
@@ -169,6 +170,46 @@ impl PreviewWaters {
         }
         if moved {
             self.resolve();
+        }
+    }
+}
+
+/// The Wind Zones shown, in scene order.
+#[derive(Clone, Debug, Default)]
+struct PreviewWindZones {
+    placed: Vec<rot_scene::wind_zone::ZoneAt>,
+    /// Sorted owner indices parallel to `placed`.
+    owners: Vec<usize>,
+}
+
+impl PreviewWindZones {
+    fn of(
+        scene: &ComponentScene,
+        hierarchy: &rot_scene::component_scene::ObjectHierarchy,
+        hidden: &BTreeSet<String>,
+        world: &[DMat4],
+    ) -> Self {
+        let mut preview = Self::default();
+        for (owner, object) in scene.objects.iter().enumerate() {
+            for part in object.components.iter().filter(|part| part.enabled) {
+                let Component::WindZone(zone) = &part.kind else {
+                    continue;
+                };
+                if hierarchy.effectively_enabled[owner] && !hidden.contains(&object.id) {
+                    preview.placed.push(rot_scene::wind_zone::ZoneAt {
+                        zone: zone.clone(),
+                        world: world[owner],
+                    });
+                    preview.owners.push(owner);
+                }
+            }
+        }
+        preview
+    }
+
+    fn move_object(&mut self, owner: usize, mut place: impl FnMut(&mut DMat4)) {
+        for (zone, _) in (self.placed.iter_mut().zip(&self.owners)).filter(|(_, &at)| at == owner) {
+            place(&mut zone.world);
         }
     }
 }
@@ -474,6 +515,7 @@ impl ComponentPreview {
             || self.post_volumes.is_some()
             || self.flares.is_some()
             || self.waters.is_some()
+            || !self.wind_zones.placed.is_empty()
             || self.lights_2d.is_some()
             || self.path_meshes.is_some()
             || self.ui_world.is_some()
@@ -589,6 +631,7 @@ impl ComponentPreview {
         if let Some(waters) = self.waters.as_deref_mut() {
             waters.move_object(owner, &mut place);
         }
+        self.wind_zones.move_object(owner, &mut place);
         if let Some(preview) = self.flares.as_deref_mut() {
             for (slot, _) in
                 (preview.owners.iter().enumerate()).filter(|(_, &index)| index == owner)
@@ -753,6 +796,7 @@ impl ComponentPreview {
             lod_place: Default::default(),
             lod_memory: None,
             wind: self.scene.wind.unwrap_or_default(),
+            wind_zones: &self.wind_zones.placed,
             post_process: self.scene.post_process.as_ref(),
             post_volumes: self
                 .post_volumes
@@ -1610,6 +1654,7 @@ pub fn project_editor_keeping_lights(
                 | Component::AudioReverbZone(_)
                 | Component::CameraArea(_)
                 | Component::ForceVolume(_)
+                | Component::WindZone(_)
                 | Component::Breakable(_)
                 | Component::Path(_)
                 | Component::PathMesh(_)
@@ -1659,6 +1704,7 @@ pub fn project_editor_keeping_lights(
     scene.lighting.validate_clustered()?;
     let flares = PreviewFlares::of(component_scene, &hierarchy, hidden, &world, &scene.lighting);
     let waters = PreviewWaters::of(component_scene, &hierarchy, hidden, &world);
+    let wind_zones = PreviewWindZones::of(component_scene, &hierarchy, hidden, &world);
     let lights_2d = PreviewLights2d::of(component_scene, &hierarchy, hidden, &world, layers);
     let skin = if skin_bindings.is_empty() {
         None
@@ -1733,6 +1779,7 @@ pub fn project_editor_keeping_lights(
             }),
             flares,
             waters,
+            wind_zones,
             lights_2d,
             own_sprite_colors: false,
             camera_looks: rot_scene::camera_post::camera_looks(component_scene),
@@ -2262,6 +2309,7 @@ mod tests {
             lod_place: Default::default(),
             lod_memory: None,
             wind: Default::default(),
+            wind_zones: &[],
             post_process: None,
             post_volumes: &[],
             flares: &[],

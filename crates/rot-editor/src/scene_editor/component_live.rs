@@ -316,6 +316,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::PostProcessVolume(_), Component::PostProcessVolume(_))
             | (Component::CameraArea(_), Component::CameraArea(_))
             | (Component::ForceVolume(_), Component::ForceVolume(_))
+            | (Component::WindZone(_), Component::WindZone(_))
             | (Component::Breakable(_), Component::Breakable(_))
             | (Component::AnimationPlayer(_), Component::AnimationPlayer(_))
             | (Component::Path(_), Component::Path(_))
@@ -616,6 +617,9 @@ pub(super) fn show(
                             Component::ForceVolume(volume) => {
                                 super::component_force_volume::fields(ui, volume);
                             }
+                            Component::WindZone(zone) => {
+                                super::component_wind_zone::fields(ui, zone);
+                            }
                             Component::Breakable(breakable) => {
                                 super::component_breakable::numbers(ui, breakable);
                             }
@@ -858,6 +862,7 @@ pub(super) fn show(
                                 lock_translation,
                                 lock_rotation,
                                 ccd,
+                                wind,
                             } => {
                                 component_inspector::rigid_body_fields(
                                     ui,
@@ -869,6 +874,7 @@ pub(super) fn show(
                                     lock_translation,
                                     lock_rotation,
                                     ccd,
+                                    wind,
                                 );
                             }
                             Component::Joint {

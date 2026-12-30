@@ -274,6 +274,11 @@ object with a light, `{"search":"tag:enemy"}` every object tagged `enemy`,
 and `{"search":"t:collider door"}` objects with a collider whose name or
 ID contains `door`. [Find objects by type or tag](scene.md#find-objects-by-type-or-tag)
 
+A search also finds the Hierarchy's folders by name and gives the folder of
+each object. An app can make, rename, move and delete folders and sort objects
+into them, each as one Undo step.
+[Put objects in folders](scene.md#put-objects-in-folders)
+
 ## Work with several scenes open
 
 An app works with the active scene only. While other scenes are open beside

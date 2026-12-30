@@ -56,6 +56,7 @@ fn pieces() -> Vec<ObjectNode> {
 
 fn with_prefab(scene: &mut ComponentScene, id: &str, objects: Vec<ObjectNode>) {
     let prefab = ComponentScene {
+        folders: Default::default(),
         id: "prefab".into(),
         objects,
         ..base_scene()

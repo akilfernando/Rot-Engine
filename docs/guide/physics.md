@@ -170,6 +170,43 @@ direction now runs the other way and needs its sign flipped. A
 [joint motor sample](../../examples/content/joint-motor/wheel-and-piston.scene.json)
 for a spinning wheel and a piston that reverses at each end.
 
+## Blow with a Wind Zone
+
+A **Wind Zone** is wind with a place: a fan, a gully that draws, a blast.
+Plants, particles and bodies in it read the same wind at the same moment. It
+adds to the scene's own Wind and to other zones it overlaps. Select an
+object, choose **Add Component → Wind Zone** in the Inspector and set:
+
+- **Shape**: **Box** and **Sphere** blow inside **Size** or **Radius**,
+  centred on the object and stretched by its scale. **Whole Scene** blows
+  everywhere.
+- **Outward**: off, the wind blows along the object's forward, its -Z,
+  so turning the object turns the wind. On, it blows away from the middle.
+- **Strength**: as **Wind Strength** in Scene Display. `1` leans a plant a
+  metre for each metre of its height, up to `10` for things it pushes.
+- **Gusts**: how much of the strength is gone between two gusts, `0` to `1`.
+- **Gust Speed**: gusts per second. They travel with the wind, 8 units apart.
+- **Falloff**: `0` blows the same everywhere inside; `1` fades from full in
+  the middle to nothing at the edge.
+
+Then say what the wind moves:
+
+- **Bodies**: raise **Wind** on a Dynamic **Rigid Body**. At `1`, wind of
+  strength 1 speeds it up by 10 units a second each second, whatever its
+  mass. A leaf might take `2`, a crate `0.1`; at `0` it feels none. Give
+  light things some **Linear Damping**, or they keep speeding up.
+- **Particles**: raise **Wind** in the [Particle
+  System](particles.md)'s **Main** section, with some **Drag**.
+- **Plants**: raise [**Wind
+  Response**](terrain.md#hide-distant-plants-and-sway-them-in-the-wind).
+  All zones together lean a plant at most a metre for each metre of height.
+
+Wind follows the game clock: it pauses with the game and a replay gives the
+same wind. Select the object to see where it blows in the **Scene** view,
+with an arrow downwind. A script switches a zone by its object, and
+[`host.wind.at`](../LUA-API.md#wind) reads the wind at a point. A Wind Zone
+does not move water, cloth or Character Controllers.
+
 ## Push bodies with a Force Volume
 
 A **Force Volume** pushes every Dynamic Rigid Body whose centre is inside
@@ -193,8 +230,9 @@ The volume needs no Collider or Rigid Body. Overlapping volumes add their
 pushes. A sleeping body wakes when a volume starts pushing it. Kinematic
 and Static bodies, and a body another game controls through Net Sync, are
 not pushed; a body a script or a joint motor drives is pushed like any
-other. Particles, foliage, cloth and Character Controllers are not pushed
-yet, and the box is the only shape.
+other. Particles, foliage, cloth and Character Controllers are not pushed,
+and the box is the only shape. For air that also moves plants and smoke, use
+a [Wind Zone](#blow-with-a-wind-zone).
 
 Select the object to see the box in the **Scene** view, with an arrow along
 the push. In Play, turn on **View Presets → Physics Diagnostics → Force
@@ -273,6 +311,30 @@ ground: an arm that lay far from the clip's may pass through the floor for a
 moment.
 [The Animator API](../LUA-API.md#get-up-from-a-pose) lists what each call
 returns and what ends the blend early.
+
+### Let an arm go loose
+
+A character with a ragdoll can keep running while physics has one arm. In a
+script, `animator:set_loose(arm, 1)` gives the bone `arm` and all below it to
+physics; `animator:set_loose(arm, 0)` gives them back. Between 0 and 1 the
+bones are pulled to the animation, so a hit is: let go, push, and lower the
+weight over a second.
+
+```lua
+animator:set_loose(arm, 1)
+arm:component("RigidBody"):add_impulse({4, 1, 0})
+animator:set_loose(arm, 0, {seconds = 0.8})
+```
+
+A script cannot be on a bone that an Animator moves, so hear the hit in
+`on_collision_enter` on the thing that hits: `other` is the bone. The [Windy
+Yard sample](../../examples/content/windy-yard/README.md) does this with a
+thrown ball, and has a fan with a [Wind Zone](#blow-with-a-wind-zone).
+
+The bodies stay **Kinematic** in the Inspector. A Rigid Body's **Mass** and
+**Angular Damping** set how heavily the loose part swings.
+[The Animator API](../LUA-API.md#let-part-of-a-character-loose) lists what
+happens to IK, layers, skins, saves and network games.
 
 ## Drive a car with a Vehicle
 

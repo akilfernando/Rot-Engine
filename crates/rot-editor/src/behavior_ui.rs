@@ -3149,7 +3149,7 @@ impl RuntimeUi {
                         assets,
                     )?;
                 // Play gives the scene the project's Input Actions.
-                let mut runtime_scene = resolved.unwrap_or_else(|| scene.clone());
+                let mut runtime_scene = resolved.unwrap_or_else(|| scene.clone()).without_folders();
                 runtime_scene.actions.clone_from(actions);
                 let component_scene = Arc::new(play_start::with_play_start(
                     &mut self.play_start,

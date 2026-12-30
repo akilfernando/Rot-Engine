@@ -141,6 +141,8 @@ impl ComponentWorkspace {
                     | Action::ShapeTerrain
                     | Action::CreateTerrain
                     | Action::FlattenAlongPath
+                    | Action::NewFolder
+                    | Action::FolderFromSelection
             )
     }
 

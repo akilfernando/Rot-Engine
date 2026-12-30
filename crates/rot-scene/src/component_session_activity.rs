@@ -45,6 +45,7 @@ pub(super) fn affected_objects<'a>(
                 }
             }
             SceneChange::Prefab { root, .. } => add(root),
+            SceneChange::InFolder(objects) => objects.iter().for_each(|(id, _)| add(id)),
             SceneChange::Display(..)
             | SceneChange::Hud(_)
             | SceneChange::GameplayCamera(_)
@@ -53,7 +54,8 @@ pub(super) fn affected_objects<'a>(
             | SceneChange::ShadowDistance(_)
             | SceneChange::Wind(_)
             | SceneChange::BakedLighting(_)
-            | SceneChange::LightmapTexelsPerMetre(_) => {}
+            | SceneChange::LightmapTexelsPerMetre(_)
+            | SceneChange::FolderList(_) => {}
         }
     }
     let additional = seen.len() - ids.len();

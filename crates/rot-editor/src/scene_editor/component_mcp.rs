@@ -29,6 +29,7 @@ fn history_edit_label(op: &str) -> Text {
         "scene_duplicate" => Text::LabelDuplicate,
         "scene_rename" => Text::AssetRename,
         "scene_reparent" => Text::HistoryReparent,
+        "scene_folder_edit" => Text::HistoryMoveToFolder,
         "scene_components_edit" => Text::ComponentMenu,
         "scene_mesh" | "scene_primitive" => Text::ComponentGeometry,
         "scene_display_set" => Text::SceneDisplay,
@@ -478,6 +479,9 @@ impl ComponentWorkspace {
                     if !object.tags.is_empty() {
                         result["tags"] = json!(object.tags);
                     }
+                    if let Some(folder) = scene.folders.folder_of(&object.id) {
+                        result["folder_id"] = json!(folder);
+                    }
                     if let Some(root) = added.get(object.id.as_str()) {
                         result["prefab_added_to"] = json!(root);
                     }
@@ -504,6 +508,10 @@ impl ComponentWorkspace {
                 })),
                 "dirty":self.session.is_dirty(), "drafts_pending":self.authored_edit_pending(),
             });
+            if offset == 0 && !scene.folders.list.is_empty() {
+                result["folders"] = super::component_folders_mcp::list(&scene.folders);
+                result["folder_count"] = json!(scene.folders.list.len());
+            }
             if offset == 0 && !self.open_scenes.is_empty() {
                 result["open_scenes"] = self.open_scenes.status();
             }
@@ -690,6 +698,8 @@ impl ComponentWorkspace {
                 .count()
             }
             "scene_undo" | "scene_redo" => 2,
+            // Each action has fields of its own, checked with them.
+            "scene_folder_edit" => map.len(),
             "project_audio_edit" | "project_player_edit" | "project_localization_edit" => 4,
             "project_sorting_layers_set"
             | "project_game_variables_set"
@@ -1335,6 +1345,10 @@ impl ComponentWorkspace {
                 .create_object(Some(id), name, geometry, parent, transform)
                 .map_err(|error| ("invalid_arguments", error.to_string()))?;
             return Ok(json!({"object_id":id, "changed":true, "dirty":self.session.is_dirty()}));
+        }
+
+        if op == "scene_folder_edit" {
+            return self.edit_folders_for_ai(revision, args);
         }
 
         if op == "scene_copy_local_transform" {
@@ -3388,6 +3402,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::PostProcessVolume(_) => "post_process_volume",
         Component::CameraArea(_) => "camera_area",
         Component::ForceVolume(_) => "force_volume",
+        Component::WindZone(_) => "wind_zone",
         Component::Breakable(_) => "breakable",
         Component::AnimationPlayer(_) => "animation_player",
         Component::Path(_) => "path",
@@ -7766,6 +7781,7 @@ mod tests {
                     Component::RigidBody {
                         body_type: rot_scene::RigidBodyType::Kinematic,
                         ccd: true,
+                        wind: 0.0,
                         ..
                     }
                 )

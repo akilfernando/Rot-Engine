@@ -55,7 +55,10 @@ fn state_index(
 }
 
 /// The handle's index and the index of its object.
-fn slot(handle: &AnimatorHandle, snapshot: &CallbackSnapshot) -> mlua::Result<(usize, usize)> {
+pub(super) fn slot(
+    handle: &AnimatorHandle,
+    snapshot: &CallbackSnapshot,
+) -> mlua::Result<(usize, usize)> {
     let index = handle.slot_index_in(snapshot).ok_or_else(|| {
         mlua::Error::runtime("Animator handle is no longer valid in this Play session")
     })?;
