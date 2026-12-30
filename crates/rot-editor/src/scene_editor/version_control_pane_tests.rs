@@ -1,7 +1,7 @@
 //! Window → Version Control: the list, the keyboard, the difference of a
 //! scene in words, and no work while nothing changes. Every repository is a
 //! new one in a temporary folder.
-use super::super::super::version_control::tests::{isolated_git, setup};
+use super::super::super::version_control::tests::{fed, isolated_git, printed, setup};
 use super::super::super::version_control::Git;
 use super::super::ComponentWorkspace;
 use super::*;
@@ -86,7 +86,9 @@ impl Fixture {
         let editor = &mut self.editor;
         let mut output = self.ctx.run_ui(input, |ui| {
             editor.poll_version_control(&ui.ctx().clone());
-            editor.version_control_pane(ui, false);
+            let asks = editor.version_control_asks();
+            editor.version_control_pane(ui, asks);
+            editor.version_control_dialogs(&ui.ctx().clone());
         });
         output.textures_delta.clear();
         fn text(shape: &egui::Shape, all: &mut String) {
@@ -129,6 +131,8 @@ impl Fixture {
     }
 
     pub fn click(&mut self, name: &str) {
+        // A panel that just came takes one frame to find its size.
+        self.frame(vec![]);
         let id = *self
             .editor
             .version_control_pane
@@ -152,6 +156,42 @@ impl Fixture {
             }]);
         }
         self.frame(vec![]);
+    }
+
+    pub fn type_text(&mut self, text: &str) {
+        self.frame(vec![egui::Event::Text(text.into())]);
+        self.frame(vec![]);
+    }
+
+    /// An edit of the open scene that is not saved.
+    pub fn rename_object(&mut self, name: &str) {
+        let editor = &mut self.editor;
+        let result = editor.ai_command(
+            "session",
+            "scene_rename",
+            &serde_json::json!({
+                "expected_session_token": "session",
+                "expected_revision": editor.session.revision().to_string(),
+                "object_id": editor.session.scene().objects[0].id,
+                "name": name,
+            }),
+        );
+        assert_eq!(result["ok"], true, "{result}");
+        assert!(editor.session.is_dirty());
+    }
+
+    fn head(&self) -> String {
+        printed(&self.git, &self.project(), &["log", "-1", "--format=%s"])
+            .trim()
+            .to_owned()
+    }
+
+    fn committed(&self) -> Vec<String> {
+        let args = ["show", "--name-only", "--format=", "HEAD"];
+        printed(&self.git, &self.project(), &args)
+            .lines()
+            .map(str::to_owned)
+            .collect()
     }
 
     pub fn key(&mut self, key: egui::Key) {
@@ -292,4 +332,211 @@ fn history_lists_the_commits_and_what_each_changed() {
     fixture.commit_all("Widen the gate");
     fixture.read_again();
     fixture.until("Widen the gate");
+}
+
+#[test]
+fn a_commit_takes_the_ticked_rows_and_clears_the_message() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    fixture.write("Assets/gate.lua", "return { 2 }\n");
+    fixture.write("Assets/gate.lua.rotmeta", "{ \"id\": \"gate\" }\n");
+    fixture.write("Assets/lamp.lua", "return {}\n");
+    fixture.until("2 changed");
+    // Nothing is ticked, so the button does nothing.
+    fixture.click("message");
+    fixture.type_text("Open the gate");
+    fixture.click("commit");
+    assert_eq!(fixture.head(), "Start");
+    // Space ticks the chosen row, and takes the tick away again.
+    fixture.click("Assets/lamp.lua");
+    fixture.key(egui::Key::Space);
+    fixture.until("1 files ticked");
+    fixture.key(egui::Key::Space);
+    fixture.until("0 files ticked");
+    fixture.click("tick Assets/gate.lua");
+    fixture.until("2 files ticked");
+    fixture.click("commit");
+    let all = fixture.until("Committed ");
+    assert!(!all.contains("Open the gate"), "{all}");
+    assert_eq!(fixture.head(), "Open the gate");
+    assert_eq!(
+        fixture.committed(),
+        ["Assets/gate.lua", "Assets/gate.lua.rotmeta"]
+    );
+    let all = fixture.until("1 changed");
+    assert!(all.contains("0 files ticked"), "{all}");
+    // A row that went and came back is not ticked any more.
+    fixture.click("tick Assets/lamp.lua");
+    std::fs::rename(
+        fixture.project().join("Assets/lamp.lua"),
+        fixture.folder.path().join("lamp.lua"),
+    )
+    .unwrap();
+    fixture.read_again();
+    fixture.until("Nothing has changed");
+    fixture.write("Assets/lamp.lua", "return {}\n");
+    fixture.read_again();
+    fixture.until("0 files ticked");
+}
+
+#[test]
+fn unsaved_scenes_are_named_before_a_commit() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    fixture.write("Assets/gate.lua", "return { 2 }\n");
+    fixture.until("1 changed");
+    fixture.rename_object("Wide Gate");
+    fixture.click("tick Assets/gate.lua");
+    fixture.click("message");
+    fixture.type_text("Open the gate");
+    fixture.click("commit");
+    let all = fixture.until("Not saved yet:");
+    assert!(all.contains("yard.scene.json"), "{all}");
+    fixture.click("Cancel");
+    assert_eq!(fixture.head(), "Start");
+    // Save All commits nothing: the scene is a new line on the list.
+    fixture.click("commit");
+    fixture.until("Not saved yet:");
+    fixture.click("Save All");
+    fixture.until("Look at the ticked files");
+    assert!(!fixture.editor.session.is_dirty());
+    assert_eq!(fixture.head(), "Start");
+    fixture.until("2 changed");
+    fixture.click("commit");
+    fixture.until("Committed ");
+    assert_eq!(fixture.committed(), ["Assets/gate.lua"]);
+    fixture.until("1 changed");
+}
+
+#[cfg(unix)]
+#[test]
+fn hooks_are_asked_about_once_and_a_commit_can_be_stopped() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    let ran = fixture.folder.path().join("ran");
+    let hook = fixture.project().join(".git/hooks/pre-commit");
+    let script = |text: &str| {
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        std::fs::write(&hook, format!("#!/bin/sh\n{text}\n")).unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    script(&format!("echo ran >> '{}'", ran.display()));
+    let commit = |fixture: &mut Fixture, text: &str| {
+        fixture.write("Assets/gate.lua", text);
+        fixture.read_again();
+        fixture.until("1 changed");
+        fixture.click("tick Assets/gate.lua");
+        fixture.click("message");
+        fixture.type_text(text);
+        fixture.click("commit");
+    };
+    commit(&mut fixture, "one");
+    let all = fixture.until("runs these programs");
+    assert!(all.contains(".git/hooks/pre-commit"), "{all}");
+    fixture.click("Cancel");
+    fixture.until("No hook ran");
+    assert!(!ran.exists());
+    assert_eq!(fixture.head(), "Start");
+    fixture.click("commit");
+    fixture.until("runs these programs");
+    fixture.click("Run and Commit");
+    fixture.until("Committed ");
+    assert_eq!(std::fs::read_to_string(&ran).unwrap(), "ran\n");
+    // The same hook is not asked about again.
+    fixture.until("Nothing has changed");
+    commit(&mut fixture, "two");
+    fixture.until_drawn("the second commit", |all| {
+        assert!(!all.contains("runs these programs"), "asked again");
+        all.contains("Nothing has changed")
+    });
+    assert_eq!(fixture.head(), "two");
+    // Another text asks again, and Stop ends one that never does.
+    script("sleep 600");
+    commit(&mut fixture, "three");
+    fixture.until("runs these programs");
+    fixture.click("Run and Commit");
+    fixture.until("Committing.");
+    fixture.click("stop");
+    fixture.until("Stopped.");
+    assert_eq!(fixture.head(), "two");
+    assert!(!fixture.project().join(".git/index.lock").exists());
+}
+
+/// Prints how long the pane takes for 5,000 changed files and 1,000
+/// commits: `cargo test -p rot-editor version_control_speed -- --ignored
+/// --nocapture`.
+#[test]
+#[ignore = "prints times; run it on a quiet machine"]
+fn version_control_speed() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    let project = fixture.project();
+    // 1,000 commits, each with a changed file, then 5,000 files.
+    let mut stream = String::from("reset refs/heads/main\nfrom refs/heads/main^0\n\n");
+    for commit in 0..1000 {
+        let (message, text) = (format!("Change {commit}"), format!("return {commit}\n"));
+        stream += &format!(
+            "commit refs/heads/main\ncommitter Rot Test <test@example.invalid> {} +0000\n\
+             data {}\n{message}\nM 100644 inline Assets/part{}.lua\ndata {}\n{text}\n",
+            1_790_000_000 + commit * 60,
+            message.len(),
+            commit % 50,
+            text.len()
+        );
+    }
+    stream += "commit refs/heads/main\ncommitter Rot Test <test@example.invalid> 1790100000 +0000\ndata 5\nfiles\n";
+    for file in 0..5000 {
+        stream += &format!(
+            "M 100644 inline Assets/set{}/item{file}.lua\ndata 9\nreturn 1\n\n",
+            file / 100
+        );
+    }
+    fed(
+        &fixture.git,
+        &project,
+        &["fast-import", "--quiet", "--force"],
+        &stream,
+    );
+    assert!(setup(&fixture.git, &project, &["reset", "-q", "--hard"]));
+    for file in 0..5000 {
+        fixture.write(
+            &format!("Assets/set{}/item{file}.lua", file / 100),
+            "return 2\n",
+        );
+    }
+    let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
+    let ms = |start: Instant| start.elapsed().as_secs_f64() * 1000.0;
+    let start = Instant::now();
+    let status = fixture
+        .git
+        .status(&project, &std::sync::atomic::AtomicBool::new(false))
+        .unwrap();
+    let read = ms(start);
+    assert_eq!(status.rows.len(), 5000);
+    let start = Instant::now();
+    fixture.until("5000 changed");
+    let shown = ms(start);
+    let mut frames: Vec<f64> = (0..60)
+        .map(|_| {
+            let start = Instant::now();
+            fixture.frame(vec![]);
+            ms(start)
+        })
+        .collect();
+    frames.sort_by(f64::total_cmp);
+    let start = Instant::now();
+    fixture.click("History");
+    fixture.until("The newest 1000 commits");
+    let history = ms(start);
+    eprintln!(
+        "load {}: status of 5,000 changed files {read:.0} ms, pane shown after {shown:.0} ms, \
+         a frame {:.2} ms (median), history of 1,000 commits {history:.0} ms",
+        load.trim(),
+        frames[30]
+    );
 }

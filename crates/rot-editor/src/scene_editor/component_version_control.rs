@@ -34,6 +34,7 @@ impl ComponentWorkspace {
         let Some(update) = self.version_control.poll(ctx) else {
             return;
         };
+        self.listed_changes_changed();
         self.asset_browser
             .set_version_control(self.version_control.status().cloned());
         if let Update::Note(note) = update {

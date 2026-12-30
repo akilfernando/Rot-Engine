@@ -78,6 +78,8 @@ pub(super) struct Repository {
     pub top: PathBuf,
     pub git_dir: PathBuf,
     pub common_dir: PathBuf,
+    /// Its own configuration, as `git config --list -z` prints it.
+    pub config: Vec<u8>,
 }
 
 impl Repository {
@@ -92,6 +94,14 @@ impl Repository {
         .into_iter()
         .find(|(name, _)| self.git_dir.join(name).symlink_metadata().is_ok())
         .map(|(_, busy)| busy)
+    }
+
+    /// The lock another Git program holds on the staged files, or left.
+    pub fn lock(&self) -> Option<String> {
+        let lock = self.git_dir.join("index.lock");
+        lock.symlink_metadata()
+            .is_ok()
+            .then(|| lock.display().to_string())
     }
 }
 
@@ -171,7 +181,12 @@ impl Git {
             prefix: prefix.to_owned(),
             top: PathBuf::from(top),
             git_dir: project.join(git_dir),
-            common_dir: project.join(common_dir),
+            // Git may answer with `../.git`.
+            common_dir: project
+                .join(common_dir)
+                .canonicalize()
+                .unwrap_or_else(|_| project.join(common_dir)),
+            config,
         };
         // `core.worktree` can name any folder of the computer. File names
         // from Git would then stand for files that are not the project's.

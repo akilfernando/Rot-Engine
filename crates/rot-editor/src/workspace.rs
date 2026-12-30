@@ -9,6 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod approved_hooks;
 mod external_tools;
 mod open_scenes;
 mod script_shortcuts;

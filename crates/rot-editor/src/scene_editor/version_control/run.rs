@@ -63,6 +63,8 @@ pub(crate) struct Git {
     pub(super) program: OsString,
     pub(super) env: Vec<(OsString, OsString)>,
     pub(super) timeout: Duration,
+    /// How long a commit may take, with the hooks it runs.
+    pub(super) commit_timeout: Duration,
 }
 
 impl Default for Git {
@@ -71,6 +73,7 @@ impl Default for Git {
             program: "git".into(),
             env: Vec::new(),
             timeout: Duration::from_secs(5),
+            commit_timeout: Duration::from_secs(600),
         }
     }
 }
@@ -86,6 +89,10 @@ pub(super) struct Call<'a> {
     pub timeout: Option<Duration>,
     /// Hooks may run: they see Git's usual language and file name rules.
     pub hooks: bool,
+    /// Settings for this run alone, whatever their names hold.
+    pub settings: &'a [(String, String)],
+    /// The names of files carry Git's own marks (`:(top,literal)`).
+    pub pathspec_marks: bool,
     /// Written here instead of returned.
     pub output: Option<File>,
 }
@@ -230,10 +237,18 @@ impl Git {
             .env("GIT_EDITOR", ":")
             .env("GIT_ADVICE", "0");
         if !call.hooks {
-            command
-                .env("LC_ALL", "C")
+            command.env("LC_ALL", "C");
+            if !call.pathspec_marks {
                 // A file name is a name, not a pattern.
-                .env("GIT_LITERAL_PATHSPECS", "1");
+                command.env("GIT_LITERAL_PATHSPECS", "1");
+            }
+        }
+        if !call.settings.is_empty() {
+            command.env("GIT_CONFIG_COUNT", call.settings.len().to_string());
+            for (index, (key, value)) in call.settings.iter().enumerate() {
+                command.env(format!("GIT_CONFIG_KEY_{index}"), key);
+                command.env(format!("GIT_CONFIG_VALUE_{index}"), value);
+            }
         }
         command.envs(self.env.iter().map(|(key, value)| (key, value)));
         let mut child = ProcessGroup::spawn(command).map_err(|error| {

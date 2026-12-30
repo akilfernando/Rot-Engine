@@ -279,6 +279,11 @@ impl<T: Send + 'static> Task<T> {
         }
     }
 
+    pub fn stop(&self) {
+        self.cancelled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// The result once; `Some(None)` when the thread ended without one.
     pub fn poll(&mut self) -> Option<Option<T>> {
         if self.done {

@@ -16,6 +16,8 @@ const SIDE_BY_SIDE: f32 = 620.0;
 
 #[path = "version_control_history.rs"]
 mod history;
+#[path = "version_control_work.rs"]
+mod work;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Tab {
@@ -28,6 +30,7 @@ enum Tab {
 pub(super) struct VersionControlPane {
     tab: Tab,
     history: history::HistoryView,
+    working: work::Working,
     /// The chosen row, by its path.
     chosen: Option<String>,
     /// Which of the row's files is shown.
@@ -573,13 +576,24 @@ impl VersionControlPane {
         read
     }
 
-    fn changes_list(&mut self, ui: &mut egui::Ui, status: &Status) {
+    fn changes_list(&mut self, ui: &mut egui::Ui, status: &Status, blocked: bool) {
         let chosen = self
             .chosen
             .as_ref()
             .and_then(|chosen| status.rows.iter().position(|row| row.path == *chosen));
         #[cfg(test)]
         let drawn = &mut self.drawn;
+        let working = &mut self.working;
+        let mut ticked = None;
+        // Space ticks the chosen row, as a click on its box does.
+        let space = !blocked
+            && ui.memory(|memory| {
+                memory.has_focus(ui.make_persistent_id("version_control_changes"))
+            })
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Space));
+        if let Some(row) = chosen.filter(|_| space).map(|at| &status.rows[at]) {
+            ticked = Some((row, !working.ticked.contains(&row.path)));
+        }
         let now = list(
             ui,
             "version_control_changes",
@@ -587,14 +601,43 @@ impl VersionControlPane {
             chosen,
             |ui, index, selected| {
                 let row = &status.rows[index];
-                let label = file_label(ui, row.kind, &row.path);
-                let size = [ui.available_width(), ui.spacing().interact_size.y];
-                let response = ui.add_sized(
-                    size,
-                    egui::Button::selectable(selected, label)
-                        .truncate()
-                        .sense(egui::Sense::CLICK),
-                );
+                let response = ui
+                    .horizontal(|ui| {
+                        let mut tick = working.ticked.contains(&row.path);
+                        let mark = ui
+                            .add_enabled(
+                                !blocked && !row.folder,
+                                egui::Checkbox::without_text(&mut tick),
+                            )
+                            .on_hover_text(Text::VersionControlTickTip.plain());
+                        ui_kit::name_control(
+                            &mark,
+                            egui::Role::CheckBox,
+                            &format!("{} {}", Text::VersionControlTick.plain(), row.path),
+                            None,
+                        );
+                        if mark.changed() {
+                            ticked = Some((row, tick));
+                        }
+                        #[cfg(test)]
+                        drawn.insert(format!("tick {}", row.path), mark.id);
+                        let label = file_label(ui, row.kind, &row.path);
+                        let count = match row.files.len() {
+                            0 | 1 => String::new(),
+                            count => Text::VersionControlFiles
+                                .plain()
+                                .replace("{count}", &count.to_string()),
+                        };
+                        let size = [ui.available_width(), ui.spacing().interact_size.y];
+                        ui.add_sized(
+                            size,
+                            egui::Button::selectable(selected, label)
+                                .shortcut_text(count)
+                                .truncate()
+                                .sense(egui::Sense::CLICK),
+                        )
+                    })
+                    .inner;
                 let name = format!("{}, {}", row.path, row.kind.label());
                 ui_kit::name_control(&response, egui::Role::Button, &name, None);
                 #[cfg(test)]
@@ -611,6 +654,9 @@ impl VersionControlPane {
                 })
             },
         );
+        if let Some((row, tick)) = ticked {
+            working.tick(row, tick);
+        }
         if now != chosen {
             self.chosen = now.map(|now| status.rows[now].path.clone());
             self.part = 0;
@@ -680,7 +726,8 @@ impl ComponentWorkspace {
             pane.history.ui(ui, git, &project, status.head.as_deref());
             return;
         }
-        if status.rows.is_empty() {
+        if status.rows.is_empty() && !pane.working.running() {
+            pane.outcome(ui);
             ui_kit::empty_state(ui, Text::VersionControlClean.plain(), None);
             return;
         }
@@ -700,12 +747,28 @@ impl ComponentWorkspace {
         );
         pane.shown.poll(ui.ctx());
         let names: Vec<String> = files.into_iter().map(|file| file.path).collect();
+        let mut pressed = None;
         side_panel("version_control_list", ui.available_size()).show(ui, |ui| {
-            pane.changes_list(ui, &status);
+            egui::Panel::bottom("version_control_footer")
+                .resizable(false)
+                .show(ui, |ui| {
+                    pressed = pane.footer(ui, &status, blocked);
+                });
+            pane.changes_list(ui, &status, blocked);
         });
         egui::CentralPanel::default()
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 0)))
             .show(ui, |ui| pane.difference(ui, &names));
+        if let Some(pressed) = pressed {
+            self.version_control_pressed(&ui.ctx().clone(), pressed);
+        }
+    }
+
+    /// The repository was read: a tick on a row that is gone goes too.
+    pub(super) fn listed_changes_changed(&mut self) {
+        if let Some(status) = self.version_control.status().cloned() {
+            self.version_control_pane.working.keep_listed(&status);
+        }
     }
 
     /// Reads the repository when the pane comes into view: what changed

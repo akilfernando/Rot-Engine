@@ -6726,6 +6726,7 @@ impl ComponentWorkspace {
             || self.music_composer.is_open()
             || self.asset_uses_dialog.is_some()
             || self.play_checks.open
+            || self.version_control_asks()
             || crate::branding::is_about_open(&ctx);
         #[cfg(any(target_os = "linux", windows))]
         self.asset_import_frame(&ctx, blocked);
@@ -7160,6 +7161,7 @@ impl ComponentWorkspace {
         if let Some(document) = self.show_new_scene(&ctx) {
             return Some(document);
         }
+        self.version_control_dialogs(&ctx);
         self.show_save_layout(&ctx, escape_pressed);
         self.show_view_dialog(&ctx, escape_pressed);
         #[cfg(any(target_os = "linux", windows))]

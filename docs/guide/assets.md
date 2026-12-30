@@ -528,17 +528,66 @@ itself or a folder inside one.
 - The current branch appears in parentheses after the project name at the
   top of the window, or `detached at` and a commit ID.
 
-Rot only reads the repository with your own `git`. Commit, pull and push
-in your usual Git tool; the marks update after you save, when assets
+Rot uses your own `git`. The marks update after you save, when assets
 change and when you return to the editor window. Turn them off with
 **Show Version Control Status** in **Edit → Preferences → General**.
 Nothing is shown when Git is not installed or the folder is not in a
-repository. Status is also switched off for a repository whose own
-configuration (`.git/config`, an include or worktree config) sets a clean
-filter, an fsmonitor program or an include, because reading status could
-then run a program that came with the project. The Console names the
-setting once; filters you install yourself, such as Git LFS in your user
-configuration, are not affected.
+repository. Push, pull, branches and merges stay in your usual Git tool.
+
+### See what changed
+
+**Window → Version Control** opens the pane with two tabs.
+
+**Changes** lists the files changed since the last commit. An asset and its
+`.rotmeta` file are one line, and so is an asset you moved. Choose a line,
+or press the up and down arrow keys, to see the difference:
+
+- A scene or prefab lists the changed objects, components and fields with
+  their values before and after. **Lines** shows the file's text instead.
+- Text shows the removed and added lines.
+- Pictures stand side by side.
+- Text over 2 MiB, scenes over 24 MiB and pictures over 32 MiB show only
+  their size, and so do other files.
+
+**History** lists the commits of the project, 1,000 at a time. Choose one to
+see its message, its files and what it changed in each. **File History** in
+**Changes** lists the commits of one file. The commits of a repository
+around the project appear only when they changed the project.
+
+### Commit
+
+1. Tick the files in **Changes**. Space ticks the chosen line, **All** ticks
+   every line.
+2. Write a message. Its first line is the title.
+3. Press **Commit**.
+
+Only the ticked files go in. Files you staged in another Git tool stay
+staged. A commit takes the files as they are saved, so Rot names scenes with
+unsaved changes first and offers **Save All**.
+
+Name and e-mail come from your Git settings. Without them Rot says so and
+commits nothing. It also commits nothing during a merge, a rebase or a
+cherry-pick, and while another Git program holds the repository's lock.
+
+A repository can have hooks: programs Git runs with a commit. Rot names them
+and asks before the first run, and again when one of them changes. If you
+cancel, nothing is committed. A hook that calls another file of the project
+is not asked about again when only that other file changes. **Stop** ends a
+hook that takes too long; Rot stops it after 10 minutes.
+
+### Repositories Rot does not use
+
+A repository's own configuration (`.git/config`, an include or a worktree
+config) can name programs for Git to run. Rot does not use a repository that
+sets a clean filter, a Git LFS extension, an fsmonitor program or an include
+there. It does not commit in one that sets
+a smudge filter or a signing program. The pane names the setting. Filters
+and signing you set up in your own Git settings, such as Git LFS, work as
+usual. Rot also does not use a repository that belongs to another user of
+the computer.
+
+Reading never downloads anything. When Git LFS keeps a file elsewhere, fetch
+it with Git LFS first; Rot says so instead of showing it.
 
 **New Project** writes a `.gitignore` listing the editor's local files,
 such as the `.rot-cache/` import cache and lock files. Rot never changes

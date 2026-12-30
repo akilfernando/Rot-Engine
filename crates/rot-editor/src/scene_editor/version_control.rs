@@ -18,19 +18,23 @@ use std::sync::{
 use std::time::Duration;
 
 mod changes;
+mod commit;
 mod compare;
 mod content;
 mod history;
+mod hooks;
 pub(crate) mod line_diff;
 mod repository;
 mod run;
 mod scene_diff;
 
 pub(crate) use changes::{Change, Object, Row};
+pub(crate) use commit::{Committed, MAX_MESSAGE};
 pub(crate) use compare::MAX_TEXT;
 pub(crate) use compare::{subjects, Difference, Now, PictureSide, Subject, Task};
 pub(crate) use content::Side;
 pub(crate) use history::{CommitFile, Details, History};
+pub(crate) use hooks::Hooks;
 pub(crate) use repository::Busy;
 use repository::Repository;
 pub(crate) use run::Git;
@@ -153,6 +157,21 @@ pub(crate) enum Failure {
     Refused(String),
     /// The configuration sets the repository up for another folder.
     Elsewhere,
+    /// Another Git program holds this file, or left it behind.
+    Locked(String),
+    /// A merge or another step is in progress.
+    Busy(Busy),
+    /// This ticked file is as the last commit has it.
+    NotChanged(String),
+    Conflict(String),
+    /// A link, a folder or a name that leads out of the project.
+    Unsafe(String),
+    /// This file is below a ticked one and is not ticked.
+    Below(String),
+    /// Git's settings hold no name or no e-mail address.
+    NoIdentity,
+    /// Nothing was committed; what Git or a hook said.
+    NotCommitted(String),
     TimedOut(Duration),
     Failed(String),
 }
@@ -166,6 +185,20 @@ impl Failure {
             Self::OtherOwner => Text::VersionControlOtherOwner.plain().into(),
             Self::Refused(key) => Text::VersionControlRefused.plain().replace("{key}", key),
             Self::Elsewhere => Text::VersionControlElsewhere.plain().into(),
+            Self::Locked(file) => Text::VersionControlLocked.plain().replace("{file}", file),
+            Self::Busy(busy) => busy.text().into(),
+            Self::NotChanged(file) => Text::VersionControlNotChanged
+                .plain()
+                .replace("{file}", file),
+            Self::Conflict(file) => Text::VersionControlHasConflict
+                .plain()
+                .replace("{file}", file),
+            Self::Unsafe(file) => Text::VersionControlUnsafe.plain().replace("{file}", file),
+            Self::Below(file) => Text::VersionControlBelow.plain().replace("{file}", file),
+            Self::NoIdentity => Text::VersionControlNoIdentity.plain().into(),
+            Self::NotCommitted(said) => {
+                format!("{}\n{said}", Text::VersionControlNotCommitted.plain())
+            }
             Self::TimedOut(timeout) => Text::VersionControlTimedOut
                 .plain()
                 .replace("{seconds}", &timeout.as_secs().to_string()),
@@ -489,6 +522,35 @@ pub(crate) mod tests {
             .collect(),
             ..Git::default()
         })
+    }
+
+    /// Runs a command that reads `input`, with the same isolation.
+    pub(crate) fn fed(git: &Git, folder: &Path, args: &[&str], input: &str) {
+        use std::io::Write;
+        let mut child = Command::new(&git.program)
+            .args(args)
+            .current_dir(folder)
+            .envs(git.env.iter().map(|(key, value)| (key, value)))
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(input.as_bytes()).unwrap();
+        drop(stdin);
+        assert!(child.wait().unwrap().success(), "{args:?}");
+    }
+
+    /// What a command prints, with the same isolation.
+    pub(crate) fn printed(git: &Git, folder: &Path, args: &[&str]) -> String {
+        let output = Command::new(&git.program)
+            .args(args)
+            .current_dir(folder)
+            .envs(git.env.iter().map(|(key, value)| (key, value)))
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}");
+        String::from_utf8(output.stdout).unwrap()
     }
 
     /// Runs a setup command in a temporary repository with the same isolation.
