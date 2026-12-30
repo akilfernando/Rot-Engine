@@ -1470,3 +1470,10 @@ Editor shell,flaw,"The staged copy that Discard keeps of a Git LFS file is only 
 Editor shell,flaw,"After a project is moved, Discarded Files is empty and a project at its old place lists its copies; projects have no identity of their own",P5B-304,small,open
 Editor shell,flaw,"Where Git changes line endings, Discard keeps the staged text of a file as well, though only its line endings differ",P5B-304,small,open
 Editor shell,left out,"Changes inside a submodule that are not committed there are not listed in Version Control; its own settings could run programs",P5B-304,small,open
+Navigation and AI,not verified,"Nobody has tried ground that changes in Play by hand, or the Drawbridge sample; tests only",P5B-302,user,open
+Navigation and AI,not verified,Cost of an update after P5B-302 is not measured: run bench_ground_updates on a quiet machine and fill in the decision note,P5B-302,small,open
+Navigation and AI,not verified,"Walkable Ground following a change in Play was checked in the runtime's debug snapshot, not in an editor window",P5B-302,small,open
+Navigation and AI,left out,"An idle agent is not carried when its floor rises, sinks or moves; only a walking one keeps its height above it",P5B-302,package,open
+Navigation and AI,left out,"A change to the level's X or Z bounds bakes the whole grid again, on the worker; far-flung objects widen and coarsen every grid",P5B-302,package,open
+Navigation and AI,left out,"The first ground of a Play is still baked inside the tick that asks for it, as is an agent size first asked for later",P5B-302,package,open
+Navigation and AI,flaw,An agent takes a shorter way only when its own way passes near where ground opened; a new shortcut elsewhere is not noticed,P5B-302,small,open

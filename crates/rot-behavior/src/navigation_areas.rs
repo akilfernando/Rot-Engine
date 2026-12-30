@@ -10,9 +10,10 @@ use std::collections::BTreeMap;
 use std::sync::Weak;
 
 use glam::{DMat4, DVec3};
-use rot_scene::component_scene::{Component, ComponentScene};
+use rot_scene::component_scene::{Component, ComponentInstance, ComponentScene};
 use rot_scene::navigation::{NavArea, NavObstacle, ObstacleShape};
 
+use super::survey::Rect;
 use super::{Arc, GridKey, NavGrid, NavRuntime, STEP};
 
 /// Agents re-planned per tick after an area change; the rest follow on the
@@ -96,16 +97,6 @@ impl NavAreaSlot {
     pub(crate) fn is_obstacle(&self) -> bool {
         matches!(self.kind, SlotKind::Obstacle(_))
     }
-}
-
-/// The objects holding a Navigation Obstacle, enabled or not: their own
-/// colliders are not ground, or a fixed one would leave a hole where it
-/// started.
-pub(crate) fn obstacle_owners(slots: &[NavAreaSlot]) -> impl Iterator<Item = usize> + '_ {
-    slots
-        .iter()
-        .filter(|slot| slot.is_obstacle())
-        .map(|slot| slot.owner)
 }
 
 /// The footprint test an entry uses.
@@ -346,16 +337,17 @@ impl NavGrid {
         }
         let base = self
             .base
-            .get_or_insert_with(|| self.heights.clone().into_boxed_slice());
-        self.heights.copy_from_slice(base);
+            .take()
+            .unwrap_or_else(|| Arc::clone(&self.heights));
+        self.heights = Arc::clone(&base);
         self.links = None;
         self.costs = None;
         self.cost_floor = 1.0;
         if areas.is_empty() {
-            self.base = None;
             self.label_regions();
             return;
         }
+        self.base = Some(base);
         let radius = f64::from(f32::from_bits(self.key.radius));
         // The highest cost on each cell; NaN where no area covers it.
         let mut costs = vec![f32::NAN; self.heights.len()];
@@ -412,19 +404,21 @@ impl NavGrid {
         }
         let mut weighted = false;
         let mut floor: f32 = 1.0;
+        let mut heights = self.heights.to_vec();
         for (index, cost) in costs.iter_mut().enumerate() {
             if blocked[index] {
-                self.heights[index] = f32::NAN;
+                heights[index] = f32::NAN;
             }
             if cost.is_nan() {
                 *cost = 1.0;
-            } else if *cost != 1.0 && !self.heights[index].is_nan() {
+            } else if *cost != 1.0 && !heights[index].is_nan() {
                 weighted = true;
                 floor = floor.min(*cost);
             }
         }
+        self.heights = heights.into();
         if weighted {
-            self.costs = Some(costs.into_boxed_slice());
+            self.costs = Some(costs.into());
             self.cost_floor = f64::from(floor);
         }
         self.label_regions();
@@ -440,27 +434,51 @@ impl NavGrid {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct AreaCache(std::rc::Rc<std::cell::RefCell<Option<HeldSlots>>>);
 
-/// The scene the slots were collected from, and the slots.
-type HeldSlots = (Weak<ComponentScene>, Arc<[NavAreaSlot]>);
+/// The scene the slots were collected from, the slots, and the rows of the
+/// objects that hold a Navigation Link.
+type HeldSlots = (Weak<ComponentScene>, Arc<[NavAreaSlot]>, Arc<[usize]>);
 
 impl AreaCache {
     /// The slots collected for `scene`, if they were.
     fn slots_of(&self, scene: &ComponentScene) -> Arc<[NavAreaSlot]> {
         match &*self.0.borrow() {
-            Some((held, slots)) if std::ptr::eq(held.as_ptr(), scene) => Arc::clone(slots),
+            Some((held, slots, _)) if std::ptr::eq(held.as_ptr(), scene) => Arc::clone(slots),
             _ => NavAreaSlot::collect(scene),
         }
     }
 
     pub(crate) fn slots(&self, scene: &Arc<ComponentScene>) -> Arc<[NavAreaSlot]> {
-        if let Some((held, slots)) = &*self.0.borrow() {
+        self.held(scene).0
+    }
+
+    /// The objects that hold a Navigation Link.
+    pub(super) fn link_owners(&self, scene: &Arc<ComponentScene>) -> Arc<[usize]> {
+        self.held(scene).1
+    }
+
+    fn held(&self, scene: &Arc<ComponentScene>) -> (Arc<[NavAreaSlot]>, Arc<[usize]>) {
+        if let Some((held, slots, links)) = &*self.0.borrow() {
             if std::ptr::eq(held.as_ptr(), Arc::as_ptr(scene)) {
-                return Arc::clone(slots);
+                return (Arc::clone(slots), Arc::clone(links));
             }
         }
         let slots = NavAreaSlot::collect(scene);
-        *self.0.borrow_mut() = Some((Arc::downgrade(scene), Arc::clone(&slots)));
-        slots
+        let links: Arc<[usize]> = scene
+            .objects
+            .iter()
+            .enumerate()
+            .filter(|(_, object)| {
+                let link = |part: &ComponentInstance| matches!(part.kind, Component::NavLink(_));
+                object.components.iter().any(link)
+            })
+            .map(|(row, _)| row)
+            .collect();
+        *self.0.borrow_mut() = Some((
+            Arc::downgrade(scene),
+            Arc::clone(&slots),
+            Arc::clone(&links),
+        ));
+        (slots, links)
     }
 }
 
@@ -522,24 +540,20 @@ impl NavRuntime {
 
     /// Apply new areas to every baked grid, binding links again, and queue
     /// every moving agent to find its route again.
-    pub(super) fn reshape(
-        &mut self,
-        areas: Vec<AreaBox>,
-        links: &[super::NavLinkSlot<'_>],
-        moving: impl Iterator<Item = String>,
-    ) {
+    pub(super) fn reshape(&mut self, areas: Vec<AreaBox>, moving: impl Iterator<Item = String>) {
         self.areas = areas.into();
+        let links = self.level.as_ref().map_or(&[][..], |level| &level.links);
         self.grids = self
             .grids
             .iter()
             .map(|grid| {
-                let mut grid = grid.copy_ground();
+                let mut grid = NavGrid::clone(grid);
                 grid.apply_areas(&self.areas);
                 grid.bind_links(links);
                 Arc::new(grid)
             })
             .collect();
-        self.epoch = self.epoch.wrapping_add(1);
+        self.ground_changed();
         for id in moving {
             if !self.replan.contains(&id) {
                 self.replan.push_back(id);
@@ -559,6 +573,10 @@ impl NavRuntime {
         world: &[DMat4],
         left: &[AreaBox],
     ) {
+        let bounds = |slot: &super::NavAgentSlot| -> Vec<Rect> {
+            let reach = f64::from(slot.agent.radius) + super::CELL;
+            left.iter().map(|obstacle| obstacle.reach(reach)).collect()
+        };
         for slot in agents {
             let Some(state) = self.states.get(&slot.id) else {
                 continue;
@@ -575,7 +593,7 @@ impl NavRuntime {
                         .find(|grid| grid.key == GridKey::new(&slot.agent));
                     state.has_links()
                         || grid.is_some_and(|grid| !grid.passes(from, &state.ahead()))
-                        || near_left(from, state, f64::from(slot.agent.radius), left)
+                        || near_opened(from, state, &bounds(slot))
                 }
                 super::NavStatus::Unreachable => state.destination.is_some() && !left.is_empty(),
                 super::NavStatus::Idle | super::NavStatus::Arrived => false,
@@ -587,11 +605,11 @@ impl NavRuntime {
     }
 }
 
-/// Whether an agent's way ahead, from `from`, passes over the bounds of
-/// ground an obstacle left, grown by the agent's radius and a cell: an
-/// agent going round it passes there.
-fn near_left(from: [f64; 3], state: &super::NavAgentState, radius: f64, left: &[AreaBox]) -> bool {
-    if left.is_empty() {
+/// Whether an agent's way ahead, from `from`, passes over any of `bounds`,
+/// where ground opened, and could be shorter: an agent going round something
+/// passes there.
+pub(super) fn near_opened(from: [f64; 3], state: &super::NavAgentState, bounds: &[Rect]) -> bool {
+    if bounds.is_empty() {
         return false;
     }
     let ahead = state.ahead();
@@ -602,10 +620,11 @@ fn near_left(from: [f64; 3], state: &super::NavAgentState, radius: f64, left: &[
     if state.remaining(from) <= (last[0] - from[0]).hypot(last[2] - from[2]) + super::CELL {
         return false;
     }
-    let bounds: Vec<[[f64; 2]; 2]> = left
-        .iter()
-        .map(|obstacle| obstacle.reach(radius + super::CELL))
-        .collect();
+    way_meets(from, &ahead, bounds)
+}
+
+/// Whether the way from `from` through `ahead` passes over any of `bounds`.
+pub(super) fn way_meets(from: [f64; 3], ahead: &[[f64; 3]], bounds: &[Rect]) -> bool {
     let mut at = [from[0], from[2]];
     ahead.iter().any(|point| {
         let next = [point[0], point[2]];
@@ -661,28 +680,6 @@ impl NavGrid {
             at = next;
         }
         true
-    }
-}
-
-impl NavGrid {
-    /// The ground without links, ready for areas to be applied again.
-    fn copy_ground(&self) -> Self {
-        Self {
-            key: self.key,
-            min: self.min,
-            cell: self.cell,
-            width: self.width,
-            depth: self.depth,
-            heights: self.heights.clone(),
-            below: self.below.clone(),
-            columns: self.columns.clone(),
-            climb: self.climb,
-            regions: self.regions.clone(),
-            links: None,
-            base: self.base.clone(),
-            costs: self.costs.clone(),
-            cost_floor: self.cost_floor,
-        }
     }
 }
 
@@ -982,7 +979,7 @@ mod tests {
             points.iter().any(|p| (1.4..=2.6).contains(&p[2])),
             "{points:?}"
         );
-        let mut exhaustive = grid.copy_ground();
+        let mut exhaustive = grid.clone();
         exhaustive.cost_floor = 0.0;
         let best = route_cost(&exhaustive, from, to);
         assert!((found - best).abs() < 1e-9, "{found} against {best}");

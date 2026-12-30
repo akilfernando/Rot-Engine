@@ -1,6 +1,7 @@
 # Architecture and project decisions
 
 - [Folders in the Hierarchy](2026-12-30-hierarchy-folders.md) records where P5B-305 keeps folders, what an older editor says to them, and why a game never sees one.
+- [Walkable ground that follows the level](2026-12-30-ground-that-follows-the-level.md) records how P5B-302 bakes only what changed on a worker, and keeps every run the same.
 - [Save a Timeline as pictures and sound](2026-12-30-render-sequence.md) records how P5B-300 plays a game off screen at exact steps, and why it runs in the player.
 - [Several Scene views, and Simulate](2026-12-30-several-scene-views.md) records how P5B-298 shares one editor between four views, and runs a scene with no player.
 - [Loose bones and wind with a place](2026-12-30-loose-bones-and-placed-wind.md) records how P5B-299 gives part of a character to physics while the Animator plays the rest, and how it joins the two again.

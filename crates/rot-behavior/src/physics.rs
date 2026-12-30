@@ -34,6 +34,7 @@ use rot_scene::physics_material::{collider_surface, ColliderSurface, CombineRule
 use rot_scene::physics_settings::{LayerAssignment, PhysicsSettings};
 use rot_scene::{ColliderRole, ResolvedShape, RigidBodyType, Transform};
 
+use super::navigation::NavSolid;
 use super::physics_debug::{Contact, Joint, Sensor, Shape as DebugShape, Snapshot};
 use super::physics_mesh::{collider_mesh, cook_mesh};
 use super::spatial::{world_collider_transform, ComponentColliderSlot};
@@ -298,11 +299,33 @@ fn motor_axis(kind: JointKind) -> Option<rapier3d_f64::dynamics::JointAxis> {
     }
 }
 
-#[derive(Clone, Copy)]
+/// A primitive collider that no moving body carries: on its own, or part of
+/// a Static body.
+#[derive(Clone)]
 struct StaticColliderSlot {
     owner_index: usize,
     collider_index: usize,
     handle: ColliderHandle,
+    /// The object with the Static body it is part of.
+    parent_body: Option<usize>,
+    /// Its size as built, to notice a scale that changed.
+    shape: Box<ResolvedShape>,
+}
+
+/// The shape of a primitive collider. A mesh is cooked apart.
+fn primitive_shape(shape: &ResolvedShape) -> Option<SharedShape> {
+    match *shape {
+        ResolvedShape::Box {
+            half_extents: [x, y, z],
+        } => Some(SharedShape::cuboid(x, y, z)),
+        ResolvedShape::Sphere { radius } => Some(SharedShape::ball(radius)),
+        ResolvedShape::Capsule {
+            radius,
+            half_height,
+        } => Some(SharedShape::capsule_y(half_height, radius)),
+        ResolvedShape::Polygon { .. } => polygon_shape(shape),
+        ResolvedShape::Mesh { .. } => None,
+    }
 }
 
 pub(crate) struct PhysicsState {
@@ -348,6 +371,17 @@ pub(crate) struct PhysicsState {
     breakables: breakable::Breakables,
     /// See `physics_loose.rs`.
     loose: loose::Loose,
+    /// See [`PhysicsState::nav_version`].
+    nav_version: u64,
+    /// Objects whose colliders are never ground: those with a Nav Agent or
+    /// a Navigation Obstacle, and all below them.
+    nav_skip: Arc<[bool]>,
+}
+
+/// A number no other state of the level had in this process.
+fn next_nav_version() -> u64 {
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
 }
 
 impl Clone for PhysicsState {
@@ -404,6 +438,8 @@ impl Clone for PhysicsState {
             joint_breaks: self.joint_breaks.clone(),
             breakables: self.breakables.clone(),
             loose: self.loose.clone(),
+            nav_version: self.nav_version,
+            nav_skip: Arc::clone(&self.nav_skip),
         }
     }
 }
@@ -909,7 +945,7 @@ impl PhysicsState {
         let mut mesh_colliders = Vec::new();
         let mut one_way = one_way::OneWayPlatforms::default();
         for (index, slot) in colliders.iter().enumerate() {
-            let (collider_pose, builder, mesh) =
+            let (collider_pose, builder, mesh, primitive) =
                 if matches!(slot.collider.shape, rot_scene::ColliderShape::Mesh { .. }) {
                     let Some(cooked) = cooked_meshes.remove(&index) else {
                         continue;
@@ -918,6 +954,7 @@ impl PhysicsState {
                         cooked.pose,
                         ColliderBuilder::new(cooked.shape),
                         Some((cooked.basis, cooked.convex, cooked.path)),
+                        None,
                     )
                 } else {
                     let collider_transform = world_collider_transform(
@@ -944,33 +981,22 @@ impl PhysicsState {
                         Vector::from_array(resolved.center),
                         Rotation::from_array(resolved.rotation),
                     );
-                    let builder = match resolved.shape {
-                        ResolvedShape::Box {
-                            half_extents: [x, y, z],
-                        } => ColliderBuilder::cuboid(x, y, z),
-                        ResolvedShape::Sphere { radius } => ColliderBuilder::ball(radius),
-                        ResolvedShape::Capsule {
-                            radius,
-                            half_height,
-                        } => ColliderBuilder::capsule_y(half_height, radius),
-                        ResolvedShape::Mesh { .. } => {
-                            unreachable!("mesh geometry is cooked separately")
-                        }
-                        ResolvedShape::Polygon { .. } => {
-                            let Some(shape) = polygon_shape(&resolved.shape) else {
-                                return Err(Diagnostic::plain(
-                                    DiagnosticCode::InvalidOutput,
-                                    Phase::Setup,
-                                    &format!(
-                                        "{}: the polygon collider could not be built",
-                                        slot.component_id
-                                    ),
-                                ));
-                            };
-                            ColliderBuilder::new(shape)
-                        }
+                    let Some(shape) = primitive_shape(&resolved.shape) else {
+                        return Err(Diagnostic::plain(
+                            DiagnosticCode::InvalidOutput,
+                            Phase::Setup,
+                            &format!(
+                                "{}: the polygon collider could not be built",
+                                slot.component_id
+                            ),
+                        ));
                     };
-                    (pose, builder, None)
+                    (
+                        pose,
+                        ColliderBuilder::new(shape),
+                        None,
+                        Some(resolved.shape),
+                    )
                 };
             let surface = slot_surface(scene, slot)?;
             let mut cb = builder
@@ -1014,16 +1040,20 @@ impl PhysicsState {
                 )
             } else {
                 cb = cb.position(collider_pose);
-                let handle = physics_world.colliders.insert(cb.build());
-                if mesh.is_none() {
-                    static_colliders.push(StaticColliderSlot {
-                        owner_index: slot.owner_index,
-                        collider_index: index,
-                        handle,
-                    });
-                }
-                handle
+                physics_world.colliders.insert(cb.build())
             };
+            let body = attached_owner_to_body[slot.owner_index].map(|index| &body_slots[index]);
+            if let Some(shape) = primitive
+                .filter(|_| body.is_none_or(|body| body.body_type == RigidBodyType::Static))
+            {
+                static_colliders.push(StaticColliderSlot {
+                    owner_index: slot.owner_index,
+                    collider_index: index,
+                    handle,
+                    parent_body: body.map(|body| body.owner_index),
+                    shape: Box::new(shape),
+                });
+            }
             if let Some((basis, convex, path)) = mesh {
                 mesh_colliders.push(MeshColliderSlot {
                     owner: slot.owner_index,
@@ -1236,6 +1266,24 @@ impl PhysicsState {
             vehicles: Vec::new(),
             component_to_vehicle: HashMap::new(),
             one_way,
+            nav_version: next_nav_version(),
+            nav_skip: super::navigation::skipped(
+                scene
+                    .objects
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, object)| {
+                        object.components.iter().any(|part| {
+                            matches!(
+                                part.kind,
+                                Component::NavAgent(_) | Component::NavObstacle(_)
+                            )
+                        })
+                    })
+                    .map(|(owner, _)| owner),
+                &hierarchy.parents,
+            )
+            .into(),
         };
         if !authored_vehicles.is_empty() {
             state.build_vehicles(authored_vehicles, scene, world_matrices, layers);
@@ -1342,7 +1390,41 @@ impl PhysicsState {
             })
     }
 
+    /// Changes whenever a collider navigation may bake from was added,
+    /// moved, resized or taken away. Compared for being equal only.
+    pub(crate) fn nav_version(&self) -> u64 {
+        self.nav_version
+    }
+
+    /// Every collider navigation bakes from.
+    pub(crate) fn nav_solids(&self) -> Vec<NavSolid> {
+        self.world
+            .colliders
+            .iter()
+            .filter(|(_, collider)| {
+                collider.is_enabled() && self.nav_solid(collider, &self.nav_skip)
+            })
+            .filter_map(|(_, collider)| {
+                // A body moved this tick places its colliders when it steps.
+                let body = collider
+                    .parent()
+                    .and_then(|body| self.world.bodies.get(body))
+                    .zip(collider.position_wrt_parent());
+                let pose = body.map_or(*collider.position(), |(body, relative)| {
+                    *body.position() * *relative
+                });
+                NavSolid::new(collider.shared_shape().clone(), pose)
+            })
+            .collect()
+    }
+
     /// World bounds of every collider navigation bakes from.
+    #[cfg(test)]
+    pub(crate) fn nav_skip(&self) -> &[bool] {
+        &self.nav_skip
+    }
+
+    #[cfg(test)]
     pub(crate) fn nav_bounds(&self, skip: &[bool]) -> Option<([f64; 3], [f64; 3])> {
         let mut bounds: Option<([f64; 3], [f64; 3])> = None;
         for (_, collider) in self.world.colliders.iter() {
@@ -1370,6 +1452,7 @@ impl PhysicsState {
 
     /// The first fixed surface straight below a point: its height and the Y
     /// of its normal. A point inside a solid reports that point itself.
+    #[cfg(test)]
     pub(crate) fn nav_ground(&self, skip: &[bool], x: f64, top: f64, z: f64) -> Option<(f64, f64)> {
         let ray = Ray::new(Vector::new(x, top, z), Vector::new(0.0, -1.0, 0.0));
         let predicate =
@@ -1385,6 +1468,7 @@ impl PhysicsState {
 
     /// The X and Z bounds of every collider navigation bakes from, as
     /// `[min x, min z, max x, max z]`.
+    #[cfg(test)]
     pub(crate) fn nav_footprints(&self, skip: &[bool]) -> Vec<[f64; 4]> {
         self.world
             .colliders
@@ -1403,6 +1487,7 @@ impl PhysicsState {
     /// particular order. A collider counts as solid from where the line
     /// enters it from above to where it enters it from below, so a mesh
     /// collider is one solid between its highest and lowest faces there.
+    #[cfg(test)]
     pub(crate) fn nav_column(
         &self,
         skip: &[bool],
@@ -1824,6 +1909,7 @@ impl PhysicsState {
         if changed_owners.is_empty() {
             return Ok(());
         }
+        let mut ground_changed = false;
         for &owner_index in changed_owners {
             if let Some(Some(slot_idx)) = self.owner_to_body.get(owner_index) {
                 let slot = &self.body_slots[*slot_idx];
@@ -1846,13 +1932,15 @@ impl PhysicsState {
                         RigidBodyType::Dynamic if slot.driven => {
                             body.set_next_kinematic_position(pose);
                         }
-                        RigidBodyType::Dynamic | RigidBodyType::Static => {
+                        RigidBodyType::Dynamic => body.set_position(pose, true),
+                        RigidBodyType::Static => {
                             body.set_position(pose, true);
+                            ground_changed |= !self.nav_skip[owner_index];
                         }
                     }
                 }
             }
-            for static_slot in &self.static_colliders {
+            for static_slot in &mut self.static_colliders {
                 if static_slot.owner_index == owner_index {
                     if let Some(slot) = colliders
                         .get(static_slot.collider_index)
@@ -1870,10 +1958,34 @@ impl PhysicsState {
                         if let Ok(Some(resolved)) = slot.collider.resolve(&collider_transform) {
                             if let Some(collider) = self.world.colliders.get_mut(static_slot.handle)
                             {
-                                collider.set_position(Pose::from_parts(
+                                let pose = Pose::from_parts(
                                     Vector::from_array(resolved.center),
                                     Rotation::from_array(resolved.rotation),
-                                ));
+                                );
+                                if let Some(parent) = static_slot.parent_body {
+                                    let body = pose_from_world(
+                                        world_matrices[parent],
+                                        world_rotations[parent],
+                                    )
+                                    .map_err(|msg| {
+                                        Diagnostic::plain(
+                                            DiagnosticCode::InvalidOutput,
+                                            Phase::Commit,
+                                            &msg,
+                                        )
+                                    })?;
+                                    collider.set_position_wrt_parent(body.inverse() * pose);
+                                } else {
+                                    collider.set_position(pose);
+                                }
+                                if *static_slot.shape != resolved.shape {
+                                    if let Some(shape) = primitive_shape(&resolved.shape) {
+                                        collider.set_shape(shape);
+                                        *static_slot.shape = resolved.shape;
+                                    }
+                                }
+                                ground_changed |=
+                                    !collider.is_sensor() && !self.nav_skip[owner_index];
                             }
                         }
                     }
@@ -1932,6 +2044,13 @@ impl PhysicsState {
                 collider.set_shape(shape);
                 slot.basis = basis;
             }
+            let carried = |owner: usize| {
+                self.owner_to_body[owner]
+                    .is_some_and(|body| self.body_slots[body].body_type != RigidBodyType::Static)
+            };
+            ground_changed |= !collider.is_sensor()
+                && !self.nav_skip[slot.owner]
+                && !slot.parent_body.is_some_and(carried);
             if let Some(parent) = slot.parent_body {
                 let body_pose = pose_from_world(world_matrices[parent], world_rotations[parent])
                     .map_err(|msg| {
@@ -1947,6 +2066,9 @@ impl PhysicsState {
             } else {
                 collider.set_position(pose);
             }
+        }
+        if ground_changed {
+            self.nav_version = next_nav_version();
         }
         if self.initial_queries.is_some() {
             self.initial_queries = Some(initial_query_phase(&mut self.world));

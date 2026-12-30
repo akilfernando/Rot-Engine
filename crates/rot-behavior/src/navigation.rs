@@ -2,13 +2,14 @@
 //!
 //! Each cell's ground is the highest fixed surface over it, and, where
 //! colliders overlap, every lower surface with headroom above it (see
-//! [`spans`]). The grid is baked from physics when an agent first asks for a
-//! path and again after physics is rebuilt.
+//! [`spans`]). The grid is baked from the level's fixed colliders (see
+//! [`survey`]) when an agent first asks for a path, and follows them from
+//! then on (see [`follow`]).
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 use std::f64::consts::{PI, TAU};
 use std::num::NonZeroU64;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use glam::{DMat4, DVec3};
@@ -36,17 +37,33 @@ mod areas;
 
 #[path = "navigation_spans.rs"]
 mod spans;
+
+#[path = "navigation_survey.rs"]
+mod survey;
+pub(crate) use survey::NavSolid;
+
+#[path = "navigation_update.rs"]
+mod update;
+#[cfg(test)]
+pub(crate) use update::{Pace, PACE};
+
+#[path = "navigation_follow.rs"]
+mod follow;
 pub(crate) use areas::{
-    apply_commands as apply_area_commands, area_boxes, obstacle_owners, AreaCommand, AreaStates,
-    NavAreaSlot,
+    apply_commands as apply_area_commands, area_boxes, AreaCommand, AreaStates, NavAreaSlot,
 };
 use areas::{AreaBox, AreaCache, REPLAN_PER_TICK};
+#[cfg(test)]
+pub(crate) use follow::take_level_reads;
+use follow::{Level, OnItsWay};
 #[cfg(test)]
 pub(crate) use query::{path_of as query_path_of, PathStatus};
 pub(crate) use query::{path_on, NavPath, NavQueries, Skipped as QuerySkipped, MAX_NEAREST};
 pub(crate) use sample::{MAX_SAMPLES, MAX_SAMPLE_RADIUS, MIN_SAMPLES};
-pub(crate) use spans::{Column, HEADROOM};
-use spans::{Node, NONE};
+#[cfg(test)]
+pub(crate) use spans::Column;
+use spans::Node;
+pub(crate) use spans::HEADROOM;
 
 type Cell = (usize, usize);
 type SearchPath = (Vec<Node>, Vec<Option<usize>>);
@@ -71,6 +88,7 @@ const CROWD_REACH: f64 = 2.0;
 
 /// The first fixed, solid surface straight below a point: its height and the
 /// Y of its normal. `None` when nothing is below.
+#[cfg(test)]
 pub(crate) type Ground<'a> = dyn Fn(f64, f64, f64) -> Option<(f64, f64)> + 'a;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -88,7 +106,8 @@ impl GridKey {
     }
 }
 
-#[derive(Debug)]
+/// Cheap to clone: what is large is shared.
+#[derive(Clone, Debug)]
 pub(crate) struct NavGrid {
     pub(crate) key: GridKey,
     min: [f64; 2],
@@ -97,22 +116,22 @@ pub(crate) struct NavGrid {
     depth: usize,
     /// Ground height per node: each cell's top span, then the lower spans;
     /// NaN where an agent cannot stand.
-    heights: Vec<f32>,
+    heights: Arc<[f32]>,
     /// The next lower span below each node, or [`NONE`]; empty when no
     /// cell has a lower span.
-    below: Vec<u32>,
+    below: Arc<[u32]>,
     /// The cell index of each lower span, in node order.
-    columns: Vec<u32>,
+    columns: Arc<[u32]>,
     /// Largest height change between connected neighbours, per unit of travel.
     climb: f64,
     /// Which connected stretch of ground a node belongs to; 0 for none.
-    regions: Vec<u32>,
-    links: Option<Box<GridLinks>>,
+    regions: Arc<[u32]>,
+    links: Option<Arc<GridLinks>>,
     /// Heights as baked, before Navigation Areas; `None` until areas apply.
-    base: Option<Box<[f32]>>,
+    base: Option<Arc<[f32]>>,
     /// What one unit walked across each cell counts as; `None` when every
     /// cell counts as 1.
-    costs: Option<Box<[f32]>>,
+    costs: Option<Arc<[f32]>>,
     /// The lowest cell cost, at most 1, which scales the search estimate
     /// so it never exceeds the true cost.
     cost_floor: f64,
@@ -130,8 +149,7 @@ impl NavGrid {
         bounds: ([f64; 3], [f64; 3]),
         ground: &Ground<'_>,
     ) -> Self {
-        Self::bake_until(key, radius, max_slope_degrees, bounds, ground, None, None)
-            .expect("a bake without a cancel flag runs to the end")
+        Self::bake_rays(key, radius, max_slope_degrees, bounds, ground, None)
     }
 
     /// [`Self::bake`], also finding ground below other ground where
@@ -145,182 +163,104 @@ impl NavGrid {
         ground: &Ground<'_>,
         column: &Column<'_>,
     ) -> Self {
-        Self::bake_until(
-            key,
-            radius,
-            max_slope_degrees,
-            bounds,
-            ground,
-            Some(column),
-            None,
-        )
-        .expect("a bake without a cancel flag runs to the end")
+        Self::bake_rays(key, radius, max_slope_degrees, bounds, ground, Some(column))
     }
 
-    /// The grid for one agent over every fixed collider physics holds, minus
-    /// the objects `skip` marks. `None` when there is no ground at all, or
-    /// when `cancel` is set before the bake ends.
+    /// The grid for one agent over every fixed collider physics holds.
+    /// `None` when there is no ground at all, or when `cancel` is set
+    /// before the bake ends.
     pub(crate) fn bake_from(
         physics: &PhysicsState,
-        skip: &[bool],
         agent: &NavAgent,
         cancel: Option<&AtomicBool>,
     ) -> Option<Self> {
+        let survey = survey::Survey::of(&physics.nav_solids(), cancel)?;
+        Some(survey.grid(GridKey::new(agent), &[]))
+    }
+
+    /// The bake before [`survey`]: rays through physics, one for the top
+    /// and one for all below it. Kept to show the ground is the same.
+    #[cfg(test)]
+    pub(crate) fn bake_from_rays(physics: &PhysicsState, agent: &NavAgent) -> Option<Self> {
+        let skip = physics.nav_skip();
         let bounds = physics.nav_bounds(skip)?;
         let column = Column {
             footprints: physics.nav_footprints(skip),
             solids: &|x, top, z, solids| physics.nav_column(skip, x, top, z, solids),
         };
-        Self::bake_until(
+        Some(Self::bake_layered(
             GridKey::new(agent),
             f64::from(agent.radius),
             f64::from(agent.max_slope_degrees),
             bounds,
             &|x, top, z| physics.nav_ground(skip, x, top, z),
-            Some(&column),
-            cancel,
-        )
+            &column,
+        ))
     }
 
     /// The single-ray bake: the highest ground only, as before lower spans
     /// existed. Kept to show the layered bake gives the same top heights.
     #[cfg(test)]
-    pub(crate) fn bake_from_single_ray(
-        physics: &PhysicsState,
-        skip: &[bool],
-        agent: &NavAgent,
-    ) -> Option<Self> {
+    pub(crate) fn bake_from_single_ray(physics: &PhysicsState, agent: &NavAgent) -> Option<Self> {
+        let skip = physics.nav_skip();
         let bounds = physics.nav_bounds(skip)?;
-        Self::bake_until(
+        Some(Self::bake_rays(
             GridKey::new(agent),
             f64::from(agent.radius),
             f64::from(agent.max_slope_degrees),
             bounds,
             &|x, top, z| physics.nav_ground(skip, x, top, z),
             None,
-            None,
-        )
+        ))
     }
 
     /// Sample the highest ground over `min..max` (X and Z) once per cell,
     /// and every lower surface in the columns `column` marks, then keep the
-    /// spans with level ground all around them out to the radius, checking
-    /// `cancel` once per row of cells.
-    fn bake_until(
+    /// spans with level ground all around them out to the radius.
+    #[cfg(test)]
+    fn bake_rays(
         key: GridKey,
         radius: f64,
         max_slope_degrees: f64,
         (min, max): ([f64; 3], [f64; 3]),
         ground: &Ground<'_>,
         column: Option<&Column<'_>>,
-        cancel: Option<&AtomicBool>,
-    ) -> Option<Self> {
-        let extent = [(max[0] - min[0]).max(CELL), (max[2] - min[2]).max(CELL)];
-        let cell = CELL.max(extent[0].max(extent[1]) / MAX_CELLS as f64);
-        let width = ((extent[0] / cell).ceil() as usize).clamp(1, MAX_CELLS);
-        let depth = ((extent[1] / cell).ceil() as usize).clamp(1, MAX_CELLS);
+    ) -> Self {
+        assert_eq!(key.radius, (radius as f32).to_bits());
+        assert_eq!(key.slope, (max_slope_degrees as f32).to_bits());
+        let frame = survey::Frame::over([[min[0], min[2]], [max[0], max[2]]]);
+        let survey::Frame {
+            cell, width, depth, ..
+        } = frame;
         let top = max[1] + 1.0;
-        let flat = max_slope_degrees.to_radians().cos() - 1e-6;
-        let slope = max_slope_degrees.to_radians().tan();
         let mut raw = vec![f32::NAN; width * depth];
-        let mut steep = vec![false; width * depth];
+        let mut normals = vec![0.0; width * depth];
         let covered = column.and_then(|column| column.covered(min, cell, width, depth));
-        // Each lower span's cell, height and steepness, by cell, then from
+        // Each lower span's cell, height and normal, by cell, then from
         // highest to lowest.
-        let mut lowers: Vec<(u32, f32, bool)> = Vec::new();
+        let mut lowers: Vec<survey::Lower> = Vec::new();
         let mut solids = Vec::new();
         for z in 0..depth {
-            if cancel.is_some_and(|cancel| cancel.load(Relaxed)) {
-                return None;
-            }
             for x in 0..width {
-                let px = min[0] + (x as f64 + 0.5) * cell;
-                let pz = min[2] + (z as f64 + 0.5) * cell;
+                let [px, pz] = frame.center(x, z);
                 let index = z * width + x;
                 let Some((y, normal_y)) = ground(px, top, pz) else {
                     continue;
                 };
                 raw[index] = y as f32;
-                steep[index] = normal_y < flat;
+                normals[index] = normal_y;
                 if let (Some(column), Some(covered)) = (column, &covered) {
                     if covered[index] >= 2 {
                         solids.clear();
                         (column.solids)(px, top, pz, &mut solids);
                         spans::lower_spans(y, &mut solids, |height, normal_y| {
-                            lowers.push((index as u32, height as f32, normal_y < flat));
+                            lowers.push((index as u32, height as f32, normal_y));
                         });
                     }
                 }
             }
         }
-        let reach = radius + cell * 0.5;
-        let span = (reach / cell).floor() as i64;
-        let disc: Vec<(i64, i64, f64)> = (-span..=span)
-            .flat_map(|dz| (-span..=span).map(move |dx| (dx, dz)))
-            .filter(|&offset| offset != (0, 0))
-            .map(|(dx, dz)| (dx, dz, (dx as f64).hypot(dz as f64) * cell))
-            .filter(|&(_, _, distance)| distance <= reach)
-            .collect();
-        let (mut below, mut columns) = (Vec::new(), Vec::new());
-        let heights = if lowers.is_empty() {
-            let mut heights = vec![f32::NAN; width * depth];
-            for z in 0..depth {
-                for x in 0..width {
-                    let here = raw[z * width + x];
-                    if here.is_nan() || steep[z * width + x] {
-                        continue;
-                    }
-                    let clear = disc.iter().all(|&(dx, dz, distance)| {
-                        let (nx, nz) = (x as i64 + dx, z as i64 + dz);
-                        if nx < 0 || nz < 0 || nx as usize >= width || nz as usize >= depth {
-                            return false;
-                        }
-                        let there = raw[nz as usize * width + nx as usize];
-                        f64::from((there - here).abs()) <= STEP.max(slope * distance) + 1e-4
-                    });
-                    if clear {
-                        heights[z * width + x] = here;
-                    }
-                }
-            }
-            heights
-        } else {
-            // Chain each column's lower spans under its top span, in order.
-            let cells = width * depth;
-            below = vec![NONE; cells + lowers.len()];
-            let mut above: Option<(u32, usize)> = None;
-            for (offset, &(index, height, flagged)) in lowers.iter().enumerate() {
-                let node = cells + offset;
-                match above {
-                    Some((cell, upper)) if cell == index => below[upper] = node as u32,
-                    _ => below[index as usize] = node as u32,
-                }
-                above = Some((index, node));
-                raw.push(height);
-                steep.push(flagged);
-                columns.push(index);
-            }
-            spans::erode(&raw, &steep, &below, &columns, (width, depth), &disc, slope)
-        };
-        let nodes = heights.len();
-        let mut grid = Self {
-            key,
-            min: [min[0], min[2]],
-            cell,
-            width,
-            depth,
-            heights,
-            below,
-            columns,
-            climb: (STEP / cell).max(slope),
-            regions: vec![0; nodes],
-            links: None,
-            base: None,
-            costs: None,
-            cost_floor: 1.0,
-        };
-        grid.label_regions();
-        Some(grid)
+        survey::Survey::new(frame, raw, normals, &lowers).grid(key, &[])
     }
 
     /// Number every connected stretch of walkable ground, so a goal on
@@ -334,7 +274,7 @@ impl NavGrid {
         let heights = &self.heights;
         let straight = self.climb * self.cell + 1e-6;
         let diagonal = self.climb * (self.cell * 2.0_f64.sqrt()) + 1e-6;
-        let mut regions = vec![0; heights.len()];
+        let mut regions = vec![0_u32; heights.len()];
         let mut next = 0;
         let mut stack = Vec::new();
         for start in 0..regions.len() {
@@ -376,7 +316,7 @@ impl NavGrid {
                 }
             }
         }
-        self.regions = regions;
+        self.regions = regions.into();
     }
 
     fn cell_of(&self, x: f64, z: f64) -> Option<(usize, usize)> {
@@ -910,6 +850,10 @@ pub(crate) struct NavAgentState {
     pub(crate) lift: f64,
     /// Seconds the agent has made almost no progress on its path.
     pub(crate) stalled: f64,
+    /// The level changed where the agent is, or took its floor away: a new
+    /// route starts only if there still is ground at its feet, not on some
+    /// floor further down.
+    check_floor: bool,
 }
 
 impl NavAgentState {
@@ -1084,13 +1028,20 @@ pub(crate) type NavStates = HashMap<String, NavAgentState>;
 pub(crate) struct NavRuntime {
     /// Per Nav Agent component ID.
     pub(crate) states: Arc<NavStates>,
-    /// Baked grids, one per agent size. Cleared when physics is rebuilt.
+    /// Baked grids, one per agent size. They follow the level.
     pub(crate) grids: Vec<Arc<NavGrid>>,
+    /// The level the grids were made from; `None` until one was baked.
+    pub(crate) level: Option<Level>,
+    /// The next ground, while a worker makes it.
+    pub(crate) next_ground: Option<OnItsWay>,
+    /// Whether the last tick changed the ground, areas, obstacles or links,
+    /// for scripts to hear of in the next.
+    pub(crate) changed: bool,
     /// Requests made before physics existed, resolved on the next tick.
     pub(crate) pending: Vec<(String, NavCommand)>,
     pub(crate) moving: usize,
-    /// Counts each time the grids are dropped, so a grid a query baked
-    /// from older ground is not kept.
+    /// Counts each time the grids change, so a grid a query baked from
+    /// older ground is not kept.
     pub(crate) epoch: u64,
     /// Scripts already warned about a skipped query this Play. Messages,
     /// not game state: never rolled back.
@@ -1152,8 +1103,9 @@ impl NavTick<'_> {
     }
 }
 
-/// Objects whose colliders are not ground or walls: the owners of Nav
-/// Agents and Navigation Obstacles, and their children.
+/// Objects whose colliders are not ground or walls: `owners`, those with a
+/// Nav Agent or a Navigation Obstacle, enabled or not, and their children.
+/// An obstacle's own fixed collider would leave a hole where it started.
 pub(crate) fn skipped(
     owners: impl IntoIterator<Item = usize>,
     parents: &[Option<usize>],
@@ -1201,39 +1153,12 @@ impl NavRuntime {
         if let Some(grid) = self.grid(key) {
             return Some(Arc::clone(grid));
         }
-        let physics = tick.physics?;
-        let slots = self.area_cache.slots(tick.scene);
-        let skip = skipped(
-            tick.agents
-                .iter()
-                .map(|slot| slot.owner)
-                .chain(areas::obstacle_owners(&slots)),
-            tick.parents,
-        );
-        let mut grid = NavGrid::bake_from(physics, &skip, agent, None)?;
-        grid.apply_areas(&self.areas);
-        let links = NavLinkSlot::collect(tick.scene, tick.world_matrices, object_enabled);
-        grid.bind_links(&links);
-        let grid = Arc::new(grid);
+        if self.level.is_none() {
+            self.level = Some(tick.level(&object_enabled));
+        }
+        let grid = Arc::new(self.level.as_ref()?.grid(key, &self.areas)?);
         self.grids.push(Arc::clone(&grid));
         Some(grid)
-    }
-
-    /// Ground or link changes retarget pending crossings from a valid bank.
-    /// An agent already in the air completes the committed crossing first.
-    pub(crate) fn invalidate_grids(&mut self) {
-        self.grids.clear();
-        self.epoch = self.epoch.wrapping_add(1);
-        if self.states.values().any(|state| state.linked.is_some()) {
-            for state in Arc::make_mut(&mut self.states).values_mut() {
-                if let Some((route, goal)) = state.linked.as_mut().zip(state.destination) {
-                    route.queued.get_or_insert(QueuedNavCommand {
-                        command: NavCommand::Destination(goal),
-                        token: state.controller_request,
-                    });
-                }
-            }
-        }
     }
 
     pub(crate) fn clear_controller_route(&mut self, id: &str) {
@@ -1300,12 +1225,14 @@ impl NavRuntime {
             NavCommand::Destination(goal) => {
                 state.controller_request = token;
                 let from = tick.position(staged, slot.owner);
-                let route = self
-                    .baked(tick, &slot.agent, object_enabled)
-                    .and_then(|grid| {
-                        let route = grid.route(from, goal)?;
-                        Some((route, from[1] - grid.standing(from)?))
-                    });
+                let grid = self.baked(tick, &slot.agent, object_enabled);
+                state.check_floor &= grid
+                    .as_ref()
+                    .is_none_or(|grid| !grid.holds(from, from[1] - state.lift));
+                let route = grid.filter(|_| !state.check_floor).and_then(|grid| {
+                    let route = grid.route(from, goal)?;
+                    Some((route, from[1] - grid.standing(from)?))
+                });
                 state.destination = Some(goal);
                 match route {
                     Some((route, lift)) => {
@@ -1358,6 +1285,7 @@ impl NavRuntime {
             areas::change(&self.areas, placed)
         };
         let warn = cut && !self.obstacles_warned;
+        let links = self.moved_links(tick, &object_enabled);
         if self.moving == 0
             && self.pending.is_empty()
             && commands.is_empty()
@@ -1366,6 +1294,8 @@ impl NavRuntime {
             && reshaped == areas::Change::None
             && self.replan.is_empty()
             && !warn
+            && links.is_none()
+            && !self.has_to_follow(tick)
         {
             return None;
         }
@@ -1381,10 +1311,14 @@ impl NavRuntime {
                 areas::MAX_OBSTACLES
             ));
         }
+        // Scripts hear of a change in the first tick that runs them.
+        if tick.dt > 0.0 {
+            next.changed = false;
+        }
+        next.follow(tick, links);
         match reshaped {
             areas::Change::None => {}
             areas::Change::Areas(boxes) => {
-                let links = NavLinkSlot::collect(tick.scene, tick.world_matrices, &object_enabled);
                 let moving = tick
                     .agents
                     .iter()
@@ -1394,11 +1328,10 @@ impl NavRuntime {
                             .is_some_and(|state| state.status == NavStatus::Moving)
                     })
                     .map(|slot| slot.id.clone());
-                next.reshape(boxes, &links, moving);
+                next.reshape(boxes, moving);
             }
             areas::Change::Obstacles { applied, left } => {
-                let links = NavLinkSlot::collect(tick.scene, tick.world_matrices, &object_enabled);
-                next.reshape(applied, &links, std::iter::empty());
+                next.reshape(applied, std::iter::empty());
                 next.queue_after_obstacles(tick.agents, tick.world_matrices, &left);
             }
         }
@@ -1442,6 +1375,14 @@ impl NavRuntime {
             let Some(state) = states.get_mut(&id) else {
                 continue;
             };
+            // What a script asked for in the middle of a crossing is newer.
+            if state
+                .linked
+                .as_ref()
+                .is_some_and(|route| route.queued.is_some())
+            {
+                continue;
+            }
             let Some(goal) = state
                 .destination
                 .filter(|_| matches!(state.status, NavStatus::Moving | NavStatus::Unreachable))
@@ -1454,7 +1395,13 @@ impl NavRuntime {
             };
             #[cfg(test)]
             REPLANNED.with(|replanned| replanned.borrow_mut().push(id.clone()));
+            // An agent on its way keeps its height above the ground, which
+            // may have risen or sunk under it.
+            let riding = (state.status == NavStatus::Moving).then_some(state.lift);
             next.apply_command(tick, slot, staged, state, request, &object_enabled);
+            if let Some(lift) = riding.filter(|_| state.status == NavStatus::Moving) {
+                state.lift = lift;
+            }
         }
         // Every agent that others keep clear of: where it is, its radius and
         // whether it is on a path this tick (a moving neighbour shares a
@@ -1783,20 +1730,14 @@ mod tests {
     }
 
     #[test]
-    fn a_bake_stops_at_the_next_row_once_cancelled() {
+    fn a_cancelled_bake_gives_no_ground() {
+        use rapier3d_f64::{geometry::SharedShape, math::Pose};
+        let floor = NavSolid::new(SharedShape::cuboid(5.0, 0.5, 5.0), Pose::IDENTITY).unwrap();
         let cancel = AtomicBool::new(false);
-        let rows = std::cell::Cell::new(0);
-        let ground = |x: f64, top: f64, z: f64| {
-            // Cancel while the first row is sampled.
-            rows.set(rows.get() + 1);
-            cancel.store(true, Relaxed);
-            level(x, top, z)
-        };
-        let key = GridKey::new(&NavAgent::default());
-        let bounds = ([-5.0, 0.0, -5.0], [5.0, 0.0, 5.0]);
-        let grid = NavGrid::bake_until(key, 0.3, 45.0, bounds, &ground, None, Some(&cancel));
-        assert!(grid.is_none());
-        assert_eq!(rows.get(), 50, "one row of a 50 by 50 grid was sampled");
+        let bake = || survey::Survey::of(std::slice::from_ref(&floor), Some(&cancel));
+        assert!(bake().is_some());
+        cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(bake().is_none());
     }
 
     #[test]
@@ -1891,6 +1832,7 @@ mod tests {
             speed: None,
             lift: 0.5,
             stalled: 0.0,
+            check_floor: false,
         };
         let start = [0.0, 0.5, 0.0];
         assert_eq!(agent.remaining(start), 7.0);

@@ -553,8 +553,9 @@ characters drive and walk on it, and [navigation](physics.md) treats it as
 ground. The road is made again when a point, the path or a terrain changes,
 at most once a frame, and is the same in the editor, Play and a built game.
 In Play a script can move the points: the road and its collider follow in
-the same tick, at a cost that grows with its length. Navigation keeps the
-ground it was built from, as with any other moved scenery.
+the same tick, at a cost that grows with its length. The walkable ground
+follows a few ticks later, as with
+[any other moved scenery](physics.md#change-the-level-during-play).
 
 A connected AI app adds one with `scene_components_edit`, `type:
 "path_mesh"`, beside a `path` and a `mesh_renderer`.

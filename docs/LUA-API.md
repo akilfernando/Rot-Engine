@@ -76,6 +76,7 @@ Return a table with at least one callback or a `functions` table of functions ot
 | `on_animation_event(transform, properties, name, host, value)` | Runs on scripts on an Animator's object when playback crosses a named event marker, and on a Timeline's or Animation Player's object when it reaches one of its Events. `value` is the Timeline event's number or text, or `nil` for an event without one and for Animator events; a function taking four arguments still runs. |
 | `on_net_message(transform, properties, message, host)` | Runs on scripts on an object when another game sends it a message with `host.net.send_to`. `message` is `{name, from, data, object}`: the message name, the sender's peer ID, the payload and this object. Runs after `host.on` network events, before `on_update`. |
 | `on_beat(transform, properties, bar, beat, host)` | Runs in the tick after each beat of the scene's [beat clock](#beat-clock), before `on_update`, and once for each beat when a tick has several. `bar` and `beat` count from 1. |
+| `on_nav_changed(transform, properties, host)` | Runs on each active script in the first tick whose [path queries](#path-queries) and agents use changed walkable ground, before `on_update`, once however much changed: a fixed collider, a Navigation Area, a Navigation Obstacle or a Navigation Link. The first ground of a Play is no change. Not while the time scale is 0. See [Ground that changes](#ground-that-changes). |
 | `on_update(transform, properties, dt, host)` | Runs each tick with a positive time scale. `dt` is the fixed step in seconds multiplied by time scale. |
 | `on_predict(state, input, dt, host)` | Runs each tick with a positive time scale, after every script's `on_update` and the tick's coroutines and before `on_late_update`. One tick's movement of the object as a step that can run again. See [Steps that can run again](#steps-that-can-run-again). |
 | `on_late_update(transform, properties, dt, host)` | Runs each tick with a positive time scale, after every script's `on_update` and the tick's coroutines, in the same script order. Object reads in it see the poses staged earlier in the tick, so a camera can follow what moved this tick. |
@@ -2914,7 +2915,7 @@ nothing.
 
 ### NavAgent
 
-A Nav Agent walks its object to a destination across the ground, around fixed colliders. The ground is every fixed, solid surface an agent can stand on with at least 2 units of clear height above it: the top of a bridge and the floor under it, a roof and the room below, sampled when an agent first asks for a path. Floors are joined by ramps and stairs an agent can walk up, as on one floor. An agent follows the floor it is on, and agents more than 2 units apart in height do not step round each other. Colliders on a Dynamic or Kinematic body, sensors, and the agent's own colliders are not obstacles. A request takes effect in the tick that makes it; `status` and the other fields show the result from the next callback on. The agent turns so that its +Z axis faces its motion, unless it has a parent. With Avoid Other Agents on, it steps round other agents that also have it on, and one stopped by a crowd within 2 units of its destination reports `"arrived"`.
+A Nav Agent walks its object to a destination across the ground, around fixed colliders. The ground is every fixed, solid surface an agent can stand on with at least 2 units of clear height above it: the top of a bridge and the floor under it, a roof and the room below, read when an agent or a script first asks for a path, and [kept up to date](#ground-that-changes) from then on. Floors are joined by ramps and stairs an agent can walk up, as on one floor. An agent follows the floor it is on, and agents more than 2 units apart in height do not step round each other. Colliders on a Dynamic or Kinematic body, sensors, and the agent's own colliders are not obstacles. A request takes effect in the tick that makes it; `status` and the other fields show the result from the next callback on. The agent turns so that its +Z axis faces its motion, unless it has a parent. With Avoid Other Agents on, it steps round other agents that also have it on, and one stopped by a crowd within 2 units of its destination reports `"arrived"`.
 
 | Signature | Behavior and limits |
 | --- | --- |
@@ -2937,11 +2938,12 @@ change nothing, so they are safe to call every tick.
 
 | Signature | Behavior and limits |
 | --- | --- |
-| `host.nav` | Read-only namespace for the four queries below. |
+| `host.nav` | Read-only namespace for the four queries below and `up_to_date`. |
 | `host.nav.path(from, to [, options])` | Returns `{status, points, length}`. `status` is `"complete"`, `"partial"` when the search stopped at its limit, or `"unreachable"` when `from` has no ground within 2 units or nothing joins it to `to`. `points` is the start on the ground, then each corner an agent at `from` would walk to, with each Navigation Link's takeoff and landing; a partial path ends at the searched point nearest the goal. `length` is measured across the ground, as `remaining_distance` is. A goal off the ground takes the nearest walkable point within 2 units, as `set_destination` does. |
 | `host.nav.nearest(point, max_distance [, options])` | Returns the walkable point nearest `point`, measured in 3D, within `max_distance` (0 to 50), or `nil`. A point over ground within 0.3 units of its height is kept as it is. |
 | `host.nav.reachable(from, to [, options])` | Returns whether an agent at `from` has a path to `to`. It checks the connected ground and links without searching. |
 | `host.nav.sample(center, radius, count [, options])` | Returns a list of at most `count` (5 to 256) points on the ground within `radius` (above 0, at most 100) of `center` that an agent standing at `center` can reach, spread evenly and nearest first. The same arguments on the same ground give the same list; it is empty with no ground within 2 units of `center`. These are the points a [Find Spot](guide/physics.md#give-an-agent-a-behavior-tree) node scores. |
+| `host.nav.up_to_date()` | Returns `false` while the ground does not yet follow a change to the level made before this tick, and `true` otherwise, also before anything asked for ground. A change made in this tick counts from the next. It uses none of the budget below. |
 
 Points are `{x, y, z}` tables of finite numbers within 1,000,000 of 0.
 `from` is where an agent stands: ground more than 0.3 units above it is not
@@ -2959,6 +2961,50 @@ needs room for all its points; once the budget is spent, later calls that tick r
 the script. Queries in `on_start` when Play starts return `nil` with the same
 warning: the ground is read from the first tick. Ground for at most 16 agent
 sizes is kept.
+
+### Ground that changes
+
+The ground follows the level. When a script, a Timeline or an animation
+moves, turns or scales a collider that is ground or a wall, or one is
+spawned, destroyed, switched off or broken, the ground near it is made
+again, like a Unity `NavMeshSurface` that is updated or Unreal's dynamic
+navmesh. Nothing needs to be called. Colliders on a Dynamic or Kinematic
+body, sensors and objects without a collider change nothing.
+
+- **When.** The game does not stop for it. The tick after a change finds it,
+  and the new ground is used 2 to 30 ticks later: 2 for one wall in most
+  levels, more when much of a large level changes. How many follows from the
+  level alone, so every run and every machine plays the same. Changes made
+  meanwhile are brought in by the next update. Ticks at time scale 0 do not
+  count.
+- **Meanwhile** paths, queries and agents use the ground as it was.
+- **Then** an agent looks for its route again if its way ahead meets the
+  change and is blocked, uses a Navigation Link, or can be shorter; at most
+  16 agents each tick, in scene order. Others keep walking. An agent that
+  reported `"unreachable"` and still has a destination tries again when
+  ground opens. An agent whose floor is gone, with none within 2 units,
+  stops where it is and reports `"unreachable"`; it goes on when the floor
+  is back.
+- A Navigation Link follows its object from the next tick.
+- An agent rides a floor that rises or sinks only while it walks: an idle
+  one is not carried.
+- Saves hold no ground. After `host.save.restore` it follows the objects
+  that were put back, as after any other move.
+
+```lua
+return {
+  on_nav_changed = function(_, _, host)
+    host.log("The ground changed.")
+  end,
+  on_update = function(_, _, _, host)
+    if not host.nav.up_to_date() then return end
+    -- Decide on a way only when the ground is that of the level.
+  end,
+}
+```
+
+In the [drawbridge sample](../examples/content/drawbridge/README.md) a walker
+waits for a bridge and a wall.
 
 ### Navigation Areas
 
