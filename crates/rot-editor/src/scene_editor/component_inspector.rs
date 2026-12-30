@@ -289,6 +289,7 @@ impl AddComponent {
                         kind: light.kind,
                         affects_layers: light.affects_layers,
                         cookie: light.cookie,
+                        light_shafts: light.light_shafts,
                     }
                 }
             },
@@ -597,6 +598,8 @@ pub(super) struct ComponentControls<'a> {
     pub(super) clipboard: Option<&'a ComponentInstance>,
     pub(super) collider_edit: &'a super::component_workspace::component_collider::InspectorState,
     pub(super) legacy_display: bool,
+    /// Why no light would show in this scene's fog.
+    pub(super) shafts_hidden: Option<Text>,
     pub(super) sorting_layers: &'a rot_scene::sorting_layers::SortingLayers,
     /// Project collision layers, which Culling Layers lists.
     pub(super) collision_layers: &'a rot_scene::physics_settings::PhysicsSettings,
@@ -675,6 +678,7 @@ pub(super) fn components(
         reveal,
         clipboard,
         legacy_display,
+        shafts_hidden,
         sorting_layers,
         collision_layers,
         probe,
@@ -1176,6 +1180,7 @@ pub(super) fn components(
                 kind,
                 affects_layers,
                 cookie,
+                light_shafts,
             } => {
                 submit |= light_fields(ui, color, intensity, kind);
                 let past_limit = cookie.is_some()
@@ -1190,6 +1195,12 @@ pub(super) fn components(
                     assets,
                     legacy_display,
                     past_limit,
+                );
+                submit |= super::component_workspace::component_light_shafts::light_field(
+                    ui,
+                    kind,
+                    light_shafts,
+                    shafts_hidden,
                 );
                 submit |= super::component_shadows::affects_layers_field(
                     ui,

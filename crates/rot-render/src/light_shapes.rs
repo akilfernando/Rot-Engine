@@ -14,7 +14,7 @@ use rot_scene::{AreaShape, Light, Transform};
 use std::sync::Arc;
 
 /// The width of a page, which the shader knows as `ROT_PAGE_SIZE`.
-const PAGE: u32 = 512;
+pub(super) const PAGE: u32 = 512;
 /// The width of each table on the first page.
 const TABLE: u32 = 64;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;

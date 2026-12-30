@@ -152,6 +152,45 @@ fn mcp_sets_affects_layers_and_a_replace_without_them_keeps_them() {
 }
 
 #[test]
+fn an_ai_app_turns_light_shafts_on_and_a_file_holds_them_only_then() {
+    let mut rig = light_rig(AddComponent::Light);
+    let object = rig.editor.session.scene().objects[0].id.clone();
+    let send = |rig: &mut Rig, tool: &str, mut args: serde_json::Value| {
+        args["expected_session_token"] = json!("scene");
+        args["expected_revision"] = json!(rig.editor.session.revision().to_string());
+        let reply = rig.editor.ai_command("scene", tool, &args);
+        assert_eq!(reply["ok"], true, "{reply}");
+        reply
+    };
+    let fog = json!({"fog": {"color": [0.02, 0.02, 0.03], "density": 0.05}});
+    send(&mut rig, "scene_display_set", fog);
+    let off = saved(&mut rig);
+    assert!(!off.contains("light_shafts"), "{off}");
+
+    let lamp = json!({"edits": [{"operation": "replace", "object_id": object, "component": {
+        "id": "rim", "enabled": true, "type": "light", "color": [1.0, 1.0, 1.0],
+        "intensity": 2.0, "kind": {"type": "point", "range": 6.0}, "light_shafts": true
+    }}]});
+    send(&mut rig, "scene_components_edit", lamp);
+    let fog = json!({"fog": {"color": [0.02, 0.02, 0.03], "density": 0.05,
+        "light_shafts": {"enabled": true, "quality": "high"}}});
+    let reply = send(&mut rig, "scene_display_set", fog);
+    let shafts = &reply["result"]["fog"]["light_shafts"];
+    assert_eq!(shafts["quality"], "high", "{reply}");
+    let on = saved(&mut rig);
+    assert!(on.contains("\"light_shafts\": true"), "{on}");
+    let opened = ComponentSession::open(&rig.editor.path).unwrap();
+    assert_eq!(opened.scene(), rig.editor.session.scene());
+    let lighting = opened.scene().fog.unwrap().light_shafts;
+    assert!(lighting.enabled && lighting.strength == 1.0);
+
+    // Each was one Undo step, and off again the file is as it was.
+    rig.editor.command(Action::Undo);
+    rig.editor.command(Action::Undo);
+    assert!(!saved(&mut rig).contains("light_shafts"));
+}
+
+#[test]
 fn mcp_keeps_a_cookie_it_does_not_name_and_null_takes_it_off() {
     let mut rig = Rig::new(|scene| {
         let mut light = AddComponent::DirectionalLight.instance("sun".into());

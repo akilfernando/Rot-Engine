@@ -170,6 +170,9 @@ pub struct Light {
     /// The picture a Spot or Directional light shines through.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cookie: Option<LightCookie>,
+    /// Whether a Point or Spot light shows in fog with Light Shafts on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub light_shafts: bool,
 }
 
 impl Light {
@@ -191,6 +194,7 @@ impl Light {
             },
             affects_layers: AFFECTS_ALL_LAYERS,
             cookie: None,
+            light_shafts: false,
         }
     }
 
@@ -211,6 +215,7 @@ impl Light {
             },
             affects_layers: AFFECTS_ALL_LAYERS,
             cookie: None,
+            light_shafts: false,
         }
     }
 
@@ -356,6 +361,10 @@ impl LightKind {
             Self::Spot { .. } | Self::Area { .. } => true,
             Self::Directional { .. } | Self::Point { .. } => false,
         }
+    }
+
+    pub fn takes_light_shafts(&self) -> bool {
+        matches!(self, Self::Point { .. } | Self::Spot { .. })
     }
 
     pub fn takes_cookie(&self) -> bool {

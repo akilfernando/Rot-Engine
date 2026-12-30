@@ -347,6 +347,7 @@ fn a_sun_flare_needs_open_sky_and_no_flare_makes_nothing_gpu_probe() {
                 },
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                 cookie: None,
+                light_shafts: false,
             },
         });
         sun

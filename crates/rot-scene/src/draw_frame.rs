@@ -31,6 +31,8 @@ pub struct LightRuntimeOverride {
     pub spot_angle: Option<f32>,
     /// Bit `n` lights objects on collision layer `n`.
     pub affects_layers: Option<u32>,
+    /// Whether a Point or Spot light shows in fog with Light Shafts on.
+    pub light_shafts: Option<bool>,
     /// A rectangle Area light's sides, 0.01..1000.
     pub width: Option<f32>,
     pub height: Option<f32>,
@@ -45,6 +47,7 @@ impl LightRuntimeOverride {
         self.intensity.is_some()
             || self.color.is_some()
             || self.affects_layers.is_some()
+            || self.light_shafts.is_some()
             || self.shapes()
     }
 
@@ -879,10 +882,15 @@ impl SceneDrawFrame {
                     .and_then(|o| o.affects_layers)
                     .or_else(|| base_light.map(|l| l.affects_layers))
                     .unwrap_or(existing.affects_layers);
+                let target_shafts = ov
+                    .and_then(|o| o.light_shafts)
+                    .or_else(|| base_light.map(|l| l.light_shafts))
+                    .unwrap_or(existing.light_shafts);
                 if existing.intensity != target_intensity
                     || existing.color != target_color
                     || existing.kind != target_kind
                     || existing.affects_layers != target_layers
+                    || existing.light_shafts != target_shafts
                 {
                     let Lighting::Authored { lights, .. } =
                         lighting.get_or_insert_with(|| (*hierarchy.lighting).clone())
@@ -894,6 +902,7 @@ impl SceneDrawFrame {
                     target.color = target_color;
                     target.kind = target_kind;
                     target.affects_layers = target_layers;
+                    target.light_shafts = target_shafts;
                 }
             }
         }
@@ -2091,6 +2100,7 @@ impl ComponentDrawPlan {
                         kind,
                         affects_layers,
                         cookie,
+                        light_shafts,
                     } => {
                         let (count, limit) = match kind {
                             LightKind::Point { .. }
@@ -2125,6 +2135,7 @@ impl ComponentDrawPlan {
                                 kind: kind.clone(),
                                 affects_layers: *affects_layers,
                                 cookie: cookie.clone(),
+                                light_shafts: *light_shafts,
                             },
                         );
                     }
@@ -2840,6 +2851,9 @@ impl ComponentDrawPlan {
                     }
                     if let Some(layers) = ov.affects_layers {
                         light.affects_layers = layers;
+                    }
+                    if let Some(on) = ov.light_shafts {
+                        light.light_shafts = on;
                     }
                     if let Some(enabled) = ov.enabled {
                         light.enabled = enabled && effective[entry.owner_index];

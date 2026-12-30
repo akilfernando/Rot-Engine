@@ -188,6 +188,7 @@ fn fields_that_are_not_numbers_toggles_or_colours_or_that_play_cannot_change_are
             "kind.shape.radius",
             "kind.shape.width",
             "kind.two_sided",
+            "light_shafts",
             "enabled"
         ]
     );

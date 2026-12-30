@@ -53,6 +53,7 @@ mod light_cookies;
 mod light_layers;
 pub mod light_probe_volume;
 mod light_probes;
+mod light_shafts;
 mod light_shapes;
 mod lighting_gpu;
 pub mod lightmap_layout;
@@ -6007,6 +6008,7 @@ struct SharedResources {
     flares: Option<flares::FlareShared>,
     /// Made with the first view under water.
     underwater: Option<underwater::Shared>,
+    light_shafts: Option<light_shafts::Shared>,
     /// Made the first time a view draws motion vectors.
     velocity: post_velocity::Shared,
     output_format: wgpu::TextureFormat,
@@ -6273,6 +6275,7 @@ impl SharedResources {
             taa: None,
             flares: None,
             underwater: None,
+            light_shafts: None,
             velocity: Default::default(),
             output_format: output,
             builtins,
@@ -7039,6 +7042,12 @@ impl SceneCallback {
         if let Some(water) = &self.underwater {
             water.hash(&mut hasher);
         }
+        light_shafts::hash(
+            self.fog.as_ref(),
+            self.quality.light_shafts,
+            &self.lighting,
+            &mut hasher,
+        );
         self.receipt.0.view_content_epoch.hash(&mut hasher);
         hasher.finish()
     }
@@ -7331,12 +7340,29 @@ impl SceneCallback {
             (self.flares.as_deref()).filter(|_| applied_hdr && effective_mode == ShadingMode::Lit);
         let underwater = (self.underwater.as_deref())
             .filter(|_| applied_hdr && effective_mode == ShadingMode::Lit);
+        // Under water the water stands where the fog would.
+        let light_shafts = (applied_hdr
+            && effective_mode == ShadingMode::Lit
+            && !underwater.is_some_and(underwater::ViewWater::is_deep))
+        .then(|| {
+            light_shafts::ViewShafts::new(
+                self.fog,
+                self.quality.light_shafts,
+                &self.lighting,
+                (
+                    Mat4::from_cols_array(&self.camera_view),
+                    Mat4::from_cols_array(&self.camera_projection),
+                ),
+            )
+        })
+        .flatten();
         let depth_read = ssao_active
             || dof_active
             || motion_active
             || effect_depth
             || flares.is_some()
-            || underwater.is_some();
+            || underwater.is_some()
+            || light_shafts.is_some();
         let bloom_intensity =
             if applied_hdr && post.bloom.enabled && effective_mode == ShadingMode::Lit {
                 post.bloom.intensity
@@ -7752,6 +7778,18 @@ impl SceneCallback {
         }
         if underwater.is_some() && r.underwater.is_none() {
             r.underwater = Some(underwater::Shared::new(device));
+        }
+        if light_shafts.is_some() {
+            r.light_shafts
+                .get_or_insert_with(|| light_shafts::Shared::new(device))
+                .ready(
+                    device,
+                    light_shafts::Needs {
+                        samples,
+                        wet: underwater.is_some(),
+                        shadows: &r.shadows_shared.layout,
+                    },
+                );
         }
         if flares.is_some() && r.flares.is_none() {
             r.flares = Some(flares::FlareShared::new(device, &r.materials.layout));
@@ -8261,6 +8299,14 @@ impl SceneCallback {
                 (r.flares.as_ref().zip(flares))
                     .map(|(shared, flares)| (shared, flares, &r.materials)),
                 r.underwater.as_ref().zip(underwater),
+                (r.light_shafts.as_ref().zip(light_shafts.as_ref())).map(|(shared, shafts)| {
+                    let lit = light_shafts::Lit {
+                        shadows: view.shadows.bind(),
+                        lights: &view.cluster.lights_buffer,
+                        pages: view.ibl.lut_view(),
+                    };
+                    (shared, shafts, lit)
+                }),
                 post_gpu::SceneChange {
                     signature: self.camera,
                     content: effective_post

@@ -395,6 +395,7 @@ pub fn holds(component: &Component, field: &str) -> bool {
         (Component::Light { kind, .. }, "kind.range") => {
             !matches!(kind, LightKind::Directional { .. })
         }
+        (Component::Light { kind, .. }, "light_shafts") => kind.takes_light_shafts(),
         (Component::Light { kind, .. }, "kind.outer_degrees") => {
             matches!(kind, LightKind::Spot { .. })
         }
@@ -848,6 +849,7 @@ impl DrawnWrites<'_> {
                     ("intensity", TimelineValue::Number(value)) => light.intensity = Some(*value),
                     ("color", TimelineValue::Rgb(color)) => light.color = Some(*color),
                     ("enabled", TimelineValue::Toggle(on)) => light.enabled = Some(*on),
+                    ("light_shafts", TimelineValue::Toggle(on)) => light.light_shafts = Some(*on),
                     ("kind.range", TimelineValue::Number(range)) => light.range = Some(*range),
                     ("kind.outer_degrees", TimelineValue::Number(angle)) => {
                         light.spot_angle = Some(*angle);

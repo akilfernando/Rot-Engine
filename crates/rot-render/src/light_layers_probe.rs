@@ -77,6 +77,7 @@ fn lamp(kind: Kind, affects_layers: u32) -> ObjectNode {
                 kind,
                 affects_layers,
                 cookie: None,
+                light_shafts: false,
             },
         }],
     )

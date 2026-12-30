@@ -1267,6 +1267,7 @@ impl ComponentScene {
                         kind,
                         affects_layers,
                         cookie,
+                        light_shafts,
                     } => Light {
                         name: None,
                         transform: Transform::default(),
@@ -1276,6 +1277,7 @@ impl ComponentScene {
                         kind: kind.clone(),
                         affects_layers: *affects_layers,
                         cookie: cookie.clone(),
+                        light_shafts: *light_shafts,
                     }
                     .validate()?,
                     Component::Collider {
@@ -1654,6 +1656,7 @@ impl ComponentScene {
                             kind: light.kind.clone(),
                             affects_layers: light.affects_layers,
                             cookie: light.cookie.clone(),
+                            light_shafts: light.light_shafts,
                         },
                     }],
                 }));
@@ -2951,6 +2954,10 @@ pub enum Component {
         /// Cookie: the picture a Spot or Directional light shines through.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cookie: Option<crate::LightCookie>,
+        /// Light Shafts: a Point or Spot light shows in fog whose own Light
+        /// Shafts are on. Saved only when on.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        light_shafts: bool,
     },
     Collider {
         role: ColliderRole,
@@ -5170,6 +5177,7 @@ mod tests {
                     kind: light.kind,
                     affects_layers: crate::AFFECTS_ALL_LAYERS,
                     cookie: None,
+                    light_shafts: false,
                 }
             );
         }

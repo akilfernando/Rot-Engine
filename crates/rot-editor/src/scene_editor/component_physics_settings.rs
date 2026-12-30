@@ -583,6 +583,7 @@ mod tests {
                 kind: light.kind,
                 affects_layers: !(1 << 31 | 1),
                 cookie: None,
+                light_shafts: false,
             },
         });
         authored.save_new(&path).unwrap();
@@ -656,6 +657,7 @@ mod tests {
                 // Every layer but Default.
                 affects_layers: !1,
                 cookie: None,
+                light_shafts: false,
             },
         });
         authored.save_new(&path).unwrap();

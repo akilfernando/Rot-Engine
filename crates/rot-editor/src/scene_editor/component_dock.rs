@@ -2694,6 +2694,10 @@ impl ComponentWorkspace {
                                     clipboard: self.workspace.component_clipboard.as_ref(),
                                     legacy_display: self.session.scene().display
                                         == rot_scene::DisplayProfile::LegacySdr,
+                                    shafts_hidden: super::component_light_shafts::hidden_by(
+                                        self.session.scene().display,
+                                        self.session.scene().fog.as_ref(),
+                                    ),
                                     sorting_layers: self.physics_settings.sorting_layers(),
                                     collision_layers: &self.physics_settings,
                                     allow_collider_fit: allow_inspector_actions && !blocked,

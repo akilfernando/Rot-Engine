@@ -2668,6 +2668,7 @@ struct LightSlot {
     /// A spot light's outer half-angle.
     authored_spot_angle: Option<f32>,
     authored_affects_layers: u32,
+    authored_light_shafts: bool,
     /// An area light's shape.
     authored_shape: Option<rot_scene::AreaShape>,
 }
@@ -2843,6 +2844,7 @@ impl ObjectLookup {
                         affects_layers,
                         // A script cannot change the picture.
                         cookie: _,
+                        light_shafts,
                     } => {
                         first_light_indices.entry(index).or_insert(lights.len());
                         light_indices.insert(component.id.clone(), lights.len());
@@ -2853,6 +2855,7 @@ impl ObjectLookup {
                             authored_intensity: *intensity,
                             authored_color: *color,
                             authored_affects_layers: *affects_layers,
+                            authored_light_shafts: *light_shafts,
                             authored_range: match kind {
                                 rot_scene::LightKind::Directional { .. } => None,
                                 rot_scene::LightKind::Point { range, .. }
@@ -4759,6 +4762,15 @@ impl UserData for LightHandle {
                     .unwrap_or(light.authored_affects_layers)
             }))
         });
+        fields.add_field_method_get("light_shafts", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle.index_in(&snapshot)?.map(|index| {
+                let light = &snapshot.lookup.lights[index];
+                let ov = snapshot.visual_overrides.lights.get(&light.id);
+                ov.and_then(|o| o.light_shafts)
+                    .unwrap_or(light.authored_light_shafts)
+            }))
+        });
         area_light::add_fields(fields);
     }
 
@@ -4875,6 +4887,23 @@ impl UserData for LightHandle {
                 .entry(handle.id.clone())
                 .or_default()
                 .affects_layers = Some(layers);
+            Ok(())
+        });
+        methods.add_method("set_light_shafts", |lua, handle, on: bool| {
+            let snapshot = current_callback(lua)?;
+            handle.index_in(&snapshot)?.ok_or_else(|| {
+                mlua::Error::runtime(
+                    "set_light_shafts requires a Light from the current Play session",
+                )
+            })?;
+            snapshot.writes_dirty.set(true);
+            snapshot
+                .writes
+                .borrow_mut()
+                .lights
+                .entry(handle.id.clone())
+                .or_default()
+                .light_shafts = Some(on);
             Ok(())
         });
         methods.add_method("set_enabled", |lua, handle, enabled: bool| {

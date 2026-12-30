@@ -6,6 +6,7 @@ use rot_scene::quality::{
     LodBias, PlayerQuality, QualityLevel, QualityLevels, RenderScale, MAX_LOD_BIAS,
     MAX_RENDER_SCALE, MIN_LOD_BIAS, MIN_RENDER_SCALE, SHADOW_RESOLUTIONS,
 };
+use rot_scene::ShaftLimit;
 
 fn title(level: PlayerQuality) -> Text {
     match level {
@@ -37,14 +38,14 @@ pub(super) fn levels(ui: &mut egui::Ui, levels: &mut QualityLevels) {
     }
 }
 
-fn choice(
+fn choice<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     id: &str,
     label: Text,
     hint: Option<Text>,
-    value: &mut Option<u32>,
-    options: &[u32],
-    text: impl Fn(u32) -> String,
+    value: &mut Option<T>,
+    options: &[T],
+    text: impl Fn(T) -> String,
 ) {
     let current = value.unwrap_or(options[0]);
     ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
@@ -121,4 +122,13 @@ fn fields(ui: &mut egui::Ui, level: PlayerQuality, values: &mut QualityLevel) {
     if let Ok(bias) = LodBias::new(f64::from(bias)) {
         values.lod_bias = Some(bias);
     }
+    choice(
+        ui,
+        &format!("player-{}-light-shafts", level.name()),
+        Text::LightShafts,
+        Some(Text::PlayerLightShaftsHint),
+        &mut values.light_shafts,
+        &ShaftLimit::ALL,
+        |limit| limit.name().to_owned(),
+    );
 }

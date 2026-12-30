@@ -2961,6 +2961,7 @@ impl ComponentWorkspace {
                     fields,
                 );
                 let kept_cookie = super::component_light_cookie::to_keep(&changed[index], fields);
+                let kept_shafts = super::component_light_shafts::to_keep(&changed[index], fields);
                 let kept_look =
                     super::component_post_volume::camera_post_to_keep(&changed[index], fields);
                 let kept_culling =
@@ -2985,6 +2986,9 @@ impl ComponentWorkspace {
                 }
                 if let Some(kept) = kept_cookie {
                     super::component_light_cookie::keep(&mut changed[index], kept);
+                }
+                if let Some(id) = kept_shafts {
+                    super::component_light_shafts::keep(&mut changed[index], &id);
                 }
                 if let Some((id, post)) = kept_look {
                     super::component_post_volume::keep_camera_post(&mut changed[index], &id, post);

@@ -240,6 +240,14 @@ pub const RUNTIME_FIELDS: &[RuntimeField] = &[
         LightOverride,
     ),
     entry(
+        LIGHT,
+        ("light_shafts", "Light Shafts"),
+        Toggle,
+        ("light_shafts", method("set_light_shafts")),
+        None,
+        LightOverride,
+    ),
+    entry(
         LENS_FLARE,
         ("enabled", "Enabled"),
         Toggle,

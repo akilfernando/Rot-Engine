@@ -123,6 +123,7 @@ pub(super) struct PostGpu {
     pub taa: super::post_taa::Taa,
     flares: super::flares::Flares,
     underwater: super::underwater::Underwater,
+    light_shafts: super::light_shafts::LightShafts,
     /// The last draw put ambient occlusion on under water.
     ao_faded: bool,
     view_generation: u64,
@@ -130,7 +131,7 @@ pub(super) struct PostGpu {
     bound_bloom_live: bool,
 }
 
-fn create_fullscreen_pipeline(
+pub(super) fn create_fullscreen_pipeline(
     device: &wgpu::Device,
     label: &str,
     shader: &wgpu::ShaderModule,
@@ -454,6 +455,7 @@ impl PostGpu {
             taa: Default::default(),
             flares: Default::default(),
             underwater: Default::default(),
+            light_shafts: Default::default(),
             ao_faded: false,
             linear_sampler,
             neutral_ao_view,
@@ -510,6 +512,12 @@ impl PostGpu {
     #[cfg(test)]
     pub fn underwater_allocated(&self) -> bool {
         self.underwater.allocated()
+    }
+
+    /// The size of this view's Light Shafts images, while it has them.
+    #[cfg(test)]
+    pub fn light_shafts_allocated(&self) -> Option<[u32; 2]> {
+        self.light_shafts.allocated()
     }
 
     /// Whether this view holds temporal anti-aliasing history images.
@@ -736,6 +744,11 @@ impl PostGpu {
             &super::material_gpu::MaterialGpu,
         )>,
         underwater: Option<(&super::underwater::Shared, &super::underwater::ViewWater)>,
+        light_shafts: Option<(
+            &super::light_shafts::Shared,
+            &super::light_shafts::ViewShafts,
+            super::light_shafts::Lit<'_>,
+        )>,
         scene: SceneChange,
         velocity: Option<super::post_velocity::Output<'_>>,
         mut debugger: Option<&mut crate::frame_debugger::Builder>,
@@ -805,6 +818,41 @@ impl PostGpu {
         if self.ao_faded != fades_ao {
             self.ao_faded = fades_ao;
             self.view_generation += 1;
+        }
+        // --- LIGHT SHAFTS, which TAA steadies and every later effect sees ---
+        if let Some((shared, shafts, lit)) = light_shafts {
+            self.light_shafts.run(
+                device,
+                queue,
+                encoder,
+                super::light_shafts::Input {
+                    shared,
+                    shafts,
+                    size: target_size,
+                    jitter: taa
+                        .as_ref()
+                        .map_or(glam::Vec2::ZERO, |(_, plan)| plan.jitter),
+                    draw: taa.as_ref().map_or(0, |_| self.taa.history.draw()),
+                    samples,
+                    color: color_view,
+                    depth: depth_view,
+                    lit,
+                    water: self.underwater.uniform(),
+                },
+                timer,
+            );
+            if let Some(debugger) = debugger.as_deref_mut() {
+                debugger.fullscreen(
+                    device,
+                    encoder,
+                    Pass::LightShafts,
+                    target_size,
+                    color_view,
+                    Preview::Color,
+                );
+            }
+        } else {
+            self.light_shafts.release();
         }
         // Temporal anti-aliasing next: everything after it reads the
         // resolved scene colour.

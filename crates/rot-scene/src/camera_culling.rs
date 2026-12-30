@@ -289,6 +289,7 @@ mod tests {
                 kind: light.kind,
                 affects_layers,
                 cookie: None,
+                light_shafts: false,
             },
         }
     }

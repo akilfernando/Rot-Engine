@@ -49,6 +49,27 @@ fn sky_schema() -> Value {
     ]})
 }
 
+/// Light Shafts in the scene's own names and ranges.
+fn light_shafts_schema() -> Value {
+    let range = |(low, high): (f32, f32)| json!({"type":"number","minimum":decimal(low),"maximum":decimal(high)});
+    let mut schema = super::object_schema(
+        json!({
+            "enabled":{"type":"boolean"},
+            "strength":range(rot_scene::SHAFT_STRENGTH),
+            "scattering":range(rot_scene::SHAFT_SCATTERING),
+            "quality":{"enum":["low","medium","high"]}
+        }),
+        vec![],
+    );
+    schema["description"] = json!("The sun, and lights with light_shafts on, seen in the fog. Omitted, a fog keeps the scene's.");
+    schema
+}
+
+fn valid_light_shafts(value: &Value) -> bool {
+    serde_json::from_value::<rot_scene::LightShafts>(value.clone())
+        .is_ok_and(|shafts| shafts.validate().is_ok())
+}
+
 fn fog_schema() -> Value {
     let rgb = vector_schema(0.0, 1.0);
     json!({"anyOf":[
@@ -62,7 +83,8 @@ fn fog_schema() -> Value {
                 "height":{"type":"number","minimum":-10000.0,"maximum":10000.0},
                 "height_falloff":{"type":"number","minimum":0.0,"maximum":10.0},
                 "max_opacity":{"type":"number","minimum":0.0,"maximum":1.0},
-                "sky_affect":{"type":"number","minimum":0.0,"maximum":1.0}
+                "sky_affect":{"type":"number","minimum":0.0,"maximum":1.0},
+                "light_shafts":light_shafts_schema()
             }),
             vec!["color"]
         ),
@@ -252,6 +274,7 @@ fn valid_fog(value: &Value) -> bool {
             "height_falloff",
             "max_opacity",
             "sky_affect",
+            "light_shafts",
         ],
     ) {
         return false;
@@ -268,6 +291,7 @@ fn valid_fog(value: &Value) -> bool {
         return false;
     }
     vector(&fog["color"], 0.0, 1.0)
+        && fog.get("light_shafts").is_none_or(valid_light_shafts)
         && fog.get("density").is_none_or(|v| number(v, 0.0, 1.0))
         && fog.get("start").is_none_or(|v| number(v, 0.0, 100_000.0))
         && fog.get("end").is_none_or(|v| number(v, 0.0, 100_000.0))
@@ -533,6 +557,8 @@ mod tests {
         for fog in [
             json!({"color":[0.6,0.7,0.8]}),
             json!({"mode":"linear","color":[0.6,0.7,0.8],"start":5,"end":80,"max_opacity":0.9}),
+            json!({"mode":"linear","color":[0,0,0],"light_shafts":{"enabled":true}}),
+            json!({"color":[0,0,0],"light_shafts":{"enabled":true,"strength":16,"scattering":0.9,"quality":"high"}}),
             json!({"mode":"exponential_squared","color":[0.7,0.8,0.9],"density":0.03,"height":1.5,"height_falloff":0.4,"sky_affect":0.6}),
             Value::Null,
         ] {
@@ -545,6 +571,10 @@ mod tests {
             json!({"color":[0.6,0.7,0.8],"density":1.1}),
             json!({"color":[0.6,0.7,0.8],"height_falloff":11.0}),
             json!({"color":[0.6,0.7,0.8],"extra":1}),
+            json!({"color":[0,0,0],"light_shafts":{"strength":16.5}}),
+            json!({"color":[0,0,0],"light_shafts":{"scattering":1}}),
+            json!({"color":[0,0,0],"light_shafts":{"quality":"off"}}),
+            json!({"color":[0,0,0],"light_shafts":true}),
         ] {
             let args =
                 json!({"expected_session_token":"scene","expected_revision":"0","fog":bad_fog});
