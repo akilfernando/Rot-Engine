@@ -97,7 +97,9 @@ The editor's Play and the shipped player run the same runtime.
   simulation after successful runtime updates. Game and the player use its
   shared draw frame, and the selected Scene-view preview uses the same
   simulator. `rot-render/src/particles.rs` submits each system in the
-  transparent pass with depth testing and scene fog.
+  transparent pass with depth testing and scene fog. A system that
+  Simulates on GPU is only counted there (`rot-scene/src/particles/gpu_run.rs`);
+  `rot-render/src/particles_gpu.rs` runs its ticks once for every view.
 - **Sprites:** a sheet cell is the sprite material's texture transform
   (`rot-scene/src/sprite.rs`). `rot-behavior/src/sprite_animation.rs`
   advances Animation and script changes beside particles and publishes a

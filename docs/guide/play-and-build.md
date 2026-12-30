@@ -256,7 +256,8 @@ timing depends on the compositor and monitor.
 ### GPU passes
 
 Open **GPU Passes** to see the selected frame's GPU time for each render
-pass, in the order the frame ran them: **Shadows** (every cascade and the
+pass, in the order the frame ran them: **Particles** (moving those that
+Simulate on GPU), **Shadows** (every cascade and the
 local shadow atlas together), **Light Clusters**, **Scene Color** (opaque
 and transparent draws together), **Selection Mask**, **Velocity**,
 **Underwater**, **Light Shafts**, **Temporal AA**, **Ambient Occlusion** (with its blur, and

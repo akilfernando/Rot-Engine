@@ -3,7 +3,10 @@ use crate::{validate_id, Curve, SceneError};
 use serde::{Deserialize, Serialize};
 
 pub mod gpu;
+pub mod gpu_rule;
+pub mod gpu_run;
 mod mesh;
+pub mod noise;
 pub use mesh::{DrawMesh, DrawMeshParticle, DrawMeshSystem, ParticleMesh};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -656,6 +659,9 @@ pub struct ParticleFrame {
     /// particles are not in `particles`.
     pub meshes: Vec<DrawMeshParticle>,
     pub mesh_systems: Vec<DrawMeshSystem>,
+    /// Only for systems that Simulate on GPU, whose particles are in none of
+    /// the lists above.
+    pub gpu: Vec<gpu_run::DrawGpuSystem>,
 }
 
 /// One point of a trail ribbon, in world space. A system's points are its
