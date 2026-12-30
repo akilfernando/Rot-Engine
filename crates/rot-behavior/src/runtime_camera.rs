@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::time::Instant;
 
 use rot_scene::component_scene::{Component, ComponentScene, TransformCameraPose};
 use rot_scene::{
@@ -155,7 +154,7 @@ impl CameraPresentation {
         world: &ComponentWorld,
         switch: Option<&CameraSwitch>,
     ) {
-        let now = Instant::now();
+        let now = rot_scene::presentation_clock::now();
         let previous = self.previous_blend.filter(|blend| blend.in_progress(now));
         let pose = |id: &str| {
             draw.chase_camera_pose(id).or_else(|| {

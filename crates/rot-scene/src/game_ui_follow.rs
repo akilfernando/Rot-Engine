@@ -78,6 +78,21 @@ pub struct UiFollowPoint {
     pub hide_behind_camera: bool,
 }
 
+impl UiFollowPoint {
+    /// Move the point `alpha` of the way to where `next` has it, when both
+    /// are the same element's.
+    pub(crate) fn towards(&mut self, next: &Self, alpha: f32) {
+        if (self.layer, self.row) != (next.layer, next.row) {
+            return;
+        }
+        if let (Some(from), Some(to)) = (&mut self.point, next.point) {
+            for (from, to) in from.iter_mut().zip(to) {
+                *from += (to - *from) * f64::from(alpha);
+            }
+        }
+    }
+}
+
 /// Every followed point of a frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UiFollowFrame {

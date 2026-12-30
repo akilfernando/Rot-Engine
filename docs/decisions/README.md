@@ -1,5 +1,6 @@
 # Architecture and project decisions
 
+- [Save a Timeline as pictures and sound](2026-12-30-render-sequence.md) records how P5B-300 plays a game off screen at exact steps, and why it runs in the player.
 - [Light shafts in fog](2026-12-30-light-shafts-in-fog.md) records how P5B-291 adds up the light in the fog, what sees it and what it costs.
 - [The view under water](2026-12-30-underwater-view.md) records how P5B-285 finds what is under water and draws a camera in it.
 - [2D lights and sprite atlases](2026-12-30-2d-lights-and-sprite-atlases.md) records how P5B-287 lights sprites without the 3D surface shader and packs pictures into pages that stand in for them.

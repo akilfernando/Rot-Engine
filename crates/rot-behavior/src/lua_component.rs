@@ -851,7 +851,11 @@ fn build_host_table(
     let random_seed: Function = math.raw_get("randomseed")?;
     host.raw_set(
         "randomize",
-        lua.create_function(move |_, ()| {
+        lua.create_function(move |lua, ()| {
+            if let Some(run) = lua.app_data_ref::<crate::recording::Repeatable>() {
+                run.0.set(run.0.get() + 1);
+                return random_seed.call::<()>((run.0.get(), 0_i64));
+            }
             let mut bytes = [0u8; 16];
             getrandom::fill(&mut bytes).map_err(mlua::Error::external)?;
             let (first, second) = bytes.split_at(8);

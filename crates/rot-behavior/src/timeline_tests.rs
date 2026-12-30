@@ -23,7 +23,7 @@ fn key(time: f32, x: f32) -> TimelineKey {
 }
 
 /// A door that a one-second timeline on a separate object slides from 0 to 6.
-fn level(edit: impl FnOnce(&mut Timeline)) -> ComponentScene {
+pub(crate) fn level(edit: impl FnOnce(&mut Timeline)) -> ComponentScene {
     let mut scene = base_scene();
     let mut door = box_object("door", [0.0; 3], [0.5; 3], None);
     door.components

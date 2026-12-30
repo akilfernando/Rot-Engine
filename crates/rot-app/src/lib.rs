@@ -3,7 +3,7 @@ pub mod audio;
 pub mod creation;
 pub use rot_render::{
     game_ui_views, player_view_projection, transform_camera_output_projection,
-    transform_camera_projection, world_ui::WorldUi, GameUiView,
+    transform_camera_projection, world_ui::WorldUi, GameUiView, PictureSample,
 };
 mod gamepad;
 pub use gamepad::Gamepads;
@@ -41,11 +41,13 @@ pub use net::{
     MAX_DELAY_MS, MAX_JITTER_MS, MAX_LOSS_PERCENT, MAX_STALL_PERCENT, SERVICE_INTERVAL, STALL_TIME,
 };
 mod resources;
+pub mod sequence;
 #[cfg(test)]
 mod tests;
 
 pub use eframe::egui;
 pub use egui_winit::rot_set_clipboard_key_routing;
+pub use host::offscreen::{Drawing, OffscreenGame, MAX_PICTURE_SIDE};
 pub use host::{run, run_packaged_player, run_with_deferred_scene_renderer, HostOptions};
 
 /// Process Resident: the resident set on Linux, the working set on Windows.
@@ -77,7 +79,7 @@ pub fn blended_game_camera(
     ctx: &egui::Context,
 ) -> Option<rot_scene::component_scene::TransformCameraPose> {
     let blend = frame.camera_blend()?;
-    let now = std::time::Instant::now();
+    let now = rot_scene::presentation_clock::now();
     if blend.in_progress(now) {
         ctx.request_repaint();
         Some(blend.sample(now))
