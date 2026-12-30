@@ -326,6 +326,11 @@ arm:component("RigidBody"):add_impulse({4, 1, 0})
 animator:set_loose(arm, 0, {seconds = 0.8})
 ```
 
+A script cannot be on a bone that an Animator moves, so hear the hit in
+`on_collision_enter` on the thing that hits: `other` is the bone. The [Windy
+Yard sample](../../examples/content/windy-yard/README.md) does this with a
+thrown ball, and has a fan with a [Wind Zone](#blow-with-a-wind-zone).
+
 The bodies stay **Kinematic** in the Inspector. A Rigid Body's **Mass** and
 **Angular Damping** set how heavily the loose part swings.
 [The Animator API](../LUA-API.md#let-part-of-a-character-loose) lists what
