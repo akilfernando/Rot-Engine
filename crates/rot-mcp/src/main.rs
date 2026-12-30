@@ -33,6 +33,7 @@ mod runtime_tools;
 mod shader_value_tools;
 mod sorting_layer_tools;
 mod sprite_atlas_tools;
+mod sprite_rig_tools;
 mod terrain_shape_tools;
 mod timeline_file_tools;
 mod timeline_tools;
@@ -855,6 +856,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if sprite_atlas_tools::supported(name) {
         return sprite_atlas_tools::valid(name, arguments);
+    }
+    if sprite_rig_tools::supported(name) {
+        return sprite_rig_tools::valid(name, arguments);
     }
     if music_tools::supported(name) {
         return music_tools::valid(name, arguments);
@@ -1971,6 +1975,7 @@ fn tools() -> Value {
     tools.extend(material_function_tools::list());
     tools.extend(physics_material_tools::list());
     tools.extend(sprite_atlas_tools::list());
+    tools.extend(sprite_rig_tools::list());
     tools.extend(sorting_layer_tools::list());
     tools.extend(game_variable_tools::list());
     tools.extend(shader_value_tools::list());
@@ -4413,6 +4418,8 @@ mod tests {
                 "project_sprite_atlas_inspect",
                 "project_sprite_atlas_create",
                 "project_sprite_atlas_edit",
+                "sprite_rig_inspect",
+                "sprite_rig_edit",
                 "project_sorting_layers_set",
                 "project_game_variables_set",
                 "project_shader_values_set",

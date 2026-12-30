@@ -170,12 +170,15 @@ fn every_pass_that_draws_a_mesh_shares_one_copy_of_the_shape_code() {
         assert_eq!(source.matches("fn shape_move(").count(), 1, "{name}");
         assert!(source.contains("skin_word > 1023u"), "{name} tests the row");
     }
-    // No other shader reads joints without the shapes.
+    // No other shader reads joints without the shapes, except the one that
+    // draws only sprites: a 2D rig has no shapes.
     for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
         let path = entry.unwrap().path();
-        if path
-            .extension()
-            .is_some_and(|extension| extension == "wgsl")
+        let sprites = path.ends_with("lit_sprites.wgsl");
+        if !sprites
+            && path
+                .extension()
+                .is_some_and(|extension| extension == "wgsl")
         {
             let source = std::fs::read_to_string(&path).unwrap();
             assert_eq!(

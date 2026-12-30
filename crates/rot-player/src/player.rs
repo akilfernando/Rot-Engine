@@ -76,6 +76,8 @@ mod net_scene_load_tests;
 #[cfg(test)]
 mod net_session_tests;
 #[cfg(test)]
+mod paper_scout_sample_tests;
+#[cfg(test)]
 mod platformer_2d_tests;
 #[cfg(test)]
 mod reference_sample_tests;

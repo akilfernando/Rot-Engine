@@ -451,6 +451,16 @@ impl SceneDrawFrame {
 
     pub fn set_sprites(&mut self, sprites: Option<Arc<crate::sprite::SpriteFrame>>) {
         self.sprites = sprites;
+        // A flip a script made turns the skins of sprites with a rig.
+        if let Some(draw) = (self.hierarchy.as_mut()).filter(|draw| !draw.rig_rows.is_empty()) {
+            let draw = Arc::make_mut(draw);
+            crate::sprite_rig::show_flips(
+                &mut draw.rig_rows,
+                self.sprites.as_deref(),
+                &draw.skin_ranges,
+                &mut draw.skin_matrices,
+            );
+        }
     }
 
     fn with_sprites(mut self, sprites: Option<Arc<crate::sprite::SpriteFrame>>) -> Self {
@@ -1076,6 +1086,8 @@ pub struct HierarchyDraw {
     has_attached_lights: bool,
     skin_matrices: Arc<Vec<Mat4>>,
     skin_ranges: Arc<Vec<(u32, u32)>>,
+    /// Sprites with a 2D rig; empty without one.
+    rig_rows: Arc<Vec<crate::sprite_rig::RigRow>>,
     lod_rows: MeshLodRows,
     foliage_rows: FoliageRows,
     shadow_rows: crate::ShadowCastRows,
@@ -1161,6 +1173,7 @@ impl HierarchyDraw {
             has_attached_lights: false,
             skin_matrices: Arc::new(Vec::new()),
             skin_ranges: Arc::new(Vec::new()),
+            rig_rows: Arc::default(),
             lod_rows: MeshLodRows::default(),
             foliage_rows: FoliageRows::default(),
             shadow_rows: Default::default(),
@@ -1290,6 +1303,7 @@ impl HierarchyDraw {
             has_attached_lights: true,
             skin_matrices: Arc::new(Vec::new()),
             skin_ranges: Arc::new(Vec::new()),
+            rig_rows: Arc::default(),
             lod_rows: MeshLodRows::default(),
             foliage_rows: FoliageRows::default(),
             shadow_rows: Default::default(),
@@ -1325,12 +1339,21 @@ impl HierarchyDraw {
             has_attached_lights: true,
             skin_matrices: Arc::new(skin_matrices),
             skin_ranges: Arc::new(skin_ranges),
+            rig_rows: Arc::default(),
             lod_rows,
             foliage_rows,
             shadow_rows: Default::default(),
             shape_rows: Default::default(),
             static_rows: Default::default(),
         }
+    }
+
+    /// Rows of sprites with a 2D rig, whose skins a script's flip mirrors.
+    fn with_rig_rows(mut self, rows: Vec<crate::sprite_rig::RigRow>) -> Self {
+        if !rows.is_empty() {
+            self.rig_rows = Arc::new(rows);
+        }
+        self
     }
 
     /// Rows that do not cast, or cast without being drawn.
@@ -1520,6 +1543,8 @@ struct LightOwner {
 struct SkinBinding {
     joint_indices: Vec<usize>,
     inverse_bind_matrices: Vec<DMat4>,
+    /// Set on the skin of a sprite with a 2D rig.
+    mirror: Option<crate::sprite_rig::SpriteMirror>,
 }
 
 #[derive(Clone, Debug)]
@@ -1548,6 +1573,8 @@ pub struct ComponentDrawPlan {
     /// Static renderer rows; empty in a scene without one.
     static_rows: crate::StaticRows,
     skin_bindings: Vec<SkinBinding>,
+    /// Slots of sprites with a 2D rig, their materials and flips.
+    rigged_sprites: Vec<(usize, Arc<str>, crate::sprite_rig::SpriteMirror)>,
     light_owners: Vec<LightOwner>,
     probe_owners: Vec<(usize, usize, bool)>,
     camera_looks: Option<Arc<[crate::camera_post::CameraLook]>>,
@@ -1674,6 +1701,26 @@ impl ComponentDrawPlan {
                 Component::LensFlare(_)
             )
         })
+    }
+
+    /// The drawn rows of sprites with a 2D rig; `kept` lists the slots drawn
+    /// when some are not.
+    fn rig_rows(&self, world: &[DMat4], kept: Option<&[usize]>) -> Vec<crate::sprite_rig::RigRow> {
+        let row_of = |slot: usize| match kept {
+            Some(kept) => kept.binary_search(&slot).ok(),
+            None => Some(slot),
+        };
+        (self.rigged_sprites.iter())
+            .filter_map(|(slot, material, mirror)| {
+                Some(crate::sprite_rig::RigRow {
+                    row: row_of(*slot)?,
+                    material: material.clone(),
+                    world: world[mirror.owner],
+                    authored: mirror.flips,
+                    shown: mirror.flips,
+                })
+            })
+            .collect()
     }
 
     fn attach_probes(
@@ -1973,6 +2020,7 @@ impl ComponentDrawPlan {
                         .iter()
                         .map(|m| DMat4::from_cols_array(&m.map(f64::from)))
                         .collect(),
+                    mirror: None,
                 });
                 Some(binding_index)
             } else {
@@ -2051,11 +2099,18 @@ impl ComponentDrawPlan {
                         let material = crate::sprite::SpriteRenderer::material_id(&component.id);
                         base.materials.insert(material.clone(), sprite.material());
                         draw.material = Some(material);
+                        // Its rig's mesh, or the Plane while that is missing.
+                        draw.mesh.clone_from(&sprite.rig);
                         base.objects.push(draw);
                         draw_owners.push(index);
                         draw_locals.push(Some(sprite.plane_matrix()));
                         draw_component_ids.push(component.id.clone());
-                        draw_skins.push(None);
+                        draw_skins.push(sprite_skin(
+                            sprite,
+                            index,
+                            object_skin,
+                            &mut skin_bindings,
+                        ));
                         ordered_sprites.push((component.id.as_str(), sprite));
                     }
                     Component::Tilemap(tilemap) => {
@@ -2277,6 +2332,13 @@ impl ComponentDrawPlan {
         }
         base.lighting.validate_clustered()?;
         let (ui, ui_world) = crate::game_ui::UiDrawPlan::plans(scene, hierarchy);
+        let rigged_sprites = (draw_skins.iter().enumerate())
+            .filter_map(|(slot, skin): (usize, &Option<usize>)| {
+                let mirror = skin_bindings[(*skin)?].mirror?;
+                let material = base.objects[slot].material.as_deref()?;
+                Some((slot, Arc::from(material), mirror))
+            })
+            .collect();
         Ok(Self {
             base_scene: Arc::new(base),
             draw_owners,
@@ -2289,6 +2351,7 @@ impl ComponentDrawPlan {
             shape_rows: crate::ShapeRows::new(shape_rows),
             static_rows: static_rows.finish(),
             skin_bindings,
+            rigged_sprites,
             light_owners,
             probe_owners,
             camera_looks: crate::camera_post::camera_looks(scene),
@@ -2915,6 +2978,7 @@ impl ComponentDrawPlan {
                             lod_rows,
                             foliage_rows,
                         )
+                        .with_rig_rows(self.rig_rows(world, kept.as_deref()))
                         .with_shadow_rows(shadow_rows)
                         .with_shape_rows(self.shape_rows.played(
                             &self.draw_component_ids,
@@ -3031,6 +3095,7 @@ impl ComponentDrawPlan {
                             self.lod_rows.clone(),
                             self.foliage_rows.clone(),
                         )
+                        .with_rig_rows(self.rig_rows(world, None))
                         .with_shadow_rows(self.shadow_rows.clone())
                         .with_shape_rows(self.shape_rows.clone())
                         .with_static_rows(self.static_rows.clone()),
@@ -3073,6 +3138,26 @@ impl ComponentDrawPlan {
     }
 }
 
+/// The skin a sprite with a 2D rig draws with; none for any other.
+fn sprite_skin(
+    sprite: &crate::sprite::SpriteRenderer,
+    owner: usize,
+    object_skin: Option<usize>,
+    bindings: &mut Vec<SkinBinding>,
+) -> Option<usize> {
+    let skin = object_skin.map(|index| {
+        let held = &bindings[index];
+        (&held.joint_indices[..], &held.inverse_bind_matrices[..])
+    });
+    let rigged = crate::sprite_rig::binding(sprite, owner, skin)?;
+    bindings.push(SkinBinding {
+        joint_indices: rigged.joints,
+        inverse_bind_matrices: rigged.inverse_binds,
+        mirror: Some(rigged.mirror),
+    });
+    Some(bindings.len() - 1)
+}
+
 fn push_draw_skin(
     skin_index: Option<usize>,
     bindings: &[SkinBinding],
@@ -3086,6 +3171,7 @@ fn push_draw_skin(
         return Ok(());
     };
     let binding = &bindings[skin_index];
+    let mirror = binding.mirror.and_then(|m| m.matrix(world));
     let base = skin_matrices.len() as u32;
     let count = binding.joint_indices.len() as u32;
     for (&joint_index, &ibm) in binding
@@ -3093,7 +3179,8 @@ fn push_draw_skin(
         .iter()
         .zip(&binding.inverse_bind_matrices)
     {
-        let matrix = (world[joint_index] * ibm).as_mat4();
+        let bent = world[joint_index] * ibm;
+        let matrix = mirror.map_or(bent, |mirror| mirror * bent).as_mat4();
         if !matrix.is_finite() {
             return Err(SceneError::Invalid(format!(
                 "skin matrix on {owner_id} exceeds renderer precision"

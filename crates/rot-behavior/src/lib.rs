@@ -2929,6 +2929,8 @@ mod timeline_tests;
 #[cfg(test)]
 mod look_at_tests;
 #[cfg(test)]
+mod sprite_rig_tests;
+#[cfg(test)]
 mod stick_to_ground_tests;
 #[cfg(test)]
 mod timeline_clip_tests;

@@ -1337,3 +1337,57 @@ fn refresh_200_instances() {
         );
     }
 }
+
+/// A 2D character placed twice: each has bones of its own, a bone removed
+/// from one hands its points on there alone, and a change of the prefab
+/// still arrives.
+#[test]
+fn a_bone_removed_from_a_placed_character_hands_its_points_on() {
+    let identity = json!([1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.]);
+    let mut library = PrefabLibrary::default();
+    let scout = prefab(vec![
+        node(
+            "scout",
+            "Scout",
+            None,
+            json!([{"id": "scout-sprite", "enabled": true, "type": "sprite_renderer",
+                "rig": "scout-rig"},
+                {"id": "scout-skin", "enabled": true, "type": "skin", "joints": ["arm", "hand"],
+                "inverse_bind_matrices": [identity, identity]}]),
+        ),
+        node("arm", "Arm", Some("scout"), json!([])),
+        node("hand", "Hand", Some("arm"), json!([])),
+    ]);
+    insert(&mut library, "scout", &scout);
+    let mut session = ComponentSession::new(empty()).unwrap();
+    place(&mut session, &library, "scout", "one");
+    place(&mut session, &library, "scout", "two");
+    let joints = |session: &ComponentSession, root: &str| {
+        let Component::Skin { joints, .. } = &object(session, root).components[1].kind else {
+            panic!("a skin")
+        };
+        joints.clone()
+    };
+    let [arm, hand] = ["Arm", "Arm/Hand"].map(|path| find(&session, "one", path));
+    let other = ["Arm", "Arm/Hand"].map(|path| find(&session, "two", path));
+    assert_eq!(joints(&session, "one"), [arm.clone(), hand.clone()]);
+    assert_eq!(joints(&session, "two"), other);
+    let before = session.scene().clone();
+    remove(&mut session, &hand);
+    assert_eq!(joints(&session, "one"), [arm.clone(), arm.clone()]);
+    assert_eq!(joints(&session, "two"), other);
+    session.undo(session.revision()).unwrap();
+    assert_eq!(session.scene(), &before);
+    session.redo(session.revision()).unwrap();
+
+    change(&mut library, "scout", |draft| {
+        edit(draft, "arm", |arm| arm.transform.rotation[2] = 0.5);
+    });
+    refresh(&mut session, &library, "scout").unwrap();
+    for root in ["one", "two"] {
+        let arm = find(&session, root, "Arm");
+        assert_eq!(object(&session, &arm).transform.rotation[2], 0.5);
+    }
+    assert_eq!(joints(&session, "one"), [arm.clone(), arm]);
+    assert_eq!(joints(&session, "two"), other);
+}

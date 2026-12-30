@@ -655,7 +655,15 @@ impl TopologyEdits {
             return Ok(None);
         }
 
+        let bones = if removed_count > 0 {
+            rot_scene::sprite_rig::without_removed_bones(scene, &removed)
+        } else {
+            Vec::new()
+        };
         let mut scene = scene.clone();
+        for (owner, slot, skin) in bones {
+            scene.objects[owner].components[slot].kind = skin;
+        }
         let mut kept = Vec::with_capacity(scene.objects.len() - removed_count + additions.len());
         let mut index = 0;
         scene.objects.retain(|_| {

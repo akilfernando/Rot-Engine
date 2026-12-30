@@ -73,6 +73,7 @@ pub(super) struct Shot {
     pub(super) shading: ShadingMode,
     pub(super) receipt: Option<profiler::Receipt>,
     pub(super) atlases: Option<Arc<rot_assets::AtlasMap>>,
+    pub(super) meshes: BTreeMap<String, Arc<rot_assets::Mesh>>,
 }
 
 pub(super) fn shot() -> Shot {
@@ -82,6 +83,7 @@ pub(super) fn shot() -> Shot {
         shading: ShadingMode::Lit,
         receipt: None,
         atlases: None,
+        meshes: BTreeMap::new(),
     }
 }
 
@@ -122,14 +124,13 @@ pub(super) fn draw_frame(
                     };
                 }
                 let mut surface = allocate_viewport(ui, frame.scene(), &[], &mut navigation);
-                let meshes = BTreeMap::new();
                 receipt = if let Some(camera) = shot.camera {
                     surface.set_transform_camera(Some(camera));
                     render_viewport_draw_frame(
                         ui,
                         frame,
                         &[],
-                        &meshes,
+                        &shot.meshes,
                         textures,
                         &mut navigation,
                         surface,
@@ -139,7 +140,7 @@ pub(super) fn draw_frame(
                         ui,
                         frame,
                         &[],
-                        &meshes,
+                        &shot.meshes,
                         textures,
                         &mut navigation,
                         surface,

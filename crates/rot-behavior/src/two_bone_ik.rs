@@ -102,6 +102,54 @@ pub(crate) fn solve(reach: &Reach) -> Turns {
     }
 }
 
+/// [`solve`] for a limb of a flat picture, whose bones only turn about
+/// `normal`. The target and pole count where they are over the picture's
+/// plane. The pole picks the side the middle joint bends to; without one it
+/// keeps the side of the given pose, and a straight limb bends its lower
+/// bone counterclockwise as seen from where `normal` points.
+pub(crate) fn solve_flat(reach: &Reach, normal: DVec3) -> Turns {
+    let Some(normal) = normal.try_normalize() else {
+        return Turns::NONE;
+    };
+    let flat = |vector: DVec3| vector - normal * vector.dot(normal);
+    // From one direction to another, about the normal.
+    let angle = |from: DVec3, to: DVec3| normal.dot(from.cross(to)).atan2(from.dot(to));
+    let upper = flat(reach.mid - reach.root);
+    let lower = flat(reach.end - reach.mid);
+    let to_target = flat(reach.target - reach.root);
+    let (upper_length, lower_length) = (upper.length(), lower.length());
+    if !(upper_length > EPSILON && lower_length > EPSILON) || !to_target.is_finite() {
+        return Turns::NONE;
+    }
+    let distance = to_target.length().clamp(
+        (upper_length - lower_length).abs(),
+        upper_length + lower_length,
+    );
+    let cosine = (upper_length * upper_length + lower_length * lower_length - distance * distance)
+        / (2.0 * upper_length * lower_length);
+    let bend = std::f64::consts::PI - cosine.clamp(-1.0, 1.0).acos();
+    let current = angle(upper, lower);
+    // The middle joint is on the far side of the line from the way the
+    // lower bone turns.
+    let toward_pole = reach
+        .pole
+        .map(|pole| angle(to_target, flat(pole - reach.root)))
+        .filter(|side| side.abs() > 1e-6 && side.abs() < std::f64::consts::PI - 1e-6);
+    let side = match toward_pole {
+        Some(side) => -side.signum(),
+        None if current < -1e-6 => -1.0,
+        None => 1.0,
+    };
+    let mid = DQuat::from_axis_angle(normal, side * bend - current);
+    let limb = upper + mid * lower;
+    let root = if to_target.length() > EPSILON && limb.length() > EPSILON {
+        DQuat::from_axis_angle(normal, angle(limb, to_target))
+    } else {
+        DQuat::IDENTITY
+    };
+    Turns { root, mid }
+}
+
 /// The axis the middle joint bends about: the pose's own when the limb is
 /// bent, otherwise one across the limb (toward the pole when there is one;
 /// the pole step then turns the bend to face it).
@@ -152,13 +200,16 @@ pub(crate) fn staged_world(
 
 /// Solve one chain in place on `pose` (upper, middle, end local poses).
 /// `parent` is the world matrix and rotation of the upper bone's parent;
-/// `target_rotation` is used when the end matches the target's rotation.
+/// `target_rotation` is used when the end matches the target's rotation;
+/// `plane` is the way a flat picture's bones face, else none.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn solve_locals(
     pose: &mut [Transform; 3],
     parent: (DMat4, DQuat),
     target: DVec3,
     target_rotation: Option<DQuat>,
     pole: Option<DVec3>,
+    plane: Option<DVec3>,
     weight: f64,
 ) {
     if weight <= 0.0 {
@@ -173,13 +224,14 @@ pub(crate) fn solve_locals(
     let root_world = parent_rotation * local[0];
     let mid_world = root_world * local[1];
     let end_world = mid_world * local[2];
-    let turns = solve(&Reach {
+    let reach = Reach {
         root: root_matrix.w_axis.truncate(),
         mid: mid_matrix.w_axis.truncate(),
         end: end_matrix.w_axis.truncate(),
         target,
         pole,
-    });
+    };
+    let turns = plane.map_or_else(|| solve(&reach), |normal| solve_flat(&reach, normal));
     let solved_root = parent_rotation.inverse() * turns.root * root_world;
     let solved_mid = root_world.inverse() * turns.mid * mid_world;
     let root = local[0].slerp(solved_root, weight);
@@ -216,6 +268,8 @@ struct Chain {
     weight: f32,
     match_rotation: bool,
     enabled: bool,
+    /// The sprite whose 2D rig the bones bend, so they stay in its plane.
+    sprite: Option<usize>,
     /// A bone has an enabled Dynamic Rigid Body: physics poses the chain,
     /// as in a ragdoll, so the chain is not solved and not protected.
     physics: bool,
@@ -356,6 +410,7 @@ impl TwoBoneIkRuntime {
             rank[index] = position;
         }
         let mut chains = Vec::new();
+        let flat = rot_scene::sprite_rig::bone_sprites(scene);
         for (owner, object) in scene.objects.iter().enumerate() {
             for component in &object.components {
                 let Component::TwoBoneIk(ik) = &component.kind else {
@@ -393,6 +448,8 @@ impl TwoBoneIkRuntime {
                     weight: ik.weight,
                     match_rotation: ik.match_rotation,
                     enabled: component.enabled,
+                    sprite: (bones[..2].iter())
+                        .find_map(|&bone| flat.get(scene.objects[bone].id.as_str()).copied()),
                     physics,
                     ground,
                 });
@@ -689,7 +746,11 @@ impl TwoBoneIkRuntime {
                 .copied()
                 .unwrap_or(chain.weight);
             let weight = f64::from(weight) * (tick.ease)(chain.bones[0]);
-            solve_locals(&mut pose, parent, goal.0, goal.1, pole, weight);
+            let plane = chain.sprite.map(|sprite| {
+                let (matrix, _) = staged_world(local, parents, sprite);
+                (matrix.x_axis.truncate()).cross(matrix.y_axis.truncate())
+            });
+            solve_locals(&mut pose, parent, goal.0, goal.1, pole, plane, weight);
             for (bone, solved) in chain.bones.iter().zip(&pose) {
                 let current = &staged.as_deref().unwrap_or(committed)[*bone];
                 if !same_transform(current, solved) {
@@ -896,20 +957,20 @@ mod tests {
         let target = DVec3::new(1.5, 0.5, 0.6);
         let parent = (DMat4::IDENTITY, DQuat::IDENTITY);
         let mut untouched = arm();
-        solve_locals(&mut untouched, parent, target, None, None, 0.0);
+        solve_locals(&mut untouched, parent, target, None, None, None, 0.0);
         for (after, before) in untouched.iter().zip(arm().iter()) {
             assert!(same_transform(after, before));
         }
 
         let mut full = arm();
-        solve_locals(&mut full, parent, target, None, None, 1.0);
+        solve_locals(&mut full, parent, target, None, None, None, 1.0);
         assert!(
             (end_of(&full) - target).length() < 1e-5,
             "{}",
             end_of(&full)
         );
         let mut half = arm();
-        solve_locals(&mut half, parent, target, None, None, 0.5);
+        solve_locals(&mut half, parent, target, None, None, None, 0.5);
         for bone in 0..2 {
             let animated = rotation_of(&arm()[bone]);
             let whole = animated.angle_between(rotation_of(&full[bone]));
@@ -930,7 +991,7 @@ mod tests {
         let parent_rotation = DQuat::from_rotation_y(0.3);
         let parent = (DMat4::from_quat(parent_rotation), parent_rotation);
         let mut pose = arm();
-        solve_locals(&mut pose, parent, target, Some(wanted), None, 1.0);
+        solve_locals(&mut pose, parent, target, Some(wanted), None, None, 1.0);
         let world =
             parent_rotation * rotation_of(&pose[0]) * rotation_of(&pose[1]) * rotation_of(&pose[2]);
         assert!(world.angle_between(wanted) < 1e-5);
@@ -941,5 +1002,56 @@ mod tests {
         .w_axis
         .truncate();
         assert!((end - target).length() < 1e-5, "{end}");
+    }
+
+    #[test]
+    fn a_flat_limb_stays_in_its_plane_and_the_pole_picks_the_side() {
+        let normal = DVec3::new(0.0, 0.6, 0.8);
+        let turn = DQuat::from_rotation_arc(DVec3::Z, normal);
+        let flat = |x: f64, y: f64| turn * DVec3::new(x, y, 0.0);
+        for end in [flat(1.8, 0.4), flat(1.8, -0.4), flat(2.0, 0.0)] {
+            for target in [flat(1.1, 0.7), flat(-1.2, -0.5), flat(-1.5, 0.0)] {
+                for pole in [None, Some(flat(0.1, 3.0)), Some(flat(0.1, -3.0))] {
+                    let reach = Reach {
+                        root: DVec3::ZERO,
+                        mid: flat(1.0, 0.0),
+                        end,
+                        // Both may be off the picture.
+                        target: target + normal * 0.7,
+                        pole: pole.map(|pole| pole - normal),
+                    };
+                    let turns = solve_flat(&reach, normal);
+                    let (mid, landed) = apply(&reach, turns);
+                    assert!((landed - target).length() < 1e-9, "{landed} {target}");
+                    assert!(mid.dot(normal).abs() < 1e-9);
+                    lengths_kept(&reach, mid, landed);
+                    // Only about the normal: the picture never shows its back.
+                    for turned in [turns.root * normal, turns.mid * normal] {
+                        assert!((turned - normal).length() < 1e-9);
+                    }
+                    let side = |p: DVec3| normal.dot(target.cross(p)).signum();
+                    if let Some(pole) = pole {
+                        assert_eq!(side(mid), side(pole), "{target} {pole}");
+                    }
+                }
+            }
+        }
+        // Beyond reach it is straight, and a target on the shoulder folds it.
+        let far = Reach {
+            root: DVec3::ZERO,
+            mid: flat(1.0, 0.0),
+            end: flat(1.8, 0.4),
+            target: flat(0.0, 9.0),
+            pole: None,
+        };
+        let (_, end) = apply(&far, solve_flat(&far, normal));
+        assert!((end.length() - (1.0 + 0.8_f64.hypot(0.4))).abs() < 1e-9);
+        let near = Reach {
+            target: DVec3::ZERO,
+            ..far
+        };
+        let (_, end) = apply(&near, solve_flat(&near, normal));
+        assert!((end.length() - (1.0 - 0.8_f64.hypot(0.4))).abs() < 1e-9);
+        assert_eq!(solve_flat(&near, DVec3::ZERO), Turns::NONE);
     }
 }

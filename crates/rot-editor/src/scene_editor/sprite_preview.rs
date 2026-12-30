@@ -100,6 +100,7 @@ impl Preview {
             )),
             quad: sprite.quad_change(self.frame, sprite.flip_x, sprite.flip_y),
             sorting_order: sprite.sort_key(layers),
+            flips: None,
         };
         Some((SpriteRenderer::material_id(&self.component), draw))
     }

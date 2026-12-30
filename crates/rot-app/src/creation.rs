@@ -450,7 +450,16 @@ impl DrawDependencies {
             Geometry::Imported { asset } => Some(asset.clone()),
             _ => None,
         };
-        let meshes = renderers().filter_map(|(_, geometry, _, _)| imported(geometry));
+        let rigs = documents()
+            .flat_map(|scene| scene.objects.iter())
+            .flat_map(|object| &object.components)
+            .filter_map(|component| match &component.kind {
+                Component::SpriteRenderer(sprite) => sprite.rig.clone(),
+                _ => None,
+            });
+        let meshes = renderers()
+            .filter_map(|(_, geometry, _, _)| imported(geometry))
+            .chain(rigs);
         let materials = renderers()
             .filter_map(|(scene, _, material, _)| {
                 material.as_ref().and_then(|id| scene.materials.get(id))

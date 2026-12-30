@@ -601,7 +601,7 @@ Networking,Simulate lag and packet loss while testing,Network Simulator,Network 
 2D,Use tiles that connect to their neighbours automatically,Rule Tile,,common,done,"Rule Tiles: a 4 × 4 block picked by four neighbours; no inner corners, random or animated tiles (P5B-166)"
 2D,Animate tiles,Animated Tile,,advanced,done,A Tilemap's animated tiles play frames from game time (P5B-256); one speed a tile and no per-cell offset
 2D,Light sprites with 2D lights,Light 2D,,advanced,done,Light 2D on Lit sprites and tilemaps: point and cone and global; no shadows or normal maps (P5B-287)
-2D,Animate a bone-rigged 2D character,2D Animation (Sprite Skin),,advanced,none,P5B-294 planned
+2D,Animate a bone-rigged 2D character,2D Animation (Sprite Skin),,advanced,done,Rig 2D makes a mesh and bones and weights; clips for a whole rig come from a glTF file (P5B-294)
 2D,Pack sprites into an atlas,Sprite Atlas,,advanced,done,Sprite Atlas packs at build time; sprites and tilemaps draw from its pages but not UI (P5B-287)
 2D,Keep pixel art crisp at any resolution,Pixel Perfect Camera,,advanced,done,Pixel Size draws at a fixed size in whole-number steps and Snap to Pixels rounds the camera (P5B-257)
 Visual scripting,Create a visual script and attach it to an object,Script Graph and Script Machine,Blueprint Class,common,done,guide/visual-scripts.md; P5B-60
