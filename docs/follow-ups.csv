@@ -1410,7 +1410,7 @@ Scene view,not verified,"Nobody has used Four Views, Simulate or Apply to Scene 
 Scene view,left out,There is one Game view; a second one with its own camera or resolution cannot be opened,P5B-298,package,open
 Scene view,left out,The gizmo cannot move an object while Simulate or Play runs; Play Values can,P5B-298,package,open
 Scene view,left out,Extra Scene views' draw modes and overlays start afresh in each session; their cameras are remembered,P5B-298,small,open
-Scene view,flaw,"An idle Scene view skips the GPU draw, but its draw list is still built on the CPU each time the editor repaints",P5B-298,small,open
+Scene view,flaw,"An idle Scene view skips the GPU draw, but still costs about 14 ms of CPU a repaint for 5,000 objects in a debug build",P5B-298,small,open
 Scene view,left out,MCP looks at the Scene view last used; an agent can neither name another view nor open one,P5B-298,small,open
 Scene view,flaw,An older editor that rewrites layout.json keeps the layouts but drops the extra Scene views,P5B-298,small,open
 Scene view,not verified,"Extra Scene views in windows of their own were tested in process only, not as real windows, and nothing was run on Windows",P5B-298,small,open

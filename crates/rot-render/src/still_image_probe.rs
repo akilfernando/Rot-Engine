@@ -200,15 +200,17 @@ fn a_still_view_keeps_its_image_gpu_probe() {
 }
 
 /// What one, two and four views of 5,000 objects cost a frame, from the
-/// interface pass to the end of the GPU's work. Prints, and asserts only
-/// that the unused views kept their image.
+/// interface pass to the end of the GPU's work. Prints them, and asserts
+/// which images were kept.
 #[test]
 #[ignore = "prints frame costs; run alone on a quiet machine"]
 fn several_views_frame_cost() {
     const SIZE: [u32; 2] = [1600, 1000];
     let at = |height: f32| {
         let mut scene = crate::benchmark::scene(5_000).unwrap();
-        scene.objects[0].transform.translation[1] = height;
+        // In the middle, so every view shows it. A view that does not show the
+        // object that moves keeps its image.
+        scene.objects[2_550].transform.translation[1] = height;
         crate::component_preview::project(&scene).unwrap()
     };
     let scenes = [at(0.0), at(0.5)];
@@ -240,7 +242,15 @@ fn several_views_frame_cost() {
             ("an object moves", false, true),
         ] {
             let mut times = Vec::new();
+            let kept = |key| {
+                let metrics = view_metrics(&harness.render, key);
+                metrics.map_or(0, |metrics| metrics.lock().unwrap().kept_frames)
+            };
+            let mut before = Vec::new();
             for index in 0..70 {
+                if index == 10 {
+                    before = keys.iter().map(|key| kept(*key)).collect();
+                }
                 if orbit {
                     views[0].camera.as_mut().unwrap().yaw += 0.01;
                 }
@@ -279,20 +289,26 @@ fn several_views_frame_cost() {
                 }
             }
             times.sort_by(f64::total_cmp);
+            let images: Vec<_> = keys
+                .iter()
+                .zip(before)
+                .map(|(key, before)| kept(*key) - before)
+                .collect();
             println!(
-                "{count} views, {what}: median {:.1} ms, p95 {:.1} ms",
+                "{count} views, {what}: median {:.1} ms, p95 {:.1} ms, images kept {images:?} of 60",
                 times[times.len() / 2],
                 times[times.len() * 95 / 100],
             );
+            // An unused view is drawn when something in it changes and at no
+            // other time.
+            for images in &images[1..] {
+                assert_eq!(*images, if moves { 0 } else { 60 }, "{what}");
+            }
         }
         let metrics = view_metrics(&harness.render, keys[0]).unwrap();
         println!(
             "  first view target {:?}",
             metrics.lock().unwrap().target_size
         );
-        for key in &keys[1..] {
-            let metrics = view_metrics(&harness.render, *key).unwrap();
-            assert!(metrics.lock().unwrap().kept_frames > 0, "{key:?}");
-        }
     }
 }

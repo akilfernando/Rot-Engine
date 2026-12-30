@@ -842,7 +842,7 @@ fn several_views_editor_cost() {
             let mut times = Vec::new();
             for index in 0..60 {
                 if moves {
-                    let mut object = editor.session.scene().objects[0].clone();
+                    let mut object = editor.session.scene().objects[2_550].clone();
                     object.transform.translation[1] = (index % 2) as f32;
                     let revision = editor.session.revision();
                     editor.session.put_object(revision, object).unwrap();
