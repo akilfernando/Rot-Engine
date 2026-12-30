@@ -1,0 +1,15 @@
+{
+  "game_identity": {
+    "id": "efc6578e302627083037513626b1fd35"
+  },
+  "startup_scene": {
+    "file": "light-shafts.scene.json",
+    "scene_id": "light-shafts"
+  },
+  "scenes_in_build": [
+    {
+      "file": "light-shafts.scene.json",
+      "scene_id": "light-shafts"
+    }
+  ]
+}
