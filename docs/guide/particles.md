@@ -178,6 +178,38 @@ model the mesh about 1 unit wide.
 A scene with a system set to Mesh needs this version of the editor: an
 older one refuses to open it and names the field.
 
+## Use hundreds of thousands
+
+In **Main**, turn on **Simulate on GPU**. The graphics card then moves the
+particles and the game only counts them, so snow, sparks or dust can have up
+to 1,000,000 in one system and 2,000,000 in a scene. The
+[snow storm sample](../../examples/content/snow-storm/storm.scene.json) has
+360,000 flakes, which a script emits.
+
+These settings are not used while it is on: **Collision**, **Trails**, **Sub
+Emitters** and **Render As** **Mesh**. They stay in the scene and work again
+when you turn it off. The Inspector names each one that is set, and the
+Console and a build name them too. A sub emitter of another system cannot
+fire a system that simulates on the GPU. Scripts on its object hear no
+`on_particle_hit`.
+
+The rest works as it does on the CPU, with these differences:
+
+- Each particle's own random values differ from the CPU's, within the same
+  ranges. They are the same on every run and every graphics card. Where a
+  particle ends up may differ between cards by a rounding error.
+- A particle counts toward **Max Particles** until the longest **Start
+  Lifetime** has passed since it was born, even if its own was shorter.
+- A lower **Max Particles** set in Play stops new particles and lets those
+  alive finish.
+
+`play`, `stop` and `emit` from a script work as before, and a paused game
+holds the particles still. A game server without a graphics card runs the
+same game. The particles need 80 to 88 bytes of graphics memory each, so
+about 90 MB for a million; where the card has no memory left for a system,
+the log says so and that system is not drawn. After a lost graphics device they come back where they
+were, except those born more than 4,096 ticks ago, about 68 seconds.
+
 ## Draw lines and trails
 
 A **Line Renderer** draws a ribbon through a list of points, such as a beam,
@@ -243,8 +275,9 @@ landing_dust:emit(14)
 - Sub emitters fire on death and collision, not on birth, and pass no
   velocity, color or size on. In a scene, at most 4,096 deaths and hits
   a tick fire them; the Console says once when more were left out.
-- Noise runs on the CPU, so give it to effects of thousands of particles
-  rather than hundreds of thousands.
+- Noise runs on the CPU unless the system has **Simulate on GPU** on, so
+  without it give noise to effects of thousands of particles rather than
+  hundreds of thousands.
 - Up to 4,096 particles of one system carry a trail at once; particles
   emitted while all are in use draw without one.
 - **Color over Lifetime** holds two to four keys.

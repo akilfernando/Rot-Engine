@@ -1,0 +1,15 @@
+{
+  "game_identity": {
+    "id": "4de1a6afd2f9cb8e8e32ed25a54bae1b"
+  },
+  "startup_scene": {
+    "file": "storm.scene.json",
+    "scene_id": "snow-storm"
+  },
+  "scenes_in_build": [
+    {
+      "file": "storm.scene.json",
+      "scene_id": "snow-storm"
+    }
+  ]
+}

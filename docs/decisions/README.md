@@ -1,5 +1,6 @@
 # Architecture and project decisions
 
+- [Particles on the graphics card](2026-12-30-gpu-particles.md) records how P5B-306 counts particles in the game, moves them on the card and gives them back after a lost device.
 - [Folders in the Hierarchy](2026-12-30-hierarchy-folders.md) records where P5B-305 keeps folders, what an older editor says to them, and why a game never sees one.
 - [Save a Timeline as pictures and sound](2026-12-30-render-sequence.md) records how P5B-300 plays a game off screen at exact steps, and why it runs in the player.
 - [Several Scene views, and Simulate](2026-12-30-several-scene-views.md) records how P5B-298 shares one editor between four views, and runs a scene with no player.

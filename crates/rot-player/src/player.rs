@@ -93,6 +93,8 @@ mod server_log;
 #[cfg(test)]
 mod shader_value_tests;
 #[cfg(test)]
+mod snow_storm_sample_tests;
+#[cfg(test)]
 mod sprite_sample_tests;
 #[cfg(test)]
 mod surface_layers_sample_tests;
