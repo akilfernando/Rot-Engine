@@ -1426,3 +1426,12 @@ Timeline and cinematics,not verified,"Render Sequence ran on Linux with Intel gr
 Timeline and cinematics,not verified,"A render on a full disk or into a folder that goes away was tested in the file writer with a stand-in disk, not with a whole game on a real full disk",P5B-300,small,open
 Timeline and cinematics,not verified,"The comparison of two renders with TAA, auto exposure, water and foliage was done by hand on sample copies; the GPU probe repeats a plain scene only",P5B-300,small,open
 Build and platforms,flaw,"Hosted caches share 10 GB, so main's Linux cache is dropped and a pull request then builds from nothing; save caches only from main",P5B-300,small,open
+Scene view,not verified,"Nobody has used Four Views, Simulate or Apply to Scene on several objects by hand; only tests and injected events have",P5B-298,user,open
+Scene view,left out,There is one Game view; a second one with its own camera or resolution cannot be opened,P5B-298,package,open
+Scene view,left out,The gizmo cannot move an object while Simulate or Play runs; Play Values can,P5B-298,package,open
+Scene view,left out,Extra Scene views' draw modes and overlays start afresh in each session; their cameras are remembered,P5B-298,small,open
+Scene view,flaw,"An idle Scene view skips the GPU draw, but still costs about 14 ms of CPU a repaint for 5,000 objects in a debug build",P5B-298,small,open
+Scene view,left out,MCP looks at the Scene view last used; an agent can neither name another view nor open one,P5B-298,small,open
+Scene view,flaw,An older editor that rewrites layout.json keeps the layouts but drops the extra Scene views,P5B-298,small,open
+Scene view,not verified,"Extra Scene views in windows of their own were tested in process only, not as real windows, and nothing was run on Windows",P5B-298,small,open
+"Terrain, foliage, water",flaw,terrain_shape_calls_write_the_file_as_one_undo_step_each failed once in a loaded full run and passed 3 of 3 alone,P5B-298,small,done

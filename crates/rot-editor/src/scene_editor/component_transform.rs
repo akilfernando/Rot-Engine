@@ -849,6 +849,48 @@ impl ComponentWorkspace {
         true
     }
 
+    /// The handles in a Scene view the pointer is not in: they follow the
+    /// object, also while it is dragged in another view, and take no press.
+    pub(super) fn show_transform_handles(
+        &mut self,
+        ui: &egui::Ui,
+        viewport: &ViewportInteraction,
+        frame: Option<&crate::behavior_worker::Frame>,
+    ) {
+        if !self.transform_tool.enabled
+            || self.preview.is_err()
+            || self.transform_tool.surface_drag.is_some()
+            || self.transform_tool.vertex.drag.is_some()
+        {
+            return;
+        }
+        self.refresh_transform_target();
+        let tool = &self.transform_tool;
+        let Some(target) = tool.target.as_ref() else {
+            return;
+        };
+        let gesture = tool.gesture.as_ref();
+        let proxy = match frame {
+            Some(frame) => self.live_gizmo_proxy(target, frame),
+            None => Some(gesture.map_or(target.proxy, |gesture| gesture.proxy)),
+        };
+        let Some(proxy) = proxy else {
+            return;
+        };
+        let settings = gesture.map_or_else(|| tool.settings(), |gesture| gesture.settings);
+        let mut gizmo = Gizmo::new(gizmo_config(ui, viewport, settings, settings.snap));
+        let _ = gizmo.update(
+            GizmoInteraction {
+                cursor_pos: (f32::MIN, f32::MIN),
+                hovered: false,
+                drag_started: false,
+                dragging: false,
+            },
+            &[proxy],
+        );
+        paint_gizmo(ui, viewport.rect, &gizmo);
+    }
+
     pub(super) fn draw_transform_tool(
         &mut self,
         ui: &egui::Ui,
@@ -919,36 +961,12 @@ impl ComponentWorkspace {
             || self.transform_tool.settings(),
             |gesture| gesture.settings,
         );
-        self.transform_tool.gizmo.update_config(GizmoConfig {
-            view_matrix: GizmoMatrix::from_cols_array_2d(
-                &viewport.view.map(|column| column.map(f64::from)),
-            )
-            .into(),
-            projection_matrix: GizmoMatrix::from_cols_array_2d(
-                &viewport
-                    .gizmo_projection
-                    .map(|column| column.map(f64::from)),
-            )
-            .into(),
-            viewport: viewport.rect,
-            pixels_per_point: ui.ctx().pixels_per_point(),
-            modes: match settings.tool {
-                Tool::Translate => GizmoMode::all_translate(),
-                Tool::Rotate => GizmoMode::all_rotate(),
-                Tool::Scale => GizmoMode::all_scale(),
-            },
-            orientation: if settings.local {
-                GizmoOrientation::Local
-            } else {
-                GizmoOrientation::Global
-            },
-            snapping: settings.snap || snap_modifier,
-            snap_distance: settings.distance,
-            snap_angle: settings.angle,
-            snap_scale: settings.scale,
-            signed_scale: true,
-            ..Default::default()
-        });
+        self.transform_tool.gizmo.update_config(gizmo_config(
+            ui,
+            viewport,
+            settings,
+            settings.snap || snap_modifier,
+        ));
         let cursor = cursor.unwrap_or_default();
         let permitted = focused && !blocked && !escape && !suppressed;
         let hovered = permitted && viewport.response.hovered() && viewport.rect.contains(cursor);
@@ -1037,6 +1055,39 @@ impl ComponentWorkspace {
             }
             Err(error) => self.error = Some(error.to_string()),
         }
+    }
+}
+
+fn gizmo_config(
+    ui: &egui::Ui,
+    viewport: &ViewportInteraction,
+    settings: Settings,
+    snapping: bool,
+) -> GizmoConfig {
+    let matrix = |matrix: [[f32; 4]; 4]| {
+        GizmoMatrix::from_cols_array_2d(&matrix.map(|column| column.map(f64::from))).into()
+    };
+    GizmoConfig {
+        view_matrix: matrix(viewport.view),
+        projection_matrix: matrix(viewport.gizmo_projection),
+        viewport: viewport.rect,
+        pixels_per_point: ui.ctx().pixels_per_point(),
+        modes: match settings.tool {
+            Tool::Translate => GizmoMode::all_translate(),
+            Tool::Rotate => GizmoMode::all_rotate(),
+            Tool::Scale => GizmoMode::all_scale(),
+        },
+        orientation: if settings.local {
+            GizmoOrientation::Local
+        } else {
+            GizmoOrientation::Global
+        },
+        snapping,
+        snap_distance: settings.distance,
+        snap_angle: settings.angle,
+        snap_scale: settings.scale,
+        signed_scale: true,
+        ..Default::default()
     }
 }
 

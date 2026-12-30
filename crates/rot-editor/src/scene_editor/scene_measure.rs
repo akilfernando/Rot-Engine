@@ -168,12 +168,19 @@ impl ComponentWorkspace {
         if let Some(point) = hit.map(DVec3::from_array) {
             return Some(point);
         }
-        let camera = self.navigation.camera?;
+        let camera = self.view.navigation.camera?;
         if !camera.orthographic {
             return None;
         }
         let target = DVec3::from_array(camera.target.map(f64::from));
         Projector::new(viewport).plane_at(cursor, target, view_forward(viewport.view))
+    }
+
+    /// Draw the measured points in a Scene view the pointer is not in.
+    pub(in crate::scene_editor) fn show_measure(&self, ui: &egui::Ui, view: &ViewportInteraction) {
+        if self.measure.active {
+            paint(ui, view, &self.measure.points, None);
+        }
     }
 
     /// Run the Measure tool for one Scene view frame: pick, click and draw.

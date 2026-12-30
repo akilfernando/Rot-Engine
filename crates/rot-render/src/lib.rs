@@ -111,6 +111,9 @@ mod screen_depth_probe;
 #[cfg(test)]
 mod sprite_probe;
 mod static_light;
+mod still_image;
+#[cfg(test)]
+mod still_image_probe;
 #[cfg(test)]
 mod taa_probe;
 #[cfg(test)]
@@ -576,6 +579,9 @@ pub struct Metrics {
     pub asset_retired_texture_bytes: u64,
     pub asset_epoch_phase: &'static str,
     pub frames: u64,
+    /// Frames that showed the image already drawn, because the host allowed
+    /// it and nothing in the view had changed.
+    pub kept_frames: u64,
     pub cpu_prepare_us: Vec<f64>,
     pub gpu_scene_us: Vec<f64>,
     /// GPU scene time of the most recent timed frame, for the Stats overlay.
@@ -1444,17 +1450,27 @@ pub enum ViewKey {
     MaterialPreview,
     /// A model in the asset Inspector.
     ModelPreview,
+    /// The editor's further Scene views.
+    Scene2,
+    Scene3,
+    Scene4,
 }
 
 impl ViewKey {
-    const COUNT: usize = 5;
+    const COUNT: usize = 8;
     const ALL: [Self; Self::COUNT] = [
         Self::Scene,
         Self::Game,
         Self::CameraPreview,
         Self::MaterialPreview,
         Self::ModelPreview,
+        Self::Scene2,
+        Self::Scene3,
+        Self::Scene4,
     ];
+
+    /// The editor's Scene views, the first one first.
+    pub const SCENES: [Self; 4] = [Self::Scene, Self::Scene2, Self::Scene3, Self::Scene4];
 
     fn index(self) -> usize {
         self as usize
@@ -1484,6 +1500,9 @@ impl ViewKey {
             Self::CameraPreview => "Camera preview",
             Self::MaterialPreview => "Material preview",
             Self::ModelPreview => "Model preview",
+            Self::Scene2 => "Scene view 2",
+            Self::Scene3 => "Scene view 3",
+            Self::Scene4 => "Scene view 4",
         }
     }
 }
@@ -1646,6 +1665,10 @@ pub struct NavigationOptions {
     /// How objects change level of detail in this view. A host asks for a
     /// memory in the views it keeps drawing; an image drawn once has none.
     pub lod_switching: LodSwitching,
+    /// Show the image already drawn while nothing in the view has changed,
+    /// in place of drawing it again. Off by default: an editor turns it on
+    /// for the Scene views nobody is using.
+    pub keep_still: bool,
     /// Seconds for material shaders in this view, in place of the frame's
     /// Play clock. An editor sets it to animate materials while editing.
     pub shader_time: Option<f32>,
@@ -1725,6 +1748,7 @@ impl Default for NavigationOptions {
             temporal_aa: false,
             picture: None,
             lod_switching: LodSwitching::Plain,
+            keep_still: false,
             shader_time: None,
             show_stats: false,
             collider_overlay_available: false,
@@ -2549,6 +2573,8 @@ struct FrameEvidence {
     view_content_epoch: u64,
     /// The sample of a picture this draw is.
     picture: Option<PictureSample>,
+    /// The host lets the view keep an unchanged image.
+    keep_still: bool,
     profiler: Option<profiler::Receipt>,
     debugger: Option<Box<frame_debugger::Invocation>>,
 }
@@ -4052,6 +4078,7 @@ fn render_draw_scene_to(
         let receipt = FrameReceipt(Arc::new(FrameEvidence {
             view_key: navigation.view_key,
             view_content_epoch: navigation.view_content_epoch,
+            keep_still: navigation.keep_still,
             scene_callback_queued: true,
             picture: navigation.picture,
             profiler: navigation.profiler.clone(),
@@ -7369,6 +7396,29 @@ impl SceneCallback {
             );
             return;
         }
+        // A view nobody is using shows the image it has while it would draw
+        // the same one again.
+        let still = still_image::StillImage::of(
+            self,
+            (applied_hdr, format, samples, size),
+            screen.pixels_per_point,
+        );
+        if let Some(next) = &still {
+            if view.still.as_ref().is_some_and(|last| last.shows(next))
+                && view
+                    .retained_image_eligible
+                    .load(std::sync::atomic::Ordering::Acquire)
+            {
+                self.receipt
+                    .retained(view.generation, view.image_configuration);
+                self.prepared
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                view.metrics.lock().expect("metrics lock").kept_frames += 1;
+                return;
+            }
+        }
+        view.still = None;
+        let mut settled = view.retiring_target.is_none();
         let mut debugger = self.receipt.0.debugger.as_ref().and_then(|invocation| {
             frame_debugger::Builder::begin(
                 invocation,
@@ -8445,6 +8495,7 @@ impl SceneCallback {
             );
             // Auto exposure still adapting, or TAA still settling.
             if post_out.repaint || taa_plan.is_some_and(|plan| plan.repaint) {
+                settled = false;
                 self.context.request_repaint();
             }
             // The last of a picture's samples shows their average.
@@ -8544,6 +8595,13 @@ impl SceneCallback {
             metrics.lighting_uploads += 1;
             metrics.lighting_upload_bytes += LIGHTING_BYTES;
         }
+        settled &= !shadow.pending
+            && !self
+                .receipt
+                .0
+                .pending_surface_shader
+                .load(std::sync::atomic::Ordering::Acquire);
+        view.still = still.filter(|_| settled);
         metrics.shadow_status = shadow.status;
         metrics.shadow_pending = shadow.pending;
         metrics.shadow_requested_map_size = shadow.requested_size;

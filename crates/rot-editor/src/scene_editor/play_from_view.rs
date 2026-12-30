@@ -48,7 +48,7 @@ impl ComponentWorkspace {
             Some(Text::PlayFromViewStopPlay)
         } else if self.runtime.recording_armed() {
             Some(Text::PlayFromViewRecording)
-        } else if self.navigation.camera.is_none() {
+        } else if self.view.navigation.camera.is_none() {
             Some(Text::ViewMoveOpenScene)
         } else {
             None
@@ -89,6 +89,7 @@ impl ComponentWorkspace {
 
     fn play_start_from_view(&self) -> Result<PlayStart, String> {
         let state = self
+            .view
             .navigation
             .camera
             .ok_or(Text::ViewMoveOpenScene.plain())?;
@@ -109,7 +110,8 @@ impl ComponentWorkspace {
             (None, _) => (None, Some(Text::PlayFromViewWhichPlayer.plain())),
         };
         let aspect = self
-            .viewport_aspect
+            .view
+            .aspect
             .filter(|aspect| aspect.is_finite() && *aspect > 0.0)
             .unwrap_or(16.0 / 9.0);
         let matrices = state
@@ -158,7 +160,7 @@ impl ComponentWorkspace {
             |world| world.w_axis.truncate(),
         );
         let pivot = DVec3::from_array(state.target.map(f64::from));
-        let world = if self.navigation.flat_view {
+        let world = if self.view.navigation.flat_view {
             DVec3::new(pivot.x, pivot.y, origin.z)
         } else {
             // The player and its children are never its own surface.
@@ -269,40 +271,6 @@ impl ComponentWorkspace {
             .to_euler(EulerRot::ZYX);
         transform.rotation = [x as f32, y as f32, z as f32];
         Ok((transform, view))
-    }
-
-    /// Play Values' Apply to Scene. The saved start of an object Play From
-    /// Scene View moved stays as saved. True when the scene changed.
-    pub(super) fn apply_play_values(&mut self, mut object: ObjectNode) -> bool {
-        if let Some(start) = self.runtime.play_start() {
-            if let Some(saved) = self
-                .session
-                .scene()
-                .objects
-                .iter()
-                .find(|o| o.id == object.id)
-            {
-                if start.keep_saved(saved, &mut object) {
-                    self.console.push(
-                        crate::console::Level::Warning,
-                        "Play",
-                        Text::PlayFromViewApplyKept.plain(),
-                    );
-                }
-            }
-        }
-        let revision = self.session.revision();
-        match self.session.put_object(revision, object) {
-            Ok(next) if next != revision => {
-                self.refresh();
-                true
-            }
-            Ok(_) => false,
-            Err(error) => {
-                self.error = Some(error.to_string());
-                false
-            }
-        }
     }
 }
 

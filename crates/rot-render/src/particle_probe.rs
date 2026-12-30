@@ -79,6 +79,23 @@ impl Harness {
         }
     }
 
+    /// Install the renderer again, as an editor does after a reset.
+    pub(super) fn reinstall(&self) {
+        let egui_wgpu::RenderState {
+            adapter,
+            device,
+            queue,
+            target_format,
+            ..
+        } = &self.render;
+        let mut resources = Resources::new(device, queue, *target_format, 1);
+        if let Some(samples) = supported_hdr_sample_counts(adapter, device, 1) {
+            resources.enable_hdr_counts(device, samples);
+        }
+        let mut renderer = self.render.renderer.write();
+        renderer.callback_resources.insert(resources);
+    }
+
     pub(super) fn draw(
         &self,
         frame: &SceneDrawFrame,

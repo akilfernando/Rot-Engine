@@ -80,6 +80,7 @@ impl RuntimeUi {
     ) -> rot_app::GameUiInput {
         if self.stale
             || !self.ready
+            || self.simulating()
             || self.debug_snapshot().is_some()
             || self.current_run() != Some(frame.key)
         {
@@ -135,6 +136,7 @@ impl RuntimeUi {
         };
         if self.stale
             || !self.ready
+            || self.simulating()
             || self.debug_snapshot().is_some()
             || self.current_run() != Some(frame.key)
         {
@@ -353,6 +355,7 @@ impl RuntimeUi {
             && self.ready
             && self.visible
             && self.playing
+            && !self.simulating()
             && !self.shutdown
             && self.pending.is_none()
             && self.awaiting.is_none()

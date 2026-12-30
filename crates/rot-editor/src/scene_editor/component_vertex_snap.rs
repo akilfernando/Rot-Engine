@@ -300,7 +300,7 @@ impl ComponentWorkspace {
             let mut offset = drag
                 .target
                 .map_or(DVec3::ZERO, |target| target - drag.source);
-            if self.navigation.flat_view {
+            if self.view.navigation.flat_view {
                 // In 2D each object keeps its depth.
                 let forward = view_forward(matrices);
                 offset -= forward * forward.dot(offset);
