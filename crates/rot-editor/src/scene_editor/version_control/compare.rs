@@ -259,7 +259,7 @@ impl<T: Send + 'static> Task<T> {
     pub fn start(
         name: &str,
         ctx: &egui::Context,
-        work: impl FnOnce(&AtomicBool) -> T + Send + 'static,
+        work: impl FnOnce(&std::sync::Arc<AtomicBool>) -> T + Send + 'static,
     ) -> Self {
         let (sender, receiver) = std::sync::mpsc::channel();
         let cancelled = std::sync::Arc::new(AtomicBool::new(false));

@@ -575,19 +575,32 @@ cancel, nothing is committed. A hook that calls another file of the project
 is not asked about again when only that other file changes. **Stop** ends a
 hook that takes too long; Rot stops it after 10 minutes.
 
+### Discard changes
+
+**Discard…** takes the ticked files back to the last commit. Rot names the
+files and the unsaved scenes among them first. A new file is removed, a
+deleted one comes back, and an open scene opens again from its file.
+
+Before it changes anything, Rot copies the files to a folder outside the
+project and checks the copy. If a step fails, the project is as it was.
+**Discarded Files** lists the copies: press **Put Back** to return the files
+of one, or **Open Folder** to see them. Unsaved scenes and text that was only
+staged are in the folders `unsaved` and `staged` beside the files. Rot never deletes these copies; delete them
+from the folder when you no longer need them.
+
 ### Repositories Rot does not use
 
 A repository's own configuration (`.git/config`, an include or a worktree
 config) can name programs for Git to run. Rot does not use a repository that
 sets a clean filter, a Git LFS extension, an fsmonitor program or an include
-there. It does not commit in one that sets
+there. It does not commit or discard in one that sets
 a smudge filter or a signing program. The pane names the setting. Filters
 and signing you set up in your own Git settings, such as Git LFS, work as
 usual. Rot also does not use a repository that belongs to another user of
 the computer.
 
 Reading never downloads anything. When Git LFS keeps a file elsewhere, fetch
-it with Git LFS first; Rot says so instead of showing it.
+it with Git LFS first; Rot says so instead of showing or restoring it.
 
 **New Project** writes a `.gitignore` listing the editor's local files,
 such as the `.rot-cache/` import cache and lock files. Rot never changes

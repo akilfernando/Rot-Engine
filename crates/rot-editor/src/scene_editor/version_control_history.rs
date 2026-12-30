@@ -40,7 +40,7 @@ pub(super) struct HistoryView {
 }
 
 /// A moment on this computer's clock, to the minute.
-fn when(seconds: i64) -> String {
+pub(super) fn when(seconds: i64) -> String {
     let zone = rot_support::platform::time_zone::local_time_zone();
     let local = seconds.saturating_add(zone.offset_at(seconds).into());
     let mut text = Moment::from_seconds(local).map_or_else(String::new, |time| time.to_string());

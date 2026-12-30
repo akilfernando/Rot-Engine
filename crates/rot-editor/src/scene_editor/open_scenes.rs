@@ -216,6 +216,25 @@ impl OpenScene {
         self.changed();
     }
 
+    /// Take what the file says now, unsaved changes or not. The Undo steps
+    /// end there; folds and the Agent pane stay.
+    fn read_again(&mut self, ended: &mut Vec<ComponentSession>) -> Result<(), String> {
+        let session = ComponentSession::open(&self.path).map_err(|error| error.to_string())?;
+        let old = std::mem::replace(&mut self.document, ParkedDocument::opened(session));
+        self.document.collapsed_objects = old.collapsed_objects;
+        self.document.scene_view = old.scene_view;
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            self.document.agent = old.agent;
+        }
+        ended.push(old.session);
+        // Steps recorded with the old document do not fit this one.
+        self.number = next_number();
+        self.on_disk = OnDisk::Same;
+        self.changed();
+        Ok(())
+    }
+
     /// Compare the file with the document. A scene without unsaved changes
     /// takes what the file says now; its Undo steps end there.
     fn look_at_file(&mut self, ended: &mut Vec<ComponentSession>) -> bool {
@@ -248,27 +267,12 @@ impl OpenScene {
             self.on_disk = OnDisk::Changed(None);
             return before != self.on_disk;
         }
-        match ComponentSession::open(&self.path) {
-            Ok(session) => {
-                let parked = ParkedDocument::opened(session);
-                let old = std::mem::replace(&mut self.document, parked);
-                self.document.collapsed_objects = old.collapsed_objects;
-                self.document.scene_view = old.scene_view;
-                #[cfg(any(target_os = "linux", windows))]
-                {
-                    self.document.agent = old.agent;
-                }
-                ended.push(old.session);
-                // Steps recorded with the old document do not fit this one.
-                self.number = next_number();
-                self.on_disk = OnDisk::Same;
-                self.changed();
-                true
-            }
+        match self.read_again(ended) {
+            Ok(()) => true,
             Err(error) => {
                 // Perhaps half written: read it again next time.
                 self.stamp = None;
-                self.on_disk = OnDisk::Changed(Some(error.to_string()));
+                self.on_disk = OnDisk::Changed(Some(error));
                 before != self.on_disk
             }
         }
@@ -689,6 +693,36 @@ impl ComponentWorkspace {
         }
         self.open_scenes.looked = Some(Instant::now());
         self.look_at_open_files();
+    }
+
+    /// Read the other open scenes among `files` again, with their unsaved
+    /// changes gone: a person was asked. Returns what went wrong.
+    pub(super) fn read_open_scenes_again(&mut self, files: &[String]) -> Vec<String> {
+        let mut others = std::mem::take(&mut self.open_scenes.others);
+        let (mut ended, mut problems, mut changed) = (Vec::new(), Vec::new(), false);
+        for scene in &mut others {
+            if !files.iter().any(|file| file == scene.file()) {
+                continue;
+            }
+            changed = true;
+            match scene.read_again(&mut ended) {
+                Ok(()) => {
+                    self.settle_scene(scene);
+                }
+                Err(error) => {
+                    scene.stamp = None;
+                    problems.push(format!("{}: {error}", scene.file()));
+                }
+            }
+        }
+        for gone in &ended {
+            Self::end_moves_with(gone, &mut self.session, &mut others);
+        }
+        self.open_scenes.others = others;
+        if changed {
+            self.refresh_view();
+        }
+        problems
     }
 
     pub(super) fn look_at_open_files(&mut self) {

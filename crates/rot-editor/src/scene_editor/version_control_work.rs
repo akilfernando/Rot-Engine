@@ -1,10 +1,12 @@
-//! Commit in Window → Version Control: the ticked files, the questions
-//! before it and what came of it. The commit itself is made in
-//! `version_control`, on a thread of its own.
+//! The ticked files in Window → Version Control: the message, Commit and
+//! its questions, and the work that runs. The commit itself is made in
+//! `version_control`, on a thread of its own; Discard is in
+//! `version_control_discard.rs`.
 use super::super::{project_directory, ComponentWorkspace};
+use super::discard::{self, Question};
 use super::{wrapped, VersionControlPane};
 use crate::scene_editor::version_control::{
-    Committed, Failure, Hooks, Row, Status, Task, MAX_MESSAGE,
+    Committed, Failure, Hooks, Kept, Row, Status, Task, MAX_MESSAGE,
 };
 use crate::{editor_theme, strings::Text, ui_kit};
 use eframe::egui;
@@ -21,10 +23,19 @@ pub(super) enum Dialog {
     /// Scenes with unsaved work, by file name.
     Unsaved(Wanted, Vec<String>),
     Hooks(Wanted, Hooks),
+    Discard(Question),
+    /// The copies of discarded files.
+    Kept(Vec<Kept>),
 }
 
-enum Work {
+pub(super) enum Work {
     Commit(Wanted, Task<Result<Committed, Failure>>),
+    /// Files are taken back, or put back from a copy.
+    Files {
+        files: Vec<String>,
+        done: Text,
+        task: Task<Result<Option<Kept>, Failure>>,
+    },
 }
 
 #[derive(Default)]
@@ -34,9 +45,14 @@ pub(super) struct Working {
     pub message: String,
     pub dialog: Option<Dialog>,
     focused: bool,
-    work: Option<Work>,
+    pub work: Option<Work>,
     /// What came of the last one.
     pub outcome: Option<Result<String, String>>,
+    /// The project's settings were replaced: it has to be opened again.
+    pub reopen: bool,
+    /// Where discarded files are kept, for tests.
+    #[cfg(test)]
+    pub store: Option<std::path::PathBuf>,
 }
 
 impl Working {
@@ -44,7 +60,7 @@ impl Working {
         self.work.is_some()
     }
 
-    fn ask(&mut self, dialog: Dialog) {
+    pub fn ask(&mut self, dialog: Dialog) {
         self.dialog = Some(dialog);
         self.focused = false;
     }
@@ -84,6 +100,8 @@ impl Working {
 pub(super) enum Pressed {
     Commit,
     Stop,
+    Discard,
+    Discarded,
 }
 
 impl VersionControlPane {
@@ -165,6 +183,18 @@ impl VersionControlPane {
             if commit.clicked() {
                 pressed = Some(Pressed::Commit);
             }
+            let discard = ui
+                .add_enabled_ui(files > 0 && status.busy.is_none() && !blocked, |ui| {
+                    ui_kit::button(ui, Text::VersionControlDiscard.plain())
+                })
+                .inner
+                .on_hover_text(Text::VersionControlDiscardTip.plain())
+                .on_disabled_hover_text(Text::VersionControlDiscardNeeds.plain());
+            #[cfg(test)]
+            self.drawn.insert("discard".into(), discard.id);
+            if discard.clicked() {
+                pressed = Some(Pressed::Discard);
+            }
         });
         if status.detached {
             ui_kit::status_warning(ui, Text::VersionControlDetachedWarning.plain());
@@ -191,11 +221,14 @@ impl VersionControlPane {
 impl ComponentWorkspace {
     /// A question of the Version Control pane is open.
     pub(in crate::scene_editor) fn version_control_asks(&self) -> bool {
-        self.version_control_pane.working.dialog.is_some()
+        let working = &self.version_control_pane.working;
+        working.dialog.is_some() || matches!(working.work, Some(Work::Files { .. }))
     }
 
     pub(super) fn version_control_pressed(&mut self, ctx: &egui::Context, pressed: Pressed) {
         match pressed {
+            Pressed::Discard => self.ask_to_discard(),
+            Pressed::Discarded => self.show_discarded_files(),
             // Git and the hooks it started end; the task then says what
             // became of the commit.
             Pressed::Stop => {
@@ -289,6 +322,19 @@ impl ComponentWorkspace {
                     Err(failure) => working.outcome = Some(Err(failure.text())),
                 }
             }
+            Work::Files { files, done, task } => {
+                let Some(result) = task.poll() else { return };
+                let (files, done) = (std::mem::take(files), *done);
+                working.work = None;
+                match discard::ended(result) {
+                    Ok(_) => {
+                        working.ticked.clear();
+                        working.outcome = Some(Ok(done.plain().into()));
+                        self.files_replaced(&files);
+                    }
+                    Err(failure) => working.outcome = Some(Err(failure.text())),
+                }
+            }
         }
         self.version_control.request();
     }
@@ -296,11 +342,17 @@ impl ComponentWorkspace {
     /// The questions, drawn above everything else.
     pub(in crate::scene_editor) fn version_control_dialogs(&mut self, ctx: &egui::Context) {
         self.poll_version_control_work();
+        if let Some(Work::Files { .. }) = &self.version_control_pane.working.work {
+            discard::wait(ctx);
+            return;
+        }
         let Some(dialog) = self.version_control_pane.working.dialog.take() else {
             return;
         };
         let focus = !std::mem::replace(&mut self.version_control_pane.working.focused, true);
         match dialog {
+            Dialog::Discard(question) => self.discard_question(ctx, question, focus),
+            Dialog::Kept(all) => self.discarded_files(ctx, all, focus),
             Dialog::Unsaved(wanted, scenes) => {
                 let labels = [
                     Text::VersionControlCancel,

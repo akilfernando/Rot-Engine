@@ -116,7 +116,7 @@ impl ComponentWorkspace {
     /// Bring the scene that became active up to date with the project's
     /// prefabs and materials, as when their files change while it is.
     #[cfg(any(target_os = "linux", windows))]
-    fn settle_active_scene(&mut self) {
+    pub(super) fn settle_active_scene(&mut self) {
         self.reconcile_opened();
         if self.session.pin_opened().is_none() {
             self.prefab_refresh_pending = !self.prefab_files.is_empty();

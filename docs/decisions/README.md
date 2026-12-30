@@ -1,5 +1,6 @@
 # Architecture and project decisions
 
+- [The Version Control pane](2026-12-30-version-control-pane.md) records how P5B-304 commits and discards through Git, what it never runs and where copies are kept.
 - [Light shafts in fog](2026-12-30-light-shafts-in-fog.md) records how P5B-291 adds up the light in the fog, what sees it and what it costs.
 - [Right-to-left text](2026-12-30-right-to-left-text.md) records how P5B-301 orders and joins Arabic and Hebrew beside epaint, and mirrors a Canvas.
 - [The view under water](2026-12-30-underwater-view.md) records how P5B-285 finds what is under water and draws a camera in it.

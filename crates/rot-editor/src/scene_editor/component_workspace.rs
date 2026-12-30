@@ -7162,6 +7162,17 @@ impl ComponentWorkspace {
             return Some(document);
         }
         self.version_control_dialogs(&ctx);
+        if self.version_control_reopens() {
+            let path = self.path.clone();
+            if let Some(document) = self.open_document(&path, false) {
+                #[cfg(any(unix, windows))]
+                {
+                    self.finish_capture_frame(&ctx, [None, None]);
+                    self.revoke_ai_connection = true;
+                }
+                return Some(document);
+            }
+        }
         self.show_save_layout(&ctx, escape_pressed);
         self.show_view_dialog(&ctx, escape_pressed);
         #[cfg(any(target_os = "linux", windows))]

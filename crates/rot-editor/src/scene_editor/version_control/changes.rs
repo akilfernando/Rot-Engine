@@ -46,6 +46,8 @@ pub(crate) struct Change {
     pub old: Option<Object>,
     /// The staged files say something else than the last commit.
     pub staged: bool,
+    /// The staged content, when the folder's file is another one by now.
+    pub waiting: Option<Object>,
     /// Git does not know the file yet.
     pub untracked: bool,
     /// Another repository's folder, which cannot be committed or discarded
@@ -82,6 +84,7 @@ pub(crate) fn parse(output: &[u8], prefix: &str) -> Status {
         let entry = owned[index].as_ref();
         index += 1;
         let mut from = None;
+        let mut index_has = None;
         let (kind, path, xy, old, module) = if let Some(header) = entry.strip_prefix("# ") {
             if let Some(value) = header.strip_prefix("branch.oid ") {
                 oid = value;
@@ -93,9 +96,10 @@ pub(crate) fn parse(output: &[u8], prefix: &str) -> Status {
             (FileStatus::New, path, "??", None, false)
         } else if let Some(rest) = entry.strip_prefix("1 ") {
             let fields: Vec<_> = rest.splitn(8, ' ').collect();
-            let [xy, module, mode, _, _, id, _, path] = fields[..] else {
+            let [xy, module, mode, staged, _, id, staged_id, path] = fields[..] else {
                 continue;
             };
+            index_has = Object::read(staged, staged_id);
             let old = Object::read(mode, id);
             (ordinary(xy), path, xy, old, module.starts_with('S'))
         } else if let Some(rest) = entry.strip_prefix("2 ") {
@@ -103,9 +107,10 @@ pub(crate) fn parse(output: &[u8], prefix: &str) -> Status {
             let earlier = owned.get(index).map(AsRef::as_ref);
             index += 1;
             let fields: Vec<_> = rest.splitn(9, ' ').collect();
-            let [xy, module, mode, _, _, id, _, _, path] = fields[..] else {
+            let [xy, module, mode, staged, _, id, staged_id, _, path] = fields[..] else {
                 continue;
             };
+            index_has = Object::read(staged, staged_id);
             if xy.contains('C') {
                 (FileStatus::New, path, xy, None, module.starts_with('S'))
             } else {
@@ -142,6 +147,8 @@ pub(crate) fn parse(output: &[u8], prefix: &str) -> Status {
             folder: module || path.ends_with('/'),
             // `.A` is a new file Git was only told the name of.
             staged: !untracked && (!xy.starts_with('.') || xy.contains(['A', 'R', 'C'])),
+            // Staged, and changed or deleted in the folder since.
+            waiting: index_has.filter(|_| !xy.contains('.') && !untracked),
             path,
             from,
             kind,

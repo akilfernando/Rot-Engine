@@ -135,7 +135,7 @@ impl RecoveryUi {
         value.open = !value.candidates.is_empty();
         value
     }
-    fn directory() -> Result<PathBuf, String> {
+    pub(crate) fn directory() -> Result<PathBuf, String> {
         let root = if let Some(path) = std::env::var_os("ROT_RECOVERY_DIR") {
             PathBuf::from(path)
         } else if let Some(path) = std::env::var_os("ROT_EDITOR_STATE") {

@@ -21,8 +21,10 @@ mod changes;
 mod commit;
 mod compare;
 mod content;
+mod discard;
 mod history;
 mod hooks;
+mod kept;
 pub(crate) mod line_diff;
 mod repository;
 mod run;
@@ -33,8 +35,10 @@ pub(crate) use commit::{Committed, MAX_MESSAGE};
 pub(crate) use compare::MAX_TEXT;
 pub(crate) use compare::{subjects, Difference, Now, PictureSide, Subject, Task};
 pub(crate) use content::Side;
+pub(crate) use discard::Discard;
 pub(crate) use history::{CommitFile, Details, History};
 pub(crate) use hooks::Hooks;
+pub(crate) use kept::{list as kept_list, project_folder as kept_folder, restore, Kept};
 pub(crate) use repository::Busy;
 use repository::Repository;
 pub(crate) use run::Git;
@@ -168,6 +172,12 @@ pub(crate) enum Failure {
     Unsafe(String),
     /// This file is below a ticked one and is not ticked.
     Below(String),
+    /// Something else wrote this file while it was being replaced.
+    Moved(String),
+    /// This computer does not hold the file as the commit has it.
+    NotHere(String),
+    /// Another commit was made or chosen in the meantime.
+    HeadMoved,
     /// Git's settings hold no name or no e-mail address.
     NoIdentity,
     /// Nothing was committed; what Git or a hook said.
@@ -195,6 +205,11 @@ impl Failure {
                 .replace("{file}", file),
             Self::Unsafe(file) => Text::VersionControlUnsafe.plain().replace("{file}", file),
             Self::Below(file) => Text::VersionControlBelow.plain().replace("{file}", file),
+            Self::Moved(file) => Text::VersionControlMoved.plain().replace("{file}", file),
+            Self::NotHere(file) => Text::VersionControlFileNotHere
+                .plain()
+                .replace("{file}", file),
+            Self::HeadMoved => Text::VersionControlHeadMoved.plain().into(),
             Self::NoIdentity => Text::VersionControlNoIdentity.plain().into(),
             Self::NotCommitted(said) => {
                 format!("{}\n{said}", Text::VersionControlNotCommitted.plain())

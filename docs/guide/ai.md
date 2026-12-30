@@ -862,7 +862,7 @@ MCP tool for a project-wide run.
 When the project is in a Git repository, each `asset_inspect` asset and
 model row that differs from the last commit has `vcs`: `modified`, `new`,
 `deleted`, `renamed` or `conflict`. Rows without changes have no `vcs`.
-The app cannot commit through Rot; only you can, in
+The app cannot commit or discard through Rot; only you can, in
 **Window → Version Control**. See
 [Working with Git](assets.md#working-with-git).
 

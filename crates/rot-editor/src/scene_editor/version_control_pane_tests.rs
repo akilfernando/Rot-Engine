@@ -540,3 +540,181 @@ fn version_control_speed() {
         frames[30]
     );
 }
+
+fn name(editor: &ComponentWorkspace) -> &str {
+    &editor.session.scene().objects[0].name
+}
+
+#[test]
+fn a_discard_opens_the_scene_again_and_its_copies_open_too() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    let store = fixture.folder.path().join("recovery");
+    fixture.editor.version_control_pane.working.store = Some(store.clone());
+    fixture.until("Nothing has changed");
+    fixture.rename_object("Saved Gate");
+    assert!(fixture.editor.save());
+    fixture.rename_object("Unsaved Gate");
+    fixture.write("Assets/new.lua", "return {}\n");
+    fixture.write("Assets/stays.lua", "return {}\n");
+    fixture.read_again();
+    fixture.until("3 changed");
+    fixture.click("tick yard.scene.json");
+    fixture.click("tick Assets/new.lua");
+    fixture.click("discard");
+    let all = fixture.until("Discard Changes?");
+    assert!(
+        all.contains("Assets/new.lua (new, will be removed)"),
+        "{all}"
+    );
+    assert!(all.contains("unsaved work, which goes too"), "{all}");
+    assert!(!all.contains("Assets/stays.lua ("), "{all}");
+    fixture.click("Cancel");
+    assert_eq!(name(&fixture.editor), "Unsaved Gate");
+    assert!(!store.exists());
+
+    let revision = fixture.editor.session.revision();
+    fixture.click("discard");
+    fixture.until("Discard Changes?");
+    fixture.click("Discard");
+    fixture.until("Discarded. ");
+    assert_eq!(name(&fixture.editor), "Gate Door");
+    assert!(!fixture.editor.session.is_dirty());
+    assert!(fixture.editor.session.revision() > revision);
+    assert_eq!(fixture.editor.session.history_position(), (0, 0));
+    assert!(!fixture.project().join("Assets/new.lua").exists());
+    assert!(fixture.project().join("Assets/stays.lua").exists());
+    fixture.until("1 changed");
+    // An edit made now is one to the file as it is.
+    fixture.rename_object("Next Gate");
+    assert!(fixture.editor.save());
+
+    let kept = crate::scene_editor::version_control::kept_list(&store);
+    assert_eq!(kept.len(), 1);
+    let opened = |path: PathBuf| {
+        let session = ComponentSession::open(path).unwrap();
+        session.scene().objects[0].name.clone()
+    };
+    assert_eq!(opened(kept[0].file("yard.scene.json")), "Saved Gate");
+    assert_eq!(
+        opened(kept[0].folder.join("unsaved/yard.scene.json")),
+        "Unsaved Gate"
+    );
+
+    // Put Back never takes the place of unsaved work.
+    fixture.rename_object("Unsaved Again");
+    fixture.click("discarded files");
+    let all = fixture.until("3 files");
+    assert!(
+        all.contains("yard.scene.json, as it was before saving"),
+        "{all}"
+    );
+    fixture.click("restore 0");
+    fixture.until("Save the open scenes first.");
+    assert_eq!(name(&fixture.editor), "Unsaved Again");
+    assert!(fixture.editor.save());
+    fixture.click("discarded files");
+    fixture.until("3 files");
+    fixture.click("restore 0");
+    fixture.until("Put back. ");
+    assert_eq!(name(&fixture.editor), "Saved Gate");
+    assert!(fixture.project().join("Assets/new.lua").exists());
+    // What it replaced is kept as well.
+    let kept = crate::scene_editor::version_control::kept_list(&store);
+    assert_eq!(kept.len(), 2);
+    let replaced = kept.iter().find(|kept| kept.files.len() == 1).unwrap();
+    assert_eq!(opened(replaced.file("yard.scene.json")), "Unsaved Again");
+}
+
+#[test]
+fn the_other_open_scenes_are_read_again_too() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    let store = fixture.folder.path().join("recovery");
+    fixture.editor.version_control_pane.working.store = Some(store.clone());
+    let project = fixture.project();
+    let city = project.join("city.scene.json");
+    std::fs::copy(project.join("yard.scene.json"), &city).unwrap();
+    fixture.commit_all("City");
+    fixture
+        .editor
+        .open_beside(city.clone(), ComponentSession::open(&city).unwrap())
+        .unwrap();
+    // The city is saved with one change, has another, and waits beside the
+    // yard.
+    let other = |fixture: &mut Fixture| {
+        let number = fixture.editor.open_scenes.others[0].number();
+        fixture.editor.activate_scene(number, None).unwrap();
+    };
+    other(&mut fixture);
+    assert_eq!(fixture.editor.active_file(), "city.scene.json");
+    fixture.rename_object("City Saved");
+    assert!(fixture.editor.save());
+    fixture.rename_object("City Unsaved");
+    other(&mut fixture);
+    assert_eq!(name(&fixture.editor), "Gate Door");
+    assert_eq!(fixture.editor.unsaved_scenes(), ["city.scene.json"]);
+
+    fixture.until("1 changed");
+    fixture.click("tick city.scene.json");
+    fixture.click("discard");
+    fixture.until("unsaved work, which goes too");
+    fixture.click("Discard");
+    fixture.until("Discarded. ");
+    let other = &fixture.editor.open_scenes.others[0];
+    assert_eq!(other.file(), "city.scene.json");
+    assert!(!other.is_dirty());
+    assert_eq!(other.document.session.scene().objects[0].name, "Gate Door");
+    // The scene being edited is the same one, untouched.
+    assert_eq!(fixture.editor.active_file(), "yard.scene.json");
+    let kept = crate::scene_editor::version_control::kept_list(&store);
+    assert_eq!(kept[0].unsaved, ["city.scene.json"]);
+}
+
+#[test]
+fn what_a_discard_cannot_take_back_is_said_before() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    let store = fixture.folder.path().join("recovery");
+    fixture.editor.version_control_pane.working.store = Some(store.clone());
+    let project = fixture.project();
+    let git = fixture.git.clone();
+    // The open scene was never committed.
+    assert!(setup(
+        &git,
+        &project,
+        &["rm", "-q", "--cached", "yard.scene.json"]
+    ));
+    assert!(setup(
+        &git,
+        &project,
+        &["commit", "-q", "-m", "Take it out"]
+    ));
+    fixture.until("1 changed");
+    fixture.click("tick yard.scene.json");
+    fixture.click("discard");
+    fixture.until("was never committed");
+    assert!(project.join("yard.scene.json").exists());
+    assert!(!store.exists());
+
+    // The project's settings are held in many places: it opens again.
+    fixture.commit_all("All");
+    fixture.write(".rot-project.json", "{}\n");
+    fixture.read_again();
+    fixture.until("1 changed");
+    fixture.click("tick .rot-project.json");
+    fixture.rename_object("Unsaved Gate");
+    fixture.click("discard");
+    fixture.until("Save the open scenes first.");
+    assert!(fixture.editor.save());
+    fixture.click("discard");
+    fixture.until("Discard Changes?");
+    assert!(!fixture.editor.version_control_reopens());
+    fixture.click("Discard");
+    fixture.until("Discarded. ");
+    assert!(fixture.editor.version_control_reopens());
+    assert!(!project.join(".rot-project.json").exists());
+}

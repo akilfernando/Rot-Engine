@@ -14,6 +14,8 @@ use std::path::Path;
 /// Narrower than this, the difference goes below the list.
 const SIDE_BY_SIDE: f32 = 620.0;
 
+#[path = "version_control_discard.rs"]
+mod discard;
 #[path = "version_control_history.rs"]
 mod history;
 #[path = "version_control_work.rs"]
@@ -531,9 +533,16 @@ fn file_label(ui: &egui::Ui, kind: FileStatus, path: &str) -> egui::text::Layout
     job
 }
 
+/// What was pressed above the tabs.
+#[derive(Default)]
+struct Header {
+    read: bool,
+    kept: bool,
+}
+
 impl VersionControlPane {
-    fn header(&mut self, ui: &mut egui::Ui, status: Option<&Status>, reading: bool) -> bool {
-        let mut read = false;
+    fn header(&mut self, ui: &mut egui::Ui, status: Option<&Status>, reading: bool) -> Header {
+        let mut pressed = Header::default();
         ui.horizontal_wrapped(|ui| {
             for (tab, text, tip) in [
                 (
@@ -568,12 +577,21 @@ impl VersionControlPane {
                     egui::Button::new(Text::VersionControlRefresh.plain()).small(),
                 )
                 .on_hover_text(Text::VersionControlRefreshTip.plain());
-            read = button.clicked();
+            pressed.read = button.clicked();
+            let kept = ui
+                .add_enabled(
+                    status.is_some() && !self.working.running(),
+                    egui::Button::new(Text::VersionControlKeptButton.plain()).small(),
+                )
+                .on_hover_text(Text::VersionControlKeptTip.plain());
+            #[cfg(test)]
+            self.drawn.insert("discarded files".into(), kept.id);
+            pressed.kept = kept.clicked();
             if let Some(busy) = status.and_then(|status| status.busy) {
                 ui_kit::status_warning(ui, busy.text());
             }
         });
-        read
+        pressed
     }
 
     fn changes_list(&mut self, ui: &mut egui::Ui, status: &Status, blocked: bool) {
@@ -710,9 +728,14 @@ impl ComponentWorkspace {
         let project = project_directory(&self.path).to_path_buf();
         let status = self.version_control.status().cloned();
         let pane = &mut self.version_control_pane;
-        if pane.header(ui, status.as_deref(), self.version_control.reading()) {
+        let header = pane.header(ui, status.as_deref(), self.version_control.reading());
+        if header.read {
             self.version_control.request();
         }
+        if header.kept && !blocked {
+            self.version_control_pressed(&ui.ctx().clone(), work::Pressed::Discarded);
+        }
+        let pane = &mut self.version_control_pane;
         let Some(status) = status else {
             let line = match self.version_control.failure() {
                 Some(failure) => failure.text(),
