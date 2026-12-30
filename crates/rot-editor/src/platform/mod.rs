@@ -6,6 +6,7 @@ pub mod dialogs;
 pub(crate) mod file_identity;
 #[cfg(windows)]
 pub(crate) mod guarded_script_source;
+pub(crate) mod process_group;
 pub mod shell;
 #[cfg(any(target_os = "linux", windows))]
 pub mod watcher;
