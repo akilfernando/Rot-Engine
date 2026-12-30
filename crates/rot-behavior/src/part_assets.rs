@@ -49,6 +49,16 @@ impl AssetFiles {
         }
     }
 
+    /// Those that `other` has too.
+    pub fn within(&self, other: &Self) -> Self {
+        Self {
+            meshes: &self.meshes & &other.meshes,
+            textures: &self.textures & &other.textures,
+            sounds: &self.sounds & &other.sounds,
+            clips: &self.clips & &other.clips,
+        }
+    }
+
     pub fn extend(&mut self, other: &Self) {
         self.meshes.extend(other.meshes.iter().cloned());
         self.textures.extend(other.textures.iter().cloned());
@@ -62,6 +72,10 @@ impl AssetFiles {
 pub struct PartContent {
     pub meshes: BTreeMap<String, Arc<rot_assets::Mesh>>,
     pub clips: Clips,
+    /// The files it was read from.
+    pub files: AssetFiles,
+    /// Bytes in memory, pictures and samples too.
+    pub bytes: u64,
     /// What no tick reads, such as pictures and samples.
     pub host: Option<Arc<dyn Any + Send + Sync>>,
 }
@@ -91,6 +105,22 @@ impl crate::Engine {
     }
 }
 
+/// Add the meshes and clips of `content` that are not there.
+pub(crate) fn add(content: &PartContent, meshes: &mut CollisionMeshes, clips: &mut Arc<Clips>) {
+    if content.meshes.keys().any(|id| !meshes.contains_key(id)) {
+        let held = Arc::make_mut(meshes);
+        for (id, mesh) in &content.meshes {
+            held.entry(id.clone()).or_insert_with(|| Arc::clone(mesh));
+        }
+    }
+    if content.clips.keys().any(|id| !clips.contains_key(id)) {
+        let held = Arc::make_mut(clips);
+        for (id, clip) in &content.clips {
+            held.entry(id.clone()).or_insert_with(|| Arc::clone(clip));
+        }
+    }
+}
+
 /// The meshes and clips a run holds, and what of them it has at all times
 /// once a part added to them.
 #[derive(Clone, Debug, Default)]
@@ -111,14 +141,7 @@ impl HeldAssets {
         }
         self.always
             .get_or_insert_with(|| (Arc::clone(meshes), Arc::clone(clips)));
-        let held = Arc::make_mut(meshes);
-        for (id, mesh) in &content.meshes {
-            held.entry(id.clone()).or_insert_with(|| Arc::clone(mesh));
-        }
-        let held = Arc::make_mut(clips);
-        for (id, clip) in &content.clips {
-            held.entry(id.clone()).or_insert_with(|| Arc::clone(clip));
-        }
+        add(content, meshes, clips);
     }
 
     /// Drop what is not there at all times, in none of `parts` and named by

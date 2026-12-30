@@ -2,7 +2,7 @@
 //! in `addressed/` unless a scene of the build has the file already.
 use super::payloads::Listed;
 use super::*;
-use crate::scene_editor::addressed_assets::ProjectAddressed;
+use crate::scene_editor::addressed_assets::{PlayAddressed, ProjectAddressed};
 use rot_app::creation::{AddressedList, ADDRESSED_DIRECTORY, ADDRESSED_DOCUMENTS, ADDRESSED_LIST};
 use rot_app::ResourceRoot;
 use rot_assets::AssetKind;
@@ -11,6 +11,7 @@ use rot_assets::AssetKind;
 pub(super) struct AddressedBuild {
     project: ProjectAddressed,
     files: Option<rot_assets::ExportSnapshot>,
+    loads: Arc<rot_behavior::addressed::Addressed>,
 }
 
 /// Where the scenes of a build have their files, by asset ID, from the root
@@ -67,7 +68,17 @@ impl AddressedBuild {
             .then(|| store.export_snapshot(&ids))
             .transpose()
             .map_err(|error| unavailable(error.to_string()))?;
-        Ok(Some(Self { project, files }))
+        let play = PlayAddressed::of(&project, store).map_err(unavailable)?;
+        Ok(Some(Self {
+            project,
+            files,
+            loads: play.assets,
+        }))
+    }
+
+    /// What a script loads while the build tries a scene out.
+    pub(super) fn loads(&self) -> Arc<rot_behavior::addressed::Addressed> {
+        Arc::clone(&self.loads)
     }
 
     /// Every prefab file they were made from.

@@ -430,6 +430,11 @@ pub(super) fn add_methods<M: UserDataMethods<MeshRendererHandle>>(methods: &mut 
                     "set_material(material): \"{id}\" is not a material in this game; assign it to an \"asset\" script property so Play and the build include it"
                 )));
             }
+            if snapshot.lookup.session.assets.waits_for(&id) {
+                return Err(mlua::Error::runtime(format!(
+                    "set_material(material): \"{id}\" is not loaded; load it with host.assets.load first"
+                )));
+            }
             snapshot.writes_dirty.set(true);
             snapshot
                 .writes

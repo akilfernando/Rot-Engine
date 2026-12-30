@@ -3592,6 +3592,7 @@ editor_text! {
     ProfileMemoryRevealTip => "Select this asset in Assets",
     ProfileMemoryOtherTip => "Process Resident less the Lua heap, sounds and clips",
     ProfileMemoryBuiltInTip => "Engine meshes and fallback textures; not in Tracked Assets",
+    ProfileMemoryAddressTip => "What a script loaded; the rows of its files count these bytes too",
     ProfileMemoryTrackedTip => "Texture and mesh rows add up to the chart's Tracked Assets",
     ProfileMemoryNoPlay => "Play did not answer; the Lua heap and clips are missing.",
     ProfileMemoryNoRows => "No Rows Match the Filter",

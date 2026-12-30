@@ -1,5 +1,6 @@
 //! CPU-only scene preparation that may run before the owning Lua thread installs a scene.
 use super::*;
+use crate::addressed::{Addressed, Joined};
 use rot_scene::SceneDrawFrame;
 
 /// Validated, immutable scene data that can be prepared on a loading thread.
@@ -14,6 +15,8 @@ pub struct PreparedComponentScene {
     pub(super) world: Arc<Vec<DMat4>>,
     pub(super) rotations: Arc<Vec<DQuat>>,
     pub(super) draw_frame: SceneDrawFrame,
+    /// What of the scene is there only because it has an address.
+    pub(super) joined: Arc<Joined>,
 }
 
 impl PreparedComponentScene {
@@ -42,7 +45,45 @@ impl PreparedComponentScene {
             world,
             rotations,
             draw_frame,
+            joined: Arc::default(),
         })
+    }
+
+    /// The same for a game whose scenes can load `addressed` assets, which
+    /// is what the engine is given with [`Engine::set_addressed`]. `kept` is
+    /// what [`crate::KeptObjects::carry_into`] gave for this scene.
+    pub fn with_addressed(
+        scene: Arc<ComponentScene>,
+        revision: u64,
+        addressed: Option<&Addressed>,
+        kept: Option<&crate::KeptArrival>,
+    ) -> Result<Self, Diagnostic> {
+        let Some(addressed) = addressed else {
+            return Self::new(scene, revision);
+        };
+        let mut scene = Arc::unwrap_or_clone(scene);
+        let none = Joined::default();
+        let joined = addressed.join(&mut scene, kept.map_or(&none, |kept| &kept.joined));
+        Ok(Self {
+            joined: Arc::new(joined),
+            ..Self::new(Arc::new(scene), revision)?
+        })
+    }
+
+    /// The scene without the prefabs that are there for their address: what
+    /// it needs in memory at all times.
+    pub fn held_scene(&self) -> ComponentScene {
+        let mut scene = ComponentScene::clone(&self.scene);
+        let own = |id: &String| !self.joined.prefabs.contains(id);
+        scene.runtime_prefabs.retain(|id, _| own(id));
+        scene
+    }
+
+    /// The scene without the documents that are there for their address.
+    pub fn own_scene(&self) -> ComponentScene {
+        let mut scene = ComponentScene::clone(&self.scene);
+        self.joined.leave(&mut scene);
+        scene
     }
 
     pub fn scene(&self) -> &Arc<ComponentScene> {

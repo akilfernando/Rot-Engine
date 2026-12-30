@@ -4,10 +4,12 @@ use super::part_files::{FileReader, PartMedia};
 use super::{ComponentScene, CreationManifest, RuntimeScene, SceneSnapshot};
 use crate::ResourceRoot;
 use rot_assets::address_key;
-use rot_behavior::addressed::AddressedAsset;
-use rot_behavior::part_assets::AssetFiles;
+use rot_behavior::addressed::{Addressed, AddressedAsset, AddressedFiles};
+use rot_behavior::part_assets::{AssetFiles, PartContent};
+use rot_behavior::{SoundBeats, SoundDurations};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 /// The folder of a build with what only addresses bring.
 pub const ADDRESSED_DIRECTORY: &str = "addressed";
@@ -151,5 +153,68 @@ impl AddressedList {
             rest.is_some_and(|rest| rest.starts_with('/'))
         };
         paths.map(String::as_str).filter(own)
+    }
+}
+
+/// The addressed assets of a running build. Every scene of the game uses the
+/// same one, so what two scenes load is in memory once.
+pub struct AddressedGame {
+    all: Addressed,
+    files: Arc<FileReader>,
+    textures: BTreeSet<String>,
+    heard: (SoundDurations, SoundBeats),
+}
+
+impl AddressedGame {
+    /// `None` for a build of a project without addresses.
+    pub fn load(root: &ResourceRoot) -> Result<Option<Arc<Self>>, String> {
+        let Some(list) = AddressedList::load(root)? else {
+            return Ok(None);
+        };
+        let documents = Arc::from(list.load_documents(root)?);
+        let textures = list.resources.textures.keys().cloned().collect();
+        let beats = list.resources.sound_beats.clone();
+        let files = Arc::new(FileReader::new(root.clone(), list.resources));
+        let view = SceneFiles {
+            files: Arc::clone(&files),
+            own: AssetFiles::default(),
+        };
+        Ok(Some(Arc::new(Self {
+            all: Addressed::new(list.assets, list.problems, documents, Arc::new(view)),
+            files,
+            textures,
+            heard: (list.sound_seconds, beats),
+        })))
+    }
+
+    pub fn all(&self) -> &Addressed {
+        &self.all
+    }
+
+    /// For a scene that has the files `own` at all times.
+    pub fn for_scene(&self, own: AssetFiles) -> Arc<Addressed> {
+        let files = Arc::clone(&self.files);
+        Arc::new(self.all.with_files(Arc::new(SceneFiles { files, own })))
+    }
+
+    /// Every texture that a load can bring.
+    pub fn textures(&self) -> &BTreeSet<String> {
+        &self.textures
+    }
+
+    /// How long the sounds are, and their beats, loaded or not.
+    pub fn heard(&self) -> &(SoundDurations, SoundBeats) {
+        &self.heard
+    }
+}
+
+struct SceneFiles {
+    files: Arc<FileReader>,
+    own: AssetFiles,
+}
+
+impl AddressedFiles for SceneFiles {
+    fn load(&self, files: &AssetFiles) -> Result<Arc<PartContent>, String> {
+        self.files.read(&files.without(&self.own)).map(Arc::new)
     }
 }

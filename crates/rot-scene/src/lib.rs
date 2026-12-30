@@ -597,25 +597,7 @@ impl OpaqueMaterial {
                 ));
             }
         }
-        for id in [
-            &self.base_color_texture,
-            &self.roughness_texture,
-            &self.metallic_texture,
-            &self.normal_texture,
-            &self.emissive_texture,
-            &self.occlusion_texture,
-            &self.height_texture,
-            &self.coat_texture,
-            &self.coat_roughness_texture,
-        ]
-        .into_iter()
-        .flatten()
-        .chain(&self.terrain_layers)
-        .chain(self.terrain_layer_normals.iter().flatten())
-        .chain(self.shader_texture_ids())
-        {
-            validate_id(id)?;
-        }
+        self.texture_ids().try_for_each(|id| validate_id(id))?;
         if self.terrain_layers.len() > MAX_TERRAIN_LAYERS {
             return Err(SceneError::Invalid(format!(
                 "a material has at most {MAX_TERRAIN_LAYERS} terrain layers"
@@ -677,6 +659,25 @@ impl OpaqueMaterial {
         self.validate_surface_layers()?;
         self.response.validate()?;
         Ok(())
+    }
+    /// Every texture asset it names, a shader's too.
+    pub fn texture_ids(&self) -> impl Iterator<Item = &String> {
+        [
+            &self.base_color_texture,
+            &self.roughness_texture,
+            &self.metallic_texture,
+            &self.normal_texture,
+            &self.emissive_texture,
+            &self.occlusion_texture,
+            &self.height_texture,
+            &self.coat_texture,
+            &self.coat_roughness_texture,
+        ]
+        .into_iter()
+        .flatten()
+        .chain(&self.terrain_layers)
+        .chain(self.terrain_layer_normals.iter().flatten())
+        .chain(self.shader_texture_ids())
     }
     pub fn has_any_texture(&self) -> bool {
         self.base_color_texture.is_some()

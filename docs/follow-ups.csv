@@ -1489,3 +1489,8 @@ Scenes and game flow,not verified,"Frame times of the streamed walk come from a 
 Networking,left out,"World Parts follow one camera in each game: a host or server brings no ground where only a client is, and split screen counts one camera; measure from every player",P5B-297,package,open
 Rendering at scale,left out,"Levels of detail for a whole World Part, so that far parts are seen before they come",P5B-297,package,open
 Physics,flaw,"A Character Controller pushed down hard (4 m/s) sinks 0.05 at the seam of two floor boxes and stops for up to 18 ticks; seen in the large-world sample, with and without parts",P5B-297,small,open
+Assets and import,not verified,"Nobody has used asset addresses by hand: setting one in the Inspector, a script that loads by it, the build's lines, the By Address rows in the Profiler",P5B-307,user,open
+Assets and import,left out,"Assets by address that come from the internet or a patch, scripts and models with an address, and loading by label",P5B-307,package,open
+Assets and import,left out,"All prefab, material and Animation Clip documents with an address stay in memory; a project with thousands of them pays for it at the start",P5B-307,small,open
+Assets and import,left out,"Editor Play has every asset of the project in memory, so only a build gives memory back; the By Address rows show what a build would hold",P5B-307,small,open
+Assets and import,flaw,"A loaded asset larger than its 30 ticks holds the game still until it is read; no progress is told to the script",P5B-307,small,open

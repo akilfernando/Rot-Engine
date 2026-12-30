@@ -46,6 +46,8 @@ pub(super) struct ObjectSession {
     pub(super) parts: crate::part_ledger::PartLedger,
     /// The meshes Play holds, to tell whether one can take a texture.
     pub(super) meshes: RefCell<crate::CollisionMeshes>,
+    /// The assets with an address, and which of them are loaded.
+    pub(super) assets: crate::asset_loads::SessionAssets,
 }
 
 impl ObjectSession {
@@ -68,7 +70,12 @@ impl ObjectSession {
             carried: OnceCell::new(),
             parts: Default::default(),
             meshes: Default::default(),
+            assets: Default::default(),
         }
+    }
+
+    pub(super) fn with_assets(self, assets: crate::asset_loads::SessionAssets) -> Self {
+        Self { assets, ..self }
     }
 
     pub(super) fn with_meshes(self, meshes: crate::CollisionMeshes) -> Self {
@@ -82,7 +89,10 @@ impl ObjectSession {
     /// World Parts' assets when they come: so Play and a build agree.
     pub(super) fn carried_assets(&self, scene: &ComponentScene) -> std::rc::Rc<CarriedAssets> {
         self.carried
-            .get_or_init(|| crate::part_ledger::Carried::of(&self.authored.borrow()))
+            .get_or_init(|| {
+                let on_demand = &self.assets.joined.prefabs;
+                crate::part_ledger::Carried::of(&self.authored.borrow(), on_demand)
+            })
             .now(scene, &self.parts)
     }
 
@@ -327,6 +337,7 @@ impl ObjectSession {
         if size > remaining {
             return Err(format!("runtime spawn queue permits at most {MAX_RUNTIME_ROWS} objects and components combined per tick"));
         }
+        self.assets.bring(asset)?;
         let instance = prefab
             .instantiate(asset, root, pose, parent.map(str::to_owned))
             .map_err(|error| error.to_string())?;

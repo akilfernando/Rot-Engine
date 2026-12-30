@@ -95,6 +95,7 @@ mod project_scenes;
 mod project_settings;
 pub(crate) mod project_startup;
 mod runtime_commands;
+pub(crate) use addressed_assets::PlayAddressed;
 pub(crate) mod script_assets;
 mod script_prefab_assets;
 mod toolbar_icons;

@@ -319,6 +319,8 @@ struct BuildRequest {
     /// What the project's addresses bring. Only the request for the whole
     /// game has it.
     addressed: Option<addressed::AddressedBuild>,
+    /// The same for the scripts of a scene as the build tries it out.
+    loads: Option<Arc<rot_behavior::addressed::Addressed>>,
 }
 
 impl BuildRequest {
@@ -446,6 +448,7 @@ impl BuildRequest {
             language_assets,
             atlases,
             addressed: None,
+            loads: None,
             project_root,
             project_owner,
             source,
@@ -4008,6 +4011,9 @@ mod cook_test;
 #[path = "component_build/play_players_test.rs"]
 pub(super) mod play_players_test;
 
+#[cfg(test)]
+#[path = "component_build/addressed_play_test.rs"]
+mod addressed_play_test;
 #[cfg(test)]
 #[path = "component_build/addressed_test.rs"]
 mod addressed_test;

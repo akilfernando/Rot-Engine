@@ -11,6 +11,7 @@
 use std::collections::BTreeSet;
 
 use super::*;
+use crate::asset_loads::AssetLoads;
 use crate::lua_component::save_objects;
 use crate::lua_save::ObjectLoad;
 use crate::part_assets::{HeldAssets, PartContent};
@@ -72,12 +73,20 @@ struct Part {
 pub(crate) struct WorldParts {
     parts: Vec<Part>,
     due: Option<Rc<Due>>,
-    held: HeldAssets,
+    pub(super) held: HeldAssets,
     /// Parts that were in the game when their World Part left it.
     lost: Vec<String>,
 }
 
 impl WorldParts {
+    /// No part, and what of the meshes and clips came from the scene before.
+    pub(super) fn holding(held: HeldAssets) -> Self {
+        Self {
+            held,
+            ..Self::default()
+        }
+    }
+
     /// What the host read for each part that is in the game.
     fn content(&self) -> impl Iterator<Item = &Arc<PartContent>> {
         self.parts.iter().filter_map(|part| match &part.stage {
@@ -342,10 +351,11 @@ impl ComponentWorld {
     }
 
     /// Drop the meshes and clips that nothing in the game uses any more.
-    fn let_go(&mut self) {
+    pub(super) fn let_go(&mut self, loads: &AssetLoads) {
         let mut held = std::mem::take(&mut self.parts.held);
         let (meshes, clips) = (&mut self.collision_meshes, &mut self.clips);
-        held.let_go(self.parts.content(), &self.scene, meshes, clips);
+        let content = self.parts.content().chain(loads.content());
+        held.let_go(content, &self.scene, meshes, clips);
         self.parts.held = held;
         self.share_meshes();
     }
@@ -356,7 +366,7 @@ impl ComponentWorld {
         }
     }
 
-    fn part_session(&self) -> Option<Rc<ObjectSession>> {
+    pub(super) fn part_session(&self) -> Option<Rc<ObjectSession>> {
         let modules = self.modules.as_ref()?.borrow();
         Some(Rc::clone(&modules.lookup.session))
     }
@@ -599,7 +609,7 @@ impl Engine {
         draw: &rot_scene::SceneDrawFrame,
         topology: &mut TopologyEdits,
     ) {
-        world.parts = WorldParts::default();
+        world.parts = WorldParts::holding(std::mem::take(&mut world.parts.held));
         world.parts.sync(&world.scene);
         if world.parts.parts.is_empty() {
             return;
@@ -630,7 +640,7 @@ impl Engine {
         }
         let Some(due) = world.parts.due.take() else {
             if !lost.is_empty() {
-                world.let_go();
+                world.let_go(&runtime.scene_flow.assets.loads);
             }
             return;
         };
@@ -666,7 +676,7 @@ impl Engine {
         runtime.scene_flow.add_loads(&loads);
         crate::net_spawn::log_warnings(&mut runtime.script_logs, due.notes.take());
         if !due.moves_nothing() || !lost.is_empty() {
-            world.let_go();
+            world.let_go(&runtime.scene_flow.assets.loads);
         }
         let mut jobs = Vec::new();
         for component in &due.begin {
@@ -713,6 +723,12 @@ impl Runtime {
     pub fn world_part_content(&self) -> impl Iterator<Item = &Arc<PartContent>> {
         let worlds = self.component_world.iter();
         worlds.flat_map(|world| world.parts.content())
+    }
+
+    /// The same with what is loaded by address: all that comes and goes.
+    pub fn held_content(&self) -> impl Iterator<Item = &Arc<PartContent>> {
+        self.world_part_content()
+            .chain(self.scene_flow.assets.loads.content())
     }
 
     /// The imported meshes the run holds: the engine's, those of the parts in

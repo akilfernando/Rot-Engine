@@ -926,7 +926,7 @@ impl PartAssets for Models {
         Ok(Arc::new(PartContent {
             meshes: self.0.meshes.clone(),
             clips: self.0.clips.clone(),
-            host: None,
+            ..PartContent::default()
         }))
     }
 }
@@ -948,7 +948,7 @@ fn models() -> PartContent {
     PartContent {
         meshes: BTreeMap::from([("plate".to_owned(), Arc::new(plate))]),
         clips: BTreeMap::from([("lift".to_owned(), Arc::new(clip))]),
-        host: None,
+        ..PartContent::default()
     }
 }
 

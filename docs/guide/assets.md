@@ -191,6 +191,14 @@ A build holds every asset with an address and what it uses, also when no
 scene names it. The build's report has a line for each one that came in only
 for its address, with its size.
 
+A script loads an asset by its address with
+[`host.assets.load`](../LUA-API.md#assets-by-address), and lets it go when it
+is done with it.
+
+To see what a game has loaded by address, open **Memory** in the Profiler and
+take a snapshot: each has a **By Address** row with the size of its files. A
+file that two of them use counts in both rows.
+
 ## Select several assets
 
 In **Assets**, click one asset, then **Ctrl**-click others to add or remove

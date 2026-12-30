@@ -439,6 +439,9 @@ mod prefab_variants;
 mod prefabs;
 
 #[cfg(test)]
+#[path = "addressed_play_tests.rs"]
+mod addressed_play_tests;
+#[cfg(test)]
 #[path = "audio_zone_mcp_tests.rs"]
 mod audio_zone_mcp_tests;
 #[cfg(test)]

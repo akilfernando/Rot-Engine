@@ -5,6 +5,7 @@
 use super::{PlayerApp, StartTarget};
 use rot_app::creation::{DrawDependencies, RuntimeScene};
 use rot_app::Content;
+use rot_behavior::part_assets::AssetFiles;
 use rot_behavior::{KeptArrival, KeptObjects, PreparedComponentScene};
 use std::sync::Arc;
 
@@ -16,11 +17,27 @@ impl PlayerApp {
         kept: &KeptObjects,
         target: &mut StartTarget,
     ) -> Result<KeptArrival, String> {
-        let mut scene = target.prepared.scene().as_ref().clone();
+        let mut scene = target.prepared.own_scene();
         let arrival = kept.carry_into(&mut scene)?;
+        let addressed = self.parts.addressed();
+        let addressed = addressed.as_ref().map(|game| game.all());
         let prepared =
-            PreparedComponentScene::new(Arc::new(scene), 0).map_err(|error| error.to_string())?;
-        let needs = DrawDependencies::from_components(prepared.scene())?;
+            PreparedComponentScene::with_addressed(Arc::new(scene), 0, addressed, Some(&arrival))
+                .map_err(|error| error.to_string())?;
+        let own = prepared.held_scene();
+        // What a load by address holds comes along with the load.
+        let mut loaded = AssetFiles::default();
+        for content in self
+            .runtime
+            .iter()
+            .flat_map(|runtime| runtime.loaded_content())
+        {
+            loaded.extend(&content.files);
+        }
+        let mut needs = DrawDependencies::from_components(&own)?;
+        needs.meshes.retain(|id| !loaded.meshes.contains(id));
+        needs.lod_meshes.retain(|id| !loaded.meshes.contains(id));
+        (needs.texture_roles).retain(|id, _| !loaded.textures.contains(id));
         let mut meshes = target.content.meshes().clone();
         for id in needs.meshes.iter().chain(&needs.lod_meshes) {
             if let (false, Some(mesh)) = (meshes.contains_key(id), self.content.meshes().get(id)) {
@@ -50,7 +67,8 @@ impl PlayerApp {
                 textures.insert(id.clone(), texture.clone());
             }
         }
-        let sounds = prepared.scene().sound_asset_references().assets;
+        let mut sounds = own.sound_asset_references().assets;
+        sounds.retain(|id| !loaded.sounds.contains(id));
         let mut wanted: Vec<_> = sounds.into_iter().collect();
         self.with_language_assets(&mut wanted);
         let held = self.held_sounds();
@@ -59,8 +77,9 @@ impl PlayerApp {
                 target.sounds.insert(id.clone(), sound.clone());
             }
         }
-        let clips = RuntimeScene::from_components(Box::new(prepared.scene().as_ref().clone()))?
-            .active_animation_clip_ids()?;
+        let mut clips =
+            RuntimeScene::from_components(Box::new(own))?.active_animation_clip_ids()?;
+        clips.retain(|id| !loaded.clips.contains(id));
         target.clips.adopt_missing(&self.clips, &clips);
         // A World Part's, when a kept object came with one.
         if let Some(held) = self.runtime.as_ref().and_then(|runtime| runtime.clips()) {

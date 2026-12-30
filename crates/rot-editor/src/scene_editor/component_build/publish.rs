@@ -239,19 +239,23 @@ impl BuildRequest {
         let strings = self.strings.clone();
         let language_file = self.language_file.clone();
         let addressed = self.addressed.take();
+        let loads = addressed.as_ref().map(|all| all.loads());
+        let play_check = self.play_check.take();
+        let source = self.source.clone();
         let project_root = self.project_root.clone();
         let shader_values = self.shader_values.clone();
         let mut folders = vec![String::new()];
         report(BuildStage::CookingScenes);
-        let check_warning =
-            self.stage_scene(files, stage, game_name.as_deref(), icon, cancel, cancelled)?;
+        self.loads.clone_from(&loads);
+        self.stage_scene(files, stage, game_name.as_deref(), icon, cancel, cancelled)?;
         if let Some((route, mut target)) = transition {
             cancelled()?;
             let child = stage.join(STARTUP_TARGET_DIRECTORY);
             files.mkdir(&child).map_err(|error| error.to_string())?;
             folders.push(STARTUP_TARGET_DIRECTORY.into());
             target.player.clone_from(&profile);
-            let _ = target
+            target.loads.clone_from(&loads);
+            target
                 .stage_scene(files, &child, game_name.as_deref(), icon, cancel, cancelled)
                 .map_err(|error| match error {
                     PublishError::Failed(failure) => {
@@ -272,7 +276,8 @@ impl BuildRequest {
                 folders.push(directory);
                 files.mkdir_all(&child).map_err(|error| error.to_string())?;
                 request.player.clone_from(&profile);
-                let _ = request.stage_scene(
+                request.loads.clone_from(&loads);
+                request.stage_scene(
                     files,
                     &child,
                     game_name.as_deref(),
@@ -298,6 +303,14 @@ impl BuildRequest {
                 cancelled,
             )?;
         }
+        // Its stamp covers every file it can read, so they are all there.
+        let check_warning = match play_check {
+            Some(check) => {
+                let manifest = CreationManifest::load(&rot_app::ResourceRoot::new(stage)?)?;
+                check.stage(files, stage, &source, &manifest, cancel)?
+            }
+            None => None,
+        };
         if let Some((bytes, _)) = &strings {
             files
                 .write(stage.join(rot_scene::localization::STRINGS_FILE), bytes)
@@ -333,7 +346,7 @@ impl BuildRequest {
         icon: Option<&[u8]>,
         cancel: &AtomicBool,
         cancelled: impl Fn() -> Result<(), PublishError>,
-    ) -> Result<Option<String>, PublishError> {
+    ) -> Result<(), PublishError> {
         self.source
             .with_verified_saved(|| ())
             .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
@@ -599,6 +612,7 @@ impl BuildRequest {
             .map_err(|error| asset_error(error.to_string()))?;
         engine.set_clips(clips);
         engine.set_collision_meshes(std::sync::Arc::new(meshes.clone()));
+        engine.set_addressed(self.loads);
         let frame = if self.run_lifecycle {
             let mut session = rot_behavior::SceneSession::new(Vec::new(), scene.scene().id.clone())
                 .with_audio_settings(manifest.audio.clone())
@@ -641,9 +655,6 @@ impl BuildRequest {
         files
             .write(stage.join(DESCRIPTOR_NAME), descriptor)
             .map_err(|error| error.to_string())?;
-        match self.play_check {
-            Some(check) => check.stage(files, stage, &self.source, &manifest, cancel),
-            None => Ok(None),
-        }
+        Ok(())
     }
 }

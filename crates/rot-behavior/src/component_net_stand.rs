@@ -62,6 +62,8 @@ impl ComponentWorld {
             .iter()
             .flat_map(|due| due.cooked())
             .collect::<Vec<_>>();
+        let brought = &population.lookup.session.assets;
+        let (meshes, _) = brought.with_brought(&self.collision_meshes, &self.clips);
         let physics = PhysicsState::rebuild_preserving_velocities(
             previous.as_deref(),
             &population.scene,
@@ -70,7 +72,7 @@ impl ComponentWorld {
             &population.world,
             &population.rotations,
             &population.colliders,
-            &self.collision_meshes,
+            &meshes,
             fixed_dt,
             !self.scripts.is_empty(),
             layers,

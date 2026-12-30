@@ -1,13 +1,17 @@
 //! What the addresses of a project bring to its game: each addressed asset
-//! with the prefabs and files it uses. A build takes them from here.
+//! with the prefabs and files it uses. A build and the editor's Play both
+//! take them from here.
+use super::script_assets::{self, ProjectSources};
 use super::script_prefab_assets::ScriptPrefabs;
-use rot_app::creation::{files_used_by, material_textures, DrawDependencies};
+use rot_app::creation::{files_used_by, material_textures, DrawDependencies, PartMedia};
 use rot_assets::{AddressKind, AssetStore, TextureRole};
-use rot_behavior::addressed::AddressedAsset;
+use rot_behavior::addressed::{Addressed, AddressedAsset, AddressedFiles};
+use rot_behavior::part_assets::{AssetFiles, PartContent};
 use rot_scene::animation_clip::AnimationClip;
 use rot_scene::component_scene::{ComponentScene, RuntimePrefab};
 use rot_scene::{MaterialLibrary, Scene, Session};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 /// The addressed assets of a project as its files are now.
 pub(super) struct ProjectAddressed {
@@ -232,5 +236,98 @@ impl DocumentFiles {
         });
         let clip = clips.get(id).cloned();
         clip.ok_or_else(|| "The Animation Clip cannot be read.".to_owned())
+    }
+}
+
+/// The addressed assets for a run in the editor.
+#[derive(Clone)]
+pub(crate) struct PlayAddressed {
+    pub(crate) assets: Arc<Addressed>,
+    /// The files behind the prefabs' scripts.
+    pub(crate) sources: ProjectSources,
+    /// Every sound a load can bring, which the editor plays from.
+    pub(crate) sounds: rot_app::audio::Sounds,
+    /// Changes with any file that a load can bring.
+    pub(crate) identity: String,
+}
+
+impl PlayAddressed {
+    /// `None` when the project has no addresses.
+    pub(crate) fn capture(store: &AssetStore) -> Result<Option<Self>, String> {
+        let project = ProjectAddressed::capture(store)?;
+        project.map(|project| Self::of(&project, store)).transpose()
+    }
+
+    pub(super) fn of(project: &ProjectAddressed, store: &AssetStore) -> Result<Self, String> {
+        project.prefabs.verify()?;
+        let scripts = project.prefabs.scripts().filter_map(|id| {
+            let (info, text) = store.ready_script(id)?;
+            let script = script_assets::source(id, &info.source, text.to_string());
+            Some((id.to_owned(), script))
+        });
+        let documents = project.documents(&scripts.collect())?;
+        let mut sources = ProjectSources::new();
+        script_assets::name_prefab_scripts(&documents, store, &mut sources);
+        let mut used = AssetFiles::default();
+        for asset in &project.assets {
+            used.extend(&asset.files);
+        }
+        let hash = |id: &String| store.asset_info(id).and_then(|info| info.hash.clone());
+        let hashes: Vec<_> = used.ids().map(|id| (id.clone(), hash(id))).collect();
+        let identity = (&project.assets, &project.problems, &documents, hashes);
+        let identity = serde_json::to_vec(&identity).map_err(|error| error.to_string())?;
+        let mut files = StoreFiles {
+            meshes: store.mesh_snapshots(),
+            textures: store.texture_snapshots(),
+            sounds: store.sound_snapshots(),
+            clips: store.clip_snapshots(),
+        };
+        files.meshes.retain(|id, _| used.meshes.contains(id));
+        files.textures.retain(|id, _| used.textures.contains(id));
+        files.sounds.retain(|id, _| used.sounds.contains(id));
+        files.clips.retain(|id, _| used.clips.contains(id));
+        let sounds = files.sounds.clone();
+        Ok(Self {
+            assets: Arc::new(Addressed::new(
+                project.assets.clone(),
+                project.problems.clone(),
+                Arc::new(documents),
+                Arc::new(files),
+            )),
+            sources,
+            sounds,
+            identity: format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(identity)),
+        })
+    }
+}
+
+/// The files as the project had them when Play began. They are in memory, so
+/// a load only shares them.
+struct StoreFiles {
+    meshes: rot_app::MeshMap,
+    textures: rot_app::TextureMap,
+    sounds: rot_app::audio::Sounds,
+    clips: BTreeMap<String, Arc<Vec<u8>>>,
+}
+
+impl AddressedFiles for StoreFiles {
+    fn load(&self, files: &AssetFiles) -> Result<Arc<PartContent>, String> {
+        fn some<T: Clone>(
+            from: &BTreeMap<String, T>,
+            ids: &BTreeSet<String>,
+        ) -> Result<BTreeMap<String, T>, String> {
+            let found = ids.iter().map(|id| {
+                let file = from.get(id).ok_or_else(|| format!("{id} is not ready."))?;
+                Ok((id.clone(), file.clone()))
+            });
+            found.collect()
+        }
+        let media = PartMedia {
+            textures: some(&self.textures, &files.textures)?,
+            sounds: some(&self.sounds, &files.sounds)?,
+        };
+        let clips = rot_behavior::decode_clips(&some(&self.clips, &files.clips)?)?;
+        let meshes = some(&self.meshes, &files.meshes)?;
+        Ok(Arc::new(media.with(files.clone(), meshes, clips)))
     }
 }

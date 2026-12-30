@@ -96,14 +96,13 @@ impl FileReader {
         let sounds = sounds.map(|id| self.sounds.get(id, |id| manifest.load_sound(root, id)));
         let clips = files.clips.iter();
         let clips = clips.map(|id| self.clips.get(id, |id| manifest.load_clip(root, id)));
-        Ok(PartContent {
-            meshes: meshes.collect::<Result<_, String>>()?,
-            clips: clips.collect::<Result<_, String>>()?,
-            host: Some(Arc::new(PartMedia {
-                textures: textures.collect::<Result<_, String>>()?,
-                sounds: sounds.collect::<Result<_, String>>()?,
-            })),
-        })
+        let meshes = meshes.collect::<Result<_, String>>()?;
+        let clips = clips.collect::<Result<_, String>>()?;
+        let media = PartMedia {
+            textures: textures.collect::<Result<_, String>>()?,
+            sounds: sounds.collect::<Result<_, String>>()?,
+        };
+        Ok(media.with(files.clone(), meshes, clips))
     }
 }
 
@@ -131,6 +130,29 @@ pub struct PartMedia {
 }
 
 impl PartMedia {
+    /// The content of `files`, with the size it has in memory.
+    pub fn with(
+        self,
+        files: AssetFiles,
+        meshes: BTreeMap<String, Arc<Mesh>>,
+        clips: rot_behavior::Clips,
+    ) -> PartContent {
+        let bytes = meshes.values().map(|mesh| mesh.payload_bytes());
+        let bytes = bytes.chain(
+            self.textures
+                .values()
+                .map(|texture| texture.payload_bytes()),
+        );
+        let bytes = bytes.chain(self.sounds.values().map(|sound| sound.payload_bytes()));
+        PartContent {
+            bytes: bytes.map(|bytes| bytes as u64).sum(),
+            files,
+            meshes,
+            clips,
+            host: Some(Arc::new(self)),
+        }
+    }
+
     /// What [`PartFiles`] read into `content`.
     pub fn of(content: &PartContent) -> Option<&Self> {
         content.host.as_ref()?.downcast_ref()

@@ -82,6 +82,13 @@ The editor's Play and the shipped player run the same runtime.
   tick and drops them once unused; `PartFiles` (`rot-app/src/creation/part_files.rs`)
   reads a build's files and `rot-player/src/player/held_parts.rs` holds the
   textures and sounds.
+- **Assets by address:** `rot-assets/src/project_addresses.rs` reads the
+  addresses, `rot-editor/src/scene_editor/addressed_assets.rs` finds what each
+  one uses for a build and for Play, and `rot-app/src/creation/addressed_files.rs`
+  reads a build's `addressed/`. `rot-behavior/src/asset_loads.rs` decides when a
+  script is told and when files go, `component_assets.rs` joins them to the
+  running scene, and `lua_assets.rs` is `host.assets`. See
+  [the decision](decisions/2026-12-30-assets-by-address.md).
 - **Changing and applying prefabs:** `component_prefab_swap.rs` plans Change
   Prefab and `component_prefab_apply.rs` applies a value to a chosen prefab.
   Children an instance added or removed are listed on its link
