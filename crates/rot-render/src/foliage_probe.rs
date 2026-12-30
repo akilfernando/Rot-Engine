@@ -8,12 +8,18 @@ use rot_scene::component_scene::{
 use rot_scene::{ComponentDrawPlan, SceneDrawFrame};
 
 const SIZE: [u32; 2] = [256, 192];
+/// Splits the scene fields from the objects in [`frame`]'s `scene_extra`.
+const ADDED: &str = "objects:";
+
+#[path = "foliage_zone_probe.rs"]
+mod zones;
 
 /// A sun and one foliage group of white cubes, half a metre wide and two
 /// high, at `placements` (`[x, z]` in the group's space; its scale of 0.5
 /// across halves them in the world). `extra` holds more Foliage fields and
-/// `scene_extra` more scene fields.
+/// `scene_extra` more scene fields, after [`ADDED`] more objects.
 fn frame(placements: &[[f32; 2]], extra: &str, scene_extra: &str, seconds: f32) -> SceneDrawFrame {
+    let (scene_extra, objects) = scene_extra.split_once(ADDED).unwrap_or((scene_extra, ""));
     let placements: Vec<String> = placements
         .iter()
         .map(|[x, z]| format!("[{x},0,{z},0,1]"))
@@ -30,7 +36,7 @@ fn frame(placements: &[[f32; 2]], extra: &str, scene_extra: &str, seconds: f32) 
         {{"id":"grove","name":"grove","enabled":true,"parent":null,
           "transform":{{"translation":[0,0,0],"rotation":[0,0,0],"scale":[0.5,2,0.5]}},
           "components":[{{"id":"grove-foliage","enabled":true,"type":"foliage",
-          "placements":[{}]{extra}}}]}}]{scene_extra}}}}}"#,
+          "placements":[{}]{extra}}}]}}{objects}]{scene_extra}}}}}"#,
         placements.join(",")
     );
     let scene = ComponentScene::read_json(file.as_bytes()).unwrap();

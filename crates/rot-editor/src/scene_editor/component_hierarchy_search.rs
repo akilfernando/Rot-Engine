@@ -8,7 +8,7 @@ use crate::{
     },
 };
 use eframe::egui;
-use rot_scene::component_scene::{Component, ObjectNode};
+use rot_scene::component_scene::{Component, ComponentScene, ObjectNode, SceneFolders};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -99,6 +99,7 @@ fn addable_components() -> impl Iterator<Item = Component> {
         A::PostProcessVolume,
         A::CameraArea,
         A::ForceVolume,
+        A::WindZone,
         A::Breakable,
         A::Path,
         A::PathMesh,
@@ -273,6 +274,49 @@ fn scene_type_names(objects: &[ObjectNode]) -> Vec<&'static str> {
     names
 }
 
+/// The scene's folders whose name holds the words of `query`. A search by
+/// type or tag finds objects only.
+fn folders_named(query: &str, folders: &SceneFolders) -> Vec<usize> {
+    let query = Query::parse(query);
+    if query.text.is_empty() || !query.types.is_empty() || !query.tags.is_empty() {
+        return Vec::new();
+    }
+    let folders = folders.list.iter().enumerate();
+    folders
+        .filter(|(_, folder)| folder.name.to_lowercase().contains(&query.text))
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// The names above an object: the folders it is in, then its parents. At
+/// most four, the nearest.
+fn place_for<'a>(
+    index: usize,
+    scene: &'a ComponentScene,
+    parents: &[Option<usize>],
+) -> (Vec<&'a str>, bool) {
+    let (names, truncated) = parents_for(index, &scene.objects, parents);
+    let mut root = index;
+    while let Some(parent) = parents[root] {
+        root = parent;
+    }
+    let folder = scene.folders.folder_of(&scene.objects[root].id);
+    match folder {
+        Some(folder) if !truncated => {
+            let mut path = scene.folders.path(folder);
+            path.extend(names);
+            nearest(path)
+        }
+        _ => (names, truncated),
+    }
+}
+
+fn nearest(mut path: Vec<&str>) -> (Vec<&str>, bool) {
+    let over = path.len().saturating_sub(MAX_PARENTS);
+    path.drain(..over);
+    (path, over > 0)
+}
+
 fn parents_for<'a>(
     index: usize,
     objects: &'a [ObjectNode],
@@ -296,6 +340,8 @@ pub(super) struct Search {
     pub(super) query: String,
     revision: Option<u64>,
     pub(super) results: Vec<usize>,
+    /// Matching folders, listed before `results`.
+    pub(super) folder_results: Vec<usize>,
     /// Matching objects only the running game has: running-scene indices
     /// listed after `results`.
     pub(super) runtime_results: Vec<usize>,
@@ -320,6 +366,7 @@ impl Search {
     fn clear(&mut self) {
         self.query.clear();
         self.results.clear();
+        self.folder_results.clear();
         self.runtime_results.clear();
         self.active = 0;
         self.focused_control = None;
@@ -555,8 +602,33 @@ impl ComponentWorkspace {
                 }
                 _ => Vec::new(),
             };
-            // Results follow the Hierarchy: by name, they come in its order.
-            if let Some(order) = name_order {
+            let scene = self.session.scene();
+            search.folder_results = folders_named(&search.query, &scene.folders);
+            // Results follow the Hierarchy: folder by folder, and by name
+            // when it is.
+            if !scene.folders.list.is_empty() {
+                let listed = super::component_hierarchy_folders::arrange(
+                    &scene.folders,
+                    &Default::default(),
+                    objects,
+                    &self.rows,
+                    name_order.map(|order| order.rows.as_slice()),
+                    &Default::default(),
+                    name_order.is_some(),
+                );
+                let mut rank = vec![0; objects.len()];
+                for (place, row) in listed.visible.into_iter().enumerate() {
+                    rank[self.rows[row].0] = place;
+                }
+                search.results.sort_unstable_by_key(|&index| rank[index]);
+                let mut place = vec![0; scene.folders.list.len()];
+                for (at, row) in listed.folders.iter().enumerate() {
+                    place[row.folder] = at;
+                }
+                search
+                    .folder_results
+                    .sort_unstable_by_key(|&index| place[index]);
+            } else if let Some(order) = name_order {
                 search
                     .results
                     .sort_unstable_by_key(|&index| order.rank[index]);
@@ -567,7 +639,8 @@ impl ComponentWorkspace {
             search.searched.clone_from(&search.query);
             search.active = 0;
         }
-        let authored_count = search.results.len();
+        let folder_count = search.folder_results.len();
+        let authored_count = folder_count + search.results.len();
         let total = authored_count + search.runtime_results.len();
 
         if total == 0 {
@@ -599,10 +672,31 @@ impl ComponentWorkspace {
         let window_focused = ui.input(|input| input.focused);
         list.show_rows(ui, result_height, total, |ui, range| {
             for row in range {
-                let (object, (parents, truncated), mark) = match search.results.get(row) {
+                let scene = self.session.scene();
+                if let Some(&index) = search.folder_results.get(row) {
+                    let chosen = folder_result(
+                        ui,
+                        &scene.folders,
+                        index,
+                        FolderResult {
+                            blocked,
+                            selected: row == search.active,
+                            window_focused,
+                            focused_control: &mut search.focused_control,
+                        },
+                    );
+                    if chosen {
+                        reveal = Some(row);
+                    }
+                    continue;
+                }
+                let result = row
+                    .checked_sub(folder_count)
+                    .and_then(|row| search.results.get(row));
+                let (object, (parents, truncated), mark) = match result {
                     Some(&index) => (
                         &objects[index],
-                        parents_for(index, objects, &self.parents),
+                        place_for(index, scene, &self.parents),
                         prefab_marks.row(index, objects, |asset| {
                             prefab_files.get(asset).map(|file| file.source.as_str())
                         }),
@@ -721,7 +815,23 @@ impl ComponentWorkspace {
                 }
             }
         });
-        let chosen = reveal.and_then(|row| match self.hierarchy_search.results.get(row) {
+        let folder = reveal
+            .and_then(|row| self.hierarchy_search.folder_results.get(row))
+            .and_then(|&index| self.session.scene().folders.list.get(index))
+            .map(|folder| folder.id.clone());
+        if let Some(id) = folder {
+            if self.apply() {
+                self.hierarchy_search.clear();
+                self.reveal_folder(&id);
+                self.select_folder(id.clone(), false);
+                self.folder_focus = Some((id, true));
+                ui.memory_mut(|memory| memory.surrender_focus(input_id));
+                ui.ctx().request_repaint();
+            }
+            return true;
+        }
+        let result = |row: usize| self.hierarchy_search.results.get(row - folder_count);
+        let chosen = reveal.and_then(|row| match result(row) {
             Some(&index) => Some((objects[index].id.clone(), false)),
             None => self
                 .hierarchy_search
@@ -816,6 +926,11 @@ impl ComponentWorkspace {
                     "transform":object.transform, "component_count":object.components.len(),
                     "layer":physics.as_ref().and_then(|settings| super::mcp::effective_layer_name(settings, object)),
                 }));
+                if let Some(folder) = scene.folder_of(&object.id) {
+                    let row = rows.last_mut().expect("the row just added");
+                    row["folder_id"] = json!(folder);
+                    row["folder_path"] = json!(nearest(scene.folders.path(folder)).0);
+                }
             }
             total += 1;
         }
@@ -823,12 +938,109 @@ impl ComponentWorkspace {
             return Err(invalid());
         }
         let end = offset + rows.len();
-        Ok(json!({
+        let found = folders_named(query, &scene.folders);
+        let mut result = json!({
             "scene_id":scene.id, "search":query, "objects":rows, "object_count":objects.len(),
             "match_count":total, "next_offset":(end < total).then(|| end.to_string()),
             "stored_coordinate_space":"local","loaded_format_version":23
-        }))
+        });
+        if offset == 0 && !found.is_empty() {
+            result["folder_match_count"] = json!(found.len());
+            result["folders"] = found
+                .iter()
+                .take(PAGE)
+                .map(|&index| {
+                    let folder = &scene.folders.list[index];
+                    json!({"id":folder.id, "name":folder.name, "parent_id":folder.parent})
+                })
+                .collect();
+        }
+        Ok(result)
     }
+}
+
+/// How a found folder is drawn.
+struct FolderResult<'a> {
+    blocked: bool,
+    selected: bool,
+    window_focused: bool,
+    focused_control: &'a mut Option<egui::Id>,
+}
+
+/// A folder among the results: its name, and the folders it is in. True
+/// when it was clicked.
+fn folder_result(
+    ui: &mut egui::Ui,
+    folders: &SceneFolders,
+    index: usize,
+    with: FolderResult,
+) -> bool {
+    let folder = &folders.list[index];
+    let (path, truncated) = nearest(folders.path(folder.parent.as_deref().unwrap_or_default()));
+    let place = if path.is_empty() {
+        Text::ComponentSceneRoot.plain().to_owned()
+    } else {
+        let prefix = if truncated { "… / " } else { "" };
+        format!("{prefix}{}", path.join(" / "))
+    };
+    let place = format!("{place} · {}", Text::FolderTag.plain());
+    let size = egui::vec2(ui.available_width(), ROW_HEIGHT * 2.0);
+    let (_, rect) = ui.allocate_space(size);
+    let id = ui.make_persistent_id(("hierarchy_folder_result", &folder.id));
+    let response = ui
+        .add_enabled_ui(!with.blocked, |ui| {
+            ui.interact(rect, id, egui::Sense::click())
+        })
+        .inner;
+    let focused = ui.memory(|memory| memory.has_focus(response.id));
+    if !with.blocked && focused {
+        *with.focused_control = Some(response.id);
+    }
+    response.widget_info(|| {
+        let label = format!("{} · {place}", folder.name);
+        egui::WidgetInfo::selected(egui::Role::Button, !with.blocked, with.selected, label)
+    });
+    let widget = ui.style().interact(&response);
+    let selection = ui.visuals().selection;
+    let focused = with.window_focused && focused;
+    if with.selected || response.hovered() || focused {
+        let fill = if with.selected {
+            selection.bg_fill
+        } else {
+            widget.weak_bg_fill
+        };
+        let stroke = if focused {
+            widget.fg_stroke
+        } else {
+            egui::Stroke::NONE
+        };
+        let inside = egui::StrokeKind::Inside;
+        ui.painter()
+            .rect(rect, widget.corner_radius, fill, stroke, inside);
+    }
+    let (name_color, place_color) = if with.selected {
+        (selection.stroke.color, selection.stroke.color)
+    } else {
+        (widget.text_color(), ui.visuals().weak_text_color())
+    };
+    let width = (rect.width() - 2.0 * SPACE_XXS).max(0.0);
+    for (text, row, style, color) in [
+        (&folder.name, 0.0, egui::TextStyle::Body, name_color),
+        (&place, 1.0, egui::TextStyle::Small, place_color),
+    ] {
+        let galley = egui::WidgetText::from(text).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            width,
+            style,
+        );
+        let top = rect.top() + (row + 0.5) * ROW_HEIGHT - galley.size().y / 2.0;
+        let at = egui::pos2(rect.left() + SPACE_XXS, top);
+        ui.painter().galley(at, galley, color);
+    }
+    response
+        .on_hover_text(format!("{}\n{place}", folder.name))
+        .clicked()
 }
 
 #[cfg(all(test, unix))]

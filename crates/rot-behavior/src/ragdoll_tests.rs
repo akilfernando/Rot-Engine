@@ -394,3 +394,5 @@ fn two_bone_ik_lets_go_of_a_leg_whose_bodies_are_dynamic() {
 
 #[path = "animator_from_pose_tests.rs"]
 mod from_pose;
+#[path = "loose_bones_tests.rs"]
+mod loose;

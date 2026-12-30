@@ -22,6 +22,7 @@ fn body(lock_translation: [bool; 3], lock_rotation: [bool; 3]) -> ComponentInsta
             lock_translation,
             lock_rotation,
             ccd: false,
+            wind: 0.0,
         },
     }
 }

@@ -208,6 +208,7 @@ fn piece_objects(
                 lock_translation: [false; 3],
                 lock_rotation: [false; 3],
                 ccd: false,
+                wind: 0.0,
             },
         ));
         objects.push(piece);

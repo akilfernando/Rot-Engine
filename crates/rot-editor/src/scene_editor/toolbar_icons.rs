@@ -9,6 +9,7 @@ pub(super) enum Icon {
     Rotate,
     Scale,
     Object,
+    Folder,
     Mesh,
     Light,
     Camera,
@@ -101,6 +102,19 @@ impl Icon {
             )
         };
         match self {
+            Self::Folder => {
+                painter.add(egui::Shape::closed_line(
+                    vec![
+                        point(-6.5, 5.),
+                        point(-6.5, -4.5),
+                        point(-2., -4.5),
+                        point(-0.5, -2.5),
+                        point(6.5, -2.5),
+                        point(6.5, 5.),
+                    ],
+                    stroke,
+                ));
+            }
             Self::Select => {
                 painter.add(egui::Shape::closed_line(
                     vec![

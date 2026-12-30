@@ -90,6 +90,7 @@ impl Keep {
             | Component::NetSync(_)
             | Component::LookAt(_)
             | Component::ForceVolume(_)
+            | Component::WindZone(_)
             | Component::Breakable(_)
             | Component::TargetGroup(_)
             | Component::MeshRenderer { .. }
@@ -224,6 +225,7 @@ fn without_material(component: &ComponentInstance) -> ComponentInstance {
 
 fn check_scene(objects: Vec<ObjectNode>) -> ComponentScene {
     ComponentScene {
+        folders: Default::default(),
         id: "edited".into(),
         objects,
         prefabs: BTreeMap::new(),

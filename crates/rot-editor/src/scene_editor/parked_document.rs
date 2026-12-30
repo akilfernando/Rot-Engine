@@ -62,6 +62,8 @@ impl ComponentWorkspace {
         swap(&mut self.agent_panel, &mut parked.agent);
         swap(&mut self.selection, &mut parked.selection);
         swap(&mut self.selection_anchor, &mut parked.selection_anchor);
+        // Two scenes can have folders with one ID.
+        self.current_folder = None;
         swap(&mut self.asset_browser.selected, &mut parked.selected_asset);
         swap(&mut self.collapsed_objects, &mut parked.collapsed_objects);
         swap(&mut self.scene_view, &mut parked.scene_view);

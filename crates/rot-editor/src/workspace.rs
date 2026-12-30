@@ -28,6 +28,14 @@ pub(super) struct SceneViewState {
     pub hidden: BTreeSet<String>,
     #[serde(default)]
     pub locked: BTreeSet<String>,
+    /// Folders of the Hierarchy, by ID, that are hidden or locked with all
+    /// that is in them, or closed in the list.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub hidden_folders: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub locked_folders: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub closed_folders: BTreeSet<String>,
     /// Where the Scene view was looking when the scene was last left. An
     /// unreadable or invalid camera reads as none.
     #[serde(
@@ -312,6 +320,8 @@ pub(super) enum Action {
     CreateOnScreenStick,
     CreateOnScreenButton,
     GroupSelection,
+    NewFolder,
+    FolderFromSelection,
     PlaceSelectionOnGround,
     SaveAsPrefab,
     CreateRagdoll,
@@ -419,7 +429,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 170 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 172 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -504,6 +514,8 @@ impl Action {
         Self::CreateOnScreenStick,
         Self::CreateOnScreenButton,
         Self::GroupSelection,
+        Self::NewFolder,
+        Self::FolderFromSelection,
         Self::PlaceSelectionOnGround,
         Self::SaveAsPrefab,
         Self::CreateRagdoll,
@@ -684,6 +696,8 @@ impl Action {
             Self::CreateOnScreenStick => Text::CreateOnScreenStick.plain(),
             Self::CreateOnScreenButton => Text::CreateOnScreenButton.plain(),
             Self::GroupSelection => Text::LabelGroupSelection.plain(),
+            Self::NewFolder => Text::LabelNewFolder.plain(),
+            Self::FolderFromSelection => Text::LabelFolderFromSelection.plain(),
             Self::PlaceSelectionOnGround => Text::LabelPlaceSelectionOnGround.plain(),
             Self::SaveAsPrefab => Text::SaveAsPrefab.plain(),
             Self::CreateRagdoll => Text::LabelCreateRagdoll.plain(),
@@ -864,6 +878,8 @@ impl Action {
             Self::CreateOnScreenStick => "Create On-Screen Stick",
             Self::CreateOnScreenButton => "Create On-Screen Button",
             Self::GroupSelection => "Group selection",
+            Self::NewFolder => "New Hierarchy folder",
+            Self::FolderFromSelection => "Folder from selection",
             Self::PlaceSelectionOnGround => "Place selection on ground",
             Self::SaveAsPrefab => "Save as prefab",
             Self::CreateRagdoll => "Create ragdoll",
@@ -1350,6 +1366,8 @@ impl Default for Preferences {
                         Action::BuildAndRun,
                         Action::RefreshAssets,
                         Action::PlaceSelectionOnGround,
+                        Action::NewFolder,
+                        Action::FolderFromSelection,
                         Action::SaveAsPrefab,
                         Action::CreateRagdoll,
                         Action::CreatePieces,

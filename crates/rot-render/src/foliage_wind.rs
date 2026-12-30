@@ -2,7 +2,7 @@
 //!
 //! A Foliage instance with a Wind Response above 0 carries a tag in its
 //! instance's `color`, which no built-in shader otherwise reads:
-//! `[response, lowest mesh Y, 0, -1]`. The tag is fixed, so a swaying field
+//! `[response, lowest mesh Y, zones, -1]`. The tag is fixed, so a swaying field
 //! uploads no instance data from frame to frame. Each view's camera uniform
 //! (and each shadow pass's parameters) carries the wind now:
 //! `[lean X, lean Z, turns, _]`, the scene's heading times its Strength and
@@ -12,15 +12,64 @@
 //! height is the vertex's world height above the mesh's lowest point and
 //! the phase comes from the plant's world X and Z. [`offset`] is the same
 //! sum on the CPU, for tests.
+//!
+//! In a scene with Wind Zones the tag's `zones` is one more than the place of
+//! the first one in the view's matrices, where each takes two after the bones
+//! ([`Zones`]). `zone_lean` in the shaders adds their wind at the plant's
+//! base, times response and height. Without a zone `zones` is 0, no matrix
+//! is added and the shaders end where they did.
+use glam::Mat4;
 use rot_scene::wind::Wind;
+use rot_scene::wind_zone::{WindField, ZoneAt, MAX_LEAN};
 
 /// `color.w` of an instance that carries a wind tag.
 pub(crate) const TAG: f32 = -1.0;
 
 /// The instance tag for a plant with `response` whose mesh's lowest point
-/// is `lowest_y` in mesh space.
-pub(crate) fn tag(response: f32, lowest_y: f32) -> [f32; 4] {
-    [response, lowest_y, 0.0, TAG]
+/// is `lowest_y` in mesh space, in a view with `zones`.
+pub(crate) fn tag(response: f32, lowest_y: f32, zones: &Zones) -> [f32; 4] {
+    // A float holds a place exactly up to 2^24 matrices, a gigabyte.
+    let first = zones.first.map_or(0.0, |first| (first + 1) as f32);
+    [response, lowest_y, first, TAG]
+}
+
+/// The Wind Zones as one view's foliage reads them.
+#[derive(Default)]
+pub(crate) struct Zones {
+    /// The first one's place in the view's matrices.
+    first: Option<usize>,
+    /// Two for each zone, which follow the view's bones.
+    pub rows: Vec<Mat4>,
+    /// The most they lean a plant, in metres per metre of height.
+    lean: f32,
+}
+
+impl Zones {
+    /// `zones` at `time`, placed after `bones` matrices.
+    pub fn new(zones: &[ZoneAt], time: f32, bones: usize) -> Self {
+        if zones.is_empty() {
+            return Self::default();
+        }
+        let field = WindField::over(Wind::default(), zones, time);
+        let placed = field.zones();
+        let rows: Vec<Mat4> = (placed.iter().enumerate())
+            .flat_map(|(index, zone)| {
+                let [a, b, c, d, e, f, g, h] = zone.rows(placed.len() - index - 1);
+                [[a, b, c, d], [e, f, g, h]].map(|columns| Mat4::from_cols_array_2d(&columns))
+            })
+            .collect();
+        Self {
+            first: (!rows.is_empty()).then_some(bones),
+            rows,
+            lean: most_lean(zones),
+        }
+    }
+}
+
+/// The most `zones` lean a plant, in metres per metre of height.
+pub(crate) fn most_lean(zones: &[ZoneAt]) -> f32 {
+    let all: f32 = zones.iter().map(|at| at.zone.strength).sum();
+    all.min(MAX_LEAN)
 }
 
 /// The wind a view's shaders read at `time` seconds of the game's clock.
@@ -32,10 +81,10 @@ pub(crate) fn uniform(wind: Wind, time: f32) -> [f32; 4] {
     [x * wind.strength, z * wind.strength, wind.turns(time), 0.0]
 }
 
-/// How far, in world units, a plant `height` tall can lean under `wind`
-/// with `response`: the most its box grows sideways.
-pub(crate) fn reach(wind: Wind, response: f32, height: f32) -> f32 {
-    wind.strength * response * height.max(0.0)
+/// How far, in world units, a plant `height` tall can lean under `wind` and
+/// `zones` with `response`: the most its box grows sideways.
+pub(crate) fn reach(wind: Wind, zones: &Zones, response: f32, height: f32) -> f32 {
+    (wind.strength + zones.lean) * response * height.max(0.0)
 }
 
 #[cfg(test)]
@@ -70,7 +119,7 @@ mod tests {
     fn displacement_is_zero_at_the_base_and_rises_with_height() {
         let model = Mat4::from_translation(Vec3::new(3.0, 0.0, -2.0))
             * Mat4::from_scale(Vec3::new(1.0, 2.0, 1.0));
-        let tag = tag(0.8, -0.5);
+        let tag = tag(0.8, -0.5, &Zones::default());
         let wind = uniform(breeze(), 0.3);
         assert_eq!(
             offset(tag, model, Vec3::new(0.2, -0.5, 0.1), wind),
@@ -92,7 +141,12 @@ mod tests {
             Vec3::ZERO
         );
         assert_eq!(
-            offset(super::tag(0.0, -0.5), model, Vec3::Y, wind),
+            offset(
+                super::tag(0.0, -0.5, &Zones::default()),
+                model,
+                Vec3::Y,
+                wind
+            ),
             Vec3::ZERO
         );
         // Direction 90 blows toward +Z.
@@ -109,7 +163,7 @@ mod tests {
 
     #[test]
     fn plants_sway_out_of_step_and_the_same_time_gives_the_same_pose() {
-        let tag = tag(1.0, 0.0);
+        let tag = tag(1.0, 0.0, &Zones::default());
         let wind = uniform(breeze(), 1.1);
         let tops: Vec<f32> = (0..8)
             .map(|i| {

@@ -248,11 +248,11 @@ fn previewed(scene: &ComponentScene, ticks: usize) -> Vec<Vec<rot_scene::particl
         f64::from(scene.objects[0].transform.translation[1]),
         0.0,
     ));
-    preview.advance_objects(&[pose], None, 0.0, Some(&colliders));
+    preview.advance_objects(&[pose], None, 0.0, Some(&colliders), None);
     (0..ticks)
         .map(|_| {
             preview
-                .advance_objects(&[pose], None, 1.0 / 60.0, Some(&colliders))
+                .advance_objects(&[pose], None, 1.0 / 60.0, Some(&colliders), None)
                 .map(|frame| frame.particles.clone())
                 .unwrap_or_default()
         })
@@ -301,7 +301,7 @@ fn previewed_particles_stop_at_a_floor_and_pass_through_a_sensor() {
     let pose = glam::DMat4::from_translation(glam::DVec3::new(0.0, 2.0, 0.0));
     let mut frame = None;
     for _ in 0..120 {
-        frame = preview.advance_objects(&[pose], None, 1.0 / 60.0, None);
+        frame = preview.advance_objects(&[pose], None, 1.0 / 60.0, None, None);
     }
     assert!(frame
         .unwrap()

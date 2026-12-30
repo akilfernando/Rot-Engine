@@ -14,6 +14,7 @@ use crate::{DiagnosticCode, Engine, Limits, LiveComponentPatch, ScriptLogLevel};
 
 pub(super) fn empty_component_scene(id: &str) -> ComponentScene {
     ComponentScene {
+        folders: Default::default(),
         open_parts: Vec::new(),
         id: id.into(),
         objects: Vec::new(),
@@ -3874,6 +3875,7 @@ fn time_scale_zero_freezes_updates_and_rigid_bodies_but_unscaled_wait_resumes_pl
                 lock_translation: [false; 3],
                 lock_rotation: [false; 3],
                 ccd: false,
+                wind: 0.0,
             },
         },
         ComponentInstance {

@@ -95,6 +95,7 @@ pub fn scene_part_document(
         object
     }));
     let document = ComponentScene {
+        folders: Default::default(),
         id: scene.id,
         objects,
         prefabs: BTreeMap::new(),

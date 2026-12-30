@@ -11,6 +11,7 @@ mod component_tools;
 mod descriptions;
 mod discovered;
 mod export_tools;
+mod folder_tools;
 mod game_variable_tools;
 mod hierarchy_tools;
 mod hud_tools;
@@ -4346,6 +4347,7 @@ mod tests {
                 "scene_place_on_ground",
                 "scene_group_create",
                 "scene_reparent",
+                "scene_folder_edit",
                 "scene_object_reveal_request",
                 "agent_brief_request",
                 "agent_goal_progress",

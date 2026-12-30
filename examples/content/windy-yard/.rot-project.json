@@ -1,0 +1,19 @@
+{
+  "game_identity": {
+    "id": "e12bc94e22864217044a2db5669fbf66"
+  },
+  "startup_scene": {
+    "file": "windy-yard.scene.json",
+    "scene_id": "windy-yard"
+  },
+  "scenes_in_build": [
+    {
+      "file": "windy-yard.scene.json",
+      "scene_id": "windy-yard"
+    }
+  ],
+  "player": {
+    "title": "Windy Yard",
+    "product_version": "1.0.0"
+  }
+}

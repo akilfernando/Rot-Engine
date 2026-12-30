@@ -115,6 +115,8 @@ mod visual_script_test;
 #[cfg(test)]
 mod water_sample_tests;
 #[cfg(test)]
+mod windy_yard_sample_tests;
+#[cfg(test)]
 mod world_canvas_sample_tests;
 use commands::CommandUi;
 pub use commands::{dispatch_command, CommandRequest};
@@ -4901,6 +4903,7 @@ mod tests {
                         lock_translation: [false; 3],
                         lock_rotation: [false; 3],
                         ccd: false,
+                        wind: 0.0,
                     },
                 },
             ],
@@ -5006,6 +5009,7 @@ mod tests {
                         lock_translation: [false; 3],
                         lock_rotation: [false; 3],
                         ccd: false,
+                        wind: 0.0,
                     },
                 },
                 rot_scene::component_scene::ComponentInstance {

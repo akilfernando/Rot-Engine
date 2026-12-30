@@ -508,6 +508,7 @@ Emits and draws many small particles for smoke, sparks, dust and similar effects
 | Gravity Modifier (when the Main section is open) | `gravity_modifier` | number | -100..100, multiplied by scene gravity | `0.0` |
 | Drag (when the Main section is open) | `drag` | number | 0..100 per second: how fast particles lose speed. 0 keeps their speed for life; with gravity they approach a fall speed of gravity divided by drag | `0.0` |
 | Force (when the Main section is open) | `force` | number[3] | A steady acceleration [x,y,z] on every particle, each -1000..1000 units per second squared, in the simulation space: it turns with the object for local, world axes for world. Wind and lift; with drag particles settle to a drift of force divided by drag | `[0.0,0.0,0.0]` |
+| Wind (when the Main section is open) | `wind` | number | 0..100: how much the scene's wind and wind_zone push the particles. At 1, wind of strength 1 speeds them up by 10 units per second squared; with drag they settle to a drift | `0.0` |
 | Simulation Space, Local, World (when the Main section is open) | `simulation_space` | enum | local or world | `"local"` |
 | Rate over Time (when the Emission section is open) | `emission_rate` | number | 0..1000000 particles per second | `10.0` |
 | Add Burst, Time, Count (when the Emission section is open) | `bursts` | object array | [{time,count}]; time in seconds from 0 to Duration; count is an integer in 1..1000000 | `[]` |
@@ -601,6 +602,7 @@ Moves the object under physics: falling, pushed by forces, or driven by script o
 | Linear Damping | `linear_damping` | number | 0..1000 | `0` |
 | Angular Damping | `angular_damping` | number | 0..1000 | `0.05` |
 | Gravity Scale | `gravity_scale` | number | -100..100 | `1` |
+| Wind | `wind` | number | 0..100: how much the scene's wind and wind_zone push a Dynamic body. At 1, wind of strength 1 speeds it up by 10 units per second squared, whatever its mass | `0` |
 | Freeze Position, Constrain to 2D | `lock_translation` | boolean[3] | X, Y, Z | `[false,false,false]` |
 | Freeze Rotation, Constrain to 2D | `lock_rotation` | boolean[3] | X, Y, Z | `[false,false,false]` |
 | Continuous Collision | `ccd` | boolean | true enables continuous collision detection | `false` |
@@ -825,3 +827,18 @@ Draws a lit, see-through water surface with waves that can float bodies. Inspect
 | Fog Color | `underwater_color` | RGB | What the view fades to under water, linear 0..1. Like fog it is not lit, so pick a darker one for the night. | Long; see `topic:components` |
 | Visibility | `underwater_visibility` | number | 0.1..10000 metres of water through which 5% of the view is left. | `15.0` |
 | Distortion | `underwater_distortion` | number | 0..1, how much the view bends at the waterline and wavers under water; 0 is still. | `0.30000001192092896` |
+
+## Wind Zone
+
+Blows through the whole scene, a box or a sphere: a fan, a draught or a blast. Moves foliage, particles and Dynamic Rigid Bodies that take wind. Inspector header: **Wind Zone**. Catalog type: `wind_zone`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Shape, Whole Scene, Box, Sphere | `shape` | enum | scene (everywhere), box or sphere, at the object's position, turning and scaling with it. Adds to the scene's wind for foliage with a wind_response, particle_system with wind and Dynamic rigid_body with wind. Overlapping zones add. Lua host.wind.at(position) reads the sum. | `"box"` |
+| Size (when Shape is Box) | `size` | number[3] | Box width, height and depth, each above 0 and at most 10000. | `[4.0,4.0,4.0]` |
+| Radius (when Shape is Sphere) | `radius` | number | Of the sphere, above 0 and at most 10000. | `2.0` |
+| Outward | `outward` | boolean | false: along the object's forward, -Z. true: away from its middle. | `false` |
+| Strength | `strength` | number | 0..10, as the scene's wind strength: 1 leans a plant a metre for each metre of its height, the most zones lean one, and speeds a body or particle with wind 1 up by 10 units per second squared. | `0.5` |
+| Gusts | `gusts` | number | 0..1: how much of the strength is gone between two gusts. 0 is steady. | `0.25` |
+| Gust Speed | `speed` | number | 0..10 gusts per second. Gusts travel with the wind, 8 units apart. | `1.0` |
+| Falloff (when Shape is Box or Sphere) | `falloff` | number | 0..1. The wind fades from full at the middle to 1 - falloff at the edge; the whole scene has no edge. | `0.5` |

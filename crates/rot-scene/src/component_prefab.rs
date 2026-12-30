@@ -1549,6 +1549,7 @@ impl PrefabSource {
             }
         }
         Self::from_document(ComponentScene {
+            folders: Default::default(),
             id: root.to_owned(),
             objects,
             prefabs,
@@ -1605,6 +1606,9 @@ impl PrefabSource {
     pub(super) fn validate_document(scene: &ComponentScene) -> Result<&str, SceneError> {
         if !scene.runtime_prefabs.is_empty() {
             return Err(invalid("Runtime prefabs do not belong to a prefab."));
+        }
+        if !scene.folders.is_empty() {
+            return Err(invalid("A prefab has no folders."));
         }
         if scene.display != Default::default()
             || scene.background.is_some()
