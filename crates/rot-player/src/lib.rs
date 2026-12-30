@@ -2,3 +2,4 @@
 
 pub mod log_file;
 pub mod player;
+pub mod render_sequence;

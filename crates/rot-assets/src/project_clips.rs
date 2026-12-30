@@ -379,7 +379,7 @@ fn publish_motion_file(
         return Err(error(format!("{} is too large.", kind.label)));
     }
     let root = fs::canonicalize(project_root)?;
-    let _lock = super::super::lock(&root)?;
+    let _lock = super::super::lock_soon(&root)?;
     let path = confined_path(&root, source, before.is_none())?;
     let sidecar = sidecar_path(&path);
     let parent = path.parent().expect("validated project directory");

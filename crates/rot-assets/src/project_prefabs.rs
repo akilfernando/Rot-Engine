@@ -185,7 +185,7 @@ fn verify_project_prefab_inner(
     }
     validate_id(id)?;
     let root = fs::canonicalize(project_root)?;
-    let _lock = lock.then(|| super::super::lock(&root)).transpose()?;
+    let _lock = lock.then(|| super::super::lock_soon(&root)).transpose()?;
     let path = confined_path(&root, source, false)?;
     verify_prefab_bytes(&path, &sidecar_path(&path), &metadata(id.into()), expected)
 }
@@ -223,7 +223,7 @@ pub fn publish_project_prefab(
     }
     validate_id(id)?;
     let root = fs::canonicalize(project_root)?;
-    let _lock = super::super::lock(&root)?;
+    let _lock = super::super::lock_soon(&root)?;
     // Older projects can have a scene but no Assets directory until their first asset.
     if before.is_none() && after.is_some() {
         fs::create_dir_all(root.join("Assets"))?;

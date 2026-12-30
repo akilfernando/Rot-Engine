@@ -79,6 +79,7 @@ mod net_session_tests;
 mod paper_scout_sample_tests;
 #[cfg(test)]
 mod platformer_2d_tests;
+mod recording;
 #[cfg(test)]
 mod reference_sample_tests;
 #[cfg(test)]
@@ -209,6 +210,8 @@ const MAX_SCRIPT_REPORTS: usize = 64;
 
 /// Standalone runtime application driving a packaged v23 scene.
 pub struct PlayerApp {
+    /// The game is played for its pictures and sound (`--render-sequence`).
+    recording: Option<recording::Recording>,
     /// Rumble from the last committed tick, for the native host only.
     rumble: Option<rot_scene::input::RumbleCommand>,
     title: String,
@@ -347,6 +350,7 @@ impl PlayerApp {
         let action_keys = KeyEventAccumulator::new(prepared.scene().actions.clone())
             .map_err(|e| e.to_string())?;
         Ok(Self {
+            recording: None,
             rumble: None,
             title,
             prepared,
@@ -717,6 +721,7 @@ impl PlayerApp {
             candidate.server = self.server.clone();
             candidate.audio = AudioOutput::offline(Default::default());
         }
+        candidate.record_as(self.recording);
         candidate.audio.set_muted(self.audio.muted());
         candidate.set_sounds(target.sounds);
         candidate.set_clips(target.clips);
@@ -1159,7 +1164,7 @@ impl PlayerApp {
     }
 
     pub fn set_sounds(&mut self, sounds: rot_app::audio::Sounds) {
-        self.sounds = sounds;
+        self.sounds = self.recorded_sounds(sounds);
         self.audio.stop();
     }
 
@@ -1543,6 +1548,9 @@ impl Application for PlayerApp {
             // The editor's other players stop as its own Play does.
             engine.set_play_on_after_peer_faults(self.play_players == (1, 1));
             engine.set_net_server(self.server.is_some());
+            if self.recording.is_some() {
+                engine.set_repeatable();
+            }
             self.engine = Some(engine);
         }
         // Without a save store nothing remembers the player's language, so
@@ -1684,7 +1692,7 @@ impl Application for PlayerApp {
         self.queue_saves();
         let paused = Some(!self.host_running);
         self.audio
-            .commit(runtime, std::time::Instant::now(), paused);
+            .commit(runtime, rot_scene::presentation_clock::now(), paused);
     }
 
     fn paused_step_committed(&mut self) {
@@ -1868,8 +1876,14 @@ impl Application for PlayerApp {
                 .ctx()
                 .send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        if self.recording_hides_ui() {
+            return Ok(());
+        }
         let frame = self.content.draw_frame();
-        self.audio.frame(frame, std::time::Instant::now());
+        if self.recording.is_none() {
+            self.audio
+                .frame(frame, rot_scene::presentation_clock::now());
+        }
         if !frame.ui().is_some_and(|ui| ui.has_buttons()) {
             self.ui_navigation.hide_buttons();
         }

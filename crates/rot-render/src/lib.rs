@@ -1,4 +1,6 @@
 //! Shared bounded 3D viewport. No application behavior or editor state lives here.
+mod accumulate;
+pub use accumulate::{PictureSample, MAX_PICTURE_SAMPLES};
 mod asset_gpu;
 mod bake_area_light;
 pub mod bake_cookie;
@@ -1637,6 +1639,10 @@ pub struct NavigationOptions {
     /// view, previews, render textures and captures stay off and draw FXAA
     /// in its place, so they stay repeatable.
     pub temporal_aa: bool,
+    /// This draw is one of several whose average is the picture, for a run
+    /// that draws pictures for files. Such a picture smooths its edges and
+    /// blurs motion by its samples, so TAA, FXAA and motion blur stay off.
+    pub picture: Option<PictureSample>,
     /// How objects change level of detail in this view. A host asks for a
     /// memory in the views it keeps drawing; an image drawn once has none.
     pub lod_switching: LodSwitching,
@@ -1717,6 +1723,7 @@ impl Default for NavigationOptions {
             lens_effects: true,
             motion_blur: false,
             temporal_aa: false,
+            picture: None,
             lod_switching: LodSwitching::Plain,
             shader_time: None,
             show_stats: false,
@@ -2540,6 +2547,8 @@ struct FrameEvidence {
     configuration: std::sync::atomic::AtomicU64,
     generation: std::sync::atomic::AtomicU64,
     view_content_epoch: u64,
+    /// The sample of a picture this draw is.
+    picture: Option<PictureSample>,
     profiler: Option<profiler::Receipt>,
     debugger: Option<Box<frame_debugger::Invocation>>,
 }
@@ -4044,6 +4053,7 @@ fn render_draw_scene_to(
             view_key: navigation.view_key,
             view_content_epoch: navigation.view_content_epoch,
             scene_callback_queued: true,
+            picture: navigation.picture,
             profiler: navigation.profiler.clone(),
             debugger: debugger.map(Box::new),
             ..Default::default()
@@ -7437,7 +7447,9 @@ impl SceneCallback {
             } else {
                 0.0
             };
+        let picture = self.receipt.0.picture;
         let fxaa_enabled = applied_hdr
+            && picture.is_none()
             && (post.anti_aliasing == rot_scene::AntiAliasing::Fxaa
                 || taa_chosen && taa_frame.is_none())
             && effective_mode == ShadingMode::Lit;
@@ -7806,9 +7818,10 @@ impl SceneCallback {
                 view.post.taa.release();
             }
         }
-        let gpu_camera = taa_plan.map_or(self.camera, |plan| {
-            post_taa::jittered(Mat4::from_cols_array(&self.camera), plan.jitter, size)
-                .to_cols_array()
+        let jitter = (taa_plan.map(|plan| plan.jitter))
+            .or_else(|| picture.map(accumulate::PictureSample::offset));
+        let gpu_camera = jitter.map_or(self.camera, |offset| {
+            post_taa::jittered(Mat4::from_cols_array(&self.camera), offset, size).to_cols_array()
         });
         queue.write_buffer(&view.camera, 0, bytemuck::cast_slice(&gpu_camera));
         queue.write_buffer(
@@ -7818,7 +7831,11 @@ impl SceneCallback {
         );
         // The spare lane beside the wind offsets the pattern of fades.
         let [lean_x, lean_z, turns, _] = self.wind;
-        let pattern = taa_plan.map_or(0.0, |_| lod_fade::phase(view.post.taa.history.draw()));
+        let pattern = match picture {
+            // The samples show the whole pattern, so a fade averages out.
+            Some(sample) => lod_fade::phase(sample.index()),
+            None => taa_plan.map_or(0.0, |_| lod_fade::phase(view.post.taa.history.draw())),
+        };
         queue.write_buffer(
             &view.camera,
             80,
@@ -8430,7 +8447,36 @@ impl SceneCallback {
             if post_out.repaint || taa_plan.is_some_and(|plan| plan.repaint) {
                 self.context.request_repaint();
             }
-            if post_out.view_generation != target.post_generation {
+            // The last of a picture's samples shows their average.
+            let average = accumulate::draw(
+                &mut view.samples,
+                device,
+                queue,
+                encoder,
+                picture,
+                accumulate::Added {
+                    size: target.size,
+                    scene: post_out.scene_view.unwrap_or(&target.color),
+                    bloom: post_out.bloom_view,
+                    occlusion: post_out.ao_view,
+                    neutral: r.post_shared.neutral(),
+                    bloom_intensity,
+                    occluded: ssao_active,
+                    hdr: applied_hdr,
+                },
+            );
+            if average.is_some() || post_out.view_generation != target.post_generation {
+                let post_out = match average {
+                    // Another draw binds its own images again.
+                    Some(average) => post_gpu::PostOutputs {
+                        scene_view: Some(average),
+                        bloom_view: r.post_shared.neutral().1,
+                        ao_view: r.post_shared.neutral().0,
+                        view_generation: u64::MAX,
+                        ..post_out
+                    },
+                    None => post_out,
+                };
                 target.rebuild_composite_bind(
                     device,
                     &r.composite_layout,

@@ -1304,7 +1304,7 @@ Lighting and shadows,flaw,"After Bake Lighting some boxes (light-shapes' Wall Ne
 "Terrain, foliage, water",left out,"An AI app's whole-terrain erosion shows no progress and cannot be cancelled except by closing the project; it is bounded at 50 passes",P5B-288,small,open
 "Terrain, foliage, water",left out,"Create Terrain in an image's Asset Actions is Linux only; Windows has Assets > Create > Terrain from Selected Image",P5B-288,small,open
 "Terrain, foliage, water",flaw,"A brush stroke made straight after a quick Undo and Redo can be refused with Another asset operation is waiting, and the stroke is lost",P5B-288,small,open
-"Terrain, foliage, water",flaw,"Undo of a terrain or material file while the project is read again is refused with catalog Busy; it changes nothing and works when pressed again",P5B-288,small,open
+"Terrain, foliage, water",flaw,"Undo of a terrain or material file waits up to a second while the project is read again; a longer scan still refuses it with catalog Busy, and it works when pressed again",P5B-288,small,open
 Hierarchy,not verified,"Nobody has used several open scenes by hand: opening one beside, changing scenes, moving objects, Save All Scenes and Play",P5B-290,user,open
 Hierarchy,not verified,"Several open scenes were never run on Windows; the file check, Save All Scenes and the recovery records have tests there",P5B-290,hardware,open
 Hierarchy,left out,"The Scene view does not draw the lights, probes, baked light, cameras and particles of the scenes beside the active one",P5B-290,package,open
@@ -1416,3 +1416,13 @@ Networking,flaw,"Scripts on objects a player spawned share the host's limits for
 Networking,flaw,"A net_status handler that fails still ends the game, also in a built one; only handlers of joins, leaves, scenes, messages and values are caught",P5B-296,small,open
 Networking,flaw,"Handlers can fill what lasts and is still shared: globals, Lua memory, timed UI changes, material copies, Target Group members, save slots",P5B-296,package,open
 Networking,left out,"Players share 1,024 network spawns, so one of them can leave no room for the others; there is no share for each player",P5B-296,small,open
+Timeline and cinematics,not verified,"Nobody has used Window > Render Sequence by hand, picked its folder in the system's dialog, or watched and heard a film made from its files",P5B-300,user,open
+Timeline and cinematics,left out,"Render Sequence saves no video file, EXR, layers or object masks (brief: not now)",P5B-300,package,open
+Timeline and cinematics,left out,"Render Sequence has no tool for AI apps: the tool list has 83 bytes left, so an app must use the command line",P5B-300,small,open
+Timeline and cinematics,flaw,"In a render, particles hold still between two ticks: they carry no identity to blend by, so 24 or 25 pictures a second step slightly",P5B-300,small,open
+Timeline and cinematics,left out,"A render starts its Timeline with the game; it does not wait for the script or trigger that starts it in play, nor press input",P5B-300,small,open
+Timeline and cinematics,left out,"A killed render leaves whole pictures and sound.wav.part, whose length is in no header; no tool repairs it",P5B-300,small,open
+Timeline and cinematics,not verified,"Render Sequence ran on Linux with Intel graphics only; the window, its process and the FFmpeg command were not run on Windows",P5B-300,hardware,open
+Timeline and cinematics,not verified,"A render on a full disk or into a folder that goes away was tested in the file writer with a stand-in disk, not with a whole game on a real full disk",P5B-300,small,open
+Timeline and cinematics,not verified,"The comparison of two renders with TAA, auto exposure, water and foliage was done by hand on sample copies; the GPU probe repeats a plain scene only",P5B-300,small,open
+Build and platforms,flaw,"Hosted caches share 10 GB, so main's Linux cache is dropped and a pull request then builds from nothing; save caches only from main",P5B-300,small,open

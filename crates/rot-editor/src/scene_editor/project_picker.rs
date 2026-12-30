@@ -893,6 +893,11 @@ pub(super) enum BrowseKind {
     BuildParent {
         directory: PathBuf,
     },
+    /// Where Render Sequence saves, opened at `directory`.
+    #[cfg(any(target_os = "linux", windows))]
+    RenderFolder {
+        directory: PathBuf,
+    },
     #[cfg(target_os = "linux")]
     BuildArchive {
         directory: PathBuf,
@@ -973,6 +978,11 @@ pub(super) fn browse(
             #[cfg(any(target_os = "linux", windows))]
             BrowseKind::BuildParent { directory } => crate::platform::dialogs::pick_folder(
                 Text::BuildChooseParentFolder.plain(),
+                Some(&directory),
+            ),
+            #[cfg(any(target_os = "linux", windows))]
+            BrowseKind::RenderFolder { directory } => crate::platform::dialogs::pick_folder(
+                Text::RenderSequenceChoose.plain(),
                 Some(&directory),
             ),
             #[cfg(target_os = "linux")]

@@ -184,7 +184,7 @@ DOC_BYTE_LIMITS = {
 }
 BRIEF_BYTE_LIMIT = 6_000
 
-# Offscreen Vulkan probes in rot-render. They need a GPU, so the ordinary gate
+# Offscreen Vulkan probes in rot-render and rot-player. They need a GPU, so the ordinary gate
 # and hosted CI skip them. Run in a debug build: overflow checks are on.
 # The release timing gate and the manual Khronos sample gate are selected
 # separately. A name filter here is a substring match.
@@ -205,6 +205,7 @@ GPU_PROBES = (
     "particle_trail_probe",
     "post_effects_gpu_probe",
     "debug_lines_depth_gpu_probe",
+    "render_sequence_probe",
 )
 
 
@@ -413,7 +414,7 @@ def commits_without_body(root, base):
 
 
 def gpu_command():
-    return ["cargo", "test", "-p", "rot-render", "--locked", "--", "--ignored", "--test-threads=1", *GPU_PROBES]
+    return ["cargo", "test", "-p", "rot-render", "-p", "rot-player", "--locked", "--", "--ignored", "--test-threads=1", *GPU_PROBES]
 
 
 def gpu_timing_command():
