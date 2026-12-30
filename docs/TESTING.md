@@ -38,7 +38,7 @@ terms of the distribution separately.
 
 With `--base`, a local run also fails when a commit that changes `crates/` has an empty message body; hosted runs skip that check because trunk commits cannot be amended. `docs/STATUS.md`, `docs/BACKLOG.md` and each brief have byte limits.
 
-The Linux GitHub Actions workflow in `.github/workflows/ci.yml` calls the same runner against the actual PR base SHA or previous push SHA, with full scope for initial publication/manual dispatch. Report hosted results in the commit or handoff; configuration alone is not a pass. There is no merge queue, GPU suite, scheduled job or supported release matrix. CI does not duplicate overlapping checks by default. Full validation is not automatically a GPU/performance/platform audit.
+The Linux GitHub Actions workflow in `.github/workflows/ci.yml` calls the same runner against the actual PR base SHA or previous push SHA, with full scope for initial publication/manual dispatch. The Windows checks run as four parts side by side; a new step's `if` names its part, and only main saves builds for later runs. Report hosted results in the commit or handoff; configuration alone is not a pass. There is no merge queue, GPU suite, scheduled job or supported release matrix. CI does not duplicate overlapping checks by default. Full validation is not automatically a GPU/performance/platform audit.
 
 When only Markdown under `docs/` changed, the hosted job runs the Markdown
 gate without native package installation, the Rust toolchain, the Cargo

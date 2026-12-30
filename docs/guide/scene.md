@@ -20,7 +20,7 @@ With a Hierarchy object row or the Scene view focused, use **Ctrl+C** to
 copy, **Ctrl+X** to cut, and **Ctrl+V** to paste. Use
 **Command** in place of **Ctrl** on macOS. Copy and Cut include children
 and components. Undo reverses each Cut or Paste in one step. To change
-the bindings, open **Help → Keyboard Shortcuts**.
+the bindings, open **Help → Keyboard Shortcuts…**.
 
 To reuse a self-contained hierarchy, copy it, open another scene in the same
 project, and choose **Edit → Paste** or press your Paste shortcut. Built-in
@@ -120,7 +120,7 @@ With a row focused, **Alt+Right** and **Alt+Left** do the same. The row's
 context menu has **Expand Branch** and **Collapse Branch**, and
 **Object → Expand All** and **Object → Collapse All** act on the whole
 tree. They are also in the command palette and can be given a shortcut in
-**Help → Keyboard Shortcuts**.
+**Help → Keyboard Shortcuts…**.
 
 ### See objects the game creates
 
@@ -293,7 +293,7 @@ type a name and press **Enter**. A scene keeps up to ten saved views. Choose
 a name under **Saved Views** to go back to it at once, or use **Rename View**
 and **Remove View** there. **Shift+F1** to **Shift+F4** go to the first four
 saved views, in the Scene view and during Play. Change these keys under
-**Help → Keyboard Shortcuts**. Saving, renaming and going to a view are not
+**Help → Keyboard Shortcuts…**. Saving, renaming and going to a view are not
 Undo steps and do not mark the scene changed. Saved views are not offered
 while you edit a prefab in isolation.
 
@@ -1093,7 +1093,7 @@ A scene that has an Application script or Net Sync cannot be added this way.
 It is marked with **!** in the Hierarchy, and Play does not start until you
 close it or make it the active scene.
 
-Only the editor's own Play adds the open scenes. **Build Game**, Play
+Only the editor's own Play adds the open scenes. **File → Build…**, Play
 Checks (also while one is recorded) and the extra players of **Players** use
 the active scene's saved file and the scenes its Scripts load. In a game, a
 Script has to load the others.
