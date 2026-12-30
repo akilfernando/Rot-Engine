@@ -101,6 +101,10 @@ The editor's Play and the shipped player run the same runtime.
   a point, for `Water:contains` and for the pass that draws a view under
   water (`rot-render/src/underwater.rs`), which runs before every other
   effect and only while the near plane may be in one.
+- **Light shafts:** `rot-render/src/light_shafts.rs` draws the light in the
+  scene's fog after the view under water. Its shader is put together from
+  parts of the surface shader's own files, so shadows and Cookies have one
+  source. `light_shafts_probe.rs` holds it to a CPU sum.
 - **Terrain:** `rot-assets/src/terrain.rs` reads a `.terrain` height file
   and builds its mesh. `parse_mesh_source` picks it by extension for
   import, packaging and the player. `terrain_shape.rs` beside it holds the

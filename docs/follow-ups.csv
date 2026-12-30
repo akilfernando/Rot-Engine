@@ -1174,7 +1174,7 @@ Scripting,left out,"Saves do not record added or removed components: a script sa
 Physics,flaw,"A spawn, destroy or enabled change rebuilds physics and every touching pair gives on_collision_enter again; only add and remove carry pairs over",P5B-268,small,open
 Scripting,flaw,"One add or remove rebuilds the world as a spawn does: about 110 ms among 10,000 objects in a debug build, so a change every few ticks in a large scene stutters",P5B-268,package,open
 Lighting and shadows,left out,"Baked Lighting, Light Probes, Light Probe Volumes and Reflection Probes ignore a light's Affects Layers, so a bake can add its bounce to an object the light leaves out",P5B-269,package,open
-Lighting and shadows,left out,"Fog, the sky's sun disc and the Cascades debug view do not read a sun's Affects Layers",P5B-269,small,open
+Lighting and shadows,left out,"Fog and its light shafts, the sky's sun disc and the Cascades debug view do not read a sun's Affects Layers",P5B-269,small,open
 Lighting and shadows,left out,Affects Layers is not in multi-select editing and Play Values does not show it; Apply to Scene does save a value a script set,P5B-269,small,open
 Lighting and shadows,left out,"A light still takes a place in the clusters (64 lights each) near objects it leaves out, and a Sun or shadow map is still fitted to casters it leaves out",P5B-269,small,open
 Lighting and shadows,flaw,"A change to only the fifth or later local light (colour, range, layers) does not tell TAA's still test or auto exposure that the picture changed; older than P5B-269",P5B-269,small,open
@@ -1370,3 +1370,10 @@ Materials,flaw,"Height maps get their slide from world-space derivatives in 32-b
 Materials,not verified,"The height map and coat shaders were not compiled through HLSL for DX12; only Vulkan and Naga WGSL validation ran",P5B-292,small,open
 Materials,not verified,"No real AI client set a height map or a coat; MCP was checked in process only",P5B-292,small,open
 Materials,flaw,"The engine's nonmetallic response can give back more light than came in at a slant (1.18 for white in the coat energy test); found while measuring coats",P5B-292,small,open
+Lighting and shadows,not verified,"Nobody has used Light Shafts by hand; open examples/content/light-shafts, tick Fog's Light Shafts off and on, move the sun, and try Torch and Lamp",P5B-291,user,open
+Lighting and shadows,not verified,"Light Shafts were timed in a debug build on one integrated GPU under load; no discrete GPU and no release build was timed",P5B-291,hardware,open
+Lighting and shadows,left out,"Light shafts are drawn over glass, particles, sprites, water and world UI for the whole way to the solid surface behind them, as those write no depth",P5B-291,package,open
+Lighting and shadows,left out,"A light beyond the 16 that show most in fog stops glowing at once; it does not fade out",P5B-291,small,open
+Lighting and shadows,left out,"Area Lights do not show in fog, and scripts cannot change the fog or its Light Shafts",P5B-291,small,open
+Lighting and shadows,left out,"Beyond Shadow Distance the fog is lit by the sun as if nothing stood there, so a hall longer than that glows at its far end",P5B-291,small,open
+Lighting and shadows,left out,"Reflection Probes and baked light hold no light shafts, as their pictures hold no fog",P5B-291,small,open
