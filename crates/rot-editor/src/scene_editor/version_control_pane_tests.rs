@@ -765,6 +765,8 @@ fn replacing(
         open,
         done: Text::VersionControlDiscarded,
         task,
+        gate: Default::default(),
+        stopped: None,
     });
     done
 }
@@ -890,4 +892,147 @@ fn the_pane_runs_no_program_of_the_repository() {
     fixture.click("Attributes");
     fixture.until(".gitattributes");
     assert!(!marker.exists());
+}
+
+/// A connected app edits a scene while the question is open. Discarding the
+/// project's settings opens the project again, which drops that edit.
+#[test]
+fn an_edit_made_while_the_question_was_open_is_not_dropped() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    let store = fixture.folder.path().join("recovery");
+    fixture.editor.version_control_pane.working.store = Some(store.clone());
+    fixture.write(".rot-project.json", "{}\n");
+    fixture.commit_all("Settings");
+    fixture.write(".rot-project.json", "{ }\n");
+    fixture.read_again();
+    fixture.until("1 changed");
+    fixture.click("tick .rot-project.json");
+    fixture.click("discard");
+    fixture.until("Discard Changes?");
+    // The question does not stop a connected app.
+    assert!(!fixture.editor.remote_publication_blocked());
+    fixture.rename_object("Made By An App");
+    fixture.click("Discard");
+    let start = Instant::now();
+    while fixture
+        .editor
+        .version_control_pane
+        .working
+        .outcome
+        .is_none()
+    {
+        assert!(start.elapsed() < Duration::from_secs(60));
+        fixture.frame(vec![]);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let dirty = fixture.editor.session.is_dirty();
+    let reopens = fixture.editor.version_control_reopens();
+    let kept = crate::scene_editor::version_control::kept_list(&store);
+    let copied = kept.iter().any(|kept| !kept.unsaved.is_empty());
+    // The scene editor opens the project again without asking or saving.
+    assert!(
+        !(reopens && dirty && !copied),
+        "unsaved work is dropped: {:?}",
+        fixture.editor.version_control_pane.working.outcome
+    );
+}
+
+/// A hook that waits; the scene, the project and the window stay until the
+/// commit is made or stopped, and so do the ticks and the message.
+#[cfg(unix)]
+#[test]
+fn nothing_leaves_the_project_while_a_commit_runs() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    let go = fixture.folder.path().join("go");
+    let hook = fixture.project().join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    let script = format!(
+        "#!/bin/sh\nwhile [ ! -e '{}' ]; do sleep 0.02; done\n",
+        go.display()
+    );
+    std::fs::write(&hook, script).unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fixture.write("Assets/gate.lua", "return { 2 }\n");
+    fixture.read_again();
+    fixture.until("1 changed");
+    fixture.click("tick Assets/gate.lua");
+    fixture.click("message");
+    fixture.type_text("The gate");
+    fixture.click("commit");
+    fixture.until("runs these programs");
+    fixture.click("Run and Commit");
+    fixture.until("Committing.");
+    let path = fixture.project().join("yard.scene.json");
+    let editor = &mut fixture.editor;
+    let said = Text::VersionControlCommitRuns.plain();
+    assert!(editor.open_document(&path, false).is_none());
+    assert_eq!(editor.error.take().as_deref(), Some(said));
+    for to_hub in [true, false] {
+        editor.request_exit(to_hub);
+        assert_eq!(editor.error.take().as_deref(), Some(said));
+        assert!(!editor.close_approved && !editor.close_pending && !editor.hub_requested);
+    }
+    let working = &editor.version_control_pane.working;
+    assert!(working.running() && working.message == "The gate");
+    assert_eq!(working.ticked.len(), 1);
+    std::fs::write(&go, "").unwrap();
+    fixture.until("Committed ");
+    assert_eq!(fixture.head(), "The gate");
+    assert!(fixture.editor.open_document(&path, false).is_some());
+    fixture.editor.request_exit(false);
+    assert!(fixture.editor.close_approved);
+}
+
+/// A drive that is gone can hold a copy for ever.
+#[test]
+fn a_copy_that_does_not_stop_is_left_behind() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    fixture.until("Nothing has changed");
+    let _never = replacing(&mut fixture, &["Assets/gate.lua"], Vec::new());
+    fixture.until("Replacing files");
+    let work = &mut fixture.editor.version_control_pane.working.work;
+    let Some(work::Work::Files { stopped, .. }) = work else {
+        panic!("no work")
+    };
+    *stopped = Some(Instant::now());
+    fixture.until("Stopped.");
+    fixture.editor.request_exit(false);
+    assert!(fixture.editor.close_approved);
+}
+
+/// A command that is more than one file can start anything.
+#[cfg(unix)]
+#[test]
+fn a_command_that_cannot_be_watched_is_asked_about_each_time() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    let (git, project) = (fixture.git.clone(), fixture.project());
+    for (key, value) in [
+        ("hook.check.command", "true; true"),
+        ("hook.check.event", "pre-commit"),
+    ] {
+        assert!(setup(&git, &project, &["config", key, value]));
+    }
+    for text in ["one", "two"] {
+        fixture.write("Assets/gate.lua", text);
+        fixture.read_again();
+        fixture.until("1 changed");
+        fixture.click("tick Assets/gate.lua");
+        fixture.click("message");
+        fixture.type_text(text);
+        fixture.click("commit");
+        let all = fixture.until("runs these programs");
+        assert!(all.contains(Text::VersionControlHooksEach.plain()), "{all}");
+        fixture.click("Run and Commit");
+        fixture.until("Nothing has changed");
+        assert_eq!(fixture.head(), text);
+    }
 }

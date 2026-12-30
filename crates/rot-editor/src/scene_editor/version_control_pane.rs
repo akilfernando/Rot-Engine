@@ -670,6 +670,9 @@ impl VersionControlPane {
                                 .replace("{path}", from),
                         );
                     }
+                    if row.stays {
+                        ui.label(Text::VersionControlTakenOut.plain());
+                    }
                 })
             },
         );

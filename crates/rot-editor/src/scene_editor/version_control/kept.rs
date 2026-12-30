@@ -1,15 +1,16 @@
 //! Replaces files of a project without ever losing one: each is copied to a
 //! folder outside the project and the copy is read back before anything is
 //! touched, and a step that fails puts everything back as it was (P5B-304).
-use super::content::inside;
+use super::content::{inside, inside_past, Names};
 use super::Failure;
 use crate::strings::Text;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed, Ordering::SeqCst};
 
 const MANIFEST: &str = "discarded.json";
 const FILES: &str = "files";
@@ -17,8 +18,8 @@ const FILES: &str = "files";
 pub(crate) const UNSAVED: &str = "unsaved";
 /// What was staged and is in no file any more.
 pub(crate) const STAGED: &str = "staged";
-/// Names beside a project's files start with a dot, which the editor's own
-/// folder watchers pass over.
+/// The folder in a project that holds files on their way in or out. Its name
+/// starts with a dot, which the editor's own folder watchers pass over.
 const ASIDE: &str = ".rot-discard-";
 const MAX_MANIFEST: u64 = 16 * 1024 * 1024;
 
@@ -48,6 +49,11 @@ pub(crate) struct Kept {
     /// them away again.
     #[serde(default)]
     pub returned: Vec<KeptFile>,
+    /// Folders made for them, and empty ones that made room for a file.
+    #[serde(default)]
+    created: Vec<String>,
+    #[serde(default)]
+    removed: Vec<String>,
     #[serde(skip)]
     pub folder: PathBuf,
 }
@@ -221,15 +227,38 @@ pub(super) struct Item {
     pub becomes: Becomes,
 }
 
+/// Decides between the exchange and a person who waits no longer for the
+/// copies, which can hang on a drive that is gone. Only one of them happens.
+#[derive(Default)]
+pub(crate) struct Gate(AtomicU8);
+
+impl Gate {
+    fn choose(&self, one: u8) -> bool {
+        self.0.compare_exchange(0, one, SeqCst, SeqCst).is_ok()
+    }
+
+    /// From now on files of the project are exchanged. False when the person
+    /// gave up before.
+    fn enter(&self) -> bool {
+        self.choose(1)
+    }
+
+    /// Nothing of the project is touched any more, whenever the work wakes
+    /// up. False when files are being exchanged already.
+    pub fn give_up(&self) -> bool {
+        self.choose(2)
+    }
+}
+
 struct Step {
     path: String,
     target: PathBuf,
     /// The hash of the present file; `None` when there is none.
     present: Option<String>,
-    /// The new content, beside the target, and its hash and size.
+    /// The new content, in the work folder, and its hash and size.
     new: Option<PathBuf>,
     coming: Option<(String, u64)>,
-    /// The present file's other name while the steps go on.
+    /// The present file in the work folder while the steps go on.
     aside: Option<PathBuf>,
     /// The hash of the new content once it is in place.
     placed: Option<String>,
@@ -239,7 +268,12 @@ struct Step {
 /// project back.
 struct Replacement {
     steps: Vec<Step>,
+    /// Folders made, each after the one it is in.
     created: Vec<PathBuf>,
+    /// Empty folders taken away, each before the one it is in.
+    removed: Vec<PathBuf>,
+    /// Holds files between the project and their place.
+    work: PathBuf,
     kept: PathBuf,
     /// The project is not as it was, so the copy must stay.
     keep: bool,
@@ -247,42 +281,14 @@ struct Replacement {
 
 impl Replacement {
     fn put_back(&mut self) {
+        let hash = |path: &Path| hash_file(path).ok().map(|(hash, _)| hash);
+        // All that came goes before anything returns: a file can have taken
+        // the place of a folder, or have a name that differs only in case.
         for step in self.steps.iter_mut().rev() {
-            // What stands under the name now, unless this work put it there.
-            let other = step.target.symlink_metadata().is_ok()
-                && match (&step.placed, &step.present) {
-                    (Some(placed), _) => {
-                        hash_file(&step.target).map_or(true, |(now, _)| now != *placed)
-                    }
-                    // Set aside, or not touched yet.
-                    (None, Some(present)) => {
-                        hash_file(&step.target).map_or(true, |(now, _)| now != *present)
-                    }
-                    (None, None) => true,
-                };
-            let back = match &step.aside {
-                // Another program wrote the file since: its file stays, and
-                // the earlier one is in the copies.
-                Some(aside) if other => {
-                    let hash = |path: &Path| hash_file(path).ok().map(|(hash, _)| hash);
-                    let before = hash(aside);
-                    let same = before.is_some() && before == hash(&step.target);
-                    if same || before == step.present {
-                        let _ = fs::remove_file(aside);
-                    }
-                    self.keep |= !same;
-                    Ok(())
-                }
-                None if other => Ok(()),
-                Some(aside) => {
-                    // What this work put there; gone already is as good.
-                    let _ = fs::remove_file(&step.target);
-                    place(aside, &step.target)
-                }
-                None if step.placed.is_some() => fs::remove_file(&step.target),
-                None => Ok(()),
-            };
-            self.keep |= back.is_err();
+            // Another program's file under the name stays.
+            if step.placed.is_some() && hash(&step.target) == step.placed {
+                self.keep |= fs::remove_file(&step.target).is_err();
+            }
             if let Some(new) = &step.new {
                 let _ = fs::remove_file(new);
             }
@@ -291,6 +297,28 @@ impl Replacement {
             // Only an empty folder goes.
             let _ = fs::remove_dir(folder);
         }
+        for folder in self.removed.iter().rev() {
+            let _ = fs::create_dir(folder);
+        }
+        for step in self.steps.iter_mut().rev() {
+            let Some(aside) = &step.aside else { continue };
+            if place(aside, &step.target).is_ok() {
+                continue;
+            }
+            // Another program wrote the file since. Its file stays, and the
+            // earlier one is in the copies.
+            if step.target.symlink_metadata().is_ok() {
+                let before = hash(aside);
+                let same = before.is_some() && before == hash(&step.target);
+                if same || before == step.present {
+                    let _ = fs::remove_file(aside);
+                }
+                self.keep |= !same;
+            } else {
+                self.keep = true;
+            }
+        }
+        let _ = fs::remove_dir(&self.work);
         if !self.keep {
             let _ = fs::remove_dir_all(&self.kept);
         }
@@ -306,8 +334,10 @@ impl Replacement {
                 }
             }
         }
+        let _ = fs::remove_dir(&self.work);
         self.steps.clear();
         self.created.clear();
+        self.removed.clear();
         self.keep = true;
     }
 }
@@ -316,6 +346,27 @@ impl Drop for Replacement {
     fn drop(&mut self) {
         self.put_back();
     }
+}
+
+/// Takes `folder` away when there is nothing but folders in it, noting each.
+fn remove_empty(folder: &Path, removed: &mut Vec<PathBuf>) -> std::io::Result<bool> {
+    let mut folders = vec![folder.to_path_buf()];
+    let mut at = 0;
+    while at < folders.len() {
+        for entry in fs::read_dir(&folders[at])? {
+            let entry = entry?;
+            if !entry.file_type()?.is_dir() {
+                return Ok(false);
+            }
+            folders.push(entry.path());
+        }
+        at += 1;
+    }
+    for folder in folders.into_iter().rev() {
+        fs::remove_dir(&folder)?;
+        removed.push(folder);
+    }
+    Ok(true)
 }
 
 /// What is written down beside the copies.
@@ -329,31 +380,55 @@ pub(super) struct Note<'a> {
     pub write_staged: &'a dyn Fn(&str, File) -> Result<(), Failure>,
     /// Ends the work as long as no file was exchanged.
     pub cancelled: &'a AtomicBool,
+    pub gate: &'a Gate,
+    /// The copy that is put back, whose folders are put back too.
+    pub undoes: Option<&'a Kept>,
 }
 
 /// Replaces the files of `items` in `project`. What they hold now is first
-/// copied below `store` and each copy read back. `last` runs when the files
-/// are in place; if it fails, or anything before it, the files are put back
-/// and the copy removed. Returns the copy, or `None` when no file was there.
-pub(super) fn replace(
+/// copied below `store` and each copy read back. `first` runs before the
+/// first file is exchanged, and `last` with its result when all of them are
+/// in place; if one fails, or anything between, the files are put back and
+/// the copy removed. Returns the copy, or `None` when there was nothing to
+/// keep.
+pub(super) fn replace<T>(
     project: &Path,
     store: &Path,
     items: Vec<Item>,
     note: &Note<'_>,
-    last: impl FnOnce() -> Result<(), Failure>,
+    first: impl FnOnce() -> Result<T, Failure>,
+    last: impl FnOnce(T) -> Result<(), Failure>,
 ) -> Result<Option<Kept>, Failure> {
     // Every name is looked at before the first file is copied.
+    let going: HashSet<&str> = items
+        .iter()
+        .filter(|item| matches!(item.becomes, Becomes::Nothing))
+        .map(|item| item.path.as_str())
+        .collect();
+    let mut alike: HashMap<String, usize> = HashMap::new();
+    for item in &items {
+        *alike.entry(item.path.to_lowercase()).or_default() += 1;
+    }
+    let mut names = Names::of(project);
+    // Each file's place, and whether a file is there now.
     let mut targets = Vec::new();
     for item in &items {
-        let target =
-            inside(project, &item.path).ok_or_else(|| Failure::Unsafe(item.path.clone()))?;
-        match target.symlink_metadata() {
+        let target = inside_past(project, &item.path, |name| going.contains(name))
+            .ok_or_else(|| Failure::Unsafe(item.path.clone()))?;
+        let present = match target.symlink_metadata() {
+            // Empty by the time the file comes, or the exchange ends there.
+            Ok(found) if found.is_dir() && !going.contains(item.path.as_str()) => false,
             Ok(found) if !found.is_file() => return Err(Failure::Unsafe(item.path.clone())),
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                return Err(failed(&item.path, error))
+            // Where case does not matter this can be another item's file.
+            Ok(_) => alike[&item.path.to_lowercase()] < 2 || names.hold(&item.path),
+            Err(error)
+                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+            {
+                false
             }
-            _ => targets.push(target),
-        }
+            Err(error) => return Err(failed(&item.path, error)),
+        };
+        targets.push((target, present));
     }
     fs::create_dir_all(store).map_err(|error| Failure::Failed(error.to_string()))?;
     let prefix = format!("{}-", note.time);
@@ -375,6 +450,8 @@ pub(super) fn replace(
     let mut work = Replacement {
         steps: Vec::new(),
         created: Vec::new(),
+        removed: Vec::new(),
+        work: project.join(format!("{ASIDE}{mark}")),
         kept: folder.clone(),
         keep: false,
     };
@@ -389,13 +466,17 @@ pub(super) fn replace(
 
     // 1. The copies.
     let mut files = Vec::new();
-    for (item, target) in items.iter().zip(&targets) {
+    for (item, (target, there)) in items.iter().zip(&targets) {
         go_on()?;
         let error = |error| failed(&item.path, error);
         let mut present = None;
-        if target.symlink_metadata().is_ok() {
+        if *there {
             let copy = folder.join(FILES).join(&item.path);
             fs::create_dir_all(copy.parent().expect("a folder")).map_err(error)?;
+            if copy.symlink_metadata().is_ok() {
+                // Two names of the project are one where the copies are.
+                return Err(Failure::Unsafe(item.path.clone()));
+            }
             fs::copy(target, &copy).map_err(error)?;
             let file = OpenOptions::new().read(true).open(&copy).map_err(error)?;
             #[cfg(unix)]
@@ -454,18 +535,19 @@ pub(super) fn replace(
         unsaved,
         staged: note.staged.to_vec(),
         returned: Vec::new(),
+        created: Vec::new(),
+        removed: Vec::new(),
         folder: folder.clone(),
     };
-    // 2. The new contents, beside the files they replace.
+    // 2. The new contents, on the drive of the project.
+    fs::create_dir(&work.work).map_err(|error| Failure::Failed(error.to_string()))?;
     for (index, item) in items.into_iter().enumerate() {
         let Becomes::Content { write, program } = item.becomes else {
             continue;
         };
         go_on()?;
-        let target = targets[index].clone();
         let error = |error| failed(&item.path, error);
-        create_folders(&target, &mut work.created).map_err(error)?;
-        let new = target.with_file_name(format!("{ASIDE}{mark}-{index}"));
+        let new = work.work.join(format!("{index}-new"));
         let file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -475,7 +557,7 @@ pub(super) fn replace(
         write(file.try_clone().map_err(error)?)?;
         file.sync_all().map_err(error)?;
         drop(file);
-        permissions(&target, &new, program).map_err(error)?;
+        permissions(&targets[index].0, &new, program).map_err(error)?;
         let (sha256, size) = hash_file(&new).map_err(error)?;
         work.steps[index].coming = Some((sha256.clone(), size));
         if work.steps[index].present.is_none() {
@@ -487,55 +569,105 @@ pub(super) fn replace(
         }
     }
     go_on()?;
-    let write_list = || -> std::io::Result<()> {
-        let mut file = File::create(folder.join(MANIFEST))?;
-        file.write_all(&serde_json::to_vec_pretty(&kept)?)?;
+    let write_list = |kept: &Kept| -> std::io::Result<()> {
+        let next = folder.join("next");
+        let mut file = File::create(&next)?;
+        file.write_all(&serde_json::to_vec_pretty(kept)?)?;
         file.sync_all()?;
+        drop(file);
+        fs::rename(next, folder.join(MANIFEST))?;
         sync_folder(&folder);
         sync_folder(store);
         Ok(())
     };
-    write_list().map_err(|error| Failure::Failed(error.to_string()))?;
+    write_list(&kept).map_err(|error| Failure::Failed(error.to_string()))?;
+    let ready = first()?;
+    go_on()?;
+    if !note.gate.enter() {
+        return Err(Failure::Failed(Text::VersionControlStopped.plain().into()));
+    }
 
-    // 3. The exchange. The present file gets another name until the end and
-    // is compared with its copy under that name. Nothing takes the place of
-    // a file: one that another program writes meanwhile ends the exchange.
-    for index in 0..work.steps.len() {
-        let step = &mut work.steps[index];
-        let error = |error| failed(&step.path, error);
+    // 3. The exchange. Every present file is set aside before one comes, and
+    // compared with its copy there. Nothing takes the place of a file: one
+    // that another program writes meanwhile ends the exchange.
+    for (index, step) in work.steps.iter_mut().enumerate() {
         if let Some(present) = &step.present {
-            let aside = step
-                .target
-                .with_file_name(format!("{ASIDE}{mark}-{index}-before"));
+            let error = |error| failed(&step.path, error);
+            let aside = work.work.join(format!("{index}-before"));
             fs::rename(&step.target, &aside).map_err(error)?;
             step.aside = Some(aside.clone());
             if hash_file(&aside).map_err(error)?.0 != *present {
                 return Err(Failure::Moved(step.path.clone()));
             }
-        } else if step.target.symlink_metadata().is_ok() {
-            return Err(Failure::Moved(step.path.clone()));
-        }
-        if let Some(new) = &step.new {
-            match place(new, &step.target) {
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    return Err(Failure::Moved(step.path.clone()));
-                }
-                placed => placed.map_err(error)?,
-            }
-            step.new = None;
-            step.placed = step.coming.take().map(|(sha256, _)| sha256);
         }
     }
-    if let Err(failure) = last() {
+    let written = work.steps.iter().find(|step| {
+        let now = step.target.symlink_metadata();
+        now.is_ok_and(|found| !found.is_dir())
+    });
+    if let Some(step) = written {
+        return Err(Failure::Moved(step.path.clone()));
+    }
+    for step in &mut work.steps {
+        let Some(new) = &step.new else { continue };
+        let error = |error| failed(&step.path, error);
+        if step.target.symlink_metadata().is_ok()
+            && !remove_empty(&step.target, &mut work.removed).map_err(error)?
+        {
+            return Err(Failure::Unsafe(step.path.clone()));
+        }
+        create_folders(&step.target, &mut work.created).map_err(error)?;
+        match place(new, &step.target) {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                return Err(Failure::Moved(step.path.clone()));
+            }
+            placed => placed.map_err(error)?,
+        }
+        step.new = None;
+        step.placed = step.coming.take().map(|(sha256, _)| sha256);
+    }
+    if let Some(undone) = note.undoes {
+        for path in undone.created.iter().rev() {
+            // Something else may be in it by now, and then it stays.
+            if let Some(path) = inside(project, path).filter(|path| fs::remove_dir(path).is_ok()) {
+                work.removed.push(path);
+            }
+        }
+        for path in undone.removed.iter().rev() {
+            if let Some(path) = inside(project, path).filter(|path| fs::create_dir(path).is_ok()) {
+                work.created.push(path);
+            }
+        }
+    }
+    last(ready).inspect_err(|_| {
         // Git may have let go of the staged text before it failed.
         work.keep |= !kept.staged.is_empty();
-        return Err(failure);
-    }
-    let empty = kept.files.is_empty() && kept.unsaved.is_empty() && kept.staged.is_empty();
+    })?;
+    let relative = |folders: &[PathBuf]| -> Vec<String> {
+        let names = folders
+            .iter()
+            .filter_map(|path| path.strip_prefix(project).ok());
+        names
+            .map(|path| {
+                let parts: Vec<_> = path.iter().map(|part| part.to_string_lossy()).collect();
+                parts.join("/")
+            })
+            .collect()
+    };
+    kept.created = relative(&work.created);
+    kept.removed = relative(&work.removed);
+    let empty = kept.files.is_empty()
+        && kept.unsaved.is_empty()
+        && kept.staged.is_empty()
+        && kept.returned.is_empty();
     work.finish();
     if empty {
         let _ = fs::remove_dir_all(&folder);
         return Ok(None);
+    }
+    if !(kept.created.is_empty() && kept.removed.is_empty()) {
+        // Without it, putting the copy back leaves empty folders behind.
+        let _ = write_list(&kept);
     }
     Ok(Some(kept))
 }
@@ -562,6 +694,21 @@ fn permissions(target: &Path, new: &Path, program: Option<bool>) -> std::io::Res
     }
 }
 
+/// Whether a file may be run as a program, where that is a thing.
+fn program(file: &Path) -> Option<bool> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = file.symlink_metadata().ok()?.permissions().mode();
+        Some(mode & 0o100 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = file;
+        None
+    }
+}
+
 /// Puts kept files back into the project. What is there now and differs is
 /// itself kept first. A file that had come back goes again, unless it was
 /// changed since.
@@ -571,7 +718,17 @@ pub(crate) fn restore(
     kept: &Kept,
     time: i64,
     cancelled: &AtomicBool,
+    gate: &Gate,
 ) -> Result<Option<Kept>, Failure> {
+    let mut names = Names::of(project);
+    let mut holds = |file: &KeptFile| {
+        // Under exactly this name: where case does not matter, the file of
+        // another name would do.
+        names.hold_file(&file.path)
+            && inside(project, &file.path)
+                .and_then(|target| hash_file(&target).ok())
+                .is_some_and(|(sha256, _)| sha256 == file.sha256)
+    };
     let mut items = Vec::new();
     for file in &kept.files {
         let copy = inside(&kept.folder.join(FILES), &file.path)
@@ -584,20 +741,11 @@ pub(crate) fn restore(
                     .replace("{file}", &file.path),
             ));
         }
-        let target =
-            inside(project, &file.path).ok_or_else(|| Failure::Unsafe(file.path.clone()))?;
-        if hash_file(&target).is_ok_and(|(sha256, _)| sha256 == file.sha256) {
+        if holds(file) && program(&copy) == program(&project.join(&file.path)) {
             continue;
         }
         let (path, sha256) = (file.path.clone(), file.sha256.clone());
-        #[cfg(unix)]
-        let program = {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = copy.metadata().map_err(error)?.permissions().mode();
-            Some(mode & 0o100 != 0)
-        };
-        #[cfg(not(unix))]
-        let program = None;
+        let program = program(&copy);
         items.push(Item {
             path: file.path.clone(),
             becomes: Becomes::Content {
@@ -617,9 +765,7 @@ pub(crate) fn restore(
         });
     }
     for file in &kept.returned {
-        let target =
-            inside(project, &file.path).ok_or_else(|| Failure::Unsafe(file.path.clone()))?;
-        if hash_file(&target).is_ok_and(|(sha256, _)| sha256 == file.sha256) {
+        if holds(file) {
             items.push(Item {
                 path: file.path.clone(),
                 becomes: Becomes::Nothing,
@@ -636,6 +782,8 @@ pub(crate) fn restore(
         staged: &[],
         write_staged: &|_, _| Ok(()),
         cancelled,
+        gate,
+        undoes: Some(kept),
     };
-    replace(project, store, items, &note, || Ok(()))
+    replace(project, store, items, &note, || Ok(()), |()| Ok(()))
 }

@@ -1,6 +1,7 @@
 //! The programs a commit would start because the repository or the user's
 //! Git settings name them as hooks. They are named to the person before the
-//! first run, and again when one of them changed.
+//! first run, and again when one of them changed. What a hook starts in its
+//! turn is not looked into.
 use super::{run::Call, Failure, Git, Repository};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -25,6 +26,9 @@ pub(crate) struct Hooks {
     pub names: Vec<(String, String)>,
     /// Changes when a hook is added, removed or edited.
     pub fingerprint: String,
+    /// The fingerprint covers the file each hook starts with, so that an
+    /// answer holds until it changes. Otherwise each commit asks.
+    pub lasting: bool,
 }
 
 /// What Git's settings say about hooks, from the repository's own and the
@@ -112,6 +116,31 @@ fn hook_file(folder: &Path, event: &str) -> Option<PathBuf> {
     (cfg!(windows) && runs(&program)).then_some(program)
 }
 
+/// Whether `command` is plainly one file with plain words after it, none of
+/// which could name another file. Then the file's content says what runs, as
+/// far as any file does. Everything else is left to the shell, whose rules
+/// are not guessed at here.
+fn plain(top: &Path, command: &str) -> bool {
+    let mut words = command.split(' ');
+    let file = words.next().unwrap_or_default();
+    // A program from elsewhere can be one that runs what it is told.
+    let named = file.contains('/')
+        && !file.starts_with('/')
+        && file
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_-./+".contains(&byte))
+        && runs(&top.join(file));
+    named
+        && words.all(|word| {
+            word.bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_-=".contains(&byte))
+                && word
+                    .split('=')
+                    .filter(|part| !part.is_empty())
+                    .all(|part| top.join(part).symlink_metadata().is_err())
+        })
+}
+
 fn hash_file(hash: &mut Sha256, file: &Path) -> std::io::Result<()> {
     let mut file = std::fs::File::open(file)?;
     let mut chunk = vec![0; 64 * 1024];
@@ -186,6 +215,7 @@ impl Git {
             repository.common_dir.join("hooks")
         };
         let mut names = Vec::new();
+        let mut lasting = true;
         let mut hash = Sha256::new();
         for event in COMMIT {
             if let Some(file) = hook_file(&folder, event) {
@@ -208,6 +238,7 @@ impl Git {
                     hash_text(&mut hash, event);
                     hash_text(&mut hash, name);
                     hash_text(&mut hash, command);
+                    lasting &= plain(&repository.top, command);
                     // A script it names is part of it.
                     for word in command.split_whitespace() {
                         let word = word.trim_matches(['"', '\'']);
@@ -225,6 +256,7 @@ impl Git {
         Ok((!names.is_empty()).then(|| Hooks {
             names,
             fingerprint: format!("{:x}", hash.finalize()),
+            lasting,
         }))
     }
 

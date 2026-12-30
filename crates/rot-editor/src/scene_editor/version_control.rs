@@ -26,19 +26,22 @@ mod history;
 mod hooks;
 mod kept;
 pub(crate) mod line_diff;
+#[cfg(test)]
+mod random_tests;
 mod repository;
 mod run;
 mod scene_diff;
+mod staged;
 
 pub(crate) use changes::{Change, Object, Row};
-pub(crate) use commit::{Committed, MAX_MESSAGE};
+pub(crate) use commit::{Agreed, Committed, MAX_MESSAGE};
 pub(crate) use compare::MAX_TEXT;
 pub(crate) use compare::{subjects, Difference, Now, PictureSide, Subject, Task};
 pub(crate) use content::Side;
 pub(crate) use discard::Discard;
 pub(crate) use history::{CommitFile, Details, History};
 pub(crate) use hooks::Hooks;
-pub(crate) use kept::{list as kept_list, project_folder as kept_folder, restore, Kept};
+pub(crate) use kept::{list as kept_list, project_folder as kept_folder, restore, Gate, Kept};
 pub(crate) use repository::Busy;
 use repository::Repository;
 pub(crate) use run::Git;
@@ -443,26 +446,21 @@ pub(crate) mod tests {
              1 A. N... 000000 100644 100644 {ID} {ID} Assets/added.png\0\
              1 .D N... 100644 100644 000000 {ID} {ID} Assets/gone.lua\0\
              1 M. N... 100644 100644 100644 {ID} {ID} Assets/crate.glb.rotmeta\0\
-             2 R. N... 100644 100644 100644 {ID} {ID} R100 Assets/new name.png\0Assets/old.png\0\
-             2 C. N... 100644 100644 100644 {ID} {ID} C100 Assets/copy.lua\0Assets/menus.lua\0\
              u UU N... 100644 100644 100644 100644 {ID} {ID} {ID} level.scene.json\0\
              ? Assets/Grüße/naïve file.lua\0"
         );
         let status = parse(output.as_bytes(), "");
         assert_eq!(status.branch, "main");
-        assert_eq!(status.len(), 8);
+        assert_eq!(status.len(), 6);
         for (path, kind) in [
             ("Assets/menus.lua", FileStatus::Modified),
             ("Assets/added.png", FileStatus::New),
             ("Assets/gone.lua", FileStatus::Deleted),
-            ("Assets/new name.png", FileStatus::Renamed),
-            ("Assets/copy.lua", FileStatus::New),
             ("level.scene.json", FileStatus::Conflict),
             ("Assets/Grüße/naïve file.lua", FileStatus::New),
         ] {
             assert_eq!(status.file(path), Some(kind), "{path}");
         }
-        assert_eq!(status.file("Assets/old.png"), None);
         assert_eq!(status.asset("Assets/crate.glb"), Some(FileStatus::Modified));
         assert_eq!(status.asset("Assets/menus.lua"), Some(FileStatus::Modified));
         assert_eq!(status.asset("Assets/still.lua"), None);

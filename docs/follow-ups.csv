@@ -1419,10 +1419,14 @@ Networking,left out,"Players share 1,024 network spawns, so one of them can leav
 Editor shell,not verified,"Nobody has used the Version Control pane by hand: a commit, a hook question, a discard and Put Back in a real project",P5B-304,user,open
 Editor shell,not verified,"The Version Control pane on Windows and macOS: hooks through Git's own shell, ending a hook, file exchange, a missing Git",P5B-304,small,open
 Editor shell,left out,"Perforce, file locking, push, pull, branches, merging and stashes in the Version Control pane",P5B-304,package,open
-Editor shell,flaw,"A hook that starts files its command does not name (Husky, a hook manager) is not asked about again when only those change",P5B-304,small,open
+Editor shell,flaw,"A hook script that uses other files (Husky, a hook manager) is not asked about again when only those files change",P5B-304,small,open
 Editor shell,flaw,Copies of discarded files are never removed by Rot and their total size is not shown; a person deletes them from the folder,P5B-304,small,open
 Editor shell,left out,"A tick stands for a whole file; single lines cannot be committed, and text staged in parts is replaced by the folder's file",P5B-304,small,open
 Editor shell,flaw,"Model copies in .rot-models show as changed files, as a new project's .gitignore does not name them; decide if they belong in Git",P5B-304,small,open
 Editor shell,flaw,"Discarding .rot-project.json opens the project again with one scene; the other open scenes close, after they were saved",P5B-304,small,open
-Editor shell,flaw,"On Windows, Stop ends Git at once, which can leave .git/index.lock and new files staged; the lock is named but not removed",P5B-304,small,open
+Editor shell,flaw,"A crash, or Stop on Windows, during a commit can leave .git/index.lock; the pane names the file but does not remove it",P5B-304,small,open
 Editor shell,flaw,"A crash while files are discarded leaves .rot-discard files in the project; the copy is complete, but nothing offers to put it back",P5B-304,small,open
+Editor shell,flaw,"A drive that dies while Discard exchanges files holds the editor until it answers; only the copying before can be left",P5B-304,small,open
+Editor shell,left out,"Hooks with Git older than 2.36, and hooks that add their own changes to a commit; both are refused with a message",P5B-304,small,open
+Editor shell,flaw,"Discard refuses when a folder of the project is on another drive, as files are exchanged by renaming",P5B-304,small,open
+Editor shell,not verified,"Names that differ only in case were tested on a Linux folder that ignores case, not on Windows or macOS",P5B-304,small,open

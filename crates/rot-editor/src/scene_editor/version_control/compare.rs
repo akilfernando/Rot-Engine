@@ -99,7 +99,12 @@ pub(crate) fn subjects(status: &Status, row: &Row) -> Vec<Subject> {
             Some(Subject {
                 old,
                 path: path.clone(),
-                new: Now::Folder,
+                // Git lets go of a file that stays: nothing comes after it.
+                new: if now.stays {
+                    Now::Commit(None)
+                } else {
+                    Now::Folder
+                },
             })
         })
         .collect()

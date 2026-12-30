@@ -1,20 +1,24 @@
 //! Commits the ticked files and nothing else (P5B-304).
 //!
-//! `git commit --only` takes the files from the folder as they are and
-//! leaves what else is staged as it was. A file Git does not know is staged
-//! first, and taken out again when the commit is not made.
-use super::changes::Change;
+//! Git is not asked to take files from the folder by their names: what a
+//! name stands for then depends on what else is there. The commit is built
+//! from the last one and the exact entries of the ticked files, in a copy of
+//! the staged files, with the hooks run where `git commit` runs them. The
+//! branch moves only when the finished commit holds exactly those entries.
+use super::changes::{Change, Object};
+use super::content::inside;
 use super::hooks::Hooks;
 use super::repository::{find_key, Repository};
+use super::staged::{from_top, Copies, Lock, Ticked};
 use super::{run::Call, Failure, FileStatus, Git};
-use std::collections::{BTreeMap, HashSet};
+use crate::strings::Text;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 /// The longest message, in bytes: Windows allows a command 32 KiB in all.
 pub(crate) const MAX_MESSAGE: usize = 8000;
-/// How long taking new files back out of the staged ones may take.
-const FORGET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 /// The most lines of a hook's output shown.
 const MAX_LINES: usize = 20;
 
@@ -50,36 +54,32 @@ fn said(messages: &str) -> String {
     lines[lines.len().saturating_sub(MAX_LINES)..].join("\n")
 }
 
-/// Paths for `--pathspec-from-file=- --pathspec-file-nul`: each a literal
-/// name from the repository's top folder. The marks stand in the names and
-/// not in the environment, which the hooks inherit.
-pub(super) fn pathspecs<'a>(
-    repository: &Repository,
-    paths: impl IntoIterator<Item = &'a String>,
-) -> Vec<u8> {
-    let mut specs = Vec::new();
-    for path in paths {
-        specs.extend_from_slice(b":(top,literal)");
-        specs.extend_from_slice(repository.prefix.as_bytes());
-        specs.extend_from_slice(path.as_bytes());
-        specs.push(0);
+/// What the person agreed to before a commit runs hooks, by fingerprint.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Agreed<'a> {
+    /// An answer kept from an earlier commit.
+    pub before: Option<&'a str>,
+    /// The answer to a question that was open just now.
+    pub now: Option<&'a str>,
+}
+
+impl Agreed<'_> {
+    fn to(self, hooks: &Hooks) -> bool {
+        let same = |answer: Option<&str>| answer == Some(hooks.fingerprint.as_str());
+        same(self.now) || hooks.lasting && same(self.before)
     }
-    specs
 }
 
 /// The changes for `files`, or why one of them cannot be written now.
 /// `files` are relative to the project. `listed` is what the person looked
-/// at: a file that is new, gone or moved since then is refused.
+/// at: a file that is new, gone or another one since then is refused.
 pub(super) fn chosen<'a>(
     changes: &'a [Change],
     files: &[String],
     listed: Option<&[Change]>,
 ) -> Result<Vec<&'a Change>, Failure> {
     fn by_name(changes: &[Change]) -> BTreeMap<&str, &Change> {
-        // The earlier name of a staged move is part of its change.
-        let earlier = changes.iter().filter_map(|c| Some((c.from.as_deref()?, c)));
-        let own = changes.iter().map(|change| (change.path.as_str(), change));
-        earlier.chain(own).collect()
+        changes.iter().map(|c| (c.path.as_str(), c)).collect()
     }
     let known = by_name(changes);
     let listed = listed.map(by_name);
@@ -98,27 +98,25 @@ pub(super) fn chosen<'a>(
         }
         let other = listed.as_ref().is_some_and(|listed| {
             listed.get(path.as_str()).is_none_or(|seen| {
-                (seen.kind, &seen.from, &seen.old) != (change.kind, &change.from, &change.old)
+                (seen.kind, &seen.old, seen.stays) != (change.kind, &change.old, change.stays)
             })
         });
-        if other
-            || change
-                .from
-                .as_ref()
-                .is_some_and(|from| !ticked.contains(from.as_str()))
-        {
+        if other {
             return Err(Failure::NotChanged(path.clone()));
         }
-        // Git takes a name for everything below it. A file that took the
-        // place of a folder, or the other way round, would bring in files
-        // that are not ticked.
+        // A file and a folder cannot have one name: where one took the
+        // other's place, neither can go in, or back, without the other.
         let below = format!("{path}/");
-        if let Some((other, _)) = known
+        let below = known
             .range(below.as_str()..)
-            .take_while(|(other, _)| other.starts_with(&below))
-            .find(|(other, _)| !ticked.contains(*other))
-        {
-            return Err(Failure::Below((*other).to_owned()));
+            .map(|(other, _)| *other)
+            .take_while(|other| other.starts_with(&below));
+        let above = path
+            .match_indices('/')
+            .map(|(end, _)| &path[..end])
+            .filter(|folder| known.contains_key(folder));
+        if let Some(other) = below.chain(above).find(|other| !ticked.contains(other)) {
+            return Err(Failure::Below(other.to_owned()));
         }
         if names.insert(change.path.as_str()) {
             chosen.push(change);
@@ -164,10 +162,16 @@ impl Git {
         Ok((output.ok && !id.is_empty()).then_some(id))
     }
 
-    /// Whether the user's Git settings hold a name and an e-mail address.
-    /// They are neither kept nor shown.
-    fn knows_the_user(&self, project: &Path, cancelled: &AtomicBool) -> Result<bool, Failure> {
-        for who in ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"] {
+    /// The author a commit made now has, for the hooks, which `git commit`
+    /// tells it too. `None` when the user's Git settings hold no name or no
+    /// e-mail address. It is neither kept nor shown.
+    fn author(
+        &self,
+        project: &Path,
+        cancelled: &AtomicBool,
+    ) -> Result<Option<Vec<(&'static str, OsString)>>, Failure> {
+        let mut author = None;
+        for who in ["GIT_COMMITTER_IDENT", "GIT_AUTHOR_IDENT"] {
             let output = self.call(
                 project,
                 Call {
@@ -177,22 +181,88 @@ impl Git {
                 cancelled,
             )?;
             if !output.ok {
-                return Ok(false);
+                return Ok(None);
             }
+            // `Name <address> seconds zone`
+            let line = String::from_utf8_lossy(&output.stdout)
+                .trim_end()
+                .to_owned();
+            author = line.rsplit_once("> ").and_then(|(who, date)| {
+                let (name, address) = who.rsplit_once('<')?;
+                Some(vec![
+                    ("GIT_AUTHOR_NAME", name.trim_end().into()),
+                    ("GIT_AUTHOR_EMAIL", address.into()),
+                    ("GIT_AUTHOR_DATE", format!("@{date}").into()),
+                ])
+            });
         }
-        Ok(true)
+        Ok(author)
+    }
+
+    /// The message as Git keeps it: no space at line ends, no empty lines
+    /// around it. `None` when nothing is left.
+    fn tidied(
+        &self,
+        project: &Path,
+        message: Vec<u8>,
+        cancelled: &AtomicBool,
+    ) -> Result<Option<Vec<u8>>, Failure> {
+        let output = self.call(
+            project,
+            Call {
+                args: &["stripspace"],
+                input: Some(message),
+                ..Call::default()
+            },
+            cancelled,
+        )?;
+        if !output.ok {
+            return Err(output.failure());
+        }
+        Ok(Some(output.stdout).filter(|message| !message.is_empty()))
+    }
+
+    /// Runs the hooks of one kind, as `git commit` does, and says what they
+    /// wrote when one failed.
+    fn run_hook(
+        &self,
+        repository: &Repository,
+        (event, args): (&str, &[&str]),
+        env: &[(&str, OsString)],
+        cancelled: &AtomicBool,
+    ) -> Result<Result<(), String>, Failure> {
+        let mut all = vec!["hook", "run", "--ignore-missing", event];
+        if !args.is_empty() {
+            all.push("--");
+            all.extend(args);
+        }
+        let output = self.call(
+            &repository.top,
+            Call {
+                args: &all,
+                env,
+                hooks: true,
+                timeout: Some(self.commit_timeout),
+                ..Call::default()
+            },
+            cancelled,
+        )?;
+        Ok(if output.ok {
+            Ok(())
+        } else {
+            Err(said(&output.messages))
+        })
     }
 
     /// Commits `files`, relative to the project, with `message`. `listed` is
-    /// what the person saw, and `approved` the fingerprint of the hooks they
-    /// agreed to run.
+    /// what the person saw, and `agreed` what they said about the hooks.
     pub fn commit(
         &self,
         project: &Path,
         files: &[String],
         listed: Option<&[Change]>,
         message: &str,
-        approved: Option<&str>,
+        agreed: Agreed<'_>,
         cancelled: &AtomicBool,
     ) -> Result<Committed, Failure> {
         let message = message.replace('\0', "");
@@ -200,133 +270,307 @@ impl Git {
             return Err(Failure::Failed(String::new()));
         }
         let repository = self.ready_to_write(project, cancelled)?;
+        // From here to the end no other Git program changes what is staged.
+        let lock = Lock::take(&repository)?;
         let status = self.status_of(project, &repository, cancelled)?;
         let changes = chosen(&status.changes, files, listed)?;
-        if !self.knows_the_user(project, cancelled)? {
+        let Some(author) = self.author(project, cancelled)? else {
             return Err(Failure::NoIdentity);
-        }
+        };
         let quiet = self.no_named_hooks(project, cancelled)?;
         let hooks = self.hooks(project, &repository, cancelled)?;
         if let Some(hooks) = &hooks {
-            if approved != Some(hooks.fingerprint.as_str()) {
+            if !self.runs_hooks(project, cancelled)? {
+                return Err(Failure::Failed(Text::VersionControlOldGit.plain().into()));
+            }
+            if !agreed.to(hooks) {
                 return Ok(Committed::Ask(hooks.clone()));
             }
         }
-        let before = self.head(project, cancelled)?;
 
-        let new: Vec<String> = changes
+        // 1. The last commit with the ticked files as they are, and nothing
+        // else, in a copy of the staged files.
+        let head = status.head.as_deref();
+        let base = self.base(project, head, cancelled)?;
+        let copies = Copies::new(&repository)?;
+        let entries = copies.copy(&repository, "commit")?;
+        self.with_ticked(
+            project,
+            &repository,
+            &entries,
+            &base,
+            &changes,
+            &quiet,
+            cancelled,
+        )?;
+        let expected = self.staged_against(&repository, &entries, &base, cancelled)?;
+        let ticked: HashMap<Vec<u8>, FileStatus> = changes
             .iter()
-            .filter(|change| change.untracked && change.old.is_none())
-            .map(|change| change.path.clone())
+            .map(|change| (from_top(&repository, &change.path), change.kind))
             .collect();
-        // `commit --only` takes only names that Git knows. Its list of names
-        // and `git add` become slow with many files; this does not.
-        let mut new_names = Vec::new();
-        for path in &new {
-            new_names.extend_from_slice(repository.prefix.as_bytes());
-            new_names.extend_from_slice(path.as_bytes());
-            new_names.push(0);
-        }
-        let made_known = if new.is_empty() {
-            Ok(())
-        } else {
-            self.call(
-                &repository.top,
-                Call {
-                    args: &["update-index", "--add", "--replace", "-z", "--stdin"],
-                    input: Some(new_names.clone()),
-                    settings: &quiet,
-                    timeout: Some(self.commit_timeout),
-                    ..Call::default()
-                },
-                cancelled,
-            )
-            .and_then(|output| {
-                if output.ok {
-                    Ok(())
-                } else {
-                    Err(output.failure())
+        let exact = expected.iter().all(|(path, (_, new))| {
+            ticked.get(path).is_some_and(|kind| match new {
+                None => *kind == FileStatus::Deleted,
+                Some(new) => {
+                    *kind != FileStatus::Deleted && (new.is_file() || new.mode == 0o120_000)
                 }
             })
+        });
+        let not_exact = || Failure::Failed(Text::VersionControlNotExact.plain().into());
+        if !exact {
+            return Err(not_exact());
+        }
+        if expected.is_empty() {
+            return Err(Failure::NotChanged(files[0].clone()));
+        }
+        let call = Call {
+            args: &["write-tree"],
+            settings: &quiet,
+            ..Call::default()
         };
-        let forget = || {
-            // When this fails the files stay staged, which changes neither
-            // them nor a later commit.
-            if !new_names.is_empty() {
-                let _ = self.call(
-                    &repository.top,
-                    Call {
-                        args: &["update-index", "--force-remove", "-z", "--stdin"],
-                        input: Some(new_names.clone()),
-                        settings: &quiet,
-                        timeout: Some(FORGET_TIMEOUT),
-                        ..Call::default()
-                    },
-                    &AtomicBool::new(false),
-                );
+        let tree = self.with_index(&repository, &entries, call, cancelled)?;
+        let tree = String::from_utf8_lossy(&tree).trim().to_owned();
+
+        // 2. The staged files as they are after it: the ticked ones like the
+        // commit, every other as it was.
+        let after = copies.copy(&repository, "after")?;
+        let held = changes
+            .iter()
+            .map(|change| (&change.path[..], change.kind != FileStatus::Deleted));
+        let names = Ticked::new(&repository, held);
+        self.follow(&repository, &after, &tree, &names, &quiet, cancelled)?;
+        self.refresh(&repository, &after, &quiet, cancelled)?;
+
+        // 3. The hooks see that copy, as those of `git commit` with names do.
+        let subject = message.trim().lines().next().unwrap_or_default().to_owned();
+        let Some(mut message) = self.tidied(project, message.into_bytes(), cancelled)? else {
+            return Err(Failure::Failed(String::new()));
+        };
+        if let Some(hooks) = &hooks {
+            self.refresh(&repository, &entries, &quiet, cancelled)?;
+            // Building the commit took a while: they are still the same.
+            if self.hooks(project, &repository, cancelled)?.as_ref() != Some(hooks) {
+                return Err(Failure::Failed(
+                    Text::VersionControlHooksChanged.plain().into(),
+                ));
             }
-        };
-        if let Err(failure) = made_known {
-            forget();
-            return Err(failure);
+            let mut env = author.clone();
+            env.push(("GIT_INDEX_FILE", entries.clone().into()));
+            let failed = |error: std::io::Error| Failure::Failed(error.to_string());
+            let file = repository.git_dir.join("COMMIT_EDITMSG");
+            std::fs::write(&file, &message).map_err(failed)?;
+            let name = file.display().to_string();
+            for hook in [
+                ("pre-commit", &[][..]),
+                ("prepare-commit-msg", &[&name, "message"]),
+                ("commit-msg", &[&name]),
+            ] {
+                self.run_hook(&repository, hook, &env, cancelled)?
+                    .map_err(Failure::NotCommitted)?;
+            }
+            let read = std::fs::read(&file).map_err(failed)?;
+            message = self.tidied(project, read, cancelled)?.ok_or_else(|| {
+                Failure::NotCommitted(Text::VersionControlNoMessage.plain().into())
+            })?;
+            let call = Call {
+                args: &["write-tree"],
+                settings: &quiet,
+                ..Call::default()
+            };
+            // Git would take in what a hook adds. Nobody ticked that.
+            let now = self.with_index(&repository, &entries, call, cancelled)?;
+            if String::from_utf8_lossy(&now).trim() != tree {
+                return Err(Failure::Failed(
+                    Text::VersionControlHookAdded.plain().into(),
+                ));
+            }
         }
 
-        let message = format!("--message={message}");
-        let mut args = vec![
-            // Never a name made up from the computer's.
-            "-c",
-            "user.useConfigOnly=true",
-            // Tidying the repository can take long and is not asked for.
-            "-c",
-            "gc.auto=0",
-            "-c",
-            "maintenance.auto=false",
-            "-c",
-            "i18n.commitEncoding=UTF-8",
-        ];
-        args.extend([
-            "commit",
-            "--quiet",
-            "--only",
-            "--cleanup=whitespace",
-            &message,
-            "--pathspec-from-file=-",
-            "--pathspec-file-nul",
-        ]);
-        let result = self.call(
+        // 4. The commit, which no branch holds yet, and what is in it.
+        let id = self.write_commit(project, &tree, head, message, &author, cancelled)?;
+        if self.between(project, &base, &id, cancelled)? != expected {
+            return Err(not_exact());
+        }
+
+        // 5. The branch moves, if it still is where it was.
+        if cancelled.load(Relaxed) {
+            return Err(Failure::Failed(Text::VersionControlStopped.plain().into()));
+        }
+        let kind = if head.is_some() { "" } else { " (initial)" };
+        let reason = format!("commit{kind}: {subject}");
+        let none = "0".repeat(id.len());
+        let moved = self.call(
             project,
             Call {
-                args: &args,
-                input: Some(pathspecs(&repository, files)),
+                args: &[
+                    "update-ref",
+                    "-m",
+                    &reason,
+                    "HEAD",
+                    &id,
+                    head.unwrap_or(&none),
+                ],
                 timeout: Some(self.commit_timeout),
                 // Without hooks to run, they stay off: one that appeared
                 // since the look was not asked about.
                 hooks: hooks.is_some(),
                 settings: if hooks.is_some() { &[] } else { &quiet },
-                pathspec_marks: true,
                 ..Call::default()
             },
             cancelled,
         );
-        // What the branch says counts: a hook that runs after the commit
-        // can fail or never end.
-        let after = self.head(project, &AtomicBool::new(false))?;
-        if let Some(id) = after.filter(|after| before.as_ref() != Some(after)) {
-            let note = match result {
-                Ok(output) if output.ok => None,
-                Ok(output) => Some(said(&output.messages)),
-                Err(failure) => Some(failure.text()),
-            };
-            return Ok(Committed::Made { id, note });
+        // What the branch says counts, whatever became of the command.
+        let now = match self.head(project, &AtomicBool::new(false)) {
+            Err(_) if matches!(&moved, Ok(output) if output.ok) => Some(id.clone()),
+            now => now?,
+        };
+        if now.as_deref() != Some(&id) {
+            return Err(match moved {
+                Err(failure) => failure,
+                Ok(_) if now.as_deref() != head => Failure::HeadMoved,
+                Ok(output) => Failure::NotCommitted(said(&output.messages)),
+            });
         }
-        forget();
-        match result {
-            Err(failure) => Err(failure),
-            Ok(output) if output.messages.contains("index.lock") => Err(repository
-                .lock()
-                .map_or_else(|| output.failure(), Failure::Locked)),
-            Ok(output) => Err(Failure::NotCommitted(said(&output.messages))),
+
+        // 6. The commit is made. Nothing after it can make it look failed.
+        let mut notes = Vec::new();
+        if let Err(error) = lock.install(&after) {
+            notes.push(format!(
+                "{} {error}",
+                Text::VersionControlStillStaged.plain()
+            ));
         }
+        if hooks.is_some() {
+            let mut env = author;
+            env.push(("GIT_INDEX_FILE", repository.git_dir.join("index").into()));
+            for hook in [("post-index-change", &["0", "0"][..]), ("post-commit", &[])] {
+                match self.run_hook(&repository, hook, &env, cancelled) {
+                    Ok(Ok(())) => {}
+                    Ok(Err(said)) => notes.push(said),
+                    Err(failure) => notes.push(failure.text()),
+                }
+            }
+        }
+        notes.retain(|note| !note.is_empty());
+        Ok(Committed::Made {
+            id,
+            note: (!notes.is_empty()).then(|| notes.join("\n")),
+        })
+    }
+
+    /// Makes `index`, a copy of the staged files, the last commit with the
+    /// changes of the ticked files and nothing else.
+    #[allow(clippy::too_many_arguments)]
+    fn with_ticked(
+        &self,
+        project: &Path,
+        repository: &Repository,
+        index: &Path,
+        base: &str,
+        changes: &[&Change],
+        quiet: &[(String, String)],
+        cancelled: &AtomicBool,
+    ) -> Result<(), Failure> {
+        let call = |args| Call {
+            args,
+            settings: quiet,
+            ..Call::default()
+        };
+        // A conflict anywhere, also outside the project, stops a commit.
+        let args = call(&["ls-files", "-u", "-z"]);
+        let unmerged = self.with_index(repository, index, args, cancelled)?;
+        if let Some(name) = unmerged.split(|byte| *byte == b'\t').nth(1) {
+            let name = name.split(|byte| *byte == 0).next().unwrap_or_default();
+            let name = String::from_utf8_lossy(name).into_owned();
+            return Err(Failure::Conflict(name));
+        }
+        let staged = self.staged_against(repository, index, base, cancelled)?;
+        let args = ["read-tree", "-i", "-m", base];
+        self.with_index(repository, index, call(&args), cancelled)?;
+        // What was staged says whether a file is a program, or a link, where
+        // the folder cannot. Its content is read from the folder below.
+        let mut set: Vec<(Vec<u8>, Option<&Object>)> = Vec::new();
+        let mut add = Vec::new();
+        for change in changes {
+            let path = from_top(repository, &change.path);
+            if change.kind == FileStatus::Deleted {
+                set.push((path, None));
+                continue;
+            }
+            let file = inside(project, &change.path)
+                .ok_or_else(|| Failure::Unsafe(change.path.clone()))?;
+            if !file
+                .symlink_metadata()
+                .is_ok_and(|found| found.is_file() || found.is_symlink())
+            {
+                return Err(Failure::NotChanged(change.path.clone()));
+            }
+            add.extend_from_slice(&path);
+            add.push(0);
+            if let Some((_, Some(now))) = staged.get(&path) {
+                set.push((path, Some(now)));
+            }
+        }
+        let entries = set.iter().map(|(path, object)| (&path[..], *object));
+        self.set_staged(repository, index, entries, base, quiet, cancelled)?;
+        if add.is_empty() {
+            return Ok(());
+        }
+        // Without `--replace` a name in the way ends it instead of going.
+        let mut call = call(&["update-index", "--add", "-z", "--stdin"]);
+        call.input = Some(add);
+        self.with_index(repository, index, call, cancelled)?;
+        Ok(())
+    }
+
+    /// Writes a commit that no branch holds.
+    fn write_commit(
+        &self,
+        project: &Path,
+        tree: &str,
+        parent: Option<&str>,
+        message: Vec<u8>,
+        author: &[(&'static str, OsString)],
+        cancelled: &AtomicBool,
+    ) -> Result<String, Failure> {
+        let sign = self.call(
+            project,
+            Call {
+                args: &["config", "--type=bool", "--get", "commit.gpgSign"],
+                ..Call::default()
+            },
+            cancelled,
+        )?;
+        let mut args = vec![
+            // Never a name made up from the computer's.
+            "-c",
+            "user.useConfigOnly=true",
+            "-c",
+            "i18n.commitEncoding=UTF-8",
+            "commit-tree",
+        ];
+        if sign.stdout.starts_with(b"true") {
+            args.push("-S");
+        }
+        if let Some(parent) = parent {
+            args.extend(["-p", parent]);
+        }
+        args.extend(["-F", "-", tree]);
+        let output = self.call(
+            project,
+            Call {
+                args: &args,
+                env: author,
+                input: Some(message),
+                timeout: Some(self.commit_timeout),
+                ..Call::default()
+            },
+            cancelled,
+        )?;
+        if !output.ok {
+            return Err(Failure::NotCommitted(said(&output.messages)));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     }
 }
 

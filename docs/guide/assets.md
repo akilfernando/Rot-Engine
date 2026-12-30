@@ -566,14 +566,30 @@ another Git tool stay staged; if you staged part of a ticked file, the commit
 takes the whole file. Rot names scenes with unsaved changes first and offers
 **Save All**.
 
+A file you took out of Git with `git rm --cached` is listed as deleted. The
+commit takes it out and leaves your file in the folder. When a file took the
+place of a folder, or the other way round, tick both or neither. A link goes
+in as a link, never as the files it leads to.
+
+You cannot leave the project while a commit runs. Wait for it or press
+**Stop**.
+
 Name and e-mail come from your Git settings. Without them Rot says so and
 commits nothing. It also commits nothing during a merge, a rebase or a
 cherry-pick, and while another Git program holds the repository's lock.
 
 A repository can have hooks: programs Git runs with a commit. Rot names them
-and asks before the first run, and again when one of them changes. If you
-cancel, nothing is committed. Rot looks at the hook and at files its command
-names. Other files that a hook calls can change without a new question.
+and asks before the first run. If you cancel, nothing is committed.
+
+- For a script in the hooks folder, or a command that is just one script of
+  the repository, Rot asks again when that script changes. It does not watch
+  other files that the script uses.
+- For any other command, such as `sh check.sh` or `./a.sh && ./b.sh`, Rot asks
+  at every commit.
+- When a hook adds other changes to the commit, nothing is committed. Look at
+  the files, then commit again.
+- Hooks need Git 2.36 or newer. With an older Git, commit in another tool.
+
 **Stop** ends a hook that takes too long; Rot stops it after 10 minutes. On
 Windows, a stopped commit can leave `.git/index.lock` behind. Rot names the
 file; delete it when no Git program is running.
@@ -582,10 +598,12 @@ file; delete it when no Git program is running.
 
 **Discard…** takes the ticked files back to the last commit. Rot names the
 files and the unsaved scenes among them first. A new file is removed, a
-deleted one comes back, and an open scene opens again from its file.
+deleted one comes back, and an open scene opens again from its file. A file
+you took out of Git but kept is replaced by the last commit's.
 
 Before it changes anything, Rot copies the files to a folder outside the
-project and checks the copy. If a step fails, the project is as it was.
+project and checks the copy. If a step fails, the project is as it was. Rot
+does not replace links, or a folder that still has other files in it.
 **Discarded Files** lists the copies. **Put Back** returns the files of one,
 and removes the files that the discard brought back, unless you changed them
 since. **Open Folder** shows the copies. Unsaved scenes and text that was only
@@ -593,8 +611,8 @@ staged are in the folders `unsaved` and `staged` beside the files. Rot never
 deletes these copies; delete them from the folder when you no longer need
 them.
 
-If the computer stops while files are replaced, use **Put Back**. Files named
-`.rot-discard-…` that are left in the project can then be deleted.
+If the computer stops while files are replaced, use **Put Back**. A folder
+named `.rot-discard-…` that is left in the project can then be deleted.
 
 ### Repositories Rot does not use
 

@@ -3,16 +3,16 @@
 //! `version_control`, on a thread of its own; Discard is in
 //! `version_control_discard.rs`.
 use super::super::{project_directory, ComponentWorkspace};
-use super::discard::{self, Question};
+use super::discard::{self, KeptList, Question};
 use super::{wrapped, VersionControlPane};
 use crate::scene_editor::version_control::{
-    Committed, Failure, Hooks, Kept, Row, Status, Task, MAX_MESSAGE,
+    Agreed, Committed, Failure, Gate, Hooks, Kept, Row, Status, Task, MAX_MESSAGE,
 };
 use crate::{editor_theme, strings::Text, ui_kit};
 use eframe::egui;
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Files and a message, as they were when Commit was pressed.
 #[derive(Clone)]
@@ -29,7 +29,7 @@ pub(super) enum Dialog {
     Hooks(Wanted, Hooks),
     Discard(Question),
     /// The copies of discarded files.
-    Kept(Vec<Kept>),
+    Kept(KeptList),
 }
 
 pub(super) enum Work {
@@ -41,8 +41,16 @@ pub(super) enum Work {
         open: Vec<(String, u64)>,
         done: Text,
         task: Task<Result<Option<Kept>, Failure>>,
+        /// Closes when nobody waits for the copies any more.
+        gate: Arc<Gate>,
+        /// When Stop was pressed.
+        stopped: Option<Instant>,
     },
 }
+
+/// How long a copy may take to notice that it was stopped. After that it is
+/// left alone: a drive that is gone can hold it for ever.
+const STOP_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 pub(super) struct Working {
@@ -234,7 +242,7 @@ impl ComponentWorkspace {
     pub(super) fn version_control_pressed(&mut self, ctx: &egui::Context, pressed: Pressed) {
         match pressed {
             Pressed::Discard => self.ask_to_discard(),
-            Pressed::Discarded => self.show_discarded_files(),
+            Pressed::Discarded => self.show_discarded_files(ctx),
             // Git and the hooks it started end; the task then says what
             // became of the commit.
             Pressed::Stop => {
@@ -255,7 +263,7 @@ impl ComponentWorkspace {
                 };
                 let unsaved = self.unsaved_documents();
                 if unsaved.is_empty() {
-                    self.start_commit(ctx, wanted);
+                    self.start_commit(ctx, wanted, None);
                 } else {
                     self.version_control_pane
                         .working
@@ -276,12 +284,13 @@ impl ComponentWorkspace {
         unsaved
     }
 
-    fn start_commit(&mut self, ctx: &egui::Context, wanted: Wanted) {
+    /// `agreed` is the fingerprint of the hooks the person just said yes to.
+    fn start_commit(&mut self, ctx: &egui::Context, wanted: Wanted, agreed: Option<String>) {
         let Some(git) = self.version_control.git.clone() else {
             return;
         };
         let project = project_directory(&self.path).to_path_buf();
-        let approved = self.workspace.approved_hooks(&project);
+        let before = self.workspace.approved_hooks(&project);
         let ask = wanted.clone();
         let task = Task::start("git-commit", ctx, move |cancelled| {
             git.commit(
@@ -289,7 +298,10 @@ impl ComponentWorkspace {
                 &ask.files,
                 Some(&ask.listed.changes),
                 &ask.message,
-                approved.as_deref(),
+                Agreed {
+                    before: before.as_deref(),
+                    now: agreed.as_deref(),
+                },
                 cancelled,
             )
         });
@@ -306,6 +318,17 @@ impl ComponentWorkspace {
     /// As above, or the project is about to open again.
     pub(in crate::scene_editor) fn version_control_holds_the_project(&self) -> bool {
         self.version_control_replaces_files() || self.version_control_pane.working.reopen
+    }
+
+    /// Why the project cannot be left now: that would end the commit half
+    /// way and drop its message. The pane with Stop is shown.
+    pub(in crate::scene_editor) fn commit_in_the_way(&mut self) -> Option<String> {
+        let working = &self.version_control_pane.working;
+        if !matches!(working.work, Some(Work::Commit(..))) {
+            return None;
+        }
+        self.show_pane(super::super::Pane::VersionControl, false);
+        Some(Text::VersionControlCommitRuns.plain().into())
     }
 
     /// The editor ends: Git and its hooks must not go on without it.
@@ -355,8 +378,18 @@ impl ComponentWorkspace {
                 open,
                 done,
                 task,
+                gate,
+                stopped,
             } => {
-                let Some(result) = task.poll() else { return };
+                let Some(result) = task.poll() else {
+                    let waited = stopped.is_some_and(|stopped| stopped.elapsed() >= STOP_WAIT);
+                    if waited && gate.give_up() {
+                        working.work = None;
+                        working.outcome = Some(Err(Text::VersionControlStopped.plain().into()));
+                        self.version_control.request();
+                    }
+                    return;
+                };
                 let (files, open, done) = (std::mem::take(files), std::mem::take(open), *done);
                 working.work = None;
                 match discard::ended(result) {
@@ -375,9 +408,14 @@ impl ComponentWorkspace {
     /// The questions, drawn above everything else.
     pub(in crate::scene_editor) fn version_control_dialogs(&mut self, ctx: &egui::Context) {
         self.poll_version_control_work();
-        if let Some(Work::Files { task, .. }) = &self.version_control_pane.working.work {
+        if let Some(Work::Files { task, stopped, .. }) = &mut self.version_control_pane.working.work
+        {
             if discard::wait(ctx) {
                 task.stop();
+                stopped.get_or_insert_with(Instant::now);
+            }
+            if stopped.is_some() {
+                ctx.request_repaint_after(STOP_WAIT / 4);
             }
             return;
         }
@@ -387,7 +425,7 @@ impl ComponentWorkspace {
         let focus = !std::mem::replace(&mut self.version_control_pane.working.focused, true);
         match dialog {
             Dialog::Discard(question) => self.discard_question(ctx, question, focus),
-            Dialog::Kept(all) => self.discarded_files(ctx, all, focus),
+            Dialog::Kept(list) => self.discarded_files(ctx, list, focus),
             Dialog::Unsaved(wanted, scenes) => {
                 let labels = [
                     Text::VersionControlCancel,
@@ -403,7 +441,7 @@ impl ComponentWorkspace {
                 self.version_control_pane.drawn.extend(shown.drawn);
                 match shown.answer {
                     Some(Answer::Close) => {}
-                    Some(Answer::Second) => self.start_commit(ctx, wanted),
+                    Some(Answer::Second) => self.start_commit(ctx, wanted, None),
                     Some(Answer::Primary) => {
                         let saved = self.save_open_scenes() && self.unsaved_documents().is_empty();
                         self.version_control_pane.working.outcome = Some(if saved {
@@ -434,7 +472,12 @@ impl ComponentWorkspace {
                     ui_kit::dialog_heading(ui, Text::VersionControlHooks.plain());
                     ui.label(Text::VersionControlHooksBody.plain());
                     names(ui, "version_control_hook_names", &list);
-                    ui.weak(Text::VersionControlHooksAgain.plain());
+                    let again = if hooks.lasting {
+                        Text::VersionControlHooksAgain
+                    } else {
+                        Text::VersionControlHooksEach
+                    };
+                    ui.weak(again.plain());
                 });
                 #[cfg(test)]
                 self.version_control_pane.drawn.extend(shown.drawn);
@@ -445,12 +488,15 @@ impl ComponentWorkspace {
                     }
                     Some(_) => {
                         let project = project_directory(&self.path).to_path_buf();
-                        match self.workspace.approve_hooks(&project, &hooks.fingerprint) {
-                            Ok(()) => self.start_commit(ctx, wanted),
-                            Err(error) => {
-                                self.version_control_pane.working.outcome = Some(Err(error));
+                        // An answer that cannot be kept holds this once.
+                        if hooks.lasting {
+                            if let Err(error) =
+                                self.workspace.approve_hooks(&project, &hooks.fingerprint)
+                            {
+                                self.error = Some(error);
                             }
                         }
+                        self.start_commit(ctx, wanted, Some(hooks.fingerprint));
                     }
                     None => {
                         self.version_control_pane.working.dialog =

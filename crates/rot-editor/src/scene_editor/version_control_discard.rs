@@ -7,7 +7,7 @@ use super::super::{project_directory, ComponentWorkspace};
 use super::work::{ask, names, Answer, Dialog, Work};
 use super::{history::when, wrapped};
 use crate::scene_editor::version_control::{
-    self, Discard, Failure, FileStatus, Kept, Status, Task,
+    self, Discard, Failure, FileStatus, Gate, Kept, Status, Task,
 };
 use crate::{build_size, editor_theme, strings::Text, ui_kit};
 use eframe::egui;
@@ -25,6 +25,47 @@ pub(super) struct Question {
     lines: Vec<String>,
     /// Open scenes among the files with unsaved work.
     unsaved: Vec<String>,
+}
+
+/// The kept copies, read off the window's thread, with what is drawn of
+/// each.
+pub(super) enum KeptList {
+    Reading(Task<Vec<Entry>>),
+    Read(Arc<Vec<Entry>>),
+}
+
+pub(super) struct Entry {
+    kept: Arc<Kept>,
+    line: String,
+    names: Vec<String>,
+    /// How many names are left out.
+    more: usize,
+}
+
+impl Entry {
+    fn new(kept: Kept) -> Self {
+        const NAMES: usize = 8;
+        let named = |text: Text, path: &str| text.plain().replace("{file}", path);
+        let files = kept.files.iter().map(|file| file.path.clone());
+        let returned = kept.returned.iter();
+        let returned = returned.map(|file| named(Text::VersionControlKeptReturned, &file.path));
+        let unsaved = kept.unsaved.iter();
+        let unsaved = unsaved.map(|file| named(Text::VersionControlKeptUnsaved, file));
+        let staged = kept.staged.iter();
+        let staged = staged.map(|file| named(Text::VersionControlKeptStaged, file));
+        let all = files.chain(returned).chain(unsaved).chain(staged);
+        let count = kept.files.len() + kept.returned.len() + kept.unsaved.len() + kept.staged.len();
+        Self {
+            line: Text::VersionControlKeptLine
+                .plain()
+                .replace("{time}", &when(kept.time))
+                .replace("{count}", &count.to_string())
+                .replace("{size}", &build_size::size(kept.bytes())),
+            names: all.take(NAMES).collect(),
+            more: count.saturating_sub(NAMES),
+            kept: Arc::new(kept),
+        }
+    }
 }
 
 fn now() -> i64 {
@@ -61,10 +102,10 @@ impl ComponentWorkspace {
         }
         let open = self.open_files();
         let chosen: HashSet<&str> = files.iter().map(String::as_str).collect();
-        // A scene without a file in the last commit, also one that Git was
-        // told has moved, has nothing to open again.
+        // A scene without a file in the last commit has nothing to open
+        // again.
         let gone = status.changes.iter().find(|change| {
-            matches!(change.kind, FileStatus::New | FileStatus::Renamed)
+            change.kind == FileStatus::New
                 && chosen.contains(change.path.as_str())
                 && open.contains(&change.path)
         });
@@ -75,33 +116,27 @@ impl ComponentWorkspace {
             self.version_control_pane.working.outcome = Some(Err(text));
             return;
         }
-        let mut unsaved = self.unsaved_scenes();
-        // The project opens again after its settings went back, and then
-        // every open scene is read from its file.
-        if !files.iter().any(|file| file == SETTINGS) {
-            unsaved.retain(|file| chosen.contains(file.as_str()));
-        } else if unsaved.iter().any(|file| !chosen.contains(file.as_str())) {
-            let text = Text::VersionControlSaveFirst.plain().into();
-            self.version_control_pane.working.outcome = Some(Err(text));
-            return;
-        }
+        let unsaved = match self.unsaved_among(&files) {
+            Ok(unsaved) => unsaved,
+            Err(error) => {
+                self.version_control_pane.working.outcome = Some(Err(error));
+                return;
+            }
+        };
         let mut lines = Vec::new();
         for change in &status.changes {
             if !chosen.contains(change.path.as_str()) {
                 continue;
             }
-            let mut line =
-                |text: Text, path: &str| lines.push(text.plain().replace("{file}", path));
-            match change.kind {
-                FileStatus::New | FileStatus::Renamed => {
-                    line(Text::VersionControlWillGo, &change.path);
-                }
-                FileStatus::Deleted => line(Text::VersionControlWillReturn, &change.path),
-                _ => line(Text::VersionControlWillRevert, &change.path),
-            }
-            if let Some(from) = &change.from {
-                line(Text::VersionControlWillReturn, from);
-            }
+            let text = match change.kind {
+                FileStatus::New => Text::VersionControlWillGo,
+                // Staged and in no file: only its copy is left.
+                FileStatus::Deleted if change.old.is_none() => Text::VersionControlWillUnstage,
+                FileStatus::Deleted if change.stays => Text::VersionControlWillReplace,
+                FileStatus::Deleted => Text::VersionControlWillReturn,
+                _ => Text::VersionControlWillRevert,
+            };
+            lines.push(text.plain().replace("{file}", &change.path));
         }
         self.version_control_pane
             .working
@@ -111,6 +146,20 @@ impl ComponentWorkspace {
                 lines,
                 unsaved,
             }));
+    }
+
+    /// The open scenes with unsaved work that goes when `files` are
+    /// replaced, or why that must not be.
+    fn unsaved_among(&self, files: &[String]) -> Result<Vec<String>, String> {
+        let mut unsaved = self.unsaved_scenes();
+        // The project opens again after its settings were replaced, and then
+        // every open scene is read from its file.
+        if !files.iter().any(|file| file == SETTINGS) {
+            unsaved.retain(|file| files.contains(file));
+        } else if unsaved.iter().any(|file| !files.contains(file)) {
+            return Err(Text::VersionControlSaveFirst.plain().into());
+        }
+        Ok(unsaved)
     }
 
     /// The files of the open scenes, the active one first.
@@ -165,11 +214,13 @@ impl ComponentWorkspace {
 
     fn start_discard(&mut self, ctx: &egui::Context, question: Question) -> Result<(), String> {
         let git = self.version_control.git.clone().ok_or_else(String::new)?;
-        // Another scene may have been edited while the question was open.
-        let mut unsaved_now = self.unsaved_scenes();
-        unsaved_now.retain(|file| question.files.contains(file));
-        if !self.can_switch_scenes() || unsaved_now != question.unsaved {
-            return Err(Text::VersionControlFinishFirst.plain().into());
+        // A connected app may have edited a scene while the question was
+        // open. Then the answer was about something else.
+        if !self.can_switch_scenes()
+            || self.unsaved_among(&question.files).as_ref() != Ok(&question.unsaved)
+        {
+            self.ask_to_discard();
+            return Ok(());
         }
         let mut unsaved = Vec::new();
         for file in &question.unsaved {
@@ -197,31 +248,48 @@ impl ComponentWorkspace {
             unsaved,
             time: now(),
         };
+        let gate = Arc::new(Gate::default());
+        let own = gate.clone();
         let task = Task::start("git-discard", ctx, move |cancelled| {
-            git.discard(&project, &store, &request, cancelled)
+            git.discard(&project, &store, &request, cancelled, &own)
         });
         self.version_control_pane.working.work = Some(Work::Files {
             files: question.files,
             open: self.open_revisions(),
             done: Text::VersionControlDiscarded,
             task,
+            gate,
+            stopped: None,
         });
         Ok(())
     }
 
-    pub(super) fn show_discarded_files(&mut self) {
+    pub(super) fn show_discarded_files(&mut self, ctx: &egui::Context) {
         let working = &mut self.version_control_pane.working;
         working.outcome = None;
         match self.discarded_folder() {
-            Ok(folder) => self
-                .version_control_pane
-                .working
-                .ask(Dialog::Kept(version_control::kept_list(&folder))),
+            Ok(folder) => {
+                let task = Task::start("discarded-files", ctx, move |_| {
+                    let all = version_control::kept_list(&folder);
+                    all.into_iter().map(Entry::new).collect()
+                });
+                let list = Dialog::Kept(KeptList::Reading(task));
+                self.version_control_pane.working.ask(list);
+            }
             Err(error) => self.version_control_pane.working.outcome = Some(Err(error)),
         }
     }
 
-    pub(super) fn discarded_files(&mut self, ctx: &egui::Context, all: Vec<Kept>, focus: bool) {
+    pub(super) fn discarded_files(&mut self, ctx: &egui::Context, mut list: KeptList, focus: bool) {
+        if let KeptList::Reading(task) = &mut list {
+            if let Some(all) = task.poll() {
+                list = KeptList::Read(Arc::new(all.unwrap_or_default()));
+            }
+        }
+        let all = match &list {
+            KeptList::Reading(_) => None,
+            KeptList::Read(all) => Some(all.clone()),
+        };
         let labels = [
             Text::VersionControlClose,
             Text::VersionControlOpenFolder,
@@ -233,6 +301,10 @@ impl ComponentWorkspace {
         let shown = ask(ctx, "version_control_kept", labels, focus, |ui| {
             ui_kit::dialog_heading(ui, Text::VersionControlKept.plain());
             ui.label(Text::VersionControlKeptBody.plain());
+            let Some(all) = &all else {
+                wrapped(ui, Text::VersionControlKeptReading.plain());
+                return;
+            };
             if all.is_empty() {
                 wrapped(ui, Text::VersionControlKeptNone.plain());
                 return;
@@ -241,50 +313,26 @@ impl ComponentWorkspace {
                 .id_salt("version_control_kept_list")
                 .max_height(320.0)
                 .show(ui, |ui| {
-                    for (index, kept) in all.iter().enumerate() {
+                    for (index, entry) in all.iter().enumerate() {
                         ui.separator();
                         ui.horizontal(|ui| {
-                            let count = kept.files.len() + kept.unsaved.len() + kept.staged.len();
-                            let line = Text::VersionControlKeptLine
-                                .plain()
-                                .replace("{time}", &when(kept.time))
-                                .replace("{count}", &count.to_string())
-                                .replace("{size}", &build_size::size(kept.bytes()));
-                            ui.label(line);
+                            ui.label(&entry.line);
                             let restore = ui_kit::button(ui, Text::VersionControlRestore.plain())
                                 .on_hover_text(Text::VersionControlRestoreTip.plain());
                             #[cfg(test)]
                             drawn.push((format!("restore {index}"), restore.id));
+                            #[cfg(not(test))]
+                            let _ = index;
                             if restore.clicked() {
-                                chosen = Some(index);
+                                chosen = Some(entry.kept.clone());
                             }
                         });
-                        let files = kept.files.iter().map(|file| file.path.clone());
-                        let unsaved = kept.unsaved.iter().map(|file| {
-                            Text::VersionControlKeptUnsaved
-                                .plain()
-                                .replace("{file}", file)
-                        });
-                        let staged = kept.staged.iter().map(|file| {
-                            Text::VersionControlKeptStaged
-                                .plain()
-                                .replace("{file}", file)
-                        });
-                        let returned = kept.returned.iter().map(|file| {
-                            Text::VersionControlKeptReturned
-                                .plain()
-                                .replace("{file}", &file.path)
-                        });
-                        let mut lines: Vec<String> =
-                            files.chain(returned).chain(unsaved).chain(staged).collect();
-                        let more = lines.len().saturating_sub(8);
-                        lines.truncate(8);
-                        for line in lines {
-                            ui.add(egui::Label::new(egui::RichText::new(line).weak()).truncate());
+                        for name in &entry.names {
+                            ui.add(egui::Label::new(egui::RichText::new(name).weak()).truncate());
                         }
-                        if more > 0 {
+                        if entry.more > 0 {
                             let text = Text::VersionControlKeptMore.plain();
-                            ui.weak(text.replace("{count}", &more.to_string()));
+                            ui.weak(text.replace("{count}", &entry.more.to_string()));
                         }
                     }
                 });
@@ -294,8 +342,8 @@ impl ComponentWorkspace {
             self.version_control_pane.drawn.extend(shown.drawn);
             self.version_control_pane.drawn.extend(drawn);
         }
-        if let Some(index) = chosen {
-            if let Err(error) = self.start_restore(ctx, all[index].clone()) {
+        if let Some(kept) = chosen {
+            if let Err(error) = self.start_restore(ctx, kept) {
                 self.version_control_pane.working.outcome = Some(Err(error));
             }
             return;
@@ -313,11 +361,11 @@ impl ComponentWorkspace {
                     self.version_control_pane.working.outcome = Some(Err(error));
                 }
             }
-            None => self.version_control_pane.working.dialog = Some(Dialog::Kept(all)),
+            None => self.version_control_pane.working.dialog = Some(Dialog::Kept(list)),
         }
     }
 
-    fn start_restore(&mut self, ctx: &egui::Context, kept: Kept) -> Result<(), String> {
+    fn start_restore(&mut self, ctx: &egui::Context, kept: Arc<Kept>) -> Result<(), String> {
         let mut files: Vec<String> = kept.files.iter().map(|file| file.path.clone()).collect();
         let open = self.open_files();
         if let Some(gone) = kept.returned.iter().find(|file| open.contains(&file.path)) {
@@ -338,14 +386,18 @@ impl ComponentWorkspace {
         let store = self.discarded_folder()?;
         let project = project_directory(&self.path).to_path_buf();
         let time = now();
+        let gate = Arc::new(Gate::default());
+        let own = gate.clone();
         let task = Task::start("git-restore", ctx, move |cancelled| {
-            version_control::restore(&project, &store, &kept, time, cancelled)
+            version_control::restore(&project, &store, &kept, time, cancelled, &own)
         });
         self.version_control_pane.working.work = Some(Work::Files {
             files,
             open: self.open_revisions(),
             done: Text::VersionControlRestored,
             task,
+            gate,
+            stopped: None,
         });
         Ok(())
     }
@@ -362,7 +414,14 @@ impl ComponentWorkspace {
         // An edit made since is in no copy, so its scene stays as it is here.
         let mut edited = self.open_revisions();
         edited.retain(|scene| !open.contains(scene));
-        let edited: Vec<String> = edited.into_iter().map(|(file, _)| file).collect();
+        let mut edited: Vec<String> = edited.into_iter().map(|(file, _)| file).collect();
+        let settings = files.iter().any(|file| file == SETTINGS);
+        if settings {
+            // Opening the project again would drop these too.
+            let mut unsaved = self.unsaved_scenes();
+            unsaved.retain(|file| !files.contains(file) && !edited.contains(file));
+            edited.append(&mut unsaved);
+        }
         let mut problems: Vec<String> = edited
             .iter()
             .map(|file| {
@@ -371,7 +430,7 @@ impl ComponentWorkspace {
                     .replace("{file}", file)
             })
             .collect();
-        if problems.is_empty() && files.iter().any(|file| file == SETTINGS) {
+        if problems.is_empty() && settings {
             self.version_control_pane.working.reopen = true;
             return;
         }

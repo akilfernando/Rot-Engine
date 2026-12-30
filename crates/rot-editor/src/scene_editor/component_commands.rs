@@ -329,6 +329,10 @@ impl ComponentWorkspace {
     /// unsaved changes. The window's own close button takes the same path.
     pub(in crate::scene_editor) fn request_exit(&mut self, to_hub: bool) {
         self.native_close = None;
+        if let Some(error) = self.commit_in_the_way() {
+            self.error = Some(error);
+            return;
+        }
         self.asset_browser.cancel_file_operations();
         if self.prefab_stage.is_some() {
             self.request_prefab_stage_exit(Some(to_hub));

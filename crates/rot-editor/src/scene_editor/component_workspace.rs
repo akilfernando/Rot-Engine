@@ -2600,6 +2600,10 @@ impl ComponentWorkspace {
     }
 
     fn open_document(&mut self, path: &std::path::Path, save: bool) -> Option<OpenedScene> {
+        if let Some(error) = self.commit_in_the_way() {
+            self.error = Some(error);
+            return None;
+        }
         if save && !self.save_open_scenes() {
             return None;
         }
@@ -4779,7 +4783,10 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::RecoveryCheckpoints => {
-                self.recovery_requested = true;
+                match self.commit_in_the_way() {
+                    Some(error) => self.error = Some(error),
+                    None => self.recovery_requested = true,
+                }
                 return Handled::Done;
             }
             Action::Save => {

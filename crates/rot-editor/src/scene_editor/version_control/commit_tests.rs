@@ -99,9 +99,19 @@ impl Repo {
         files: &[&str],
         approved: Option<&str>,
     ) -> Result<Committed, Failure> {
+        self.commit_agreed(
+            files,
+            Agreed {
+                before: approved,
+                now: None,
+            },
+        )
+    }
+
+    fn commit_agreed(&self, files: &[&str], agreed: Agreed<'_>) -> Result<Committed, Failure> {
         let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
         self.git
-            .commit(&self.project, &files, None, "The gate", approved, &never())
+            .commit(&self.project, &files, None, "The gate", agreed, &never())
     }
 
     #[cfg(unix)]
@@ -121,7 +131,11 @@ impl Repo {
         let Ok(Committed::Ask(hooks)) = self.commit(files) else {
             panic!("no question")
         };
-        self.commit_approved(files, Some(&hooks.fingerprint))
+        let agreed = Agreed {
+            before: None,
+            now: Some(&hooks.fingerprint),
+        };
+        self.commit_agreed(files, agreed)
     }
 }
 
@@ -220,9 +234,14 @@ fn deleted_and_half_staged_files_go_in_as_the_folder_has_them() {
     assert_eq!(repo.committed(), ["game/Assets/a.lua", "game/Assets/b.lua"]);
     assert_eq!(repo.text(&["show", "HEAD:game/Assets/a.lua"]), "return 3\n");
     assert!(repo.staged().is_empty());
-    // Taken out of the staged files but still in the folder.
+    // Taken out of Git but still in the folder: the commit lets go of it,
+    // and it is a new file after that.
     repo.run(&["rm", "-q", "--cached", "game/Assets/a.lua"]);
     repo.write("Assets/a.lua", "return 4\n");
+    made(repo.commit(&["Assets/a.lua"]));
+    assert_eq!(repo.text(&["ls-tree", "-r", "HEAD", "game"]), "");
+    let status = repo.git.status(&repo.project, &never()).unwrap();
+    assert_eq!(status.file("Assets/a.lua"), Some(FileStatus::New));
     made(repo.commit(&["Assets/a.lua"]));
     assert_eq!(repo.text(&["show", "HEAD:game/Assets/a.lua"]), "return 4\n");
 }
@@ -598,7 +617,8 @@ mod hooks {
             }
         }
         let files = ["Assets/a.lua".to_owned()];
-        let result = git.commit(&repo.project, &files, None, "The gate", None, &never());
+        let agreed = Agreed::default();
+        let result = git.commit(&repo.project, &files, None, "The gate", agreed, &never());
         assert!(
             matches!(result, Err(Failure::NotCommitted(_))),
             "{result:?}"
@@ -625,12 +645,16 @@ fn a_new_file_at_the_earlier_name_is_a_row_of_its_own() {
     );
     assert_eq!(
         row("Assets/a.lua"),
-        (FileStatus::Modified, vec!["Assets/a.lua".to_owned()])
+        (FileStatus::Deleted, vec!["Assets/a.lua".to_owned()])
     );
     made(repo.commit(&["Assets/moved.lua"]));
     assert_eq!(repo.committed(), ["game/Assets/moved.lua"]);
     assert_eq!(repo.text(&["show", "HEAD:game/Assets/a.lua"]), "return 1\n");
-    made(repo.commit(&["Assets/a.lua"]));
+    // The staged files let go of the name; the file there now is new.
+    for _ in 0..2 {
+        made(repo.commit(&["Assets/a.lua"]));
+        assert_eq!(repo.committed(), ["game/Assets/a.lua"]);
+    }
     assert_eq!(
         repo.text(&["show", "HEAD:game/Assets/a.lua"]),
         "return 'not ticked'\n"
@@ -706,4 +730,359 @@ fn a_changed_script_of_a_named_hook_asks_again() {
     assert_eq!(ask(), first);
     repo.write("check.sh", "exit 1\n");
     assert_ne!(ask(), first);
+}
+
+fn row_files(repo: &Repo, path: &str) -> Vec<String> {
+    let status = repo.git.status(&repo.project, &never()).unwrap();
+    let row = status.rows.iter().find(|row| row.path == path);
+    row.unwrap_or_else(|| panic!("no row {path}: {:?}", status.rows))
+        .files
+        .clone()
+}
+
+/// `git rm --cached` with a new line in `.gitignore` is how a file is taken
+/// out of Git and kept on the computer. The pane lists it as deleted.
+#[test]
+fn a_file_taken_out_of_git_is_not_committed_again() {
+    let Some(repo) = Repo::new() else { return };
+    repo.write("secret.env", "PASSWORD=old\n");
+    repo.run(&["add", "-A"]);
+    repo.run(&["commit", "-q", "-m", "oops"]);
+    repo.run(&["rm", "-q", "--cached", "game/secret.env"]);
+    repo.write(".gitignore", "secret.env\n");
+    repo.write("secret.env", "PASSWORD=the new one\n");
+    let status = repo.git.status(&repo.project, &never()).unwrap();
+    assert_eq!(status.file("secret.env"), Some(FileStatus::Deleted));
+    let result = repo.commit(&[".gitignore", "secret.env"]);
+    let tree = repo.text(&["ls-tree", "-r", "--name-only", "HEAD"]);
+    if tree.contains("secret.env") {
+        panic!(
+            "{result:?}\nin HEAD: {:?}\nstaged removal still there: {:?}",
+            repo.text(&["show", "HEAD:game/secret.env"]),
+            repo.staged()
+        );
+    }
+}
+
+/// `split_moves` leaves out moves that change only the case.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_new_file_at_a_name_that_differs_in_case_needs_its_own_tick() {
+    let Some(repo) = Repo::new() else { return };
+    if repo.project.join("Assets/A.LUA").exists() {
+        eprintln!("skipping: the two names are one file here");
+        return;
+    }
+    repo.run(&["mv", "game/Assets/a.lua", "game/Assets/A.lua"]);
+    repo.write("Assets/a.lua", "return 'not ticked'\n");
+    let status = repo.git.status(&repo.project, &never()).unwrap();
+    assert!(status.rows.iter().any(|row| row.path == "Assets/a.lua"));
+    let files = row_files(&repo, "Assets/A.lua");
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    let result = repo.commit(&files);
+    let lower = std::process::Command::new("git")
+        .args(["show", "HEAD:game/Assets/a.lua"])
+        .current_dir(&repo.top)
+        .envs(repo.git.env.iter().map(|(key, value)| (key, value)))
+        .output()
+        .unwrap();
+    let lower = String::from_utf8_lossy(&lower.stdout).into_owned();
+    assert_ne!(lower, "return 'not ticked'\n", "{files:?} {result:?}");
+}
+
+/// Git pairs a deleted sidecar with any new one that reads alike.
+#[test]
+fn a_new_asset_does_not_take_another_assets_sidecar_along() {
+    let Some(repo) = Repo::new() else { return };
+    let sidecar = |id: &str| {
+        format!(
+            "{{\n  \"id\": \"{id}\",\n  \"kind\": \"texture\",\n  \"filter\": \"linear\",\n  \
+             \"wrap\": \"repeat\",\n  \"mipmaps\": true,\n  \"max_size\": 2048\n}}\n"
+        )
+    };
+    repo.write("Assets/tree.png", "tree tree tree");
+    repo.write("Assets/tree.png.rotmeta", &sidecar("aaaaaaaa"));
+    repo.run(&["add", "-A"]);
+    repo.run(&["commit", "-q", "-m", "tree"]);
+    fs::remove_file(repo.project.join("Assets/tree.png")).unwrap();
+    fs::remove_file(repo.project.join("Assets/tree.png.rotmeta")).unwrap();
+    repo.write("Assets/car.png", "0123456789");
+    repo.write("Assets/car.png.rotmeta", &sidecar("bbbbbbbb"));
+    repo.run(&["add", "-A"]);
+    let status = repo.git.status(&repo.project, &never()).unwrap();
+    assert!(status.rows.iter().any(|row| row.path == "Assets/tree.png"));
+    let files = row_files(&repo, "Assets/car.png");
+    let names: Vec<&str> = files.iter().map(String::as_str).collect();
+    repo.commit(&names).unwrap();
+    assert_eq!(
+        repo.committed(),
+        ["game/Assets/car.png", "game/Assets/car.png.rotmeta"],
+        "{:?}",
+        status.rows
+    );
+}
+
+/// A folder moved out of the project with a link left in its place.
+#[cfg(unix)]
+#[test]
+fn a_link_in_place_of_a_folder_goes_in_as_a_link() {
+    let Some(repo) = Repo::new() else { return };
+    repo.write("Assets/doors/gate.lua", "return 1\n");
+    repo.run(&["add", "-A"]);
+    repo.run(&["commit", "-q", "-m", "doors"]);
+    let outside = repo.root.path().join("outside");
+    fs::rename(repo.project.join("Assets/doors"), &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, repo.project.join("Assets/doors")).unwrap();
+    fs::write(outside.join("gate.lua"), "text from outside the project\n").unwrap();
+    let result = repo.commit(&["Assets/doors", "Assets/doors/gate.lua"]);
+    let tree = repo.text(&["ls-tree", "-r", "HEAD", "game/Assets"]);
+    assert!(tree.contains("120000"), "{result:?}\n{tree}");
+}
+
+/// The other direction of `Below`: the ticked file is below an unticked one.
+#[test]
+fn a_folder_in_place_of_a_file_never_brings_the_unticked_file_in() {
+    let Some(repo) = Repo::new() else { return };
+    fs::remove_file(repo.project.join("Assets/a.lua")).unwrap();
+    repo.write("Assets/a.lua/x.lua", "return 'x'\n");
+    let head = repo.head();
+    assert_eq!(
+        repo.commit(&["Assets/a.lua/x.lua"]),
+        Err(Failure::Below("Assets/a.lua".into()))
+    );
+    assert_eq!(repo.head(), head);
+    made(repo.commit(&["Assets/a.lua", "Assets/a.lua/x.lua"]));
+    assert_eq!(
+        repo.committed(),
+        ["game/Assets/a.lua", "game/Assets/a.lua/x.lua"]
+    );
+}
+
+/// The question is said to cover a script that the command names.
+#[cfg(unix)]
+#[test]
+fn a_changed_script_never_runs_on_an_answer_kept_from_before() {
+    let mut missed = Vec::new();
+    for command in [
+        "./check.sh",
+        "./check.sh; true",
+        "sh -c 'cd game && ./own.sh'",
+        "sh ./check.sh>/dev/null",
+        "$PWD/check.sh",
+    ] {
+        let Some(repo) = Repo::new() else { return };
+        for file in [repo.top.join("check.sh"), repo.project.join("own.sh")] {
+            use std::os::unix::fs::PermissionsExt;
+            fs::write(&file, "#!/bin/sh\ntrue\n").unwrap();
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        repo.run(&["add", "-A"]);
+        repo.run(&["commit", "-q", "-m", "scripts"]);
+        repo.run(&["config", "hook.check.command", command]);
+        repo.run(&["config", "hook.check.event", "pre-commit"]);
+        repo.write("Assets/a.lua", "return 2\n");
+        let Ok(Committed::Ask(asked)) = repo.commit(&["Assets/a.lua"]) else {
+            panic!("no question: {command}")
+        };
+        let ran = repo.root.path().join("ran");
+        let script = format!("#!/bin/sh\necho ran > '{}'\n", ran.display());
+        fs::write(repo.top.join("check.sh"), &script).unwrap();
+        fs::write(repo.project.join("own.sh"), &script).unwrap();
+        let _ = repo.commit_approved(&["Assets/a.lua"], Some(&asked.fingerprint));
+        if ran.exists() {
+            missed.push(command);
+        }
+    }
+    assert!(missed.is_empty(), "changed scripts ran unasked: {missed:?}");
+}
+
+/// Only where names that differ in case are one file (Windows, macOS, or a
+/// folder made so). Does nothing elsewhere.
+#[test]
+fn a_move_that_changes_only_the_case_is_committed_where_case_does_not_matter() {
+    let Some(repo) = Repo::new() else { return };
+    if !repo.project.join("Assets/A.LUA").exists() {
+        eprintln!("skipping: names differ by case here");
+        return;
+    }
+    repo.run(&["mv", "game/Assets/a.lua", "game/Assets/A.lua"]);
+    let files = row_files(&repo, "Assets/A.lua");
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    let result = repo.commit(&files);
+    let tree = repo.text(&["ls-tree", "-r", "--name-only", "HEAD"]);
+    assert!(
+        tree.contains("game/Assets/A.lua") && !tree.contains("game/Assets/a.lua"),
+        "{result:?}\n{tree}\n{}",
+        repo.text(&["status", "--porcelain"])
+    );
+}
+
+/// `update-index --replace` drops what was staged below a new file's name,
+/// and only the new file is taken out again when no commit follows.
+#[cfg(unix)]
+#[test]
+fn a_commit_that_fails_leaves_the_staged_files_as_they_were() {
+    let Some(repo) = Repo::new() else { return };
+    repo.write(
+        "Assets/doors/gate.lua",
+        "return 'staged and nowhere else'\n",
+    );
+    repo.run(&["add", "-A"]);
+    fs::remove_dir_all(repo.project.join("Assets/doors")).unwrap();
+    repo.write("Assets/doors", "a file\n");
+    repo.hook("pre-commit", "exit 1");
+    let before = repo.text(&["ls-files", "--stage"]);
+    let result = repo.commit_with_hooks(&["Assets/doors", "Assets/doors/gate.lua"]);
+    assert!(
+        matches!(result, Err(Failure::NotCommitted(_))),
+        "{result:?}"
+    );
+    assert_eq!(repo.text(&["ls-files", "--stage"]), before);
+}
+
+/// What a hook adds to the commit was not ticked by anybody.
+#[cfg(unix)]
+#[test]
+fn a_hook_that_changes_what_goes_in_stops_the_commit() {
+    let Some(repo) = Repo::new() else { return };
+    repo.hook(
+        "pre-commit",
+        "echo '-- tidy' >> game/Assets/b.lua\ngit add game/Assets/b.lua",
+    );
+    repo.write("Assets/a.lua", "return 2\n");
+    let (head, index) = (repo.head(), repo.text(&["ls-files", "--stage"]));
+    assert_eq!(
+        repo.commit_with_hooks(&["Assets/a.lua"]),
+        Err(Failure::Failed(
+            Text::VersionControlHookAdded.plain().into()
+        ))
+    );
+    assert_eq!(repo.head(), head);
+    assert_eq!(repo.text(&["ls-files", "--stage"]), index);
+}
+
+/// Hooks see the files that go in, the message and who commits, as with
+/// `git commit`, and can change the message.
+#[cfg(unix)]
+#[test]
+fn hooks_see_what_a_commit_shows_them() {
+    let seen = |ours: bool| {
+        let repo = Repo::new()?;
+        let file = repo.root.path().join("seen");
+        let note = |text: &str| format!("{text} >> '{}'", file.display());
+        let who = note("echo \"$GIT_AUTHOR_NAME <$GIT_AUTHOR_EMAIL> $GIT_EDITOR $PWD\"");
+        let who = who.replace("$PWD", "$(git rev-parse --show-prefix)");
+        let files = note("git diff --cached --name-status");
+        let changed = note("git diff --name-only");
+        repo.hook("pre-commit", &format!("{who}\n{files}\n{changed}"));
+        let args = note("echo \"$# $2 $(cat \"$1\")\"");
+        repo.hook("prepare-commit-msg", &args);
+        repo.hook(
+            "commit-msg",
+            &format!("{args}\necho 'Signed: hook' >> \"$1\""),
+        );
+        repo.hook(
+            "post-commit",
+            &note("{ git log -1 --format=%B; git status --short; }"),
+        );
+        repo.write("Assets/a.lua", "return 2\n");
+        repo.write("Assets/b.lua", "return 'staged'\n");
+        repo.run(&["add", "game/Assets/b.lua"]);
+        repo.write("Assets/new.lua", "return 2\n");
+        if ours {
+            made(repo.commit_with_hooks(&["Assets/a.lua", "Assets/new.lua"]));
+        } else {
+            repo.run(&["add", "-N", "game/Assets/new.lua"]);
+            let files = ["game/Assets/a.lua", "game/Assets/new.lua"];
+            repo.run(&["commit", "-q", "-m", "The gate", "--", files[0], files[1]]);
+        }
+        let log = ["log", "-1", "--format=%an %ae %cn %ce%n%B"];
+        Some((
+            fs::read_to_string(file).unwrap(),
+            repo.text(&log),
+            repo.staged(),
+        ))
+    };
+    let (Some(ours), Some(theirs)) = (seen(true), seen(false)) else {
+        return;
+    };
+    assert!(ours.0.contains("Signed: hook"), "{}", ours.0);
+    assert_eq!(ours, theirs);
+}
+
+/// Conflicts beside the project stop a commit too: Git would not commit
+/// either.
+#[test]
+fn a_conflict_outside_the_project_stops_the_commit() {
+    let Some(repo) = Repo::new() else { return };
+    repo.run(&["checkout", "-q", "-b", "side"]);
+    fs::write(repo.top.join("other.txt"), "side\n").unwrap();
+    repo.run(&["commit", "-q", "-a", "-m", "side"]);
+    repo.run(&["checkout", "-q", "main"]);
+    fs::write(repo.top.join("other.txt"), "main\n").unwrap();
+    repo.run(&["commit", "-q", "-a", "-m", "main"]);
+    assert!(!setup(&repo.git, &repo.top, &["merge", "-q", "side"]));
+    fs::remove_file(repo.top.join(".git/MERGE_HEAD")).unwrap();
+    repo.write("Assets/a.lua", "return 2\n");
+    assert_eq!(
+        repo.commit(&["Assets/a.lua"]),
+        Err(Failure::Conflict("other.txt".into()))
+    );
+}
+
+/// Files that only look alike are no move, whatever Git's settings say.
+#[test]
+fn only_a_certain_move_is_one_row() {
+    let Some(repo) = Repo::new() else { return };
+    let long = "return 'a long line that both of them hold'\n".repeat(20);
+    repo.write("Assets/same.lua", &format!("{long}-- same\n"));
+    repo.write("Assets/like.lua", &format!("{long}-- like\n"));
+    repo.run(&["add", "-A"]);
+    repo.run(&["commit", "-q", "-m", "long"]);
+    repo.run(&["config", "status.renames", "copies"]);
+    repo.run(&["mv", "game/Assets/same.lua", "game/Assets/moved.lua"]);
+    repo.run(&["rm", "-q", "game/Assets/like.lua"]);
+    repo.write("Assets/other.lua", &format!("{long}-- other\n"));
+    repo.run(&["add", "-A"]);
+    let status = repo.git.status(&repo.project, &never()).unwrap();
+    let rows: Vec<_> = status.rows.iter().map(|r| (&r.path[..], r.kind)).collect();
+    assert_eq!(
+        rows,
+        [
+            ("Assets/like.lua", FileStatus::Deleted),
+            ("Assets/moved.lua", FileStatus::Renamed),
+            ("Assets/other.lua", FileStatus::New),
+        ]
+    );
+    assert_eq!(status.rows[1].from.as_deref(), Some("Assets/same.lua"));
+    assert_eq!(status.file("Assets/moved.lua"), Some(FileStatus::Renamed));
+}
+
+/// A file changed in the same moment as Git last looked, to a text as long
+/// as before: only the time of the list of staged files gives it away.
+#[test]
+fn a_change_in_the_same_moment_is_seen_and_stays_seen() {
+    let Some(repo) = Repo::new() else { return };
+    // Its other time stamp cannot be set by hand.
+    repo.run(&["config", "core.trustctime", "false"]);
+    let moment = std::time::SystemTime::now() - Duration::from_secs(100);
+    let stamp = |path: PathBuf| {
+        let file = fs::OpenOptions::new().append(true).open(path).unwrap();
+        file.set_modified(moment).unwrap();
+    };
+    let files = ["Assets/a.lua", "Assets/b.lua"].map(|file| repo.project.join(file));
+    files.iter().cloned().for_each(stamp);
+    repo.run(&["update-index", "--refresh"]);
+    for file in &files {
+        fs::write(file, "return 2\n").unwrap();
+        stamp(file.clone());
+    }
+    stamp(repo.top.join(".git/index"));
+    let status = || repo.git.status(&repo.project, &never()).unwrap();
+    assert_eq!(status().changes.len(), 2);
+    made(repo.commit(&["Assets/b.lua"]));
+    assert_eq!(repo.committed(), ["game/Assets/b.lua"]);
+    let left = status();
+    assert_eq!(left.changes.len(), 1, "{left:?}");
+    made(repo.commit(&["Assets/a.lua"]));
 }

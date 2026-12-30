@@ -1,5 +1,7 @@
 //! The changed files of a project, from `git status`, and the rows the pane
-//! lists them in.
+//! lists them in. Each change is one name with what the last commit and the
+//! staged files hold there; only a row says that a file moved.
+use super::content::Names;
 use super::{run::Call, FileStatus, Git, Status};
 use super::{Failure, Repository};
 use crate::strings::Text;
@@ -10,6 +12,12 @@ use std::sync::atomic::AtomicBool;
 pub(super) const SIDECAR: &str = ".rotmeta";
 /// The most bytes of a sidecar read to see whether an asset moved.
 const MAX_SIDECAR: u64 = 64 * 1024;
+
+/// The ids of a file without any text, in the two kinds of repository.
+const NO_TEXT: [&str; 2] = [
+    "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+    "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813",
+];
 
 /// A file as a commit holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,13 +47,17 @@ impl Object {
 pub(crate) struct Change {
     /// Relative to the project root, with `/` separators.
     pub path: String,
-    /// The name it had, when Git was told of a move.
-    pub from: Option<String>,
+    /// New, modified, deleted or in conflict.
     pub kind: FileStatus,
-    /// The file in the last commit; for a move, under its earlier name.
+    /// The file in the last commit.
     pub old: Option<Object>,
     /// The staged files say something else than the last commit.
     pub staged: bool,
+    /// What the staged files hold, when they hold the name.
+    now: Option<Object>,
+    /// Git was told to let go of the file, and the folder still has one of
+    /// that name. A commit takes it out of Git and leaves the folder alone.
+    pub stays: bool,
     /// The staged content, when the folder's file is another one by now.
     pub waiting: Option<Object>,
     /// Git does not know the file yet.
@@ -65,6 +77,8 @@ pub(crate) struct Row {
     /// Every changed file the row stands for, the earlier names too.
     pub files: Vec<String>,
     pub folder: bool,
+    /// Git lets go of a file that stays in the folder.
+    pub stays: bool,
 }
 
 /// Parses `git status --porcelain=v2 -z --branch` output. `prefix` is the
@@ -85,10 +99,9 @@ pub(crate) fn parse(output: &[u8], prefix: &str) -> Status {
     let project_path = |path: &str| path.strip_prefix(prefix).map(str::to_owned);
     while index < owned.len() {
         let entry = owned[index].as_ref();
-        let mut unusable = damaged(index);
+        let unusable = damaged(index);
         index += 1;
-        let mut from = None;
-        let mut index_has = None;
+        let mut now = None;
         let (kind, path, xy, old, module) = if let Some(header) = entry.strip_prefix("# ") {
             if let Some(value) = header.strip_prefix("branch.oid ") {
                 oid = value;
@@ -103,26 +116,9 @@ pub(crate) fn parse(output: &[u8], prefix: &str) -> Status {
             let [xy, module, mode, staged, _, id, staged_id, path] = fields[..] else {
                 continue;
             };
-            index_has = Object::read(staged, staged_id);
+            now = Object::read(staged, staged_id);
             let old = Object::read(mode, id);
             (ordinary(xy), path, xy, old, module.starts_with('S'))
-        } else if let Some(rest) = entry.strip_prefix("2 ") {
-            // The original path follows as its own entry.
-            let earlier = owned.get(index).map(AsRef::as_ref);
-            unusable |= damaged(index);
-            index += 1;
-            let fields: Vec<_> = rest.splitn(9, ' ').collect();
-            let [xy, module, mode, staged, _, id, staged_id, _, path] = fields[..] else {
-                continue;
-            };
-            index_has = Object::read(staged, staged_id);
-            if xy.contains('C') {
-                (FileStatus::New, path, xy, None, module.starts_with('S'))
-            } else {
-                from = earlier.and_then(project_path);
-                let old = Object::read(mode, id);
-                (FileStatus::Renamed, path, xy, old, module.starts_with('S'))
-            }
         } else if let Some(rest) = entry.strip_prefix("u ") {
             let fields: Vec<_> = rest.splitn(10, ' ').collect();
             let [xy, module, _, ours, _, _, _, id, _, path] = fields[..] else {
@@ -141,28 +137,25 @@ pub(crate) fn parse(output: &[u8], prefix: &str) -> Status {
             // Taken out of the staged files but still in the folder: Git
             // lists the file twice.
             let change: &mut Change = &mut status.changes[known];
-            if untracked && change.kind == FileStatus::Deleted {
-                change.kind = FileStatus::Modified;
-                change.untracked = true;
-            }
+            change.stays |= untracked && change.kind == FileStatus::Deleted;
             continue;
         }
         at.insert(path.clone(), status.changes.len());
         status.changes.push(Change {
             folder: module || unusable || path.ends_with('/'),
             // `.A` is a new file Git was only told the name of.
-            staged: !untracked && (!xy.starts_with('.') || xy.contains(['A', 'R', 'C'])),
+            staged: !untracked && (!xy.starts_with('.') || xy.contains('A')),
             // Staged, and changed or deleted in the folder since.
-            waiting: index_has.filter(|_| !xy.contains('.') && !untracked),
+            waiting: now.clone().filter(|_| !xy.contains('.') && !untracked),
             path,
-            from,
             kind,
             old,
+            now,
+            stays: false,
             untracked,
         });
     }
     status.changes.sort_by(|a, b| a.path.cmp(&b.path));
-    status.files = files(&status.changes);
     status.detached = head == "(detached)";
     status.head = (!oid.is_empty() && oid != "(initial)").then(|| oid.to_owned());
     status.branch = if status.detached {
@@ -171,15 +164,20 @@ pub(crate) fn parse(output: &[u8], prefix: &str) -> Status {
     } else {
         head.to_owned()
     };
-    status.rows = rows(&status.changes, &[]);
+    status.list(&[]);
     status
 }
 
-fn files(changes: &[Change]) -> HashMap<String, FileStatus> {
-    changes
-        .iter()
-        .map(|change| (change.path.clone(), change.kind))
-        .collect()
+impl Status {
+    /// Lists the changes in rows, with the files that `moved`.
+    fn list(&mut self, moved: &[(String, String)]) {
+        self.rows = rows(&self.changes, moved);
+        let own = self.changes.iter().map(|c| (c.path.clone(), c.kind));
+        let moved = self.rows.iter().map(|row| (row.path.clone(), row.kind));
+        self.files = own
+            .chain(moved.filter(|(_, kind)| *kind == FileStatus::Renamed))
+            .collect();
+    }
 }
 
 fn ordinary(xy: &str) -> FileStatus {
@@ -207,8 +205,8 @@ pub(crate) fn is_local(path: &str) -> bool {
         || folder.is_empty() && matches!(name, ".rot-assets.lock" | ".rot-editor-debugger.json")
 }
 
-/// The rows for `changes`, sorted by path. `moved` names the earlier and
-/// the new sidecar of each asset that moved.
+/// The rows for `changes`, sorted by path. `moved` holds the earlier and the
+/// new name of each file that moved; for an asset, of its sidecar.
 fn rows(changes: &[Change], moved: &[(String, String)]) -> Vec<Row> {
     let by_path: HashMap<&str, &Change> = changes
         .iter()
@@ -236,7 +234,7 @@ fn rows(changes: &[Change], moved: &[(String, String)]) -> Vec<Row> {
         // of its own.
         let gone = by_path
             .get(old.as_str())
-            .is_some_and(|change| change.kind == FileStatus::Deleted);
+            .is_some_and(|change| change.kind == FileStatus::Deleted && !change.stays);
         if old != *earlier && gone {
             belongs.insert(old.clone(), row.clone());
         }
@@ -250,8 +248,6 @@ fn rows(changes: &[Change], moved: &[(String, String)]) -> Vec<Row> {
             continue;
         }
         at.insert(&change.path, rows.len());
-        let mut files = vec![change.path.clone()];
-        files.extend(change.from.clone());
         let earlier = from.get(&change.path).cloned();
         rows.push(Row {
             path: change.path.clone(),
@@ -260,9 +256,10 @@ fn rows(changes: &[Change], moved: &[(String, String)]) -> Vec<Row> {
             } else {
                 change.kind
             },
-            from: earlier.or_else(|| change.from.clone()),
-            files,
+            from: earlier,
+            files: vec![change.path.clone()],
             folder: change.folder,
+            stays: change.stays,
         });
     }
     for change in changes {
@@ -274,8 +271,8 @@ fn rows(changes: &[Change], moved: &[(String, String)]) -> Vec<Row> {
         };
         let row = &mut rows[row];
         row.files.push(change.path.clone());
-        row.files.extend(change.from.clone());
         row.folder |= change.folder;
+        row.stays |= change.stays;
         if change.kind == FileStatus::Conflict {
             row.kind = FileStatus::Conflict;
         }
@@ -283,41 +280,78 @@ fn rows(changes: &[Change], moved: &[(String, String)]) -> Vec<Row> {
     rows
 }
 
-/// Git was told of a move, and the folder has a file at the earlier name
-/// again: that file is a change of its own, and the move a new file.
-fn split_moves(project: &Path, changes: &mut Vec<Change>) {
-    let mut back = Vec::new();
-    for change in changes.iter_mut() {
-        let Some(from) = change.from.take_if(|from| {
-            // `Gate.lua` to `gate.lua` can be one file under two names.
-            from.to_lowercase() != change.path.to_lowercase()
-                && project.join(from).symlink_metadata().is_ok()
-        }) else {
+/// Marks the files that Git was told to let go of and that are still in the
+/// folder; Git does not list one that it ignores. Where case does not matter
+/// such a file can be the one of a new name, `Gate.lua` for `gate.lua`: those
+/// two names are returned as a move, whatever the file holds.
+fn still_there(project: &Path, changes: &mut [Change]) -> Vec<(String, String)> {
+    let mut names = Names::of(project);
+    let new: HashMap<String, String> = changes
+        .iter()
+        .filter(|change| change.kind == FileStatus::New)
+        .map(|change| (change.path.to_lowercase(), change.path.clone()))
+        .collect();
+    let mut one_file = Vec::new();
+    for change in changes {
+        if change.kind != FileStatus::Deleted || !change.staged || change.old.is_none() {
             continue;
-        };
-        change.kind = FileStatus::New;
-        back.push((from, change.old.take()));
-    }
-    for (path, old) in back {
-        match changes.iter_mut().find(|change| change.path == path) {
-            Some(change) => {
-                change.old = old;
-                change.kind = FileStatus::Modified;
-                change.staged = true;
+        }
+        let there = project.join(&change.path).symlink_metadata();
+        if !there.is_ok_and(|found| !found.is_dir()) {
+            continue;
+        }
+        let held = names.hold(&change.path);
+        match new.get(&change.path.to_lowercase()) {
+            Some(now) if !(held && names.hold(now)) => {
+                change.stays = false;
+                one_file.push((change.path.clone(), now.clone()));
             }
-            None => changes.push(Change {
-                path,
-                from: None,
-                kind: FileStatus::Modified,
-                old,
-                staged: true,
-                waiting: None,
-                untracked: true,
-                folder: false,
-            }),
+            _ => change.stays |= held,
         }
     }
-    changes.sort_by(|a, b| a.path.cmp(&b.path));
+    one_file
+}
+
+/// Files other than assets that were moved and staged: one name lost exactly
+/// what one other name holds now. Anything less is not told apart from two
+/// changes that have nothing to do with each other.
+fn moved_whole(changes: &[Change]) -> Vec<(String, String)> {
+    let names: HashSet<&str> = changes.iter().map(|change| change.path.as_str()).collect();
+    let plain = |path: &str| {
+        !path.ends_with(SIDECAR) && !names.contains(format!("{path}{SIDECAR}").as_str())
+    };
+    // The one name for each content, or none when there are more.
+    fn once<'a>(
+        all: impl Iterator<Item = (Option<&'a Object>, &'a str)>,
+    ) -> HashMap<(&'a str, u32), Option<&'a str>> {
+        let mut found = HashMap::new();
+        for (object, path) in all {
+            if let Some(object) = object {
+                found
+                    .entry((object.id.as_str(), object.mode))
+                    .and_modify(|name| *name = None)
+                    .or_insert(Some(path));
+            }
+        }
+        found
+    }
+    let usable = |kind: FileStatus| {
+        changes
+            .iter()
+            .filter(move |change| change.kind == kind && !change.stays && !change.folder)
+            .filter(|change| plain(&change.path))
+    };
+    let gone = once(usable(FileStatus::Deleted).map(|c| (c.old.as_ref(), c.path.as_str())));
+    let come = once(usable(FileStatus::New).map(|c| (c.now.as_ref(), c.path.as_str())));
+    let mut moved: Vec<(String, String)> = gone
+        .into_iter()
+        .filter_map(|(content, from)| {
+            let now = (*come.get(&content)?)?;
+            Some((from?.to_owned(), now.to_owned()))
+        })
+        .collect();
+    moved.sort();
+    moved
 }
 
 /// The asset ID a sidecar holds.
@@ -369,6 +403,9 @@ impl Git {
                 "-z",
                 "--branch",
                 "--untracked-files=all",
+                // Git pairs files that only look alike. Moves are found
+                // below, by what is certain.
+                "--no-renames",
                 // A submodule's own config could run a filter.
                 "--ignore-submodules=all",
                 "--",
@@ -378,15 +415,58 @@ impl Git {
         )?;
         let mut status = parse(&output, &repository.prefix);
         status.busy = repository.busy();
-        split_moves(project, &mut status.changes);
-        status.files = files(&status.changes);
-        let moved = self.moved(project, &status.changes, cancelled)?;
-        status.rows = rows(&status.changes, &moved);
+        self.only_named(project, &mut status, repository, cancelled)?;
+        let mut moved = still_there(project, &mut status.changes);
+        moved.extend(self.moved(project, &status.changes, cancelled)?);
+        let known: HashSet<String> = moved
+            .iter()
+            .flat_map(|(from, now)| [from.clone(), now.clone()])
+            .collect();
+        let mut whole = moved_whole(&status.changes);
+        whole.retain(|(from, now)| !known.contains(from) && !known.contains(now));
+        moved.extend(whole);
+        status.list(&moved);
         Ok(status)
     }
 
-    /// Assets moved without telling Git, as the Assets pane moves them: a
-    /// deleted sidecar and a new one hold the same asset ID.
+    /// Git was told the name of a new file, and the file is gone again. It is
+    /// listed like a deleted file without a text, but no commit holds it.
+    fn only_named(
+        &self,
+        project: &Path,
+        status: &mut Status,
+        repository: &Repository,
+        cancelled: &AtomicBool,
+    ) -> Result<(), Failure> {
+        let unsure = |change: &Change| {
+            change.kind == FileStatus::Deleted
+                && !change.staged
+                && change
+                    .old
+                    .as_ref()
+                    .is_some_and(|old| NO_TEXT.contains(&&old.id[..]))
+        };
+        let Some(head) = &status.head else {
+            return Ok(());
+        };
+        if !status.changes.iter().any(unsure) {
+            return Ok(());
+        }
+        let args = &["ls-tree", "-r", "-z", "--name-only", "--full-tree", head];
+        let output = self.read(project, args, cancelled)?;
+        let committed: HashSet<&[u8]> = output.split(|byte| *byte == 0).collect();
+        for change in status.changes.iter_mut().filter(|change| unsure(change)) {
+            let name = super::staged::from_top(repository, &change.path);
+            if !committed.contains(&name[..]) {
+                change.old = None;
+                change.staged = true;
+            }
+        }
+        Ok(())
+    }
+
+    /// Assets that moved, whether Git was told or not: a deleted sidecar and
+    /// a new one hold the same asset ID.
     fn moved(
         &self,
         project: &Path,
@@ -396,7 +476,8 @@ impl Git {
         let sidecars = |kind: FileStatus| {
             changes
                 .iter()
-                .filter(move |change| change.kind == kind && change.path.ends_with(SIDECAR))
+                .filter(move |change| change.kind == kind && !change.stays)
+                .filter(|change| change.path.ends_with(SIDECAR))
         };
         let deleted: Vec<_> = sidecars(FileStatus::Deleted)
             .filter_map(|change| Some((change, change.old.as_ref().filter(|old| old.is_file())?)))
@@ -491,13 +572,12 @@ mod tests {
     }
 
     #[test]
-    fn staged_moves_unstaged_names_and_other_repositories_are_told_apart() {
+    fn unstaged_names_kept_files_and_other_repositories_are_told_apart() {
         let output = format!(
             "# branch.oid (initial)\0# branch.head main\0\
              1 .A N... 000000 000000 100644 {NONE} {NONE} named.lua\0\
              1 AD N... 000000 100644 000000 {NONE} {ID} gone.lua\0\
              1 D. N... 100644 000000 000000 {ID} {NONE} kept.lua\0\
-             2 R. N... 100644 100644 100644 {ID} {ID} R100 new.lua\0old.lua\0\
              1 M. S... 160000 160000 160000 {ID} {ID} module\0\
              ? kept.lua\0? nested/\0"
         );
@@ -515,10 +595,9 @@ mod tests {
         assert_eq!(change("gone.lua").kind, FileStatus::Deleted);
         assert_eq!(change("gone.lua").old, None);
         // Out of the staged files, still in the folder and in the commit.
-        assert_eq!(change("kept.lua").kind, FileStatus::Modified);
-        assert!(change("kept.lua").untracked && change("kept.lua").old.is_some());
-        assert_eq!(status.file("kept.lua"), Some(FileStatus::Modified));
-        assert_eq!(row(&status, "new.lua").files, ["new.lua", "old.lua"]);
+        assert_eq!(change("kept.lua").kind, FileStatus::Deleted);
+        assert!(change("kept.lua").stays && change("kept.lua").old.is_some());
+        assert!(row(&status, "kept.lua").stays && !row(&status, "gone.lua").stays);
         assert!(row(&status, "nested/").folder && row(&status, "module").folder);
     }
 

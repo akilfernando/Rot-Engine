@@ -3,6 +3,8 @@
 use super::changes::Object;
 use super::{run::Call, Failure, Git, Repository};
 use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -72,12 +74,22 @@ impl LargeFile {
 /// absolute, nothing of Git's own, and no folder on the way is a link that
 /// leads elsewhere.
 pub(super) fn inside(project: &Path, path: &str) -> Option<PathBuf> {
+    inside_past(project, path, |_| false)
+}
+
+/// The same, where `goes` names files on the way that make room first.
+pub(super) fn inside_past(
+    project: &Path,
+    path: &str,
+    goes: impl Fn(&str) -> bool,
+) -> Option<PathBuf> {
     let relative = Path::new(path);
     if path.is_empty() || cfg!(windows) && path.contains(['\\', ':']) {
         return None;
     }
     let mut folder = project.to_path_buf();
     let mut components = relative.components().peekable();
+    let mut length = 0;
     while let Some(component) = components.next() {
         let Component::Normal(name) = component else {
             return None;
@@ -89,12 +101,56 @@ pub(super) fn inside(project: &Path, path: &str) -> Option<PathBuf> {
             return None;
         }
         folder.push(name);
+        length += name.len();
         let last = components.peek().is_none();
-        if !last && folder.symlink_metadata().is_ok_and(|found| !found.is_dir()) {
+        let found = folder.symlink_metadata().ok().filter(|_| !last);
+        if found.is_some_and(|found| {
+            let makes_room = found.is_file() && path.get(..length).is_some_and(&goes);
+            !found.is_dir() && !makes_room
+        }) {
             return None;
         }
+        length += 1;
     }
     Some(folder)
+}
+
+/// Names below a folder as they are written there. Where case does not
+/// matter, `Gate.lua` also opens `gate.lua`, which is another name to Git.
+pub(super) struct Names {
+    root: PathBuf,
+    folders: HashMap<PathBuf, HashSet<OsString>>,
+}
+
+impl Names {
+    pub fn of(root: &Path) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            folders: HashMap::new(),
+        }
+    }
+
+    /// Whether there is something under exactly this name.
+    pub fn hold(&mut self, path: &str) -> bool {
+        if self.root.join(path).symlink_metadata().is_err() {
+            return false;
+        }
+        let mut folder = self.root.clone();
+        Path::new(path).components().all(|name| {
+            let known = self.folders.entry(folder.clone()).or_insert_with(|| {
+                let entries = std::fs::read_dir(&folder).into_iter().flatten().flatten();
+                entries.map(|entry| entry.file_name()).collect()
+            });
+            folder.push(name);
+            known.contains(name.as_os_str())
+        })
+    }
+
+    /// Whether a file, not a folder, has exactly this name.
+    pub fn hold_file(&mut self, path: &str) -> bool {
+        let found = self.root.join(path).symlink_metadata();
+        found.is_ok_and(|found| !found.is_dir()) && self.hold(path)
+    }
 }
 
 /// Reads at most `limit` bytes of the project's file as it is now.

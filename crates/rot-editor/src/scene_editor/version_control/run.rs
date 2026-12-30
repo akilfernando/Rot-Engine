@@ -89,10 +89,10 @@ pub(super) struct Call<'a> {
     pub timeout: Option<Duration>,
     /// Hooks may run: they see Git's usual language and file name rules.
     pub hooks: bool,
+    /// Variables for this run alone.
+    pub env: &'a [(&'a str, OsString)],
     /// Settings for this run alone, whatever their names hold.
     pub settings: &'a [(String, String)],
-    /// The names of files carry Git's own marks (`:(top,literal)`).
-    pub pathspec_marks: bool,
     /// Written here instead of returned.
     pub output: Option<File>,
 }
@@ -240,11 +240,9 @@ impl Git {
             command
                 .env("LC_ALL", "C")
                 // Git LFS downloads nothing for the editor.
-                .env("GIT_LFS_SKIP_SMUDGE", "1");
-            if !call.pathspec_marks {
+                .env("GIT_LFS_SKIP_SMUDGE", "1")
                 // A file name is a name, not a pattern.
-                command.env("GIT_LITERAL_PATHSPECS", "1");
-            }
+                .env("GIT_LITERAL_PATHSPECS", "1");
         }
         if !call.settings.is_empty() {
             command.env("GIT_CONFIG_COUNT", call.settings.len().to_string());
@@ -254,6 +252,7 @@ impl Git {
             }
         }
         command.envs(self.env.iter().map(|(key, value)| (key, value)));
+        command.envs(call.env.iter().map(|(key, value)| (key, value)));
         let mut child = ProcessGroup::spawn(command).map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound && project.is_dir() {
                 Failure::Missing

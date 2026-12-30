@@ -71,6 +71,7 @@ impl Busy {
 
 /// A repository that may be used: its configuration names no program that
 /// reading it would start.
+#[derive(Clone)]
 pub(super) struct Repository {
     /// The project's path inside the repository, ending in `/` unless empty.
     pub prefix: String,
@@ -105,18 +106,36 @@ impl Repository {
     }
 }
 
-/// Whether Git knows `GIT_NO_LAZY_FETCH`, from `git version`.
-pub(super) fn stays_offline(version: &str) -> bool {
+/// The two leading numbers of `git version`.
+fn version(version: &str) -> (u32, u32) {
     let mut numbers = version
         .trim()
         .trim_start_matches("git version ")
         .split('.')
         .map(|part| part.parse::<u32>().unwrap_or(0));
-    let version = (numbers.next().unwrap_or(0), numbers.next().unwrap_or(0));
-    version >= (2, 45)
+    (numbers.next().unwrap_or(0), numbers.next().unwrap_or(0))
 }
 
+/// `GIT_NO_LAZY_FETCH` is as old as this.
+const STAYS_OFFLINE: (u32, u32) = (2, 45);
+/// `git hook run` is as old as this.
+const RUNS_HOOKS: (u32, u32) = (2, 36);
+
 impl Git {
+    fn version(&self, project: &Path, cancelled: &AtomicBool) -> Result<(u32, u32), Failure> {
+        let output = self.read(project, &["version"], cancelled)?;
+        Ok(version(&String::from_utf8_lossy(&output)))
+    }
+
+    /// Whether this Git has a command that runs a hook as a commit does.
+    pub(super) fn runs_hooks(
+        &self,
+        project: &Path,
+        cancelled: &AtomicBool,
+    ) -> Result<bool, Failure> {
+        Ok(self.version(project, cancelled)? >= RUNS_HOOKS)
+    }
+
     /// Looks at the repository holding `project`. Every other call comes
     /// after this one.
     pub(super) fn repository(
@@ -172,8 +191,7 @@ impl Git {
                 || section == "remote" && variable == "promisor"
         });
         if let Some(key) = partial {
-            let version = self.read(project, &["version"], cancelled)?;
-            if !stays_offline(&String::from_utf8_lossy(&version)) {
+            if self.version(project, cancelled)? < STAYS_OFFLINE {
                 return Err(Failure::Refused(key));
             }
         }
@@ -218,12 +236,13 @@ mod tests {
     }
 
     #[test]
-    fn older_programs_that_would_fetch_are_known() {
-        assert!(stays_offline("git version 2.45.0\n"));
-        assert!(stays_offline("git version 2.56.1.windows.1"));
-        assert!(stays_offline("git version 3.0"));
-        assert!(!stays_offline("git version 2.44.4 (Apple Git-150)"));
-        assert!(!stays_offline(""));
+    fn older_versions_of_git_are_known() {
+        assert!(version("git version 2.45.0\n") >= STAYS_OFFLINE);
+        assert!(version("git version 2.56.1.windows.1") >= STAYS_OFFLINE);
+        assert!(version("git version 3.0") >= STAYS_OFFLINE);
+        assert!(version("git version 2.44.4 (Apple Git-150)") < STAYS_OFFLINE);
+        assert!(version("git version 2.35.9") < RUNS_HOOKS);
+        assert!(version("") < RUNS_HOOKS);
     }
 
     #[test]
