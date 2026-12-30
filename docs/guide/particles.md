@@ -207,8 +207,14 @@ The rest works as it does on the CPU, with these differences:
 holds the particles still. A game server without a graphics card runs the
 same game. The particles need 80 to 88 bytes of graphics memory each, so
 about 90 MB for a million; where the card has no memory left for a system,
-the log says so and that system is not drawn. After a lost graphics device they come back where they
-were, except those born more than 4,096 ticks ago, about 68 seconds.
+the log says so and that system is not drawn.
+
+The game remembers what the last 4,096 ticks did to a system, about 68
+seconds. Particles are worked out again from that after a graphics device was
+lost, and when no view has drawn the system for as long, as with a hidden
+Game view. Particles born before those ticks do not come back. The limit
+counts ticks, however much time each stands for: at a time scale of 0.1 it
+covers about 7 seconds of a particle's life.
 
 ## Draw lines and trails
 
