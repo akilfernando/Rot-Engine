@@ -16,6 +16,8 @@ pub(crate) const MAX_SCENE: u64 = 24 * 1024 * 1024;
 pub(crate) const MAX_PICTURE: u64 = 32 * 1024 * 1024;
 /// The longest side of a picture as the pane keeps it.
 const PICTURE_SIDE: usize = 1024;
+/// The mode of a file that can be run as a program.
+const PROGRAM: u32 = 0o100_755;
 
 /// A picture as it is shown, made smaller when it is large.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,7 +40,7 @@ pub(crate) enum PictureSide {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Difference {
     /// Both sides hold the same.
-    Same,
+    Same(Same),
     Lines(LineDiff),
     /// `lines` is `None` when the file is too long to compare as text.
     Scene {
@@ -58,6 +60,19 @@ pub(crate) enum Difference {
     NotHere,
 }
 
+/// What changed in a file whose text did not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Same {
+    /// Nothing that shows.
+    Everything,
+    /// It can be run as a program now, or no longer.
+    Program(bool),
+    /// The staged file; the folder has the one of the last commit.
+    OnlyStaged,
+    /// It was staged and is in no folder and no commit.
+    Gone,
+}
+
 /// What a file is compared with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Now {
@@ -74,6 +89,8 @@ pub(crate) struct Subject {
     pub old: Option<Object>,
     pub path: String,
     pub new: Now,
+    /// The staged file is another one than the last commit's.
+    pub staged: bool,
 }
 
 /// What a row stands for, one file after the other: its own, then its
@@ -105,9 +122,27 @@ pub(crate) fn subjects(status: &Status, row: &Row) -> Vec<Subject> {
                 } else {
                     Now::Folder
                 },
+                staged: now.staged,
             })
         })
         .collect()
+}
+
+impl Subject {
+    /// What changed, when the text did not.
+    fn same(&self, project: &Path, new: &Side) -> Same {
+        let was = self.old.as_ref().map(|old| old.mode == PROGRAM);
+        let is = match &self.new {
+            Now::Folder => super::kept::program(&project.join(&self.path)),
+            Now::Commit(new) => new.as_ref().map(|new| new.mode == PROGRAM),
+        };
+        match (was, is) {
+            (Some(was), Some(is)) if was != is => Same::Program(is),
+            _ if !self.staged => Same::Everything,
+            _ if *new == Side::None => Same::Gone,
+            _ => Same::OnlyStaged,
+        }
+    }
 }
 
 fn size(side: &Side) -> Option<u64> {
@@ -166,7 +201,7 @@ fn text(side: &Side) -> Option<&str> {
 pub(super) fn difference(path: &str, old: &Side, new: &Side, limit: u64) -> Difference {
     if let Some(format) = TextureSourceFormat::from_path(Path::new(path)) {
         if old == new {
-            return Difference::Same;
+            return Difference::Same(Same::Everything);
         }
         return Difference::Pictures(picture(format, old), picture(format, new));
     }
@@ -186,7 +221,7 @@ pub(super) fn difference(path: &str, old: &Side, new: &Side, limit: u64) -> Diff
         _ => {}
     }
     if old == new {
-        return Difference::Same;
+        return Difference::Same(Same::Everything);
     }
     let (Some(old_text), Some(new_text)) = (text(old), text(new)) else {
         return Difference::Binary(size(old), size(new));
@@ -242,7 +277,10 @@ impl Git {
                 self.content(project, &repository, new.as_ref(), limit, cancelled)?
             }
         };
-        Ok(difference(&subject.path, &old, &new, limit))
+        Ok(match difference(&subject.path, &old, &new, limit) {
+            Difference::Same(_) => Difference::Same(subject.same(project, &new)),
+            other => other,
+        })
     }
 }
 
@@ -334,7 +372,10 @@ mod tests {
     #[test]
     fn each_kind_of_file_has_its_difference() {
         let compare = |path: &str, old: &Side, new: &Side| difference(path, old, new, 100);
-        assert_eq!(compare("a.lua", &bytes("a"), &bytes("a")), Difference::Same);
+        assert_eq!(
+            compare("a.lua", &bytes("a"), &bytes("a")),
+            Difference::Same(Same::Everything)
+        );
         let Difference::Lines(lines) = compare("a.lua", &bytes("a\n"), &bytes("b\n")) else {
             panic!("not lines")
         };

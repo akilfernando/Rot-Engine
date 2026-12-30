@@ -2,7 +2,7 @@
 //! through a shell. Nothing here asks for input, a password or an editor,
 //! and nothing fetches.
 use super::Failure;
-use crate::platform::process_group::ProcessGroup;
+use crate::platform::process_group::{Grace, ProcessGroup};
 use crate::strings::Text;
 use std::ffi::OsString;
 use std::fs::File;
@@ -20,7 +20,19 @@ const MAX_OUTPUT: usize = 256 * 1024 * 1024;
 /// Bytes of messages kept.
 const MAX_MESSAGES: usize = 64 * 1024;
 /// How long Git may take to put its files in order when it is stopped.
-const GRACE: Duration = Duration::from_secs(3);
+const GRACE: Grace = Grace {
+    interrupt: Duration::from_secs(2),
+    terminate: Duration::from_secs(1),
+};
+/// The same for hooks. Some put the changes that do not go in aside while
+/// they check, and need time to put them back.
+const HOOK_GRACE: Grace = Grace {
+    interrupt: Duration::from_secs(12),
+    terminate: Duration::from_secs(4),
+};
+/// The longest a commit takes to stop, with some time for what follows.
+pub(crate) const LONGEST_STOP: Duration =
+    Duration::from_secs(HOOK_GRACE.interrupt.as_secs() + HOOK_GRACE.terminate.as_secs() + 6);
 /// How long to wait for the last output after Git ended. A program a hook
 /// left running can hold the pipe open for ever, so a commit waits less.
 const LAST_OUTPUT: Duration = Duration::from_secs(20);
@@ -65,6 +77,8 @@ pub(crate) struct Git {
     pub(super) timeout: Duration,
     /// How long a commit may take, with the hooks it runs.
     pub(super) commit_timeout: Duration,
+    /// How long its hooks may take to end when they are stopped.
+    pub(super) hook_grace: Grace,
 }
 
 impl Default for Git {
@@ -74,6 +88,7 @@ impl Default for Git {
             env: Vec::new(),
             timeout: Duration::from_secs(5),
             commit_timeout: Duration::from_secs(600),
+            hook_grace: HOOK_GRACE,
         }
     }
 }
@@ -318,8 +333,12 @@ impl Git {
                 }
                 Err(error) => Failure::Failed(error.to_string()),
             };
-            child.stop(GRACE);
-            return Err(stopped);
+            let willing = child.stop(if call.hooks { self.hook_grace } else { GRACE });
+            return Err(if call.hooks && !willing {
+                Failure::HooksKilled(stopped.text())
+            } else {
+                stopped
+            });
         }
         let result = child
             .result()

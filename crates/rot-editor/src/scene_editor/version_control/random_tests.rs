@@ -424,7 +424,7 @@ fn a_discard_and_putting_it_back_leave_the_folder_as_it_was() {
             Err(failure) if refused(&failure) => {
                 assert_eq!(folder(&repo), before, "set {number}: {failure:?}");
                 assert_eq!(staged(&repo), index, "set {number}: {failure:?}");
-                assert!(kept::list(&store).is_empty());
+                assert!(kept::list(&store).0.is_empty());
                 continue;
             }
             Err(failure) => panic!("set {number}: {failure:?} {files:?}"),

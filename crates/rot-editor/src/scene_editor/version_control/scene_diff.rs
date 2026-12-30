@@ -132,7 +132,7 @@ impl Names<'_> {
             Some(Value::Bool(true)) => Text::VersionControlOn.plain().to_owned(),
             Some(Value::Bool(false)) => Text::VersionControlOff.plain().to_owned(),
             Some(Value::Array(items)) => {
-                if items.iter().any(|item| item.is_object() || item.is_array()) {
+                if items.iter().any(nested) {
                     return Text::VersionControlItems
                         .plain()
                         .replace("{count}", &items.len().to_string());
@@ -152,17 +152,82 @@ impl Names<'_> {
         }
     }
 
+    /// Two values that differ, in words that differ too.
     fn pair(&self, old: Option<&Value>, new: Option<&Value>) -> (String, String) {
-        let cut = |text: String| match text.char_indices().nth(MAX_CHARS) {
-            Some((end, _)) => format!("{}…", &text[..end]),
-            None => text,
+        // Some lists are very long: enough of it from where it differs.
+        let start = match (old, new) {
+            (Some(Value::Array(old)), Some(Value::Array(new))) => {
+                let same = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+                if same < MAX_CHARS {
+                    0
+                } else {
+                    same - 2
+                }
+            }
+            _ => 0,
         };
-        let mut pair = (self.value(old, false), self.value(new, false));
+        let shown = |value: Option<&Value>, exact| match value {
+            Some(Value::Array(items)) if start > 0 && !items.iter().any(nested) => {
+                let rest =
+                    Value::Array(items.iter().skip(start).take(MAX_CHARS).cloned().collect());
+                format!("…{}", self.value(Some(&rest), exact))
+            }
+            value => self.value(value, exact),
+        };
+        let mut pair = (shown(old, false), shown(new, false));
         if pair.0 == pair.1 {
-            pair = (self.value(old, true), self.value(new, true));
+            pair = (shown(old, true), shown(new, true));
         }
-        (cut(pair.0), cut(pair.1))
+        if pair.0 == pair.1 {
+            // Two objects of one name, or a number and a text: as the file
+            // has them.
+            let raw = |value: Option<&Value>| {
+                value.map_or_else(
+                    || Text::PrefabFieldDefault.plain().to_owned(),
+                    Value::to_string,
+                )
+            };
+            pair = (raw(old), raw(new));
+        }
+        cut(&pair.0, &pair.1)
     }
+}
+
+fn nested(value: &Value) -> bool {
+    value.is_object() || value.is_array()
+}
+
+/// The fields of two objects of the same type.
+fn of_one_type<'a>(
+    old: Option<&'a Value>,
+    new: Option<&'a Value>,
+) -> Option<(&'a Fields, &'a Fields)> {
+    let (old, new) = (old?.as_object()?, new?.as_object()?);
+    (text(old, "type") == text(new, "type")).then_some((old, new))
+}
+
+/// Both texts, cut to what is shown: from the start, or from shortly before
+/// the first character that differs when that is further on.
+fn cut(old: &str, new: &str) -> (String, String) {
+    let from = |start: usize, text: &str| {
+        let mut rest = text.chars().skip(start);
+        let mut part: String = rest.by_ref().take(MAX_CHARS).collect();
+        if start > 0 {
+            part.insert(0, '…');
+        }
+        if rest.next().is_some() {
+            part.push('…');
+        }
+        part
+    };
+    let same = old.chars().zip(new.chars()).take_while(|(a, b)| a == b);
+    let same = same.count();
+    let start = if same < MAX_CHARS {
+        0
+    } else {
+        same - MAX_CHARS / 3
+    };
+    (from(start, old), from(start, new))
 }
 
 struct Compare<'a> {
@@ -194,39 +259,40 @@ impl Compare<'_> {
                 "translation" => Text::PrefabFieldPosition.plain().to_owned(),
                 name => field_name(name),
             };
-            let place = if path.is_empty() || path == TRANSFORM {
+            let place = if name == "transform" && of_one_type(before, after).is_some() {
+                TRANSFORM.to_owned()
+            } else if path.is_empty() || path == TRANSFORM {
                 place
             } else {
                 format!("{path} › {place}")
             };
-            match (before, after) {
-                (Some(Value::Object(old)), Some(Value::Object(new)))
-                    if text(old, "type") == text(new, "type") =>
-                {
-                    let place = if name == "transform" {
-                        TRANSFORM.to_owned()
-                    } else {
-                        place
-                    };
-                    self.fields(owner, &place, old, new, &[]);
-                }
-                (Some(Value::Array(old)), Some(Value::Array(new)))
-                    if old.len() == new.len()
-                        && old.iter().chain(new).any(|item| item.is_object()) =>
-                {
-                    for (index, (old, new)) in old.iter().zip(new).enumerate() {
+            self.value(owner, place, before, after);
+        }
+    }
+
+    /// Two values that differ: as one change, or as those of their parts.
+    fn value(
+        &mut self,
+        owner: (&str, &str),
+        place: String,
+        before: Option<&Value>,
+        after: Option<&Value>,
+    ) {
+        if let Some((old, new)) = of_one_type(before, after) {
+            return self.fields(owner, &place, old, new, &[]);
+        }
+        match (before, after) {
+            (Some(Value::Array(old)), Some(Value::Array(new)))
+                if old.len() == new.len() && old.iter().chain(new).any(nested) =>
+            {
+                for (index, (old, new)) in old.iter().zip(new).enumerate() {
+                    if old != new {
                         let place = format!("{place} {}", index + 1);
-                        match (old, new) {
-                            (Value::Object(old), Value::Object(new)) => {
-                                self.fields(owner, &place, old, new, &[]);
-                            }
-                            _ if old != new => self.field(owner, place, Some(old), Some(new)),
-                            _ => {}
-                        }
+                        self.value(owner, place, Some(old), Some(new));
                     }
                 }
-                _ => self.field(owner, place, before, after),
             }
+            _ => self.field(owner, place, before, after),
         }
     }
 
@@ -502,5 +568,43 @@ mod tests {
         let diff = compare(&old, &new);
         assert_eq!(diff.changes.len(), 1, "{diff:?}");
         assert_eq!(diff.changes[0].object, "Fern Ledge");
+    }
+
+    /// Whatever differs, Before and After never look the same.
+    #[test]
+    fn long_and_nested_values_show_the_part_that_differs() {
+        let long = |end: &str| format!("{}{end}", "word ".repeat(40));
+        let list = |last: i32| (0..200).chain([last]).collect::<Vec<_>>();
+        let pairs = [
+            (json!(long("one")), json!(long("two"))),
+            (json!(list(7)), json!(list(8))),
+            (json!([[1, 2], [3, 4]]), json!([[1, 2], [3, 5]])),
+            (json!([[[1], [2]]]), json!([[[1], [3]]])),
+            (json!([[1], "a"]), json!([["1"], "a"])),
+            (json!("one\ntwo"), json!("one two")),
+            (json!("1"), json!(1)),
+            // Two objects of one name.
+            (json!("door"), json!("door-2")),
+        ];
+        let mut twin = door();
+        twin["id"] = json!("door-2");
+        for (before, after) in pairs {
+            let scene_with = |value: &Value| {
+                let scene = json!({ "objects": [door(), twin.clone()], "extra": value });
+                let file = json!({ "scene": scene });
+                scene_of(&file)
+            };
+            let diff = compare(&scene_with(&before), &scene_with(&after));
+            assert_eq!(diff.changes.len(), 1, "{before}");
+            let What::Field(_, old, new) = &diff.changes[0].what else {
+                panic!("{:?}", diff.changes)
+            };
+            assert_ne!(old, new);
+            assert!(old.chars().count() <= MAX_CHARS + 2, "{old}");
+        }
+    }
+
+    fn scene_of(file: &Value) -> Fields {
+        scene(file.to_string().as_bytes()).expect("a scene")
     }
 }

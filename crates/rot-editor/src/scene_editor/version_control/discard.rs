@@ -222,7 +222,7 @@ impl Git {
         let held = files.iter().map(|(path, old)| (&path[..], old.is_some()));
         let ticked = Ticked::new(&repository, held);
         let base = self.base(project, status.head.as_deref(), cancelled)?;
-        // Neither the folder nor the commit holds these.
+        // The commit does not hold these, and the folder may not either.
         let waiting: Vec<(String, Object)> = changes
             .iter()
             .filter_map(|change| Some((change.path.clone(), change.waiting.clone()?)))

@@ -500,6 +500,10 @@ impl Git {
             },
             cancelled,
         );
+        let killed = match &moved {
+            Err(failure @ Failure::HooksKilled(_)) => Some(failure.text()),
+            _ => None,
+        };
         // Git said that the branch moved, or the branch says so.
         let now = if matches!(&moved, Ok(output) if output.ok) {
             Some(id.clone())
@@ -509,8 +513,9 @@ impl Git {
                 // It may have moved. Staged files that are ahead of it do no
                 // harm; ones that are behind would undo the commit.
                 _ => {
-                    let note = lock.install().err().map(still_staged);
-                    return Err(Failure::Unsure(id, note.unwrap_or_default()));
+                    let left = lock.install().err().map(still_staged);
+                    let notes: Vec<_> = killed.into_iter().chain(left).collect();
+                    return Err(Failure::Unsure(id, notes.join("\n")));
                 }
             }
         };
@@ -523,7 +528,7 @@ impl Git {
         }
 
         // 6. The commit is made. Nothing after it can make it look failed.
-        let mut notes = Vec::new();
+        let mut notes: Vec<_> = killed.into_iter().collect();
         // What `git merge --squash` left for this commit's message. `git
         // commit` takes it away too, or the next one would start with it.
         // Unless a merge began just now and the message is its own.

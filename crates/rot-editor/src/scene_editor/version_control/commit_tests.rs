@@ -506,6 +506,8 @@ mod hooks {
         repo.write("Assets/new.lua", "return 2\n");
         let (head, before) = (repo.head(), repo.text(&["status", "--porcelain=v2"]));
         repo.git.commit_timeout = Duration::from_secs(3);
+        // A shell's programs in the background take no notice of it.
+        repo.git.hook_grace.interrupt = Duration::from_millis(100);
         let result = repo.commit_with_hooks(&["Assets/a.lua", "Assets/new.lua"]);
         assert_eq!(result, Err(Failure::TimedOut(repo.git.commit_timeout)));
         assert_eq!(repo.head(), head);
@@ -1650,4 +1652,157 @@ fn a_lock_that_was_deleted_before_the_branch_moves_stops_the_commit() {
         // The other program's own file stays.
         assert_eq!(lock.exists(), !again.is_empty());
     }
+}
+
+/// Runs a commit whose hook writes `started`, and presses Stop then.
+#[cfg(unix)]
+fn stopped_in_a_hook(repo: &Repo, started: &Path) -> Result<Committed, Failure> {
+    let cancelled = never();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let start = Instant::now();
+            while !started.exists() && start.elapsed() < Duration::from_secs(120) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            cancelled.store(true, Relaxed);
+        });
+        commit_until(repo, &["Assets/a.lua"], &cancelled)
+    })
+}
+
+/// Hook managers put changes that do not go in aside while they check, and
+/// put them back when they are interrupted.
+#[cfg(unix)]
+#[test]
+fn a_hook_that_is_stopped_can_put_files_back() {
+    for signals in ["INT", "INT TERM"] {
+        for late in [false, true] {
+            let Some(mut repo) = Repo::new() else { return };
+            let started = repo.root.path().join("started");
+            repo.hook(
+                "pre-commit",
+                &format!(
+                    "trap 'sleep 0.5; mv game/Assets/aside game/Assets/b.lua; exit 1' {signals}\n\
+                     mv game/Assets/b.lua game/Assets/aside\ntouch '{}'\n\
+                     while :; do sleep 0.05; done",
+                    started.display()
+                ),
+            );
+            repo.write("Assets/a.lua", "return 2\n");
+            repo.write("Assets/b.lua", "return 'a day of work'\n");
+            let head = repo.head();
+            let result = if late {
+                repo.git.commit_timeout = Duration::from_secs(3);
+                repo.commit_with_hooks(&["Assets/a.lua"])
+            } else {
+                stopped_in_a_hook(&repo, &started)
+            };
+            assert!(started.exists() && result.is_err(), "{result:?}");
+            assert_eq!(repo.head(), head);
+            assert!(!repo.project.join("Assets/aside").exists(), "{result:?}");
+            let text = fs::read_to_string(repo.project.join("Assets/b.lua"));
+            assert_eq!(text.unwrap(), "return 'a day of work'\n");
+        }
+    }
+}
+
+/// The person has to know that files may lie elsewhere.
+#[cfg(unix)]
+#[test]
+fn a_hook_that_was_ended_by_force_is_told() {
+    let Some(mut repo) = Repo::new() else { return };
+    let started = repo.root.path().join("started");
+    let quick = Duration::from_millis(100);
+    (repo.git.hook_grace.interrupt, repo.git.hook_grace.terminate) = (quick, quick);
+    let script = format!(
+        "trap '' INT TERM\ntouch '{}'\nwhile :; do sleep 0.05; done",
+        started.display()
+    );
+    repo.write("Assets/a.lua", "return 2\n");
+    repo.hook("pre-commit", &script);
+    let head = repo.head();
+    let killed = |why: &str| Failure::HooksKilled(why.to_owned());
+    let result = stopped_in_a_hook(&repo, &started);
+    assert_eq!(result, Err(killed(Text::VersionControlStopped.plain())));
+    assert_eq!(repo.head(), head);
+    // After the commit it is a note.
+    fs::remove_file(repo.top.join(".git/hooks/pre-commit")).unwrap();
+    fs::remove_file(&started).unwrap();
+    repo.hook("post-commit", &script);
+    let result = stopped_in_a_hook(&repo, &started);
+    let text = killed(Text::VersionControlStopped.plain()).text();
+    assert!(
+        matches!(&result, Ok(Committed::Made { note: Some(note), .. }) if note.contains(&text)),
+        "{result:?}"
+    );
+}
+
+/// The difference the pane shows for the one changed file.
+fn shown(repo: &Repo) -> super::super::Difference {
+    let status = repo.git.status(&repo.project, &never()).unwrap();
+    assert_eq!(status.rows.len(), 1, "{:?}", status.rows);
+    let subjects = super::super::subjects(&status, &status.rows[0]);
+    let difference = repo.git.difference(&repo.project, &subjects[0], &never());
+    difference.unwrap()
+}
+
+/// A file is listed for a reason, also when its text is as before.
+#[test]
+fn a_listed_file_with_the_same_text_says_what_changed() {
+    use super::super::{Difference::Same as Shown, Same};
+    let Some(repo) = Repo::new() else { return };
+    repo.write("Assets/a.lua", "return 2\n");
+    repo.run(&["add", "-A"]);
+    repo.write("Assets/a.lua", "return 1\n");
+    assert_eq!(shown(&repo), Shown(Same::OnlyStaged));
+    repo.run(&["add", "-A"]);
+    repo.write("Assets/new.lua", "return 2\n");
+    repo.run(&["add", "-A"]);
+    fs::remove_file(repo.project.join("Assets/new.lua")).unwrap();
+    assert_eq!(shown(&repo), Shown(Same::Gone));
+    repo.run(&["add", "-A"]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let file = repo.project.join("Assets/a.lua");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(shown(&repo), Shown(Same::Program(true)));
+    }
+}
+
+/// Git is asked about the commit a submodule stands at and never looks at
+/// its files: its own settings could name a program for that.
+#[test]
+fn a_submodule_that_changed_is_listed_and_stays_out() {
+    let Some(repo) = Repo::new() else { return };
+    let module = |args: &[&str]| {
+        let mut all = vec!["-C", "game/module"];
+        all.extend(args);
+        repo.run(&all);
+    };
+    repo.write("module/a.txt", "1\n");
+    module(&["init", "-q", "-b", "main"]);
+    module(&["add", "-A"]);
+    module(&["commit", "-q", "-m", "one"]);
+    repo.run(&["add", "-A"]);
+    repo.run(&["commit", "-q", "-m", "module"]);
+    let ran = repo.root.path().join("ran");
+    let clean = format!("touch '{}'; cat", ran.display());
+    module(&["config", "filter.own.clean", &clean]);
+    repo.write("module/.gitattributes", "* filter=own\n");
+    repo.write("module/a.txt", "2\n");
+    let status = repo.git.status(&repo.project, &never()).unwrap();
+    assert!(status.rows.is_empty() && !ran.exists());
+    let plain = ["-c", "filter.own.clean=cat"];
+    module(&[&plain[..], &["commit", "-q", "--allow-empty", "-m", "two"]].concat());
+    let status = repo.git.status(&repo.project, &never()).unwrap();
+    assert!(!ran.exists());
+    let rows = status.rows.iter().map(|row| (&row.path[..], row.folder));
+    assert_eq!(rows.collect::<Vec<_>>(), [("module", true)]);
+    // Nothing of it goes into a commit.
+    repo.write("Assets/a.lua", "return 2\n");
+    assert!(repo.commit(&["module"]).is_err());
+    repo.commit(&["Assets/a.lua"]).unwrap();
+    assert_eq!(repo.committed(), ["game/Assets/a.lua"]);
+    assert!(!ran.exists());
 }

@@ -544,15 +544,20 @@ or press the up and down arrow keys, to see the difference:
 
 - A scene or prefab lists the changed objects, components and fields with
   their values before and after. **Lines** shows the file's text instead.
-- Text shows the removed and added lines.
+- Text shows the removed and added lines, and says when line endings changed.
+- A file with the same text says what else changed: whether it can be run as a
+  program, or only what is staged.
+- A submodule is listed when it stands at another commit. Rot does not commit
+  it, and does not look for changes inside it.
 - Pictures stand side by side.
 - Text over 2 MiB, scenes over 24 MiB and pictures over 32 MiB show only
   their size, and so do other files.
 
 **History** lists the commits of the project, 1,000 at a time. Choose one to
 see its message, its files and what it changed in each. **File History** in
-**Changes** lists the commits of one file. The commits of a repository
-around the project appear only when they changed the project.
+**Changes** lists the commits of one file. The commits of a repository around
+the project appear only when they changed the project. When reading took too
+long, press **Read Again**.
 
 ### Commit
 
@@ -600,8 +605,13 @@ and asks before the first run. If you cancel, nothing is committed.
   the files, then commit again.
 - Hooks need Git 2.36 or newer. With an older Git, commit in another tool.
 
-**Stop** ends a hook that takes too long; Rot stops it after 10 minutes. On
-Windows, a stopped commit can leave `.git/index.lock` behind. Rot names the
+**Stop** ends a hook that takes too long; Rot stops it after 10 minutes. Some
+hooks put changes that are not part of the commit aside and put them back when
+they end. Rot interrupts them as Ctrl+C does and gives them 16 seconds for it.
+A hook that still runs is ended by force, on Windows at once. Rot says so then:
+look for missing changes where that hook keeps them, before you go on.
+
+On Windows, a stopped commit can leave `.git/index.lock` behind. Rot names the
 file; delete it when no Git program is running. Then look at `git status`. If
 it lists files of the last commit as staged changes, run `git reset`, or the
 next commit undoes that one. `git reset` keeps your files and unstages
@@ -622,10 +632,15 @@ project and checks the copy. If a step fails, the project is as it was. Rot
 does not replace links, or a folder that still has other files in it.
 **Discarded Files** lists the copies. **Put Back** returns the files of one,
 and removes the files that the discard brought back, unless you changed them
-since. **Open Folder** shows the copies. Unsaved scenes and text that was only
-staged are in the folders `unsaved` and `staged` beside the files. Rot never
-deletes these copies; delete them from the folder when you no longer need
-them.
+since. **Open Folder** shows the copies. Unsaved scenes and staged text that the
+folder's file did not have are in the folders `unsaved` and `staged` beside the
+files. Rot never deletes these copies; delete them from the folder when you no
+longer need them.
+
+The copies belong to the place of the project. After you move or rename it, the
+list is empty, and **Open Folder** shows the copies of all projects: look for
+the old name. A copy whose list is damaged is counted above the others; its
+files are still in the folder.
 
 If the computer stops while files are replaced, use **Put Back**. A folder
 named `.rot-discard-…` can be left in the project. It can hold a file that

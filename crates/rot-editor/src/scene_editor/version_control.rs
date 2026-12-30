@@ -36,15 +36,17 @@ mod staged;
 pub(crate) use changes::{Change, Object, Row};
 pub(crate) use commit::{Agreed, Committed, MAX_MESSAGE};
 pub(crate) use compare::MAX_TEXT;
-pub(crate) use compare::{subjects, Difference, Now, PictureSide, Subject, Task};
+pub(crate) use compare::{subjects, Difference, Now, PictureSide, Same, Subject, Task};
 pub(crate) use content::Side;
 pub(crate) use discard::Discard;
 pub(crate) use history::{CommitFile, Details, History};
 pub(crate) use hooks::Hooks;
-pub(crate) use kept::{list as kept_list, project_folder as kept_folder, restore, Gate, Kept};
+pub(crate) use kept::{
+    list as kept_list, project_folder as kept_folder, restore, to_open as kept_to_open, Gate, Kept,
+};
 pub(crate) use repository::Busy;
 use repository::Repository;
-pub(crate) use run::Git;
+pub(crate) use run::{Git, LONGEST_STOP};
 pub(crate) use scene_diff::{SceneDiff, What};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -196,6 +198,9 @@ pub(crate) enum Failure {
     /// Nothing was committed; what Git or a hook said.
     NotCommitted(String),
     TimedOut(Duration),
+    /// Why Git was stopped. A hook did not end by itself then, and may have
+    /// left files of the project elsewhere.
+    HooksKilled(String),
     Failed(String),
 }
 
@@ -244,6 +249,9 @@ impl Failure {
             Self::TimedOut(timeout) => Text::VersionControlTimedOut
                 .plain()
                 .replace("{seconds}", &timeout.as_secs().to_string()),
+            Self::HooksKilled(why) => {
+                format!("{why}\n{}", Text::VersionControlHooksKilled.plain())
+            }
             Self::Failed(error) => error.clone(),
         }
     }

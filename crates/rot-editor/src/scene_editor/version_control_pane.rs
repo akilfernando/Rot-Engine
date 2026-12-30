@@ -4,8 +4,8 @@
 use super::{project_directory, ComponentWorkspace};
 use crate::scene_editor::version_control::line_diff::{Kind, LineDiff, Piece};
 use crate::scene_editor::version_control::{
-    subjects, Difference, Failure, FileStatus, Git, PictureSide, SceneDiff, Status, Subject, Task,
-    What,
+    subjects, Difference, Failure, FileStatus, Git, PictureSide, Same, SceneDiff, Status, Subject,
+    Task, What,
 };
 use crate::{build_size, editor_theme, strings::Text, ui_kit};
 use eframe::egui;
@@ -156,7 +156,17 @@ fn difference_ui(
     show_lines: &mut bool,
 ) {
     match difference {
-        Difference::Same => wrapped(ui, Text::VersionControlSame.plain()),
+        Difference::Same(same) => wrapped(
+            ui,
+            match same {
+                Same::Everything => Text::VersionControlSame,
+                Same::Program(true) => Text::VersionControlSameProgram,
+                Same::Program(false) => Text::VersionControlSameNoProgram,
+                Same::OnlyStaged => Text::VersionControlSameStaged,
+                Same::Gone => Text::VersionControlSameGone,
+            }
+            .plain(),
+        ),
         Difference::Lines(lines) => lines_ui(ui, lines),
         Difference::Scene { words, lines } => {
             ui.horizontal(|ui| {
@@ -250,9 +260,12 @@ fn picture_ui(
 }
 
 fn lines_ui(ui: &mut egui::Ui, diff: &LineDiff) {
-    if diff.endings {
+    if diff.endings && diff.pieces.is_empty() {
         wrapped(ui, Text::VersionControlEndings.plain());
         return;
+    }
+    if diff.endings {
+        wrapped(ui, Text::VersionControlEndingsToo.plain());
     }
     if diff.replaced {
         ui_kit::status_warning(ui, Text::VersionControlReplaced.plain());
@@ -578,6 +591,8 @@ impl VersionControlPane {
                     egui::Button::new(Text::VersionControlRefresh.plain()).small(),
                 )
                 .on_hover_text(Text::VersionControlRefreshTip.plain());
+            #[cfg(test)]
+            self.drawn.insert("read".into(), button.id);
             pressed.read = button.clicked();
             let kept = ui
                 .add_enabled(
@@ -748,6 +763,7 @@ impl ComponentWorkspace {
         let header = pane.header(ui, status.as_deref(), self.version_control.reading());
         if header.read {
             self.version_control.request();
+            self.version_control_pane.history.read_again();
         }
         if header.kept && !blocked {
             self.version_control_pressed(&ui.ctx().clone(), work::Pressed::Discarded);

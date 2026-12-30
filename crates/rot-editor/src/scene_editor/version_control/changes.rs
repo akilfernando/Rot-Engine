@@ -58,7 +58,8 @@ pub(crate) struct Change {
     /// Git was told to let go of the file, and the folder still has one of
     /// that name. A commit takes it out of Git and leaves the folder alone.
     pub stays: bool,
-    /// The staged content, when the folder's file is another one by now.
+    /// The staged content, when the last commit has another one. Whether the
+    /// folder has it too is not known: Git can be told not to look there.
     pub waiting: Option<Object>,
     /// Git does not know the file yet.
     pub untracked: bool,
@@ -141,12 +142,13 @@ pub(crate) fn parse(output: &[u8], prefix: &str) -> Status {
             continue;
         }
         at.insert(path.clone(), status.changes.len());
+        let committed = old.as_ref().map(|old| &old.id);
+        let waiting = now.clone().filter(|now| committed != Some(&now.id));
         status.changes.push(Change {
             folder: module || unusable || path.ends_with('/'),
             // `.A` is a new file Git was only told the name of.
             staged: !untracked && (!xy.starts_with('.') || xy.contains('A')),
-            // Staged, and changed or deleted in the folder since.
-            waiting: now.clone().filter(|_| !xy.contains('.') && !untracked),
+            waiting,
             path,
             kind,
             old,
@@ -406,8 +408,9 @@ impl Git {
                 // Git pairs files that only look alike. Moves are found
                 // below, by what is certain.
                 "--no-renames",
-                // A submodule's own config could run a filter.
-                "--ignore-submodules=all",
+                // The commit a submodule stands at is read, not its files:
+                // its own config could run a filter.
+                "--ignore-submodules=dirty",
                 "--",
                 ".",
             ],

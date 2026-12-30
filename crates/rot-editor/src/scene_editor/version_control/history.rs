@@ -260,6 +260,7 @@ mod tests {
             old: file.old.clone(),
             path: file.path.clone(),
             new: Now::Commit(file.new.clone()),
+            staged: false,
         };
         git.difference(project, &subject, &never()).unwrap()
     }

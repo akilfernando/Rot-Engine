@@ -42,14 +42,37 @@ pub(crate) struct LineDiff {
     pub left_out: usize,
     /// The texts differ too much to be lined up in the middle.
     pub replaced: bool,
-    /// Only the line endings differ, or the last line's.
+    /// Line endings differ, or the last line's. When no piece is listed,
+    /// nothing else does.
     pub endings: bool,
 }
 
-fn lines(text: &str) -> Vec<&str> {
-    text.split_terminator('\n')
-        .map(|line| line.strip_suffix('\r').unwrap_or(line))
-        .collect()
+/// The lines and how each ends.
+fn lines(text: &str) -> (Vec<&str>, Vec<&str>) {
+    text.split_inclusive('\n')
+        .map(|line| {
+            let text = line.strip_suffix('\n').unwrap_or(line);
+            line.split_at(text.strip_suffix('\r').unwrap_or(text).len())
+        })
+        .unzip()
+}
+
+/// Whether a line that stayed ends in another way, or the last line does, or
+/// the lines of the two texts end in other ways altogether.
+fn endings(old: &[&str], new: &[&str], same: &[(usize, usize)]) -> bool {
+    let (Some(old_last), Some(new_last)) = (old.last(), new.last()) else {
+        return false;
+    };
+    // A line that is the last no more got its end with the next one.
+    let stayed =
+        |(a, b): &(usize, usize)| old[*a] != new[*b] && !old[*a].is_empty() && !new[*b].is_empty();
+    let kinds = |all: &[&str]| ["\n", "\r\n"].map(|kind| all.contains(&kind));
+    let (old_kinds, new_kinds) = (kinds(old), kinds(new));
+    // A text of one line without an end has none to compare.
+    let ends = |kinds: [bool; 2]| kinds.contains(&true);
+    old_last != new_last
+        || same.iter().any(stayed)
+        || ends(old_kinds) && ends(new_kinds) && old_kinds != new_kinds
 }
 
 fn shown(line: &str) -> String {
@@ -136,7 +159,7 @@ pub(crate) fn compare(old: &str, new: &str) -> LineDiff {
 }
 
 fn compare_within(old: &str, new: &str, max_edits: usize, max_rows: usize) -> LineDiff {
-    let (old_lines, new_lines) = (lines(old), lines(new));
+    let ((old_lines, old_ends), (new_lines, new_ends)) = (lines(old), lines(new));
     let mut numbers = HashMap::new();
     let a = number(&old_lines, &mut numbers);
     let b = number(&new_lines, &mut numbers);
@@ -163,6 +186,7 @@ fn compare_within(old: &str, new: &str, max_edits: usize, max_rows: usize) -> Li
             .map(|(old, new)| (old + start, new + start)),
     );
     same.extend((0..end).map(|line| (a_end + line, b_end + line)));
+    diff.endings = endings(&old_ends, &new_ends, &same);
 
     // Runs of equal lines between the changes, the changes first removed
     // and then added.
@@ -298,6 +322,29 @@ mod tests {
             short(&compare("a\nb\nc\n", "a\r\nB\r\nc\r\n")),
             [" a", "-b", "+B", " c"]
         );
+    }
+
+    #[test]
+    fn line_endings_that_changed_beside_other_lines_are_said_too() {
+        for (old, new, endings) in [
+            ("a\nb\nc\n", "a\r\nB\r\nc\r\n", true),
+            ("a\nb\nc\n", "A\nb\r\nc\n", true),
+            // The last line has lost its end, also when it changed.
+            ("a\nb\n", "A\nb", true),
+            ("a\nb\n", "a\nB", true),
+            // Only the changed line has another one.
+            ("a\nb\n", "a\nB\r\n", true),
+            ("a\nb\n", "A\nb\n", false),
+            ("a\nb", "a\nb\nc", false),
+            ("a", "a\nb", false),
+            ("a\r\nb\r\n", "a\r\n", false),
+            ("", "a\r\n", false),
+            ("a\r\n", "", false),
+        ] {
+            let diff = compare(old, new);
+            assert_eq!(diff.endings, endings, "{old:?} {new:?}");
+            assert!(!diff.pieces.is_empty());
+        }
     }
 
     /// A small generator, so that the texts are the same in every run.

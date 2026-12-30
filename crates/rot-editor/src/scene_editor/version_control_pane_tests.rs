@@ -291,6 +291,25 @@ fn the_pane_says_why_it_has_nothing_to_show() {
 }
 
 #[test]
+fn read_again_reads_a_history_that_took_too_long() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    fixture.write("Assets/gate.lua", "return { 2 }\n");
+    fixture.commit_all("Open the gate");
+    fixture.read_again();
+    fixture.click("History");
+    fixture.until("Open the gate");
+    fixture.click("Open the gate");
+    fixture.until("+ return { 2 }");
+    fixture.editor.version_control_pane.history.time_out();
+    fixture.until("longer than 5 seconds");
+    fixture.click("read");
+    // The commits, the files of the chosen one and the difference.
+    fixture.until("+ return { 2 }");
+}
+
+#[test]
 fn history_lists_the_commits_and_what_each_changed() {
     let Some(mut fixture) = Fixture::new() else {
         return;
@@ -592,7 +611,7 @@ fn a_discard_opens_the_scene_again_and_its_copies_open_too() {
     fixture.rename_object("Next Gate");
     assert!(fixture.editor.save());
 
-    let kept = crate::scene_editor::version_control::kept_list(&store);
+    let kept = crate::scene_editor::version_control::kept_list(&store).0;
     assert_eq!(kept.len(), 1);
     let opened = |path: PathBuf| {
         let session = ComponentSession::open(path).unwrap();
@@ -623,7 +642,7 @@ fn a_discard_opens_the_scene_again_and_its_copies_open_too() {
     assert_eq!(name(&fixture.editor), "Saved Gate");
     assert!(fixture.project().join("Assets/new.lua").exists());
     // What it replaced is kept as well.
-    let kept = crate::scene_editor::version_control::kept_list(&store);
+    let kept = crate::scene_editor::version_control::kept_list(&store).0;
     assert_eq!(kept.len(), 2);
     let replaced = kept.iter().find(|kept| kept.files.len() == 1).unwrap();
     assert_eq!(opened(replaced.file("yard.scene.json")), "Unsaved Again");
@@ -671,7 +690,7 @@ fn the_other_open_scenes_are_read_again_too() {
     assert_eq!(other.document.session.scene().objects[0].name, "Gate Door");
     // The scene being edited is the same one, untouched.
     assert_eq!(fixture.editor.active_file(), "yard.scene.json");
-    let kept = crate::scene_editor::version_control::kept_list(&store);
+    let kept = crate::scene_editor::version_control::kept_list(&store).0;
     assert_eq!(kept[0].unsaved, ["city.scene.json"]);
 }
 
@@ -931,7 +950,7 @@ fn an_edit_made_while_the_question_was_open_is_not_dropped() {
     }
     let dirty = fixture.editor.session.is_dirty();
     let reopens = fixture.editor.version_control_reopens();
-    let kept = crate::scene_editor::version_control::kept_list(&store);
+    let kept = crate::scene_editor::version_control::kept_list(&store).0;
     let copied = kept.iter().any(|kept| !kept.unsaved.is_empty());
     // The scene editor opens the project again without asking or saving.
     assert!(
@@ -1042,10 +1061,15 @@ fn a_command_that_cannot_be_watched_is_asked_about_each_time() {
 /// Starts a commit whose hook never ends.
 #[cfg(unix)]
 fn endless_commit(fixture: &mut Fixture) {
+    commit_with_hook(fixture, "sleep 600");
+}
+
+#[cfg(unix)]
+fn commit_with_hook(fixture: &mut Fixture, script: &str) {
     use std::os::unix::fs::PermissionsExt;
     let hook = fixture.project().join(".git/hooks/pre-commit");
     std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    std::fs::write(&hook, "#!/bin/sh\nsleep 600\n").unwrap();
+    std::fs::write(&hook, format!("#!/bin/sh\n{script}\n")).unwrap();
     std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
     fixture.write("Assets/gate.lua", "return { 2 }\n");
     fixture.read_again();
@@ -1079,6 +1103,31 @@ fn a_commit_can_be_stopped_from_every_view_of_the_pane() {
         fixture.until("Stopped.");
         assert_eq!(fixture.head(), "Start");
     }
+}
+
+/// A hook that put files aside gets the time to put them back.
+#[cfg(unix)]
+#[test]
+fn the_editor_waits_for_the_hooks_when_it_closes() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    commit_with_hook(
+        &mut fixture,
+        "trap 'sleep 7; rm aside; exit 1' INT\ntouch aside\nwhile :; do sleep 0.05; done",
+    );
+    let aside = fixture.project().join("aside");
+    let start = Instant::now();
+    while !aside.exists() {
+        assert!(start.elapsed() < Duration::from_secs(120));
+        fixture.frame(vec![]);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // With the window's own button the editor stays.
+    fixture.editor.request_exit(false);
+    assert!(!fixture.editor.close_approved && aside.exists());
+    fixture.editor.approve_exit();
+    assert!(fixture.editor.close_approved && !aside.exists());
 }
 
 /// A drive that is gone can hold a commit for ever.
