@@ -1377,3 +1377,5 @@ Lighting and shadows,left out,"A light beyond the 16 that show most in fog stops
 Lighting and shadows,left out,"Area Lights do not show in fog, and scripts cannot change the fog or its Light Shafts",P5B-291,small,open
 Lighting and shadows,left out,"Beyond Shadow Distance the fog is lit by the sun as if nothing stood there, so a hall longer than that glows at its far end",P5B-291,small,open
 Lighting and shadows,left out,"Reflection Probes and baked light hold no light shafts, as their pictures hold no fog",P5B-291,small,open
+Lighting and shadows,not verified,"The light shafts shaders were not compiled through HLSL for DX12; only Vulkan on Intel ran them",P5B-291,small,open
+Lighting and shadows,not verified,"Light Shafts were not looked at in a built game, and no real AI client set them; the sample ran in the player without a window and MCP in process",P5B-291,small,open
