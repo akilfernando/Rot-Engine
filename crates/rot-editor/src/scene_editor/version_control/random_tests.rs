@@ -314,7 +314,11 @@ fn ticked(status: &Status, dice: &mut Dice) -> Vec<String> {
 fn refused(failure: &Failure) -> bool {
     matches!(
         failure,
-        Failure::Below(_) | Failure::Unsafe(_) | Failure::NotChanged(_) | Failure::OnlyStaged(_)
+        Failure::Below(_)
+            | Failure::Unsafe(_)
+            | Failure::NotChanged(_)
+            | Failure::OnlyStaged(_)
+            | Failure::StagedText(_)
     )
 }
 
@@ -343,7 +347,7 @@ fn a_commit_holds_exactly_the_ticked_files_and_the_rest_stays() {
         let result = repo.git.commit(
             &repo.project,
             &files,
-            Some(&status.changes),
+            Some(&status),
             "Some of it",
             Agreed::default(),
             &never(),

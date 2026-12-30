@@ -1432,3 +1432,4 @@ Editor shell,flaw,"Discard refuses when a folder of the project is on another dr
 Editor shell,not verified,"Names that differ only in case were tested on a Linux folder that ignores case, not on Windows or macOS",P5B-304,small,open
 Editor shell,flaw,"After Discard removes a new asset, the status bar says that asset imports need attention, as for any file that went missing",P5B-304,small,open
 Editor shell,left out,"Git's own tidying (git maintenance run --auto) does not run after a commit in the pane; loose objects pile up until Git runs",P5B-304,small,open
+Editor shell,flaw,"Between the last look at the branch, a merge and index.lock and the commit are milliseconds in which another Git can act",P5B-304,small,open

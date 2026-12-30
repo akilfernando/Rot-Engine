@@ -1327,3 +1327,327 @@ fn a_stop_after_the_commit_says_only_that() {
     assert_eq!(repo.committed(), ["game/Assets/a.lua"]);
     assert_eq!(repo.staged(), Vec::<String>::new());
 }
+
+/// Commits what the pane listed.
+fn commit_listed(repo: &Repo, files: &[&str], status: &Status) -> Result<Committed, Failure> {
+    let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
+    let (agreed, gate) = (Agreed::default(), Gate::default());
+    repo.git.commit(
+        &repo.project,
+        &files,
+        Some(status),
+        "The gate",
+        agreed,
+        &never(),
+        &gate,
+    )
+}
+
+/// The commit, the staged files with their flags, and what the reflog says.
+fn left_behind(repo: &Repo) -> Vec<(&'static str, String)> {
+    let text = |args: &[&str]| repo.text(args);
+    vec![
+        ("tree", text(&["ls-tree", "-r", "HEAD"])),
+        ("index", text(&["ls-files", "--stage"])),
+        ("flags v", text(&["ls-files", "-v"])),
+        ("flags t", text(&["ls-files", "-t"])),
+        ("status", text(&["status", "--porcelain=v2", "-uall"])),
+        (
+            "log",
+            text(&["log", "-1", "--format=%an|%ae|%cn|%ce|%B|%e|%G?"]),
+        ),
+        (
+            "reflog",
+            text(&["log", "-g", "-1", "--format=%gs|%gn|%ge", "HEAD"]),
+        ),
+        ("count", text(&["rev-list", "--count", "HEAD"])),
+    ]
+}
+
+/// Its folder text is the last commit's again; only the staged one differs.
+#[test]
+fn a_file_with_only_its_staged_text_changed_is_refused_by_name() {
+    let Some(repo) = Repo::new() else { return };
+    repo.write("Assets/a.lua", "return 'a day of work'\n");
+    repo.run(&["add", "game/Assets/a.lua"]);
+    repo.write("Assets/a.lua", "return 1\n");
+    repo.write("Assets/b.lua", "return 2\n");
+    let status = repo.git.status(&repo.project, &never()).unwrap();
+    assert_eq!(
+        status.rows.len(),
+        2,
+        "both can be ticked: {:?}",
+        status.rows
+    );
+    let files = ["Assets/a.lua", "Assets/b.lua"];
+    let index = repo.text(&["ls-files", "--stage"]);
+    let result = commit_listed(&repo, &files, &status);
+    assert_eq!(result, Err(Failure::StagedText(files[0].into())));
+    assert_eq!(repo.text(&["ls-files", "--stage"]), index);
+}
+
+/// The commit left alone holds `index.lock`; the person deletes it as the
+/// guide says, and another program takes it.
+#[test]
+fn the_lock_of_another_program_is_neither_removed_nor_used() {
+    let Some(repo) = Repo::new() else { return };
+    let repository = repo.git.repository(&repo.project, &never()).unwrap();
+    let path = repo.top.join(".git/index.lock");
+    let left = Lock::take(&repository).unwrap();
+    fs::remove_file(&path).unwrap();
+    let other = Lock::take(&repository).unwrap();
+    drop(left);
+    assert!(path.exists(), "the lock of the other program was deleted");
+    drop(other);
+    assert!(!path.exists());
+    // Neither is it put in the place of the staged files.
+    let index = repo.top.join(".git/index");
+    let mut left = Lock::take(&repository).unwrap();
+    left.write(&index).unwrap();
+    fs::remove_file(&path).unwrap();
+    fs::write(&path, "half written").unwrap();
+    let before = fs::read(&index).unwrap();
+    assert!(left.install().is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "half written");
+    assert_eq!(fs::read(&index).unwrap(), before);
+}
+
+#[cfg(unix)]
+fn commit_until(repo: &Repo, files: &[&str], cancelled: &AtomicBool) -> Result<Committed, Failure> {
+    let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
+    let run = |now: Option<&str>, cancelled: &AtomicBool| {
+        let (agreed, gate) = (Agreed { before: None, now }, Gate::default());
+        repo.git.commit(
+            &repo.project,
+            &files,
+            None,
+            "The gate",
+            agreed,
+            cancelled,
+            &gate,
+        )
+    };
+    match run(None, &never()) {
+        Ok(Committed::Ask(hooks)) => run(Some(&hooks.fingerprint), cancelled),
+        other => other,
+    }
+}
+
+/// Stop comes while the branch moves, and Git is too slow to say where it is.
+#[cfg(unix)]
+#[test]
+fn the_staged_files_follow_a_branch_that_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(mut repo) = Repo::new() else { return };
+    let moved = repo.root.path().join("moved");
+    repo.hook(
+        "reference-transaction",
+        &format!(
+            "[ \"$1\" = committed ] || exit 0\ntouch '{}'\nsleep 600",
+            moved.display()
+        ),
+    );
+    // A Git whose drive is slow once the branch moved.
+    let slow = repo.root.path().join("slow-git");
+    let script = format!(
+        "#!/bin/sh\ncase \"$*\" in *'HEAD^{{commit}}'*) [ -e '{}' ] && sleep 60;; esac\nexec git \"$@\"\n",
+        moved.display()
+    );
+    fs::write(&slow, script).unwrap();
+    fs::set_permissions(&slow, fs::Permissions::from_mode(0o755)).unwrap();
+    repo.git.program = slow.into();
+    repo.write("Assets/a.lua", "return 2\n");
+    let before = repo.head();
+    let cancelled = never();
+    let result = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !moved.exists() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            cancelled.store(true, Relaxed);
+        });
+        commit_until(&repo, &["Assets/a.lua"], &cancelled)
+    });
+    fs::remove_file(repo.top.join(".git/hooks/reference-transaction")).unwrap();
+    fs::remove_file(&moved).unwrap();
+    assert_ne!(repo.head(), before);
+    let id = repo.head().trim().to_owned();
+    assert_eq!(result, Err(Failure::Unsure(id, String::new())));
+    assert_eq!(repo.staged(), Vec::<String>::new(), "{result:?}");
+}
+
+/// `git merge --no-commit` lets go of the staged files before it writes
+/// `MERGE_HEAD`: the pane can take the lock between the two.
+#[cfg(unix)]
+#[test]
+fn a_merge_that_begins_around_the_lock_stops_the_commit() {
+    use std::os::unix::fs::PermissionsExt;
+    for moment in ["porcelain=v2", "commit-tree"] {
+        let Some(mut repo) = Repo::new() else { return };
+        let git = repo.top.join(".git");
+        let program = repo.root.path().join("merging-git");
+        let script = format!(
+            "#!/bin/sh\ncase \"$*\" in *{1}*) [ -e '{0}/index.lock' ] && \
+         cp '{0}/refs/heads/main' '{0}/MERGE_HEAD' && echo merge > '{0}/MERGE_MSG';; esac\n\
+         exec git \"$@\"\n",
+            git.display(),
+            moment
+        );
+        fs::write(&program, script).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        repo.git.program = program.into();
+        repo.write("Assets/a.lua", "return 2\n");
+        let result = repo.commit(&["Assets/a.lua"]);
+        assert!(git.join("MERGE_HEAD").exists());
+        assert_eq!(result, Err(Failure::Busy(Busy::Merge)));
+        assert!(git.join("MERGE_MSG").exists());
+    }
+}
+
+/// Each way to set a repository up, once with the pane and once with
+/// `git commit -m … -- files`.
+#[test]
+fn a_commit_leaves_what_git_commit_leaves() {
+    type Prepare = fn(&Repo);
+    let cases: &[(&str, Prepare)] = &[
+        ("plain", |_| {}),
+        ("detached", |r| r.run(&["checkout", "-q", "--detach"])),
+        ("split index", |r| {
+            r.run(&["config", "core.splitIndex", "true"]);
+            r.run(&["update-index", "--split-index"]);
+        }),
+        ("index version 4", |r| {
+            r.run(&["update-index", "--index-version", "4"])
+        }),
+        ("many files", |r| {
+            r.run(&["config", "feature.manyFiles", "true"])
+        }),
+        ("skip hash", |r| {
+            r.run(&["config", "index.skipHash", "true"])
+        }),
+        ("untracked cache", |r| {
+            r.run(&["update-index", "--force-untracked-cache"])
+        }),
+        ("assume unchanged", |r| {
+            r.run(&["update-index", "--assume-unchanged", "other.txt"]);
+            fs::write(r.top.join("other.txt"), "hidden\n").unwrap();
+        }),
+        ("skip worktree", |r| {
+            r.run(&["update-index", "--skip-worktree", "game/Assets/b.lua"]);
+            r.write("Assets/b.lua", "return 'hidden'\n");
+        }),
+        ("sparse", |r| {
+            r.run(&["sparse-checkout", "set", "--no-cone", "/game/"])
+        }),
+        ("sparse cone", |r| {
+            r.run(&["sparse-checkout", "set", "--cone", "game"])
+        }),
+        ("sparse index", |r| {
+            r.run(&["sparse-checkout", "set", "--cone", "--sparse-index", "game"]);
+        }),
+        ("intent to add", |r| {
+            r.write("Assets/later.lua", "return 'later'\n");
+            r.run(&["add", "-N", "game/Assets/later.lua"]);
+        }),
+        ("autocrlf", |r| {
+            r.run(&["config", "core.autocrlf", "true"]);
+            r.write("Assets/a.lua", "return 2\r\n");
+        }),
+        ("other staged", |r| {
+            fs::write(r.top.join("other.txt"), "staged\n").unwrap();
+            r.run(&["add", "other.txt"]);
+        }),
+        ("other deleted and staged", |r| {
+            r.run(&["rm", "-q", "other.txt"])
+        }),
+        ("squash", |r| {
+            fs::write(r.top.join(".git/MERGE_MSG"), "old\n").unwrap();
+        }),
+        ("reflog identity", |r| {
+            r.run(&["config", "core.logAllRefUpdates", "always"]);
+        }),
+    ];
+    let mut wrong = Vec::new();
+    for (name, prepare) in cases {
+        let run = |ours: bool| {
+            let repo = Repo::new()?;
+            fs::create_dir_all(repo.top.join("big/deep")).unwrap();
+            fs::write(repo.top.join("big/deep/x.txt"), "1\n").unwrap();
+            repo.run(&["add", "-A"]);
+            repo.run(&[
+                "commit",
+                "-q",
+                "--amend",
+                "-m",
+                "start",
+                "--date=@1700000000 +0000",
+            ]);
+            repo.write("Assets/a.lua", "return 2\n");
+            prepare(&repo);
+            if ours {
+                let result = repo.commit(&["Assets/a.lua"]);
+                if !matches!(result, Ok(Committed::Made { note: None, .. })) {
+                    return Some(Err(format!("{result:?}")));
+                }
+            } else {
+                repo.run(&["commit", "-q", "-m", "The gate", "--", "game/Assets/a.lua"]);
+            }
+            Some(Ok(left_behind(&repo)))
+        };
+        let (Some(ours), Some(theirs)) = (run(true), run(false)) else {
+            return;
+        };
+        match (ours, theirs) {
+            (Ok(ours), Ok(theirs)) => {
+                for ((what, ours), (_, theirs)) in ours.into_iter().zip(theirs) {
+                    if ours != theirs {
+                        wrong.push(format!("{name}: {what}\n--ours\n{ours}\n--git\n{theirs}"));
+                    }
+                }
+            }
+            (ours, _) => wrong.push(format!("{name}: {:?}", ours.err())),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n=====\n"));
+}
+
+/// A terminal can choose a branch while a hook runs, without the lock.
+#[cfg(unix)]
+#[test]
+fn a_branch_chosen_while_a_hook_runs_gets_no_commit() {
+    let Some(repo) = Repo::new() else { return };
+    repo.hook("pre-commit", "git switch -q -c release");
+    repo.write("Assets/a.lua", "return 2\n");
+    let head = repo.head();
+    let result = repo.commit_with_hooks(&["Assets/a.lua"]);
+    assert_eq!(result, Err(Failure::OtherBranch("release".into())));
+    assert_eq!(repo.text(&["branch", "--show-current"]).trim(), "release");
+    assert_eq!(repo.head(), head);
+}
+
+/// Someone deleted the lock while a hook ran: the staged files could not
+/// follow any more, so the branch stays.
+#[cfg(unix)]
+#[test]
+fn a_lock_that_was_deleted_before_the_branch_moves_stops_the_commit() {
+    let Some(repo) = Repo::new() else { return };
+    let lock = repo.top.join(".git/index.lock");
+    for again in ["", "echo other > "] {
+        let path = lock.display();
+        let again = if again.is_empty() {
+            String::new()
+        } else {
+            format!("{again} '{path}'")
+        };
+        repo.hook("pre-commit", &format!("rm '{path}'\n{again}"));
+        repo.write("Assets/a.lua", "return 2\n");
+        let (head, index) = (repo.head(), repo.text(&["ls-files", "--stage"]));
+        let result = repo.commit_with_hooks(&["Assets/a.lua"]);
+        let lost = Text::VersionControlLockLost.plain().into();
+        assert_eq!(result, Err(Failure::Failed(lost)));
+        assert_eq!(repo.head(), head);
+        assert_eq!(repo.text(&["ls-files", "--stage"]), index);
+        // The other program's own file stays.
+        assert_eq!(lock.exists(), !again.is_empty());
+    }
+}

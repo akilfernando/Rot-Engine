@@ -6,6 +6,7 @@
 //! nothing else can change the list.
 use super::changes::Object;
 use super::{run::Call, Failure, Git, Repository};
+use crate::platform::file_identity::{open_regular, Identity};
 use crate::strings::Text;
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
@@ -22,6 +23,11 @@ pub(super) type Differing = BTreeMap<Vec<u8>, (Option<Object>, Option<Object>)>;
 pub(super) struct Lock {
     index: PathBuf,
     path: PathBuf,
+    /// Which file was made. Someone can delete it, and another program then
+    /// makes one of the same name: that is not ours to use or remove.
+    made: Identity,
+    /// Open to the end: elsewhere than on Windows a file that comes later
+    /// could get the number of one that is gone.
     file: Option<File>,
     /// False once the lock became the list.
     held: bool,
@@ -35,12 +41,17 @@ impl Lock {
     pub fn take(repository: &Repository) -> Result<Self, Failure> {
         let path = repository.git_dir.join("index.lock");
         match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(file) => Ok(Self {
-                index: repository.git_dir.join("index"),
-                path,
-                file: Some(file),
-                held: true,
-            }),
+            Ok(file) => {
+                let made = Identity::from_file(&file)
+                    .map_err(|error| Failure::Failed(format!("{}: {error}", path.display())))?;
+                Ok(Self {
+                    index: repository.git_dir.join("index"),
+                    path,
+                    made,
+                    file: Some(file),
+                    held: true,
+                })
+            }
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {
                 Err(Failure::Locked(path.display().to_string()))
             }
@@ -51,18 +62,36 @@ impl Lock {
     /// Writes the list in `from` beside the staged files. Everything that
     /// takes room or time is done then: `install` only gives it their name.
     pub fn write(&mut self, from: &Path) -> std::io::Result<()> {
-        let file = self.file.take().expect("a lock written once");
+        let file = self.file.as_ref().expect("a lock");
         copy_list(from, file)?;
         if let Ok(before) = self.index.metadata() {
-            fs::set_permissions(&self.path, before.permissions())?;
+            file.set_permissions(before.permissions())?;
         }
         Ok(())
+    }
+
+    /// Whether the lock's name still stands for the file that was made. The
+    /// name can change hands right after this looked; neither Git nor the
+    /// system offers a step that does both.
+    pub fn ours(&self) -> bool {
+        open_regular(&self.path)
+            .and_then(|file| Identity::from_file(&file))
+            .is_ok_and(|found| found == self.made)
     }
 
     /// Puts what `write` wrote in the place of the staged files.
     pub fn install(mut self) -> std::io::Result<()> {
         let mut tries = 1;
+        if cfg!(windows) {
+            // No open file changes its name there, and no other file ever
+            // gets its number.
+            drop(self.file.take());
+        }
         loop {
+            if !self.ours() {
+                let taken = Text::VersionControlLockTaken.plain();
+                return Err(std::io::Error::other(taken));
+            }
             match fs::rename(&self.path, &self.index) {
                 Ok(()) => {
                     self.held = false;
@@ -81,7 +110,7 @@ impl Lock {
 /// Git takes a file written no earlier than the list itself for one that may
 /// have changed unnoticed, and reads it again. A copy with a newer time would
 /// hide such a change, so that each copy has the time of what it copies.
-fn copy_list(from: &Path, mut to: File) -> std::io::Result<()> {
+fn copy_list(from: &Path, mut to: &File) -> std::io::Result<()> {
     let mut from = File::open(from)?;
     let time = from.metadata()?.modified()?;
     std::io::copy(&mut from, &mut to)?;
@@ -91,9 +120,10 @@ fn copy_list(from: &Path, mut to: File) -> std::io::Result<()> {
 
 impl Drop for Lock {
     fn drop(&mut self) {
+        let ours = self.held && self.ours();
         // Windows removes no file that is open.
         drop(self.file.take());
-        if self.held {
+        if ours {
             let _ = fs::remove_file(&self.path);
         }
     }
@@ -118,7 +148,7 @@ impl Copies {
         // Before the first file is staged there is no list.
         if index.symlink_metadata().is_ok() {
             File::create(&copy)
-                .and_then(|to| copy_list(&index, to))
+                .and_then(|to| copy_list(&index, &to))
                 .map_err(|error| Failure::Failed(error.to_string()))?;
         }
         Ok(copy)
