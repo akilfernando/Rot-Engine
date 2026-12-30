@@ -1,5 +1,6 @@
 # Architecture and project decisions
 
+- [Right-to-left text](2026-12-30-right-to-left-text.md) records how P5B-301 orders and joins Arabic and Hebrew beside epaint, and mirrors a Canvas.
 - [The view under water](2026-12-30-underwater-view.md) records how P5B-285 finds what is under water and draws a camera in it.
 - [2D lights and sprite atlases](2026-12-30-2d-lights-and-sprite-atlases.md) records how P5B-287 lights sprites without the 3D surface shader and packs pictures into pages that stand in for them.
 - [Terrain shapes](2026-12-29-terrain-shapes.md) records how P5B-288 makes noise, stamps and erosion the same on every machine, and how the preview works.

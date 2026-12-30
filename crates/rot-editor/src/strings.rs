@@ -2898,6 +2898,7 @@ editor_text! {
     UiLeft => "Left",
     UiCenter => "Center",
     UiRight => "Right",
+    UiLanguageStart => "Language Start",
     UiTop => "Top",
     UiBottom => "Bottom",
     UiUp => "Up",
@@ -5442,6 +5443,8 @@ editor_text! {
     // On-Screen Controls (P5B-293)
     UiSafeArea => "Safe Area",
     UiSafeAreaHint => "Keeps its elements clear of a phone's notch and system bars.",
+    UiMirror => "Mirror for Right-to-Left",
+    UiMirrorHint => "Swaps left and right for languages such as Arabic. Pictures stay as they are.",
     UiOnScreenControl => "On-Screen Control",
     CreateOnScreenStick => "On-Screen Stick",
     CreateOnScreenButton => "On-Screen Button",

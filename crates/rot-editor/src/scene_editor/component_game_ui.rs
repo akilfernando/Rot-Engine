@@ -355,6 +355,12 @@ pub(in crate::scene_editor) fn canvas_fields(
             &mut value.safe_area,
         );
     }
+    flag(
+        ui,
+        Text::UiMirror,
+        Text::UiMirrorHint,
+        &mut value.mirror_right_to_left,
+    );
     number(
         ui,
         Text::UiSortOrder,
@@ -764,6 +770,7 @@ pub(in crate::scene_editor) fn text_fields(ui: &mut egui::Ui, value: &mut UiText
             (UiAlignX::Left, Text::UiLeft),
             (UiAlignX::Center, Text::UiCenter),
             (UiAlignX::Right, Text::UiRight),
+            (UiAlignX::Start, Text::UiLanguageStart),
         ],
     );
     selection(

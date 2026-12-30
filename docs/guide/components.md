@@ -149,6 +149,7 @@ Is the root of a Game UI drawn over the game view or on a flat surface in the wo
 | Sort Order | `sort_order` | integer | Root Canvas order, low to high. Ties use Hierarchy order. | `0` |
 | Reference Height | `reference_height` | number | 1..16384 reference pixels. Viewport height divided by reference height scales descendant offsets and fonts. | `1080` |
 | Safe Area (when Space is Screen) | `safe_area` | boolean | On screen, keeps the elements directly on the Canvas, and so their children, clear of a phone's notch and system bars. On a desktop the safe area is the whole window. Not used in Space World. | `false` |
+| Mirror for Right-to-Left | `mirror_right_to_left` | boolean | While the shown language reads from right to left, left and right change places on this Canvas: anchors, Layout Groups, scrolling rows, text alignment, slider and fill directions. Pictures are not turned round. Scripts keep reading and writing the authored positions. | `false` |
 | Space, Width, Height, Pixels per Metre, Face Camera, Double Sided, Reach, Blocked By | `world` | object or null | Space World: {size, pixels_per_metre, face_camera, double_sided, reach, blocked_by}. The Canvas is a surface at its object instead of the screen. size [width, height] in metres, 0.01..100 each; reference_height units span its height. pixels_per_metre 1..8192 sets sharpness only. face_camera: off, upright or full. reach 0..1000 metres from the camera for the pointer. blocked_by: a bit per collision layer whose solid colliders keep the pointer off, all by default. Null: Space Screen. | None |
 
 ## Character Controller
@@ -683,7 +684,7 @@ Draws text in a Game UI, optionally replaced by a translation in Play. Inspector
 | Localization Key | `key` | string | Localization key, up to 128 bytes. In Play, when a script has registered a string for this key in the current language with host.locale, that string is shown in place of text. Empty for none. | `""` |
 | Font Size | `font_size` | number | 1..1024 reference pixels | `24` |
 | Color | `color` | RGBA | Each channel 0..1 | `[1,1,1,1]` |
-| Horizontal, Left, Center, Right | `align_x` | enum | left, center, right | `"center"` |
+| Horizontal, Left, Center, Right, Language Start | `align_x` | enum | left, center, right or start. start is the side the shown language starts on: left, or right for a language that reads from right to left. | `"center"` |
 | Vertical, Top, Center, Bottom | `align_y` | enum | top, center, bottom | `"center"` |
 | Wrap | `wrap` | boolean | Wrap to the Rect Transform's width | `true` |
 | Font, Default | `font` | string | Project path of one of the Game Fonts in Project Settings > Localization to draw with first, such as Assets/Fonts/Title.ttf. Empty uses the list in order. A character it lacks comes from the rest of the list, then the built-in font. A path not in the list draws with the default and warns once. | `""` |

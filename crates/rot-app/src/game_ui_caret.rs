@@ -2,6 +2,8 @@
 //! counted in whole characters as a player sees them (extended grapheme
 //! clusters), so an accented letter, an emoji or a flag is never split.
 //! Positions are byte offsets into the text, always on a character boundary.
+use crate::bidi_text::{Caret, VisualOrder};
+use rot_scene::localization::direction::{has_right_to_left, TextDirection};
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -11,6 +13,9 @@ use unicode_segmentation::UnicodeSegmentation;
 pub(crate) struct Selection {
     pub caret: usize,
     pub anchor: usize,
+    /// In text with right-to-left letters: the caret is drawn at the
+    /// character after it, not at the one before.
+    pub before: bool,
 }
 
 impl Selection {
@@ -18,6 +23,23 @@ impl Selection {
         Self {
             caret,
             anchor: caret,
+            before: false,
+        }
+    }
+
+    /// The caret at the end of a text, on the side its line ends on.
+    pub fn end(text: &str) -> Self {
+        Self {
+            before: has_right_to_left(text),
+            ..Self::at(text.len())
+        }
+    }
+
+    /// Where the caret is drawn.
+    pub fn place(self) -> Caret {
+        Caret {
+            at: self.caret,
+            before: self.before,
         }
     }
 
@@ -31,14 +53,11 @@ impl Selection {
 
     /// The caret moved to `to`: a Shift move keeps the anchor, any other
     /// clears the selection.
-    pub fn moved(self, to: usize, extend: bool) -> Self {
-        if extend {
-            Self {
-                caret: to,
-                anchor: self.anchor,
-            }
-        } else {
-            Self::at(to)
+    pub fn moved(self, to: Caret, extend: bool) -> Self {
+        Self {
+            caret: to.at,
+            anchor: if extend { self.anchor } else { to.at },
+            before: to.before,
         }
     }
 
@@ -47,7 +66,99 @@ impl Selection {
         Self {
             caret: snap(text, self.caret),
             anchor: snap(text, self.anchor),
+            before: self.before,
         }
+    }
+}
+
+/// Where an arrow key, or Home and End, take the caret.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Step {
+    Left,
+    Right,
+    WordLeft,
+    WordRight,
+    /// The left and right end of the line, as Command does on a Mac.
+    LineLeft,
+    LineRight,
+    /// Where the line starts and ends to a reader.
+    Start,
+    End,
+}
+
+/// The caret after a step. In text with right-to-left letters Left and Right
+/// go one character that way on screen, whichever way it reads there, and
+/// words go the way the line reads. Without Shift a step from a selection
+/// goes to its left or right end.
+pub(crate) fn step(text: &str, selection: Selection, step: Step, extend: bool) -> Caret {
+    let at = selection.caret;
+    let mixed = has_right_to_left(text);
+    let start = Caret::default();
+    let end = Caret {
+        at: text.len(),
+        before: mixed,
+    };
+    if !mixed {
+        let at = match step {
+            Step::Left if !extend && !selection.is_empty() => selection.range().start,
+            Step::Right if !extend && !selection.is_empty() => selection.range().end,
+            Step::Left => previous(text, at),
+            Step::Right => next(text, at),
+            Step::WordLeft => previous_word(text, at),
+            Step::WordRight => next_word(text, at),
+            Step::LineLeft | Step::Start => 0,
+            Step::LineRight | Step::End => text.len(),
+        };
+        return Caret { at, before: false };
+    }
+    let order = VisualOrder::new(text, TextDirection::Automatic);
+    let right = matches!(step, Step::Right | Step::WordRight | Step::LineRight);
+    // Toward the end of the text, as the line reads.
+    let onward = right != order.right_to_left;
+    match step {
+        Step::Start => start,
+        Step::End => end,
+        Step::LineLeft | Step::LineRight => {
+            if onward {
+                end
+            } else {
+                start
+            }
+        }
+        // To the far side of the word it crossed.
+        Step::WordLeft | Step::WordRight => {
+            if onward {
+                Caret {
+                    at: next_word(text, at),
+                    before: false,
+                }
+            } else {
+                Caret {
+                    at: previous_word(text, at),
+                    before: true,
+                }
+            }
+        }
+        Step::Left | Step::Right if !extend && !selection.is_empty() => {
+            let range = selection.range();
+            // Both ends as they are drawn: at the selected text.
+            let ends = [
+                Caret {
+                    at: range.start,
+                    before: true,
+                },
+                Caret {
+                    at: range.end,
+                    before: false,
+                },
+            ];
+            if (order.gap(ends[0]) < order.gap(ends[1])) == right {
+                ends[1]
+            } else {
+                ends[0]
+            }
+        }
+        Step::Left | Step::Right => order.step(selection.place(), right),
     }
 }
 
@@ -161,19 +272,6 @@ pub(crate) fn selected(text: &str, selection: Selection) -> &str {
     &text[selection.range()]
 }
 
-/// The count of chars before a byte offset: how egui's galley numbers a
-/// cursor.
-pub(crate) fn char_index(text: &str, at: usize) -> usize {
-    text[..at.min(text.len())].chars().count()
-}
-
-/// The byte offset of a char index.
-pub(crate) fn byte_index(text: &str, chars: usize) -> usize {
-    text.char_indices()
-        .nth(chars)
-        .map_or(text.len(), |(index, _)| index)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,6 +354,7 @@ mod tests {
         let over = Selection {
             caret: 1,
             anchor: 3,
+            before: false,
         };
         let (text, selection) = insert("Alda", over, "x", 12);
         assert_eq!((text.as_str(), selection), ("Axa", Selection::at(2)));
@@ -275,19 +374,11 @@ mod tests {
             Selection {
                 caret: 2,
                 anchor: 4,
+                before: false,
             },
             "xy",
             4,
         );
         assert_eq!(text, "abxy");
-    }
-
-    #[test]
-    fn char_and_byte_positions_convert_both_ways() {
-        let at = MIXED.find('a').unwrap();
-        let chars = char_index(MIXED, at);
-        assert_eq!(chars, MIXED.chars().count() - 1);
-        assert_eq!(byte_index(MIXED, chars), at);
-        assert_eq!(byte_index(MIXED, 999), MIXED.len());
     }
 }

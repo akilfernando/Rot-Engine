@@ -99,6 +99,7 @@ struct Shown {
     own: Vec<Option<UiOverride>>,
     strings: Arc<std::collections::BTreeMap<String, String>>,
     language: Arc<str>,
+    right_to_left: bool,
     prompts: Arc<rot_scene::input::ActionPrompts>,
     /// How its controls look under the pointer.
     look: u64,
@@ -324,6 +325,7 @@ impl WorldUiPainter for Canvases {
                 && shown.fonts == self.font_changes
                 && (Arc::ptr_eq(&shown.strings, &frame.strings) || shown.strings == frame.strings)
                 && shown.language == frame.language
+                && shown.right_to_left == frame.right_to_left
                 && (Arc::ptr_eq(&shown.prompts, &frame.prompts) || shown.prompts == frame.prompts)
                 && shown
                     .images
@@ -355,6 +357,7 @@ impl WorldUiPainter for Canvases {
                 own: canvas.ids.iter().map(|id| own(id).cloned()).collect(),
                 strings: Arc::clone(&frame.strings),
                 language: Arc::clone(&frame.language),
+                right_to_left: frame.right_to_left,
                 prompts: Arc::clone(&frame.prompts),
                 look,
                 images: images.collect(),

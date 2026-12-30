@@ -294,6 +294,7 @@ Dependencies
   triple_buffer 9.0.1  (MPL-2.0)
   type-map 0.5.1  (MIT/Apache-2.0)
   typenum 1.20.1  (MIT OR Apache-2.0)
+  unicode-bidi 0.3.18  (MIT OR Apache-2.0)
   unicode-general-category 1.1.0  (Apache-2.0)
   unicode-ident 1.0.27  ((MIT OR Apache-2.0) AND Unicode-3.0)
   unicode-properties 0.1.5  ((MIT OR Apache-2.0) AND Unicode-3.0)
@@ -1199,6 +1200,7 @@ Associated package source files:
   smol_str 0.2.2: LICENSE-APACHE
   stable_deref_trait 1.2.1: LICENSE-APACHE
   tempfile 3.27.0: LICENSE-APACHE
+  unicode-bidi 0.3.18: LICENSE-APACHE
   unicode-properties 0.1.5: LICENSE-APACHE
   unicode-segmentation 1.13.3: LICENSE-APACHE
   unicode-width 0.2.3: LICENSE-APACHE
@@ -7569,6 +7571,7 @@ freely, subject to the following restrictions:
 ==============================================================================
 Associated package source files:
   fs2 0.4.3: LICENSE-MIT
+  unicode-bidi 0.3.18: LICENSE-MIT
   unicode-properties 0.1.5: LICENSE-MIT
   unicode-segmentation 1.13.3: LICENSE-MIT
   unicode-width 0.2.3: LICENSE-MIT
@@ -15602,6 +15605,20 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+==============================================================================
+Associated package source files:
+  unicode-bidi 0.3.18: COPYRIGHT
+==============================================================================
+
+This project is copyright 2015, The Servo Project Developers (given in the
+file AUTHORS).
+
+Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
+http://www.apache.org/licenses/LICENSE-2.0> or the MIT license <LICENSE-MIT or
+http://opensource.org/licenses/MIT>, at your option. All files in the project
+carrying such notice may not be copied, modified, or distributed except
+according to those terms.
 
 ==============================================================================
 Associated package source files:

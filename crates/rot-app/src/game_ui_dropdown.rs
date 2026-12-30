@@ -427,6 +427,7 @@ mod tests {
                 toggle: None,
                 dropdown,
             }),
+            mirrored: false,
         };
         let dropdown = UiDropdown {
             options: (0..count)
@@ -449,6 +450,7 @@ mod tests {
                         row("under", [-10.0, 10.0], None),
                         row("back", [-90.0, -70.0], None),
                     ],
+                    mirror: false,
                 }],
                 has_buttons: true,
             }),
@@ -456,6 +458,7 @@ mod tests {
             strings: Arc::default(),
             language: Arc::default(),
             prompts: Arc::default(),
+            direction: Default::default(),
         }
     }
 

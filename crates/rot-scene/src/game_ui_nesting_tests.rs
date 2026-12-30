@@ -171,11 +171,16 @@ fn top_level_canvases_build_the_same_plan_as_before() {
         include_bytes!("../../../examples/content/ui-slider/slider.scene.json"),
         include_bytes!("../../../examples/content/ui-toggle/options.scene.json"),
     ];
-    // Safe Area came later; without it nothing else of a plan changed.
+    // Safe Area and Mirror for Right-to-Left came later; without them
+    // nothing else of a plan changed.
     let text = |plan: &Option<std::sync::Arc<UiDrawPlan>>| {
         let text = format!("{plan:?}");
-        assert!(!text.contains("safe_area: true"));
+        for on in ["safe_area: true", "mirror: true", "mirrored: true"] {
+            assert!(!text.contains(on), "{on}");
+        }
         text.replace("safe_area: false, ", "")
+            .replace("mirror: false, ", "")
+            .replace(", mirrored: false", "")
     };
     let mut digest = Sha256::new();
     let mut layer_count = 0;
