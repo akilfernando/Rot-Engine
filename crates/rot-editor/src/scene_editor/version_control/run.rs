@@ -237,7 +237,10 @@ impl Git {
             .env("GIT_EDITOR", ":")
             .env("GIT_ADVICE", "0");
         if !call.hooks {
-            command.env("LC_ALL", "C");
+            command
+                .env("LC_ALL", "C")
+                // Git LFS downloads nothing for the editor.
+                .env("GIT_LFS_SKIP_SMUDGE", "1");
             if !call.pathspec_marks {
                 // A file name is a name, not a pattern.
                 command.env("GIT_LITERAL_PATHSPECS", "1");

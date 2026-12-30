@@ -50,8 +50,8 @@ pub(crate) struct Change {
     pub waiting: Option<Object>,
     /// Git does not know the file yet.
     pub untracked: bool,
-    /// Another repository's folder, which cannot be committed or discarded
-    /// from here.
+    /// Another repository's folder, or a name that is not text. It cannot be
+    /// committed or discarded from here.
     pub folder: bool,
 }
 
@@ -77,11 +77,15 @@ pub(crate) fn parse(output: &[u8], prefix: &str) -> Status {
         .split(|byte| *byte == 0)
         .map(String::from_utf8_lossy)
         .collect();
+    // A name that is not text cannot be handed back to Git: it is listed
+    // and left alone.
+    let damaged = |index: usize| matches!(owned.get(index), Some(std::borrow::Cow::Owned(_)));
     let mut index = 0;
     let mut at: HashMap<String, usize> = HashMap::new();
     let project_path = |path: &str| path.strip_prefix(prefix).map(str::to_owned);
     while index < owned.len() {
         let entry = owned[index].as_ref();
+        let mut unusable = damaged(index);
         index += 1;
         let mut from = None;
         let mut index_has = None;
@@ -105,6 +109,7 @@ pub(crate) fn parse(output: &[u8], prefix: &str) -> Status {
         } else if let Some(rest) = entry.strip_prefix("2 ") {
             // The original path follows as its own entry.
             let earlier = owned.get(index).map(AsRef::as_ref);
+            unusable |= damaged(index);
             index += 1;
             let fields: Vec<_> = rest.splitn(9, ' ').collect();
             let [xy, module, mode, staged, _, id, staged_id, _, path] = fields[..] else {
@@ -144,7 +149,7 @@ pub(crate) fn parse(output: &[u8], prefix: &str) -> Status {
         }
         at.insert(path.clone(), status.changes.len());
         status.changes.push(Change {
-            folder: module || path.ends_with('/'),
+            folder: module || unusable || path.ends_with('/'),
             // `.A` is a new file Git was only told the name of.
             staged: !untracked && (!xy.starts_with('.') || xy.contains(['A', 'R', 'C'])),
             // Staged, and changed or deleted in the folder since.
@@ -157,11 +162,7 @@ pub(crate) fn parse(output: &[u8], prefix: &str) -> Status {
         });
     }
     status.changes.sort_by(|a, b| a.path.cmp(&b.path));
-    status.files = status
-        .changes
-        .iter()
-        .map(|change| (change.path.clone(), change.kind))
-        .collect();
+    status.files = files(&status.changes);
     status.detached = head == "(detached)";
     status.head = (!oid.is_empty() && oid != "(initial)").then(|| oid.to_owned());
     status.branch = if status.detached {
@@ -172,6 +173,13 @@ pub(crate) fn parse(output: &[u8], prefix: &str) -> Status {
     };
     status.rows = rows(&status.changes, &[]);
     status
+}
+
+fn files(changes: &[Change]) -> HashMap<String, FileStatus> {
+    changes
+        .iter()
+        .map(|change| (change.path.clone(), change.kind))
+        .collect()
 }
 
 fn ordinary(xy: &str) -> FileStatus {
@@ -224,7 +232,12 @@ fn rows(changes: &[Change], moved: &[(String, String)]) -> Vec<Row> {
         let row = source(now).unwrap_or_else(|| now.clone());
         let old = source(earlier).unwrap_or_else(|| earlier.clone());
         belongs.insert(earlier.clone(), row.clone());
-        if old != *earlier {
+        // Another file can have taken the earlier name since. It is a change
+        // of its own.
+        let gone = by_path
+            .get(old.as_str())
+            .is_some_and(|change| change.kind == FileStatus::Deleted);
+        if old != *earlier && gone {
             belongs.insert(old.clone(), row.clone());
         }
         // Without its file, a sidecar's move is named after the sidecar.
@@ -268,6 +281,43 @@ fn rows(changes: &[Change], moved: &[(String, String)]) -> Vec<Row> {
         }
     }
     rows
+}
+
+/// Git was told of a move, and the folder has a file at the earlier name
+/// again: that file is a change of its own, and the move a new file.
+fn split_moves(project: &Path, changes: &mut Vec<Change>) {
+    let mut back = Vec::new();
+    for change in changes.iter_mut() {
+        let Some(from) = change.from.take_if(|from| {
+            // `Gate.lua` to `gate.lua` can be one file under two names.
+            from.to_lowercase() != change.path.to_lowercase()
+                && project.join(from).symlink_metadata().is_ok()
+        }) else {
+            continue;
+        };
+        change.kind = FileStatus::New;
+        back.push((from, change.old.take()));
+    }
+    for (path, old) in back {
+        match changes.iter_mut().find(|change| change.path == path) {
+            Some(change) => {
+                change.old = old;
+                change.kind = FileStatus::Modified;
+                change.staged = true;
+            }
+            None => changes.push(Change {
+                path,
+                from: None,
+                kind: FileStatus::Modified,
+                old,
+                staged: true,
+                waiting: None,
+                untracked: true,
+                folder: false,
+            }),
+        }
+    }
+    changes.sort_by(|a, b| a.path.cmp(&b.path));
 }
 
 /// The asset ID a sidecar holds.
@@ -328,10 +378,10 @@ impl Git {
         )?;
         let mut status = parse(&output, &repository.prefix);
         status.busy = repository.busy();
+        split_moves(project, &mut status.changes);
+        status.files = files(&status.changes);
         let moved = self.moved(project, &status.changes, cancelled)?;
-        if !moved.is_empty() {
-            status.rows = rows(&status.changes, &moved);
-        }
+        status.rows = rows(&status.changes, &moved);
         Ok(status)
     }
 

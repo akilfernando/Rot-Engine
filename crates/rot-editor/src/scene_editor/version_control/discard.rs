@@ -3,10 +3,9 @@
 use super::commit::{chosen, pathspecs};
 use super::content::LargeFile;
 use super::kept::{self, Becomes, Item, Kept, Note};
-use super::{changes::Object, run::Call, Failure, Git, Repository};
-use sha2::{Digest, Sha256};
+use super::{changes::Object, run::Call, Failure, Git, Repository, Status};
+use std::collections::HashMap;
 use std::fs::File;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, Arc};
 use std::time::Duration;
@@ -17,6 +16,8 @@ const FILE_TIMEOUT: Duration = Duration::from_secs(120);
 pub(crate) struct Discard {
     /// Relative to the project root.
     pub files: Vec<String>,
+    /// The changes the person looked at.
+    pub listed: Option<Arc<Status>>,
     /// Scenes with unsaved work, by file name, with their text.
     pub unsaved: Vec<(String, Vec<u8>)>,
     /// In seconds from 1970, UTC.
@@ -58,20 +59,23 @@ impl Git {
         if !small.ok {
             return Err(Failure::NotHere(path.to_owned()));
         }
-        // A note of any form in place of a file: Git LFS itself would download
-        // what it stands for.
-        if !small.longer
-            && small.stdout.starts_with(b"version http")
-            && self.large(project, path, cancelled)?
-        {
-            let bytes = LargeFile::read(&small.stdout)
-                .and_then(|large| Some((std::fs::read(large.store(repository)).ok()?, large)))
-                .filter(|(bytes, large)| format!("{:x}", Sha256::digest(bytes)) == large.sha256)
-                .map(|(bytes, _)| bytes)
-                .ok_or_else(|| Failure::NotHere(path.to_owned()))?;
-            return file
-                .write_all(&bytes)
-                .map_err(|error| Failure::Failed(format!("{path}: {error}")));
+        // A note in place of a file: Git LFS itself would download what it
+        // stands for, with a program the repository can name. It reads a
+        // note with space around it too.
+        let note = small.stdout.trim_ascii_start();
+        if note.starts_with(b"version ") && self.large(project, path, cancelled)? {
+            let missing = || Failure::NotHere(path.to_owned());
+            let large = LargeFile::read(note.trim_ascii_end())
+                .filter(|_| !small.longer)
+                .ok_or_else(missing)?;
+            let mut stored = large.open(repository).ok_or_else(missing)?;
+            let sha256 = kept::copy(&mut stored, &mut file, cancelled)
+                .map_err(|error| Failure::Failed(format!("{path}: {error}")))?;
+            return if sha256 == large.sha256 {
+                Ok(())
+            } else {
+                Err(missing())
+            };
         }
         let name = format!("--path={}{path}", repository.prefix);
         let output = self.call(
@@ -80,6 +84,12 @@ impl Git {
                 args: &["cat-file", "--filters", &name, &object.id],
                 output: Some(file),
                 timeout: Some(FILE_TIMEOUT),
+                // Whatever the file holds, Git LFS is not started.
+                settings: &[
+                    ("filter.lfs.smudge".into(), String::new()),
+                    ("filter.lfs.process".into(), String::new()),
+                    ("filter.lfs.required".into(), "false".into()),
+                ],
                 ..Call::default()
             },
             cancelled,
@@ -105,20 +115,29 @@ impl Git {
         }
         let repository = Arc::new(self.ready_to_write(project, cancelled)?);
         let status = self.status_of(project, &repository, cancelled)?;
-        let changes = chosen(&status.changes, &request.files)?;
+        let changes = chosen(
+            &status.changes,
+            &request.files,
+            request.listed.as_deref().map(|status| &status.changes[..]),
+        )?;
         let quiet = self.no_named_hooks(project, cancelled)?;
 
         // Every file a change stands for, with what the commit holds there.
         let mut files: Vec<(String, Option<Object>)> = Vec::new();
+        let mut at: HashMap<String, usize> = HashMap::new();
         let mut staged = Vec::new();
         for change in &changes {
-            let mut add = |path: &String, old: Option<&Object>| {
-                match files.iter_mut().find(|(known, _)| known == path) {
-                    Some((_, known)) => *known = known.take().or_else(|| old.cloned()),
-                    None => files.push((path.clone(), old.cloned())),
+            let mut add = |path: &String, old: Option<&Object>| match at.get(path) {
+                Some(&known) => {
+                    let known = &mut files[known].1;
+                    *known = known.take().or_else(|| old.cloned());
                 }
-                if change.staged && !staged.contains(path) {
-                    staged.push(path.clone());
+                None => {
+                    at.insert(path.clone(), files.len());
+                    files.push((path.clone(), old.cloned()));
+                    if change.staged {
+                        staged.push(path.clone());
+                    }
                 }
             };
             if let Some(from) = &change.from {
@@ -185,6 +204,7 @@ impl Git {
             unsaved: &request.unsaved,
             staged: &waiting_names,
             write_staged: &write_staged,
+            cancelled,
         };
         let store: PathBuf = store.to_path_buf();
         kept::replace(project, &store, items, &note, || {

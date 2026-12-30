@@ -663,7 +663,7 @@ pub(crate) mod tests {
     /// A harmless program that records that it ran, then copies stdin to
     /// stdout (so it also works as a clean filter).
     #[cfg(unix)]
-    pub(super) fn marker_program(root: &Path, name: &str) -> (PathBuf, String) {
+    pub(crate) fn marker_program(root: &Path, name: &str) -> (PathBuf, String) {
         use std::os::unix::fs::PermissionsExt;
         let marker = root.join(format!("{name}-ran"));
         let program = root.join(format!("{name}.sh"));

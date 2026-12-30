@@ -2545,6 +2545,7 @@ impl ComponentWorkspace {
             return true;
         }
         self.native_close == Some(NativeClose::Ready)
+            || self.version_control_holds_the_project()
             || self.close_pending
             || self.close_approved
             || self.project_switch.is_some()

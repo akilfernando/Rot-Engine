@@ -31,7 +31,7 @@ pub(crate) struct Hooks {
 /// user's configuration together.
 #[derive(Debug, Default)]
 struct Settings {
-    folder: Option<String>,
+    folder: bool,
     named: BTreeMap<String, Named>,
 }
 
@@ -42,10 +42,19 @@ struct Named {
     disabled: bool,
 }
 
-fn settings(entries: &[u8]) -> Settings {
+fn settings(entries: &[u8]) -> Result<Settings, Failure> {
     let mut settings = Settings::default();
     for entry in entries.split(|byte| *byte == 0) {
-        let entry = String::from_utf8_lossy(entry);
+        let whole = String::from_utf8_lossy(entry);
+        // A name that is not text could not be turned off or told apart.
+        let hook = entry
+            .get(..5)
+            .is_some_and(|start| start.eq_ignore_ascii_case(b"hook."));
+        if hook && matches!(whole, std::borrow::Cow::Owned(_)) {
+            let key = whole.split('\n').next().unwrap_or_default();
+            return Err(Failure::Refused(key.to_owned()));
+        }
+        let entry = whole;
         let (key, value) = match entry.split_once('\n') {
             Some((key, value)) => (key, Some(value)),
             None => (entry.as_ref(), None),
@@ -54,7 +63,7 @@ fn settings(entries: &[u8]) -> Settings {
             continue;
         };
         if section.eq_ignore_ascii_case("core") && rest.eq_ignore_ascii_case("hookspath") {
-            settings.folder = value.map(str::to_owned);
+            settings.folder = true;
         }
         if !section.eq_ignore_ascii_case("hook") {
             continue;
@@ -77,7 +86,7 @@ fn settings(entries: &[u8]) -> Settings {
             _ => {}
         }
     }
-    settings
+    Ok(settings)
 }
 
 /// Whether Git would run this file as a hook.
@@ -138,7 +147,7 @@ impl Git {
         if !output.ok {
             return Err(output.failure());
         }
-        Ok(settings(&output.stdout))
+        settings(&output.stdout)
     }
 
     /// The hooks a commit in this repository would run; `None` for none.
@@ -150,25 +159,31 @@ impl Git {
         cancelled: &AtomicBool,
     ) -> Result<Option<Hooks>, Failure> {
         let settings = self.all_settings(project, cancelled)?;
-        let folder = match settings.folder {
-            None => repository.common_dir.join("hooks"),
-            Some(_) => {
-                let output = self.call(
-                    project,
-                    Call {
-                        args: &["config", "-z", "--type=path", "--get", "core.hooksPath"],
-                        hooks: true,
-                        ..Call::default()
-                    },
-                    cancelled,
-                )?;
-                if !output.ok {
-                    return Err(output.failure());
-                }
-                let path = String::from_utf8_lossy(&output.stdout);
-                // Hooks run at the repository's top folder.
-                repository.top.join(path.trim_end_matches('\0'))
+        let folder = if settings.folder {
+            let output = self.call(
+                project,
+                Call {
+                    args: &["config", "-z", "--type=path", "--get", "core.hooksPath"],
+                    hooks: true,
+                    ..Call::default()
+                },
+                cancelled,
+            )?;
+            if !output.ok {
+                return Err(Failure::Refused("core.hooksPath".into()));
             }
+            let path = output.stdout.strip_suffix(b"\0").unwrap_or(&output.stdout);
+            // Hooks run at the repository's top folder.
+            #[cfg(unix)]
+            let path = {
+                use std::os::unix::ffi::OsStrExt;
+                Path::new(std::ffi::OsStr::from_bytes(path)).to_path_buf()
+            };
+            #[cfg(not(unix))]
+            let path = PathBuf::from(String::from_utf8_lossy(path).into_owned());
+            repository.top.join(path)
+        } else {
+            repository.common_dir.join("hooks")
         };
         let mut names = Vec::new();
         let mut hash = Sha256::new();
@@ -193,6 +208,16 @@ impl Git {
                     hash_text(&mut hash, event);
                     hash_text(&mut hash, name);
                     hash_text(&mut hash, command);
+                    // A script it names is part of it.
+                    for word in command.split_whitespace() {
+                        let word = word.trim_matches(['"', '\'']);
+                        let file = repository.top.join(word);
+                        if file.is_file() {
+                            hash_text(&mut hash, word);
+                            hash_file(&mut hash, &file)
+                                .map_err(|error| Failure::Failed(error.to_string()))?;
+                        }
+                    }
                     names.push((event.to_owned(), command.clone()));
                 }
             }

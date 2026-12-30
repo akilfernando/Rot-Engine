@@ -51,13 +51,20 @@ impl LargeFile {
     }
 
     /// Where Git LFS keeps the file on this computer.
-    pub fn store(&self, repository: &Repository) -> PathBuf {
+    pub(super) fn store(&self, repository: &Repository) -> PathBuf {
         repository
             .common_dir
             .join("lfs/objects")
             .join(&self.sha256[..2])
             .join(&self.sha256[2..4])
             .join(&self.sha256)
+    }
+
+    /// The stored file, when this computer has it.
+    pub fn open(&self, repository: &Repository) -> Option<std::fs::File> {
+        let file = self.store(repository);
+        file.symlink_metadata().ok().filter(|file| file.is_file())?;
+        std::fs::File::open(file).ok()
     }
 }
 
@@ -161,8 +168,11 @@ impl Git {
         if large.size > limit {
             return Ok(Side::TooLong(large.size));
         }
-        Ok(std::fs::read(large.store(repository))
-            .ok()
+        let mut bytes = Vec::new();
+        Ok(large
+            .open(repository)
+            .and_then(|file| file.take(limit + 1).read_to_end(&mut bytes).ok())
+            .map(|_| bytes)
             .filter(|bytes| format!("{:x}", Sha256::digest(bytes)) == large.sha256)
             .map_or(Side::NotHere, Side::Bytes))
     }

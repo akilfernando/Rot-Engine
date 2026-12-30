@@ -11,11 +11,15 @@ use crate::scene_editor::version_control::{
 use crate::{editor_theme, strings::Text, ui_kit};
 use eframe::egui;
 use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::time::Duration;
 
 /// Files and a message, as they were when Commit was pressed.
 #[derive(Clone)]
 pub(super) struct Wanted {
     files: Vec<String>,
+    /// What the person looked at.
+    listed: Arc<Status>,
     message: String,
 }
 
@@ -33,6 +37,8 @@ pub(super) enum Work {
     /// Files are taken back, or put back from a copy.
     Files {
         files: Vec<String>,
+        /// The open scenes and their revisions when it began.
+        open: Vec<(String, u64)>,
         done: Text,
         task: Task<Result<Option<Kept>, Failure>>,
     },
@@ -244,6 +250,7 @@ impl ComponentWorkspace {
                 working.outcome = None;
                 let wanted = Wanted {
                     files: working.files(&status),
+                    listed: status,
                     message: working.message.clone(),
                 };
                 let unsaved = self.unsaved_documents();
@@ -280,6 +287,7 @@ impl ComponentWorkspace {
             git.commit(
                 &project,
                 &ask.files,
+                Some(&ask.listed.changes),
                 &ask.message,
                 approved.as_deref(),
                 cancelled,
@@ -288,8 +296,28 @@ impl ComponentWorkspace {
         self.version_control_pane.working.work = Some(Work::Commit(wanted, task));
     }
 
+    /// Files of the project are being replaced. Nothing may edit, save or
+    /// close a scene until the editor has read them again.
+    pub(in crate::scene_editor) fn version_control_replaces_files(&self) -> bool {
+        let working = &self.version_control_pane.working;
+        matches!(working.work, Some(Work::Files { .. }))
+    }
+
+    /// As above, or the project is about to open again.
+    pub(in crate::scene_editor) fn version_control_holds_the_project(&self) -> bool {
+        self.version_control_replaces_files() || self.version_control_pane.working.reopen
+    }
+
+    /// The editor ends: Git and its hooks must not go on without it.
+    pub(in crate::scene_editor) fn end_version_control_work(&mut self) {
+        if let Some(Work::Commit(_, task)) = &mut self.version_control_pane.working.work {
+            task.stop();
+            task.wait(Duration::from_secs(5));
+        }
+    }
+
     /// Takes the result of the work that ended.
-    pub(super) fn poll_version_control_work(&mut self) {
+    pub(in crate::scene_editor) fn poll_version_control_work(&mut self) {
         let working = &mut self.version_control_pane.working;
         let Some(work) = &mut working.work else {
             return;
@@ -322,15 +350,20 @@ impl ComponentWorkspace {
                     Err(failure) => working.outcome = Some(Err(failure.text())),
                 }
             }
-            Work::Files { files, done, task } => {
+            Work::Files {
+                files,
+                open,
+                done,
+                task,
+            } => {
                 let Some(result) = task.poll() else { return };
-                let (files, done) = (std::mem::take(files), *done);
+                let (files, open, done) = (std::mem::take(files), std::mem::take(open), *done);
                 working.work = None;
                 match discard::ended(result) {
                     Ok(_) => {
                         working.ticked.clear();
                         working.outcome = Some(Ok(done.plain().into()));
-                        self.files_replaced(&files);
+                        self.files_replaced(&files, &open);
                     }
                     Err(failure) => working.outcome = Some(Err(failure.text())),
                 }
@@ -342,8 +375,10 @@ impl ComponentWorkspace {
     /// The questions, drawn above everything else.
     pub(in crate::scene_editor) fn version_control_dialogs(&mut self, ctx: &egui::Context) {
         self.poll_version_control_work();
-        if let Some(Work::Files { .. }) = &self.version_control_pane.working.work {
-            discard::wait(ctx);
+        if let Some(Work::Files { task, .. }) = &self.version_control_pane.working.work {
+            if discard::wait(ctx) {
+                task.stop();
+            }
             return;
         }
         let Some(dialog) = self.version_control_pane.working.dialog.take() else {

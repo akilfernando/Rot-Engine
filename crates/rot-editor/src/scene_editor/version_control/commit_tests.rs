@@ -101,7 +101,7 @@ impl Repo {
     ) -> Result<Committed, Failure> {
         let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
         self.git
-            .commit(&self.project, &files, "The gate", approved, &never())
+            .commit(&self.project, &files, None, "The gate", approved, &never())
     }
 
     #[cfg(unix)]
@@ -598,7 +598,7 @@ mod hooks {
             }
         }
         let files = ["Assets/a.lua".to_owned()];
-        let result = git.commit(&repo.project, &files, "The gate", None, &never());
+        let result = git.commit(&repo.project, &files, None, "The gate", None, &never());
         assert!(
             matches!(result, Err(Failure::NotCommitted(_))),
             "{result:?}"
@@ -606,4 +606,104 @@ mod hooks {
         assert!(marker.exists());
         assert_eq!(repo.head(), head);
     }
+}
+
+/// Git was told of a move, and the old name is a new file since.
+#[test]
+fn a_new_file_at_the_earlier_name_is_a_row_of_its_own() {
+    let Some(repo) = Repo::new() else { return };
+    repo.run(&["mv", "game/Assets/a.lua", "game/Assets/moved.lua"]);
+    repo.write("Assets/a.lua", "return 'not ticked'\n");
+    let status = repo.git.status(&repo.project, &never()).unwrap();
+    let row = |path: &str| {
+        let row = status.rows.iter().find(|row| row.path == path).unwrap();
+        (row.kind, row.files.clone())
+    };
+    assert_eq!(
+        row("Assets/moved.lua"),
+        (FileStatus::New, vec!["Assets/moved.lua".to_owned()])
+    );
+    assert_eq!(
+        row("Assets/a.lua"),
+        (FileStatus::Modified, vec!["Assets/a.lua".to_owned()])
+    );
+    made(repo.commit(&["Assets/moved.lua"]));
+    assert_eq!(repo.committed(), ["game/Assets/moved.lua"]);
+    assert_eq!(repo.text(&["show", "HEAD:game/Assets/a.lua"]), "return 1\n");
+    made(repo.commit(&["Assets/a.lua"]));
+    assert_eq!(
+        repo.text(&["show", "HEAD:game/Assets/a.lua"]),
+        "return 'not ticked'\n"
+    );
+}
+
+/// The same with a move that only the sidecars tell of.
+#[test]
+fn a_new_file_at_a_moved_assets_name_is_a_row_of_its_own() {
+    let Some(repo) = Repo::new() else { return };
+    repo.write("Assets/a.lua.rotmeta", "{ \"id\": \"asset-a\" }\n");
+    repo.run(&["add", "-A"]);
+    repo.run(&["commit", "-q", "-m", "sidecar"]);
+    for end in ["", ".rotmeta"] {
+        fs::rename(
+            repo.project.join(format!("Assets/a.lua{end}")),
+            repo.project.join(format!("Assets/moved.lua{end}")),
+        )
+        .unwrap();
+    }
+    repo.write("Assets/a.lua", "return 'not ticked'\n");
+    let status = repo.git.status(&repo.project, &never()).unwrap();
+    let row = |path: &str| status.rows.iter().find(|row| row.path == path);
+    assert!(row("Assets/a.lua").is_some(), "{:?}", status.rows);
+    let moved = row("Assets/moved.lua").unwrap();
+    assert!(!moved.files.contains(&"Assets/a.lua".to_owned()));
+}
+
+/// A name that is not text cannot be turned off or shown.
+#[cfg(unix)]
+#[test]
+fn a_hook_with_a_damaged_name_refuses_the_repository() {
+    use std::io::Write;
+    for enabled in [false, true] {
+        let Some(repo) = Repo::new() else { return };
+        let ran = repo.root.path().join("ran");
+        repo.write("Assets/a.lua", "return 2\n");
+        repo.write("Assets/new.lua", "return 2\n");
+        let mut config = fs::OpenOptions::new()
+            .append(true)
+            .open(repo.top.join(".git/config"))
+            .unwrap();
+        config.write_all(b"[hook \"a\xff\"]\n").unwrap();
+        writeln!(config, "\tcommand = \"touch '{}'\"", ran.display()).unwrap();
+        writeln!(config, "\tevent = pre-commit\n\tevent = post-index-change").unwrap();
+        if enabled {
+            config
+                .write_all(b"[hook \"a\xfe\"]\n\tenabled = false\n")
+                .unwrap();
+        }
+        drop(config);
+        let head = repo.head();
+        let result = repo.commit(&["Assets/a.lua", "Assets/new.lua"]);
+        assert!(matches!(result, Err(Failure::Refused(_))), "{result:?}");
+        assert!(!ran.exists());
+        assert_eq!(repo.head(), head);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_changed_script_of_a_named_hook_asks_again() {
+    let Some(repo) = Repo::new() else { return };
+    repo.write("check.sh", "exit 0\n");
+    repo.run(&["config", "hook.check.command", "sh game/check.sh"]);
+    repo.run(&["config", "hook.check.event", "pre-commit"]);
+    repo.write("Assets/a.lua", "return 2\n");
+    let ask = || match repo.commit(&["Assets/a.lua"]) {
+        Ok(Committed::Ask(hooks)) => hooks.fingerprint,
+        other => panic!("no question: {other:?}"),
+    };
+    let first = ask();
+    assert_eq!(ask(), first);
+    repo.write("check.sh", "exit 1\n");
+    assert_ne!(ask(), first);
 }

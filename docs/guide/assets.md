@@ -561,9 +561,10 @@ around the project appear only when they changed the project.
 2. Write a message. Its first line is the title.
 3. Press **Commit**.
 
-Only the ticked files go in. Files you staged in another Git tool stay
-staged. A commit takes the files as they are saved, so Rot names scenes with
-unsaved changes first and offers **Save All**.
+Only the ticked files go in, as they are saved. Other files you staged in
+another Git tool stay staged; if you staged part of a ticked file, the commit
+takes the whole file. Rot names scenes with unsaved changes first and offers
+**Save All**.
 
 Name and e-mail come from your Git settings. Without them Rot says so and
 commits nothing. It also commits nothing during a merge, a rebase or a
@@ -571,9 +572,11 @@ cherry-pick, and while another Git program holds the repository's lock.
 
 A repository can have hooks: programs Git runs with a commit. Rot names them
 and asks before the first run, and again when one of them changes. If you
-cancel, nothing is committed. A hook that calls another file of the project
-is not asked about again when only that other file changes. **Stop** ends a
-hook that takes too long; Rot stops it after 10 minutes.
+cancel, nothing is committed. Rot looks at the hook and at files its command
+names. Other files that a hook calls can change without a new question.
+**Stop** ends a hook that takes too long; Rot stops it after 10 minutes. On
+Windows, a stopped commit can leave `.git/index.lock` behind. Rot names the
+file; delete it when no Git program is running.
 
 ### Discard changes
 
@@ -583,10 +586,15 @@ deleted one comes back, and an open scene opens again from its file.
 
 Before it changes anything, Rot copies the files to a folder outside the
 project and checks the copy. If a step fails, the project is as it was.
-**Discarded Files** lists the copies: press **Put Back** to return the files
-of one, or **Open Folder** to see them. Unsaved scenes and text that was only
-staged are in the folders `unsaved` and `staged` beside the files. Rot never deletes these copies; delete them
-from the folder when you no longer need them.
+**Discarded Files** lists the copies. **Put Back** returns the files of one,
+and removes the files that the discard brought back, unless you changed them
+since. **Open Folder** shows the copies. Unsaved scenes and text that was only
+staged are in the folders `unsaved` and `staged` beside the files. Rot never
+deletes these copies; delete them from the folder when you no longer need
+them.
+
+If the computer stops while files are replaced, use **Put Back**. Files named
+`.rot-discard-…` that are left in the project can then be deleted.
 
 ### Repositories Rot does not use
 

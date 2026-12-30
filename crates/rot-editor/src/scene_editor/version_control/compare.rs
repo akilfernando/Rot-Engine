@@ -284,6 +284,13 @@ impl<T: Send + 'static> Task<T> {
             .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// Waits for the end of the work, at most this long, and drops its
+    /// result.
+    pub fn wait(&mut self, longest: std::time::Duration) {
+        let _ = self.receiver.recv_timeout(longest);
+        self.done = true;
+    }
+
     /// The result once; `Some(None)` when the thread ended without one.
     pub fn poll(&mut self) -> Option<Option<T>> {
         if self.done {

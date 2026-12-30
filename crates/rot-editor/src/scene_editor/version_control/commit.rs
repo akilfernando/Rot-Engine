@@ -1,18 +1,20 @@
 //! Commits the ticked files and nothing else (P5B-304).
 //!
 //! `git commit --only` takes the files from the folder as they are and
-//! leaves what else is staged as it was. A file Git does not know is made
-//! known by name first, and forgotten again when the commit is not made.
+//! leaves what else is staged as it was. A file Git does not know is staged
+//! first, and taken out again when the commit is not made.
 use super::changes::Change;
 use super::hooks::Hooks;
 use super::repository::{find_key, Repository};
 use super::{run::Call, Failure, FileStatus, Git};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 /// The longest message, in bytes: Windows allows a command 32 KiB in all.
 pub(crate) const MAX_MESSAGE: usize = 8000;
+/// How long taking new files back out of the staged ones may take.
+const FORGET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 /// The most lines of a hook's output shown.
 const MAX_LINES: usize = 20;
 
@@ -66,18 +68,27 @@ pub(super) fn pathspecs<'a>(
 }
 
 /// The changes for `files`, or why one of them cannot be written now.
-/// `files` are relative to the project.
+/// `files` are relative to the project. `listed` is what the person looked
+/// at: a file that is new, gone or moved since then is refused.
 pub(super) fn chosen<'a>(
     changes: &'a [Change],
     files: &[String],
+    listed: Option<&[Change]>,
 ) -> Result<Vec<&'a Change>, Failure> {
+    fn by_name(changes: &[Change]) -> BTreeMap<&str, &Change> {
+        // The earlier name of a staged move is part of its change.
+        let earlier = changes.iter().filter_map(|c| Some((c.from.as_deref()?, c)));
+        let own = changes.iter().map(|change| (change.path.as_str(), change));
+        earlier.chain(own).collect()
+    }
+    let known = by_name(changes);
+    let listed = listed.map(by_name);
     let ticked: HashSet<&str> = files.iter().map(String::as_str).collect();
+    let mut names = HashSet::new();
     let mut chosen = Vec::new();
     for path in files {
-        // The earlier name of a staged move is part of its change.
-        let change = changes
-            .iter()
-            .find(|change| change.path == *path || change.from.as_ref() == Some(path))
+        let change = *known
+            .get(path.as_str())
             .ok_or_else(|| Failure::NotChanged(path.clone()))?;
         if change.kind == FileStatus::Conflict {
             return Err(Failure::Conflict(path.clone()));
@@ -85,10 +96,16 @@ pub(super) fn chosen<'a>(
         if change.folder {
             return Err(Failure::Unsafe(path.clone()));
         }
-        if change
-            .from
-            .as_ref()
-            .is_some_and(|from| !ticked.contains(from.as_str()))
+        let other = listed.as_ref().is_some_and(|listed| {
+            listed.get(path.as_str()).is_none_or(|seen| {
+                (seen.kind, &seen.from, &seen.old) != (change.kind, &change.from, &change.old)
+            })
+        });
+        if other
+            || change
+                .from
+                .as_ref()
+                .is_some_and(|from| !ticked.contains(from.as_str()))
         {
             return Err(Failure::NotChanged(path.clone()));
         }
@@ -96,16 +113,14 @@ pub(super) fn chosen<'a>(
         // place of a folder, or the other way round, would bring in files
         // that are not ticked.
         let below = format!("{path}/");
-        if let Some(other) = changes
-            .iter()
-            .find(|other| other.path.starts_with(&below) && !ticked.contains(other.path.as_str()))
+        if let Some((other, _)) = known
+            .range(below.as_str()..)
+            .take_while(|(other, _)| other.starts_with(&below))
+            .find(|(other, _)| !ticked.contains(*other))
         {
-            return Err(Failure::Below(other.path.clone()));
+            return Err(Failure::Below((*other).to_owned()));
         }
-        if chosen
-            .iter()
-            .all(|known: &&Change| known.path != change.path)
-        {
+        if names.insert(change.path.as_str()) {
             chosen.push(change);
         }
     }
@@ -168,12 +183,14 @@ impl Git {
         Ok(true)
     }
 
-    /// Commits `files`, relative to the project, with `message`. `approved`
-    /// is the fingerprint of the hooks the person agreed to run.
+    /// Commits `files`, relative to the project, with `message`. `listed` is
+    /// what the person saw, and `approved` the fingerprint of the hooks they
+    /// agreed to run.
     pub fn commit(
         &self,
         project: &Path,
         files: &[String],
+        listed: Option<&[Change]>,
         message: &str,
         approved: Option<&str>,
         cancelled: &AtomicBool,
@@ -184,7 +201,7 @@ impl Git {
         }
         let repository = self.ready_to_write(project, cancelled)?;
         let status = self.status_of(project, &repository, cancelled)?;
-        let changes = chosen(&status.changes, files)?;
+        let changes = chosen(&status.changes, files, listed)?;
         if !self.knows_the_user(project, cancelled)? {
             return Err(Failure::NoIdentity);
         }
@@ -202,26 +219,56 @@ impl Git {
             .filter(|change| change.untracked && change.old.is_none())
             .map(|change| change.path.clone())
             .collect();
-        if !new.is_empty() {
-            let output = self.call(
-                project,
+        // `commit --only` takes only names that Git knows. Its list of names
+        // and `git add` become slow with many files; this does not.
+        let mut new_names = Vec::new();
+        for path in &new {
+            new_names.extend_from_slice(repository.prefix.as_bytes());
+            new_names.extend_from_slice(path.as_bytes());
+            new_names.push(0);
+        }
+        let made_known = if new.is_empty() {
+            Ok(())
+        } else {
+            self.call(
+                &repository.top,
                 Call {
-                    args: &[
-                        "add",
-                        "--intent-to-add",
-                        "--pathspec-from-file=-",
-                        "--pathspec-file-nul",
-                    ],
-                    input: Some(pathspecs(&repository, &new)),
+                    args: &["update-index", "--add", "--replace", "-z", "--stdin"],
+                    input: Some(new_names.clone()),
                     settings: &quiet,
-                    pathspec_marks: true,
+                    timeout: Some(self.commit_timeout),
                     ..Call::default()
                 },
                 cancelled,
-            )?;
-            if !output.ok {
-                return Err(output.failure());
+            )
+            .and_then(|output| {
+                if output.ok {
+                    Ok(())
+                } else {
+                    Err(output.failure())
+                }
+            })
+        };
+        let forget = || {
+            // When this fails the files stay staged, which changes neither
+            // them nor a later commit.
+            if !new_names.is_empty() {
+                let _ = self.call(
+                    &repository.top,
+                    Call {
+                        args: &["update-index", "--force-remove", "-z", "--stdin"],
+                        input: Some(new_names.clone()),
+                        settings: &quiet,
+                        timeout: Some(FORGET_TIMEOUT),
+                        ..Call::default()
+                    },
+                    &AtomicBool::new(false),
+                );
             }
+        };
+        if let Err(failure) = made_known {
+            forget();
+            return Err(failure);
         }
 
         let message = format!("--message={message}");
@@ -272,26 +319,7 @@ impl Git {
             };
             return Ok(Committed::Made { id, note });
         }
-        if !new.is_empty() {
-            let mut names = Vec::new();
-            for path in &new {
-                names.extend_from_slice(repository.prefix.as_bytes());
-                names.extend_from_slice(path.as_bytes());
-                names.push(0);
-            }
-            // When this fails the file stays known by name, which changes
-            // neither the file nor a later commit.
-            let _ = self.call(
-                &repository.top,
-                Call {
-                    args: &["update-index", "--force-remove", "-z", "--stdin"],
-                    input: Some(names),
-                    settings: &quiet,
-                    ..Call::default()
-                },
-                &AtomicBool::new(false),
-            );
-        }
+        forget();
         match result {
             Err(failure) => Err(failure),
             Ok(output) if output.messages.contains("index.lock") => Err(repository

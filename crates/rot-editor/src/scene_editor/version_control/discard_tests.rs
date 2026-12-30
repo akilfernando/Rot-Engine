@@ -3,11 +3,14 @@
 use super::super::commit::tests::{never, Repo};
 use super::super::kept;
 use super::*;
+use sha2::{Digest, Sha256};
 use std::fs;
+use std::io::Write;
 
 fn wanted(files: &[&str]) -> Discard {
     Discard {
         files: files.iter().map(|file| (*file).to_owned()).collect(),
+        listed: None,
         unsaved: Vec::new(),
         time: 1_798_000_000,
     }
@@ -17,6 +20,11 @@ fn discard(repo: &Repo, files: &[&str]) -> Result<Option<Kept>, Failure> {
     let store = repo.root.path().join("recovery/game");
     repo.git
         .discard(&repo.project, &store, &wanted(files), &Arc::new(never()))
+}
+
+fn restore(repo: &Repo, kept: &Kept, time: i64) -> Result<Option<Kept>, Failure> {
+    let store = repo.root.path().join("recovery/game");
+    kept::restore(&repo.project, &store, kept, time, &never())
 }
 
 /// The files below the project and what each holds.
@@ -80,7 +88,7 @@ fn changed_new_and_deleted_files_go_back_and_their_copies_open() {
 
     // Back again, after another change to one of them.
     repo.write("Assets/a.lua", "return 5\n");
-    let replaced = kept::restore(&repo.project, &store, &kept, 1_798_000_100).unwrap();
+    let replaced = restore(&repo, &kept, 1_798_000_100).unwrap();
     assert_eq!(read(&repo, "Assets/a.lua"), "return 2\n");
     assert_eq!(read(&repo, "Assets/new.lua"), "return 'new'\n");
     let replaced = replaced.unwrap();
@@ -90,10 +98,7 @@ fn changed_new_and_deleted_files_go_back_and_their_copies_open() {
     );
     assert_eq!(kept::list(&store), [replaced, kept.clone()]);
     // A second time there is nothing to do.
-    assert_eq!(
-        kept::restore(&repo.project, &store, &kept, 1_798_000_200).unwrap(),
-        None
-    );
+    assert_eq!(restore(&repo, &kept, 1_798_000_200).unwrap(), None);
 }
 
 #[test]
@@ -195,6 +200,7 @@ fn a_step_that_fails_puts_every_file_back() {
         unsaved: &[],
         staged: &[],
         write_staged: &|_, _| Ok(()),
+        cancelled: &never(),
     };
     let written = |text: &'static str| Becomes::Content {
         program: None,
@@ -412,4 +418,156 @@ fn a_staged_file_that_left_the_folder_is_kept() {
     let staged = kept.folder.join(kept::STAGED).join("Assets/new.lua");
     assert_eq!(fs::read_to_string(staged).unwrap(), "return 'staged'\n");
     assert_eq!(repo.text(&["status", "--porcelain"]), "");
+}
+
+/// Git LFS accepts a note with space around it, and would start a program
+/// the repository names to download what it stands for.
+#[cfg(unix)]
+#[test]
+fn a_note_of_git_lfs_never_starts_its_filter() {
+    use crate::scene_editor::version_control::tests::marker_program;
+    let Some(mut repo) = Repo::new() else { return };
+    let note = format!(
+        "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 6\n",
+        "1".repeat(64)
+    );
+    let long = format!("{note}{}", " ".repeat(4000));
+    let early = format!("\n{note}");
+    repo.write("early.bin", &early);
+    repo.write("long.bin", &long);
+    repo.write("plain.bin", "a small file\n");
+    repo.run(&["add", "-A"]);
+    fs::write(repo.top.join(".gitattributes"), "*.bin filter=lfs\n").unwrap();
+    repo.run(&["add", ".gitattributes"]);
+    repo.run(&["commit", "-q", "-m", "notes"]);
+    // The user's own Git LFS, as a program that says it ran.
+    let (marker, program) = marker_program(repo.root.path(), "lfs");
+    let settings = repo.root.path().join("user.gitconfig");
+    fs::write(
+        &settings,
+        format!("[filter \"lfs\"]\n\tsmudge = {program}\n"),
+    )
+    .unwrap();
+    for (key, value) in &mut repo.git.env {
+        if key == "GIT_CONFIG_GLOBAL" {
+            *value = settings.clone().into();
+        }
+    }
+    for name in ["early.bin", "long.bin"] {
+        repo.write(name, "mine");
+        assert_eq!(
+            discard(&repo, &[name]),
+            Err(Failure::NotHere(name.into())),
+            "{name}"
+        );
+        assert_eq!(read(&repo, name), "mine");
+        assert!(!marker.exists(), "{name}");
+    }
+    repo.write("plain.bin", "mine");
+    discard(&repo, &["plain.bin"]).unwrap().unwrap();
+    assert_eq!(read(&repo, "plain.bin"), "a small file\n");
+    assert!(!marker.exists());
+}
+
+#[test]
+fn putting_a_copy_back_takes_the_files_that_returned_away_again() {
+    let Some(repo) = Repo::new() else { return };
+    let store = repo.root.path().join("recovery/game");
+    fs::create_dir_all(repo.project.join("Assets/Doors")).unwrap();
+    fs::rename(
+        repo.project.join("Assets/a.lua"),
+        repo.project.join("Assets/Doors/a.lua"),
+    )
+    .unwrap();
+    fs::remove_file(repo.project.join("Assets/b.lua")).unwrap();
+    let files = ["Assets/a.lua", "Assets/Doors/a.lua", "Assets/b.lua"];
+    let kept = discard(&repo, &files).unwrap().unwrap();
+    assert_eq!(read(&repo, "Assets/a.lua"), "return 1\n");
+    // One that came back was worked on since: it stays.
+    repo.write("Assets/b.lua", "return 'worked on'\n");
+    let second = restore(&repo, &kept, 1_798_000_100).unwrap().unwrap();
+    assert_eq!(read(&repo, "Assets/Doors/a.lua"), "return 1\n");
+    assert!(!repo.project.join("Assets/a.lua").exists());
+    assert_eq!(read(&repo, "Assets/b.lua"), "return 'worked on'\n");
+    // And back once more.
+    restore(&repo, &second, 1_798_000_200).unwrap().unwrap();
+    assert_eq!(read(&repo, "Assets/a.lua"), "return 1\n");
+    assert!(!repo.project.join("Assets/Doors/a.lua").exists());
+    assert_eq!(kept::list(&store).len(), 3);
+}
+
+#[test]
+fn another_programs_file_is_never_replaced() {
+    let folder = tempfile::tempdir().unwrap();
+    let [new, target] = ["new", "target"].map(|name| folder.path().join(name));
+    fs::write(&new, "new").unwrap();
+    fs::write(&target, "saved meanwhile").unwrap();
+    assert!(kept::place(&new, &target).is_err());
+    assert_eq!(fs::read_to_string(&target).unwrap(), "saved meanwhile");
+    fs::remove_file(&target).unwrap();
+    kept::place(&new, &target).unwrap();
+    assert_eq!(fs::read_to_string(&target).unwrap(), "new");
+    assert!(!new.exists());
+}
+
+#[test]
+fn a_stop_before_the_exchange_and_files_that_changed_kind_end_it() {
+    let Some(repo) = Repo::new() else { return };
+    repo.write("Assets/a.lua", "return 2\n");
+    let store = repo.root.path().join("recovery/game");
+    let note = Note {
+        time: 5,
+        branch: "main",
+        unsaved: &[],
+        staged: &[],
+        write_staged: &|_, _| Ok(()),
+        cancelled: &AtomicBool::new(true),
+    };
+    let items = vec![Item {
+        path: "Assets/a.lua".into(),
+        becomes: Becomes::Nothing,
+    }];
+    let result = kept::replace(&repo.project, &store, items, &note, || Ok(()));
+    assert!(matches!(result, Err(Failure::Failed(_))), "{result:?}");
+    assert_eq!(read(&repo, "Assets/a.lua"), "return 2\n");
+    assert!(kept::list(&store).is_empty());
+    // It was listed as changed and is deleted by now.
+    let mut request = wanted(&["Assets/a.lua"]);
+    request.listed = Some(Arc::new(repo.git.status(&repo.project, &never()).unwrap()));
+    fs::remove_file(repo.project.join("Assets/a.lua")).unwrap();
+    let result = repo
+        .git
+        .discard(&repo.project, &store, &request, &Arc::new(never()));
+    assert_eq!(result, Err(Failure::NotChanged("Assets/a.lua".into())));
+}
+
+/// Git may have let go of the staged text before it failed.
+#[test]
+fn the_copy_of_staged_text_outlives_a_failure_at_the_end() {
+    let Some(repo) = Repo::new() else { return };
+    let store = repo.root.path().join("recovery/game");
+    let staged = ["Assets/a.lua".to_owned()];
+    let note = Note {
+        time: 5,
+        branch: "main",
+        unsaved: &[],
+        staged: &staged,
+        write_staged: &|_, mut file| {
+            file.write_all(b"staged").unwrap();
+            Ok(())
+        },
+        cancelled: &never(),
+    };
+    let items = vec![Item {
+        path: "Assets/a.lua".into(),
+        becomes: Becomes::Nothing,
+    }];
+    let result = kept::replace(&repo.project, &store, items, &note, || {
+        Err(Failure::HeadMoved)
+    });
+    assert_eq!(result, Err(Failure::HeadMoved));
+    assert_eq!(read(&repo, "Assets/a.lua"), "return 1\n");
+    let kept = kept::list(&store);
+    let copy = kept[0].folder.join(kept::STAGED).join("Assets/a.lua");
+    assert_eq!(fs::read_to_string(copy).unwrap(), "staged");
 }

@@ -38,9 +38,8 @@ pub(super) struct VersionControlPane {
     /// Which of the row's files is shown.
     part: usize,
     shown: Shown,
-    /// The pane was drawn in this frame, and in the one before.
-    open: bool,
-    seen: bool,
+    /// The last frame the pane was drawn in.
+    drawn_in: Option<u64>,
     #[cfg(test)]
     pub(super) drawn: std::collections::HashMap<String, egui::Id>,
 }
@@ -72,7 +71,9 @@ impl Shown {
         if self.subject != subject {
             self.result = None;
             self.textures = [None, None];
-        } else if self.reads == reads {
+        } else if self.reads == reads || self.task.is_some() {
+            // One that is under way ends first, or reads that follow each
+            // other closely would never let one end.
             return;
         }
         self.reads = reads;
@@ -712,7 +713,15 @@ impl VersionControlPane {
 
 impl ComponentWorkspace {
     pub(super) fn version_control_pane(&mut self, ui: &mut egui::Ui, blocked: bool) {
-        self.version_control_pane.open = true;
+        // What changed outside the editor is not reported to it, so the
+        // repository is read when the pane comes into view. Polls say nothing
+        // about that: a hidden window has them without a frame.
+        let frame = ui.ctx().cumulative_frame_nr();
+        let before = self.version_control_pane.drawn_in.replace(frame);
+        if before.is_none_or(|before| before + 1 < frame) {
+            self.version_control.request();
+            ui.ctx().request_repaint();
+        }
         if !self.workspace.prefs.show_version_control {
             let line = Text::VersionControlTurnedOff.plain();
             let action = (!blocked).then(|| Text::VersionControlTurnOn.plain());
@@ -791,17 +800,6 @@ impl ComponentWorkspace {
     pub(super) fn listed_changes_changed(&mut self) {
         if let Some(status) = self.version_control.status().cloned() {
             self.version_control_pane.working.keep_listed(&status);
-        }
-    }
-
-    /// Reads the repository when the pane comes into view: what changed
-    /// outside the editor is not reported to it.
-    pub(super) fn open_version_control_pane(&mut self) {
-        let shown = std::mem::take(&mut self.version_control_pane.open);
-        if shown && !std::mem::replace(&mut self.version_control_pane.seen, shown) {
-            self.version_control.request();
-        } else if !shown {
-            self.version_control_pane.seen = false;
         }
     }
 }

@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 const MANIFEST: &str = "discarded.json";
 const FILES: &str = "files";
@@ -43,6 +44,10 @@ pub(crate) struct Kept {
     /// Files whose staged content was another one than the folder's.
     #[serde(default)]
     pub staged: Vec<String>,
+    /// Files that were not there and came back. Putting the copy back takes
+    /// them away again.
+    #[serde(default)]
+    pub returned: Vec<KeptFile>,
     #[serde(skip)]
     pub folder: PathBuf,
 }
@@ -108,6 +113,27 @@ fn failed(path: &str, error: std::io::Error) -> Failure {
     Failure::Failed(format!("{path}: {error}"))
 }
 
+/// Copies `from` to `to` and returns the SHA-256 of what was copied.
+pub(super) fn copy(
+    from: &mut File,
+    to: &mut File,
+    cancelled: &AtomicBool,
+) -> std::io::Result<String> {
+    let mut hash = Sha256::new();
+    let mut chunk = vec![0; 256 * 1024];
+    loop {
+        if cancelled.load(Relaxed) {
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
+        let read = from.read(&mut chunk)?;
+        if read == 0 {
+            return Ok(format!("{:x}", hash.finalize()));
+        }
+        hash.update(&chunk[..read]);
+        to.write_all(&chunk[..read])?;
+    }
+}
+
 fn hash(mut file: impl Read) -> std::io::Result<(String, u64)> {
     let mut hash = Sha256::new();
     let mut size = 0;
@@ -162,6 +188,22 @@ fn create_folders(path: &Path, created: &mut Vec<PathBuf>) -> std::io::Result<()
     Ok(())
 }
 
+/// Gives `file` the name `target`, never in place of another file.
+pub(super) fn place(file: &Path, target: &Path) -> std::io::Result<()> {
+    match fs::hard_link(file, target) {
+        Ok(()) => {
+            let _ = fs::remove_file(file);
+            Ok(())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Err(error),
+        // A drive without second names.
+        Err(_) if target.symlink_metadata().is_ok() => {
+            Err(std::io::ErrorKind::AlreadyExists.into())
+        }
+        Err(_) => fs::rename(file, target),
+    }
+}
+
 /// What a file of the project becomes.
 pub(super) enum Becomes {
     /// It goes away.
@@ -184,8 +226,9 @@ struct Step {
     target: PathBuf,
     /// The hash of the present file; `None` when there is none.
     present: Option<String>,
-    /// The new content, beside the target.
+    /// The new content, beside the target, and its hash and size.
     new: Option<PathBuf>,
+    coming: Option<(String, u64)>,
     /// The present file's other name while the steps go on.
     aside: Option<PathBuf>,
     /// The hash of the new content once it is in place.
@@ -231,10 +274,11 @@ impl Replacement {
                     Ok(())
                 }
                 None if other => Ok(()),
-                Some(aside) => fs::rename(aside, &step.target).map(|()| {
-                    // Two names of one file: renaming leaves both.
-                    let _ = fs::remove_file(aside);
-                }),
+                Some(aside) => {
+                    // What this work put there; gone already is as good.
+                    let _ = fs::remove_file(&step.target);
+                    place(aside, &step.target)
+                }
                 None if step.placed.is_some() => fs::remove_file(&step.target),
                 None => Ok(()),
             };
@@ -255,7 +299,11 @@ impl Replacement {
     fn finish(mut self) {
         for step in &mut self.steps {
             if let Some(aside) = step.aside.take() {
-                let _ = fs::remove_file(aside);
+                // A program that still had it open may have written to it.
+                let same = hash_file(&aside).ok().map(|(hash, _)| hash) == step.present;
+                if same {
+                    let _ = fs::remove_file(aside);
+                }
             }
         }
         self.steps.clear();
@@ -279,6 +327,8 @@ pub(super) struct Note<'a> {
     /// Files with a staged content of their own; `write_staged` writes it.
     pub staged: &'a [String],
     pub write_staged: &'a dyn Fn(&str, File) -> Result<(), Failure>,
+    /// Ends the work as long as no file was exchanged.
+    pub cancelled: &'a AtomicBool,
 }
 
 /// Replaces the files of `items` in `project`. What they hold now is first
@@ -329,9 +379,18 @@ pub(super) fn replace(
         keep: false,
     };
 
+    let go_on = || {
+        if note.cancelled.load(Relaxed) {
+            Err(Failure::Failed(Text::VersionControlStopped.plain().into()))
+        } else {
+            Ok(())
+        }
+    };
+
     // 1. The copies.
     let mut files = Vec::new();
     for (item, target) in items.iter().zip(&targets) {
+        go_on()?;
         let error = |error| failed(&item.path, error);
         let mut present = None;
         if target.symlink_metadata().is_ok() {
@@ -358,6 +417,7 @@ pub(super) fn replace(
             target: target.clone(),
             present,
             new: None,
+            coming: None,
             aside: None,
             placed: None,
         });
@@ -386,30 +446,22 @@ pub(super) fn replace(
         (note.write_staged)(name, file.try_clone().map_err(error)?)?;
         file.sync_all().map_err(error)?;
     }
-    let kept = Kept {
+    let mut kept = Kept {
         format_version: 1,
         time: note.time,
         branch: note.branch.to_owned(),
         files,
         unsaved,
         staged: note.staged.to_vec(),
+        returned: Vec::new(),
         folder: folder.clone(),
     };
-    let write_list = || -> std::io::Result<()> {
-        let mut file = File::create(folder.join(MANIFEST))?;
-        file.write_all(&serde_json::to_vec_pretty(&kept)?)?;
-        file.sync_all()?;
-        sync_folder(&folder);
-        sync_folder(store);
-        Ok(())
-    };
-    write_list().map_err(|error| Failure::Failed(error.to_string()))?;
-
     // 2. The new contents, beside the files they replace.
     for (index, item) in items.into_iter().enumerate() {
         let Becomes::Content { write, program } = item.becomes else {
             continue;
         };
+        go_on()?;
         let target = targets[index].clone();
         let error = |error| failed(&item.path, error);
         create_folders(&target, &mut work.created).map_err(error)?;
@@ -424,11 +476,30 @@ pub(super) fn replace(
         file.sync_all().map_err(error)?;
         drop(file);
         permissions(&target, &new, program).map_err(error)?;
+        let (sha256, size) = hash_file(&new).map_err(error)?;
+        work.steps[index].coming = Some((sha256.clone(), size));
+        if work.steps[index].present.is_none() {
+            kept.returned.push(KeptFile {
+                path: item.path,
+                sha256,
+                size,
+            });
+        }
     }
+    go_on()?;
+    let write_list = || -> std::io::Result<()> {
+        let mut file = File::create(folder.join(MANIFEST))?;
+        file.write_all(&serde_json::to_vec_pretty(&kept)?)?;
+        file.sync_all()?;
+        sync_folder(&folder);
+        sync_folder(store);
+        Ok(())
+    };
+    write_list().map_err(|error| Failure::Failed(error.to_string()))?;
 
-    // 3. The exchange. The present file keeps a second name until the end,
-    // and is compared with its copy under that name: a program that wrote
-    // to it in the meantime stops the exchange.
+    // 3. The exchange. The present file gets another name until the end and
+    // is compared with its copy under that name. Nothing takes the place of
+    // a file: one that another program writes meanwhile ends the exchange.
     for index in 0..work.steps.len() {
         let step = &mut work.steps[index];
         let error = |error| failed(&step.path, error);
@@ -436,9 +507,7 @@ pub(super) fn replace(
             let aside = step
                 .target
                 .with_file_name(format!("{ASIDE}{mark}-{index}-before"));
-            if step.new.is_none() || fs::hard_link(&step.target, &aside).is_err() {
-                fs::rename(&step.target, &aside).map_err(error)?;
-            }
+            fs::rename(&step.target, &aside).map_err(error)?;
             step.aside = Some(aside.clone());
             if hash_file(&aside).map_err(error)?.0 != *present {
                 return Err(Failure::Moved(step.path.clone()));
@@ -447,24 +516,20 @@ pub(super) fn replace(
             return Err(Failure::Moved(step.path.clone()));
         }
         if let Some(new) = &step.new {
-            let placed = hash_file(new).map_err(error)?.0;
-            fs::rename(new, &step.target).map_err(error)?;
+            match place(new, &step.target) {
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    return Err(Failure::Moved(step.path.clone()));
+                }
+                placed => placed.map_err(error)?,
+            }
             step.new = None;
-            step.placed = Some(placed);
+            step.placed = step.coming.take().map(|(sha256, _)| sha256);
         }
     }
-    last()?;
-    // 4. A last look at the files that were set aside.
-    for step in &work.steps {
-        if let (Some(aside), Some(present)) = (&step.aside, &step.present) {
-            if hash_file(aside)
-                .map_err(|error| failed(&step.path, error))?
-                .0
-                != *present
-            {
-                return Err(Failure::Moved(step.path.clone()));
-            }
-        }
+    if let Err(failure) = last() {
+        // Git may have let go of the staged text before it failed.
+        work.keep |= !kept.staged.is_empty();
+        return Err(failure);
     }
     let empty = kept.files.is_empty() && kept.unsaved.is_empty() && kept.staged.is_empty();
     work.finish();
@@ -498,12 +563,14 @@ fn permissions(target: &Path, new: &Path, program: Option<bool>) -> std::io::Res
 }
 
 /// Puts kept files back into the project. What is there now and differs is
-/// itself kept first.
+/// itself kept first. A file that had come back goes again, unless it was
+/// changed since.
 pub(crate) fn restore(
     project: &Path,
     store: &Path,
     kept: &Kept,
     time: i64,
+    cancelled: &AtomicBool,
 ) -> Result<Option<Kept>, Failure> {
     let mut items = Vec::new();
     for file in &kept.files {
@@ -549,6 +616,16 @@ pub(crate) fn restore(
             },
         });
     }
+    for file in &kept.returned {
+        let target =
+            inside(project, &file.path).ok_or_else(|| Failure::Unsafe(file.path.clone()))?;
+        if hash_file(&target).is_ok_and(|(sha256, _)| sha256 == file.sha256) {
+            items.push(Item {
+                path: file.path.clone(),
+                becomes: Becomes::Nothing,
+            });
+        }
+    }
     if items.is_empty() {
         return Ok(None);
     }
@@ -558,6 +635,7 @@ pub(crate) fn restore(
         unsaved: &[],
         staged: &[],
         write_staged: &|_, _| Ok(()),
+        cancelled,
     };
     replace(project, store, items, &note, || Ok(()))
 }

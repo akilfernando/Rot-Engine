@@ -262,7 +262,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn native_close_can_resolve(&mut self) -> bool {
-        if self.native_close != Some(NativeClose::Ready) {
+        if self.native_close != Some(NativeClose::Ready) || self.version_control_replaces_files() {
             return false;
         }
         if self.build_dialog_refuses_native_close() {
@@ -350,6 +350,7 @@ impl ComponentWorkspace {
         if std::mem::take(&mut self.close_to_hub) {
             self.hub_requested = true;
         } else {
+            self.end_version_control_work();
             self.close_approved = true;
         }
     }

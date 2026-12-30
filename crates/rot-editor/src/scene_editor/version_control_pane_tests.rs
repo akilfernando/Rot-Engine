@@ -85,6 +85,8 @@ impl Fixture {
         };
         let editor = &mut self.editor;
         let mut output = self.ctx.run_ui(input, |ui| {
+            // The editor polls before a frame is drawn and in it.
+            editor.poll_version_control(&ui.ctx().clone());
             editor.poll_version_control(&ui.ctx().clone());
             let asks = editor.version_control_asks();
             editor.version_control_pane(ui, asks);
@@ -696,7 +698,7 @@ fn what_a_discard_cannot_take_back_is_said_before() {
     fixture.until("1 changed");
     fixture.click("tick yard.scene.json");
     fixture.click("discard");
-    fixture.until("was never committed");
+    fixture.until("Close the scene first.");
     assert!(project.join("yard.scene.json").exists());
     assert!(!store.exists());
 
@@ -717,4 +719,175 @@ fn what_a_discard_cannot_take_back_is_said_before() {
     fixture.until("Discarded. ");
     assert!(fixture.editor.version_control_reopens());
     assert!(!project.join(".rot-project.json").exists());
+}
+
+/// The pane reads when it comes into view, not over and over: a difference
+/// would never be ready otherwise.
+#[test]
+fn an_open_pane_reads_the_repository_once() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    fixture.write("Assets/gate.lua", "return { 2 }\n");
+    fixture.until("1 changed");
+    let settled = |fixture: &mut Fixture| {
+        fixture.frame(vec![]);
+        fixture.until_drawn("a finished read", |_| true);
+        let give_up = Instant::now() + Duration::from_secs(60);
+        while fixture.editor.version_control.reading() {
+            assert!(Instant::now() < give_up, "it never stops reading");
+            fixture.frame(vec![]);
+            std::thread::yield_now();
+        }
+        fixture.editor.version_control.reads()
+    };
+    let reads = settled(&mut fixture);
+    for _ in 0..20 {
+        fixture.frame(vec![]);
+        assert!(!fixture.editor.version_control.reading());
+    }
+    assert_eq!(fixture.editor.version_control.reads(), reads);
+}
+
+/// Work on files that ends when the test says so.
+fn replacing(
+    fixture: &mut Fixture,
+    files: &[&str],
+    open: Vec<(String, u64)>,
+) -> std::sync::mpsc::Sender<()> {
+    let (done, wait) = std::sync::mpsc::channel::<()>();
+    let task = Task::start("test-files", &fixture.ctx, move |_| {
+        let _ = wait.recv();
+        Ok(None)
+    });
+    fixture.editor.version_control_pane.working.work = Some(work::Work::Files {
+        files: files.iter().map(|file| (*file).to_owned()).collect(),
+        open,
+        done: Text::VersionControlDiscarded,
+        task,
+    });
+    done
+}
+
+#[test]
+fn nothing_edits_or_closes_a_scene_while_its_file_is_replaced() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    fixture.until("Nothing has changed");
+    let open = vec![(
+        "yard.scene.json".to_owned(),
+        fixture.editor.session.revision(),
+    )];
+    let done = replacing(&mut fixture, &["yard.scene.json"], open);
+    fixture.until("Replacing files");
+    let editor = &mut fixture.editor;
+    let result = editor.ai_command(
+        "session",
+        "scene_rename",
+        &serde_json::json!({
+            "expected_session_token": "session",
+            "expected_revision": editor.session.revision().to_string(),
+            "object_id": editor.session.scene().objects[0].id,
+            "name": "Lost",
+        }),
+    );
+    assert_ne!(result["ok"], true, "{result}");
+    assert!(editor.queue_native_close());
+    editor.resolve_native_close_without_ui(&fixture.ctx);
+    assert!(!fixture.editor.close_approved);
+    done.send(()).unwrap();
+    fixture.until("Discarded. ");
+    let ctx = fixture.ctx.clone();
+    fixture.editor.resolve_native_close_without_ui(&ctx);
+    assert!(fixture.editor.close_approved);
+}
+
+#[test]
+fn a_scene_that_was_edited_all_the_same_keeps_its_edit() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    fixture.until("Nothing has changed");
+    let open = vec![(
+        "yard.scene.json".to_owned(),
+        fixture.editor.session.revision(),
+    )];
+    fixture.rename_object("Edited Meanwhile");
+    let done = replacing(&mut fixture, &["yard.scene.json"], open);
+    done.send(()).unwrap();
+    fixture.until("was edited meanwhile");
+    assert_eq!(name(&fixture.editor), "Edited Meanwhile");
+    assert!(fixture.editor.session.is_dirty());
+}
+
+#[test]
+fn an_open_scene_that_was_moved_is_not_discarded() {
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    let (git, project) = (fixture.git.clone(), fixture.project());
+    let store = fixture.folder.path().join("recovery");
+    fixture.editor.version_control_pane.working.store = Some(store.clone());
+    assert!(setup(
+        &git,
+        &project,
+        &["mv", "yard.scene.json", "old.scene.json"]
+    ));
+    assert!(setup(&git, &project, &["commit", "-q", "-m", "Old name"]));
+    assert!(setup(
+        &git,
+        &project,
+        &["mv", "old.scene.json", "yard.scene.json"]
+    ));
+    fixture.read_again();
+    fixture.until("1 changed");
+    fixture.click("tick yard.scene.json");
+    fixture.click("discard");
+    fixture.until("Close the scene first.");
+    assert!(project.join("yard.scene.json").exists());
+    assert!(!store.exists());
+}
+
+/// Opening the pane, a difference and the history start no program of the
+/// repository.
+#[cfg(unix)]
+#[test]
+fn the_pane_runs_no_program_of_the_repository() {
+    use crate::scene_editor::version_control::tests::marker_program;
+    let Some(mut fixture) = Fixture::new() else {
+        return;
+    };
+    let (git, project) = (fixture.git.clone(), fixture.project());
+    let (marker, program) = marker_program(fixture.folder.path(), "any");
+    fixture.write(".gitattributes", "*.lua diff=own\n");
+    fixture.commit_all("Attributes");
+    for (key, value) in [
+        ("diff.external", program.as_str()),
+        ("diff.own.command", &program),
+        ("diff.own.textconv", &program),
+        ("core.pager", &program),
+        ("core.editor", &program),
+        ("core.fsmonitor", "false"),
+        ("credential.helper", &program),
+        ("alias.status", &program),
+        ("hook.any.command", &program),
+        ("hook.any.event", "post-index-change"),
+    ] {
+        assert!(setup(&git, &project, &["config", key, value]));
+    }
+    fixture.write("Assets/gate.lua", "return { 2 }\n");
+    // The fixture is live: a plain difference runs it.
+    printed(&git, &project, &["diff"]);
+    assert!(marker.exists());
+    std::fs::remove_file(&marker).unwrap();
+    fixture.read_again();
+    fixture.until("1 changed");
+    fixture.click("Assets/gate.lua");
+    fixture.until("return { 2 }");
+    fixture.click("History");
+    fixture.until("Attributes");
+    fixture.click("Attributes");
+    fixture.until(".gitattributes");
+    assert!(!marker.exists());
 }
