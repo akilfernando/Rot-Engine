@@ -79,6 +79,7 @@ mod net_scene_load_tests;
 mod net_session_tests;
 #[cfg(test)]
 mod paper_scout_sample_tests;
+mod part_textures;
 #[cfg(test)]
 mod platformer_2d_tests;
 mod recording;
@@ -134,6 +135,7 @@ struct StartTarget {
     content: Content,
     sounds: rot_app::audio::Sounds,
     clips: rot_app::creation::LoadedClips,
+    parts: Option<Arc<rot_app::creation::PartTextures>>,
     title: String,
 }
 
@@ -170,7 +172,7 @@ impl StartTarget {
         done();
         let meshes = manifest.load_meshes(&resources)?;
         done();
-        let textures = manifest.load_textures(&resources)?;
+        let (textures, parts) = manifest.load_textures_for(&resources, runtime_scene.scene())?;
         let atlases = manifest.load_atlases(&resources, &textures)?;
         done();
         let sounds = manifest.load_sounds(&resources)?;
@@ -195,6 +197,7 @@ impl StartTarget {
             content,
             sounds,
             clips,
+            parts,
             title: manifest.title,
         })
     }
@@ -219,6 +222,8 @@ pub struct PlayerApp {
     title: String,
     prepared: PreparedComponentScene,
     content: Content,
+    /// The textures that come and go with World Parts.
+    parts: part_textures::HeldTextures,
     fixed_dt: Duration,
     engine: Option<Engine>,
     runtime: Option<Runtime>,
@@ -357,6 +362,7 @@ impl PlayerApp {
             title,
             prepared,
             content,
+            parts: Default::default(),
             fixed_dt,
             engine: None,
             runtime: None,
@@ -680,6 +686,7 @@ impl PlayerApp {
         self.finish_saves();
         let mut candidate =
             Self::with_content(target.title, target.prepared, target.content, self.fixed_dt)?;
+        candidate.set_part_textures(target.parts);
         candidate.save_publication = SavePublication::Candidate;
         candidate.save_store.clone_from(&self.save_store);
         // A load the session's host chose keeps the session; any other
@@ -1222,7 +1229,7 @@ impl PlayerApp {
             self.rumble = Some(command);
         }
         emit_script_logs(runtime, self.script_logs_to_stderr);
-        self.content.set_behavior_draw_frame(runtime.draw_frame());
+        self.parts.show(&mut self.content, runtime)?;
         self.validate_save_boundary()?;
         self.collect_scene_request();
         self.live_step_committed();
@@ -1620,6 +1627,7 @@ impl Application for PlayerApp {
         engine.set_sound_durations(rot_app::audio::sound_durations(&self.sounds));
         engine.set_sound_beats(rot_app::audio::sound_beats(&self.sounds));
         engine.set_collision_meshes(Arc::new(self.content.meshes().clone()));
+        engine.set_part_assets(self.parts.reader());
         let result =
             engine.reset_prepared_component(&self.prepared, self.gamepad_connected, Some(session));
         let mut candidate = self.report(result)?;
@@ -1638,7 +1646,7 @@ impl Application for PlayerApp {
             keys.binding_command(command);
         }
         emit_script_logs(&candidate, self.script_logs_to_stderr);
-        self.content.set_behavior_draw_frame(candidate.draw_frame());
+        self.parts.show(&mut self.content, &candidate)?;
         self.validate_save_boundary()?;
         self.hud_cache.clear();
         self.runtime = Some(candidate);
@@ -2159,7 +2167,7 @@ impl Application for PlayerApp {
         if !typed.is_empty() {
             self.commands.note_output(runtime.script_logs());
         }
-        self.content.set_behavior_draw_frame(runtime.draw_frame());
+        self.parts.show(&mut self.content, runtime)?;
         self.validate_save_boundary()?;
         self.diagnostic = None;
         self.consume_scene_request(step.tick)?;

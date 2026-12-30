@@ -20,7 +20,10 @@ fn reference(
     let (chosen, shown, _) = ui_kit::with_row_tip(ui, Some(tip.plain()), |ui| {
         ui_kit::property_row_with_label(ui, label.plain(), |ui, row| {
             let name = (label.plain(), row);
-            reference_field(ui, name, kind, value.as_deref(), references, false)
+            ui.push_id(label.plain(), |ui| {
+                reference_field(ui, name, kind, value.as_deref(), references, false)
+            })
+            .inner
         })
     });
     if let Some(chosen) = chosen {
@@ -250,5 +253,40 @@ mod tests {
         for corner in edges(world, &part).into_iter().flatten() {
             assert!(part.distance(&world, corner) < 1.0e-9);
         }
+    }
+
+    #[test]
+    fn a_part_is_drawn_as_its_named_box_and_when_selected_with_two_rings() {
+        let part = WorldPart {
+            size: [2.0; 3],
+            load_distance: 1.0,
+            unload_distance: 2.0,
+            ..WorldPart::default()
+        };
+        let projection = DMat4::perspective_rh(1.0, 1.0, 0.1, 100.0);
+        let view = DMat4::look_at_rh(DVec3::new(4.0, 6.0, 9.0), DVec3::ZERO, DVec3::Y);
+        let vp = (projection * view).to_cols_array();
+        let vp = transform_gizmo_egui::math::DMat4::from_cols_array(&vp);
+        let drawn = |selected: bool| {
+            let mut output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
+                let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 400.0));
+                let world = DMat4::IDENTITY.to_cols_array();
+                let (name, color) = ("yard.scene.json", egui::Color32::WHITE);
+                draw(ui.painter(), rect, vp, world, &part, name, selected, color);
+            });
+            output.textures_delta.clear();
+            let (mut lines, mut texts) = (0, Vec::new());
+            for shape in output.shapes {
+                match shape.shape {
+                    egui::Shape::LineSegment { .. } => lines += 1,
+                    egui::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
+                    _ => {}
+                }
+            }
+            (lines, texts)
+        };
+        let name = vec!["yard".to_owned()];
+        assert_eq!(drawn(false), (12, name.clone()));
+        assert_eq!(drawn(true), (12 + 2 * 36, name));
     }
 }

@@ -1,6 +1,6 @@
 //! Play with several scenes open runs what a built game runs whose first
 //! scene loads the same scenes with `host.load_additive`.
-use super::scene_part_test::{empty, object, project, script};
+use super::scene_part_test::{empty, floor_texture, object, project, script};
 use super::tests::executable_fixture;
 use super::*;
 use crate::behavior_ui::OpenPart;
@@ -308,4 +308,61 @@ fn a_world_part_plays_as_it_is_built_and_as_its_open_scene_is_shown() {
         [count(&seen, "Unsaved Floor"), count(&seen, "Room Floor")],
         [1, 0]
     );
+}
+
+/// A built game reads the pictures of a World Part when the part comes. One
+/// that a script may load too, or that the world uses, is there from the
+/// start.
+#[test]
+fn a_built_game_reads_the_pictures_of_a_world_part_when_it_comes() {
+    use rot_app::creation::PartTextures;
+    use rot_behavior::part_assets::PartAssets;
+    for named in [false, true] {
+        let directory = folder();
+        let root = directory.path();
+        let (hub, store) = project(root);
+        let mut world = if named {
+            hub.scene().clone()
+        } else {
+            empty("world")
+        };
+        let mut holder = object("near", "near", Vec::new());
+        holder.components.push(component(serde_json::json!({
+            "id": "near-part", "enabled": true, "type": "world_part",
+            "scene": "room.scene.json"
+        })));
+        world.objects.push(holder);
+        world.save_new(root.join("world.scene.json")).unwrap();
+        let session = ComponentSession::open(root.join("world.scene.json")).unwrap();
+        let game = built(root, &session, &store);
+        let resources = rot_app::ResourceRoot::new(root.join("Game")).unwrap();
+        let manifest = CreationManifest::load(&resources).unwrap();
+        let all = manifest.load_textures(&resources).unwrap();
+        let floor = floor_texture(&store);
+        assert!(all.contains_key(&floor));
+        let (textures, parts) = manifest.load_textures_for(&resources, &game).unwrap();
+        if named {
+            assert!(parts.is_none(), "the Script may load the room at any time");
+            assert_eq!(textures, all);
+            continue;
+        }
+        let parts = parts.unwrap();
+        assert!(!textures.contains_key(&floor));
+        assert_eq!(parts.ids().into_iter().collect::<Vec<_>>(), [floor.clone()]);
+        let first = parts.load("room.scene.json").unwrap();
+        let second = parts.load("room.scene.json").unwrap();
+        let picture = |content| Arc::clone(&PartTextures::textures(content).unwrap()[&floor]);
+        assert_eq!(picture(&first), all[&floor]);
+        assert!(
+            Arc::ptr_eq(&picture(&first), &picture(&second)),
+            "two parts share one"
+        );
+        let watch = Arc::downgrade(&picture(&first));
+        drop(first);
+        assert!(watch.upgrade().is_some());
+        drop(second);
+        assert!(watch.upgrade().is_none(), "let go with the last of them");
+        fs::remove_file(resources.resolve(&manifest.textures[&floor]).unwrap()).unwrap();
+        assert!(parts.load("room.scene.json").is_err());
+    }
 }

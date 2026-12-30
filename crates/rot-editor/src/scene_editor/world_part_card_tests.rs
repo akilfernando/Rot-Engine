@@ -39,3 +39,19 @@ fn the_unload_distance_stays_beyond_the_load_distance() {
     let saved = ComponentSession::open(&rig.editor.path).unwrap();
     assert_eq!(saved.scene(), rig.editor.session.scene());
 }
+
+#[test]
+fn the_scene_and_object_rows_are_told_apart() {
+    let mut rig = Rig::new(|scene| {
+        let part = AddComponent::WorldPart.instance("east-part".into());
+        scene.objects[0].components.push(part);
+    });
+    rig.frame(vec![]);
+    // egui paints a warning over two controls with one ID.
+    for shape in rig.frame(vec![]) {
+        if let egui::Shape::Text(text) = &shape.shape {
+            let text = text.galley.text();
+            assert!(!text.contains(" use of "), "{text}");
+        }
+    }
+}

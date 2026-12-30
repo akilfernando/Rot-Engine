@@ -1,5 +1,6 @@
 # Architecture and project decisions
 
+- [Large worlds in parts](2026-12-30-large-worlds.md) records how P5B-297 brings and removes scenes by distance, on which tick, and what is kept of them.
 - [Save a Timeline as pictures and sound](2026-12-30-render-sequence.md) records how P5B-300 plays a game off screen at exact steps, and why it runs in the player.
 - [Light shafts in fog](2026-12-30-light-shafts-in-fog.md) records how P5B-291 adds up the light in the fog, what sees it and what it costs.
 - [Right-to-left text](2026-12-30-right-to-left-text.md) records how P5B-301 orders and joins Arabic and Hebrew beside epaint, and mirrors a Canvas.

@@ -1091,6 +1091,10 @@ as it is shown, and it still comes and goes with the distance. It is drawn at
 its own coordinates, so a part whose object was moved or turned is shown
 elsewhere than in Play.
 
+A built game reads the textures that only a part uses when the part comes
+near, and frees them when it leaves. The meshes, sounds and clips of all
+parts are in memory from the start, so a world has to fit there.
+
 Play starts with everything near the camera. Move to another place in the
 Scene view and choose **Edit → Play From Scene View** to start there.
 

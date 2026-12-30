@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 
 use super::*;
 use crate::lua_save::ObjectLoad;
+use crate::part_assets::PartContent;
 use crate::part_ledger::PlacedPart;
 use crate::physics_mesh::CookedShapes;
 use crate::world_part_job::{begin, Job, Order, Prepared};
@@ -37,8 +38,12 @@ pub enum WorldPartState {
 #[derive(Clone, Debug)]
 enum Stage {
     Away,
-    Coming { tick: u64, job: Arc<Job> },
-    Placed,
+    Coming {
+        tick: u64,
+        job: Arc<Job>,
+    },
+    /// With what the host holds for it.
+    Placed(Option<PartContent>),
     Failed,
 }
 
@@ -47,7 +52,7 @@ impl Stage {
         match self {
             Self::Away => WorldPartState::Away,
             Self::Coming { tick, .. } => WorldPartState::Coming { tick: *tick },
-            Self::Placed => WorldPartState::Placed,
+            Self::Placed(_) => WorldPartState::Placed,
             Self::Failed => WorldPartState::Failed,
         }
     }
@@ -90,6 +95,7 @@ struct Arrival {
     instance: RefCell<Option<RuntimePrefabInstance>>,
     loads: Vec<ObjectLoad>,
     cooked: Arc<CookedShapes>,
+    content: Option<PartContent>,
 }
 
 impl std::fmt::Debug for Due {
@@ -281,9 +287,9 @@ impl ComponentWorld {
                     let this = (*tick, row);
                     waiting = Some(waiting.map_or(this, |first| first.min(this)));
                 }
-                Stage::Placed if !on => plan.leaving.push(row),
-                Stage::Placed if far => beyond = beyond.or(Some(row)),
-                Stage::Away | Stage::Coming { .. } | Stage::Placed | Stage::Failed => {}
+                Stage::Placed(_) if !on => plan.leaving.push(row),
+                Stage::Placed(_) if far => beyond = beyond.or(Some(row)),
+                Stage::Away | Stage::Coming { .. } | Stage::Placed(_) | Stage::Failed => {}
             }
         }
         if plan.now.is_empty() {
@@ -295,7 +301,6 @@ impl ComponentWorld {
         plan
     }
 
-    #[cfg_attr(not(test), allow(unused_variables))]
     fn part_order(&self, row: usize, engine: &Engine) -> Result<Order, String> {
         let part = &self.parts.parts[row];
         let (object, component, settings) = self.world_part(row);
@@ -309,6 +314,8 @@ impl ComponentWorld {
             world: self.world_matrices[part.owner],
             rotation: self.world_rotations[part.owner],
             meshes: Arc::clone(&self.collision_meshes),
+            scene: settings.scene.clone().unwrap_or_default(),
+            assets: engine.part_assets.clone(),
             #[cfg(test)]
             delay: engine.part_delay,
         })
@@ -393,6 +400,7 @@ impl ComponentWorld {
             instance: RefCell::new(Some(instance)),
             loads,
             cooked: made.cooked,
+            content: made.content,
         }
     }
 
@@ -500,7 +508,8 @@ impl Engine {
             if failed.iter().any(|(id, _)| id == component) {
                 continue;
             }
-            world.parts.set(component, Stage::Placed);
+            let content = arrival.content.clone();
+            world.parts.set(component, Stage::Placed(content));
             if let Some(session) = &session {
                 session.parts.placed(&arrival.placed);
             }
@@ -546,6 +555,16 @@ impl Engine {
 }
 
 impl Runtime {
+    /// What the host's [`crate::part_assets::PartAssets`] read for each part
+    /// that is in the game.
+    pub fn world_part_content(&self) -> impl Iterator<Item = &PartContent> {
+        let parts = self.component_world.iter().flat_map(|w| &w.parts.parts);
+        parts.filter_map(|part| match &part.stage {
+            Stage::Placed(content) => content.as_ref(),
+            _ => None,
+        })
+    }
+
     /// The World Parts of the running scene by component ID, in scene order.
     pub fn world_parts(&self) -> Vec<(String, WorldPartState)> {
         let parts = self.component_world.iter().flat_map(|w| &w.parts.parts);

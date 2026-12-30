@@ -3,12 +3,11 @@
 Package P5B-297. What was built and why.
 
 **Placed in one tick, and that tick made cheap.** Spreading a part over ticks
-was measured first. Each slice pays again for everything that is as large as
-the world: the scene is checked, the physics world, lookup and draw plan are
-built anew. So a tenth of a part cost two thirds of a whole one, ten times.
-
-`bench_place_a_part` in `world_part_cost_tests.rs`, the tick that places the
-part, unoptimised build, load average 6 to 9 on 20 threads:
+was measured first. Each slice pays again for everything as large as the
+world: the scene check, the physics world, the lookup and the draw plan. A
+tenth of a part cost two thirds of a whole one, ten times.
+`bench_place_a_part` (`world_part_cost_tests.rs`), the tick that places the
+part, unoptimised, load average 6 to 9 on 20 threads:
 
 | Live, arriving, other parts in the game | Before | After |
 |---|---|---|
@@ -18,14 +17,21 @@ part, unoptimised build, load average 6 to 9 on 20 threads:
 | the same with 20 other parts baked in | 292 ms | 108 ms |
 | the same with a terrain in both, none other | 2,949 ms | 1,664 ms |
 
-An optimised build took 50 ms for the first row in P5B-108, a fifth of the
-unoptimised time. What changed in every row:
+An optimised build took 50 ms for the first row in P5B-108, a fifth of this.
+A baked part is now checked once, not at each spawn of the game, and a
+collision shape is cooked once for a mesh, a scale and a kind.
 
-- A baked part is checked once, not each time an object comes or goes. Before,
-  the cost of a spawn grew with every part and prefab of the whole game.
-- A collision shape is cooked once for a mesh, a scale and a kind, and taken
-  over by the next population. Before, one spawned object cooked every terrain
-  in the scene again.
+**The tick is chosen beforehand.** A part found near on tick T is made ready
+on another thread and placed on tick T + 60. That tick waits for the thread,
+or does the work itself, so no result depends on a clock. A second is what a
+walker needs to cross a few metres of Load Distance, and what the work has.
 
-`host.load_additive`, `host.spawn` and package contents are otherwise as they
-were.
+**A part that left starts again as its file.** Only the objects of the last
+`host.save.objects` or `host.save.restore` come back as saved: a game says
+what it keeps, as it does for its levels. An object belongs to the part it
+came with, wherever a script moves it; `host.keep` takes it out for good.
+
+**Textures come with the part, the rest does not.** A tick reads meshes and
+clips, and sounds have voices that outlive an object, so freeing those needs
+rules of their own. A texture changes no tick. `PartAssets` is the place to
+add the others and, for P5B-307, assets by address.

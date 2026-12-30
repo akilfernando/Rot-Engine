@@ -94,7 +94,11 @@ pub use resources::ResourceRoot;
 
 use rot_assets::Mesh;
 use rot_scene::Scene;
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    time::Duration,
+};
 
 pub type MeshMap = BTreeMap<String, Arc<Mesh>>;
 pub type TextureMap = BTreeMap<String, Arc<rot_assets::Texture>>;
@@ -134,6 +138,9 @@ pub struct Content {
     textures: TextureMap,
     /// Pages that hold the pictures of sprites and tilemaps.
     atlases: Option<Arc<rot_assets::AtlasMap>>,
+    /// Textures that come and go with World Parts. One a script names while
+    /// its part is away is drawn without its picture.
+    on_demand: Arc<BTreeSet<String>>,
     /// `textures` as the draw frame's language draws them.
     shown: language_textures::ShownTextures,
 }
@@ -221,6 +228,7 @@ impl Content {
             meshes,
             textures,
             atlases,
+            on_demand: Default::default(),
             shown: Default::default(),
         };
         content.validate()?;
@@ -273,6 +281,17 @@ impl Content {
         }
         *scene = frame.clone();
         self.shown.follow(&self.textures, frame.language_assets());
+    }
+
+    /// Hold these textures from now on. A missing one of `on_demand` is no
+    /// error: it comes and goes with a World Part.
+    pub fn set_textures(&mut self, textures: TextureMap, on_demand: &Arc<BTreeSet<String>>) {
+        self.textures = textures;
+        self.on_demand = Arc::clone(on_demand);
+        self.validation.take();
+        self.shown = Default::default();
+        let ContentScene::Behavior(scene) = &self.scene;
+        self.shown.follow(&self.textures, scene.language_assets());
     }
 
     pub fn set_transform_camera(
@@ -352,6 +371,9 @@ impl Content {
                 });
                 for (texture, role) in creation::material_textures(material) {
                     if atlases.is_some_and(|atlases| atlases.holds(texture)) {
+                        continue;
+                    }
+                    if self.on_demand.contains(texture) && !self.textures.contains_key(texture) {
                         continue;
                     }
                     let accepted = self.textures.get(texture).ok_or_else(|| format!("object {} requires missing texture {texture}; load accepted texture content before starting", object.id))?;

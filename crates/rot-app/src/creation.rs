@@ -21,8 +21,10 @@ use std::{
 mod catalog;
 mod clips;
 pub mod component_play_check;
+mod part_textures;
 pub use catalog::{BuildScene, SceneCatalog, SCENE_CATALOG_NAME};
 pub use clips::{ClipCost, LoadedClips};
+pub use part_textures::PartTextures;
 
 pub const DESCRIPTOR_NAME: &str = "app.json";
 pub const FORMAT: &str = "rot-application";
@@ -430,10 +432,23 @@ impl DrawDependencies {
     }
 
     pub fn from_components(scene: &ComponentScene) -> Result<Self, String> {
-        let documents = || {
-            std::iter::once(scene)
-                .chain(scene.runtime_prefabs.values().map(|prefab| prefab.scene()))
-        };
+        let prefabs = scene.runtime_prefabs.values().map(|prefab| prefab.scene());
+        let script_materials = rot_scene::material_script::script_materials(scene);
+        Self::from_documents(scene, &prefabs.collect::<Vec<_>>(), script_materials)
+    }
+
+    /// What the objects of a running scene use, without the prefabs and
+    /// scenes that wait to be placed in it.
+    pub fn from_running(scene: &ComponentScene) -> Result<Self, String> {
+        Self::from_documents(scene, &[], Vec::new())
+    }
+
+    fn from_documents(
+        scene: &ComponentScene,
+        prefabs: &[&ComponentScene],
+        script_materials: Vec<&OpaqueMaterial>,
+    ) -> Result<Self, String> {
+        let documents = || std::iter::once(scene).chain(prefabs.iter().copied());
         let renderers = || {
             documents().flat_map(|scene| {
                 scene
@@ -464,7 +479,7 @@ impl DrawDependencies {
             .filter_map(|(scene, _, material, _)| {
                 material.as_ref().and_then(|id| scene.materials.get(id))
             })
-            .chain(rot_scene::material_script::script_materials(scene));
+            .chain(script_materials);
         let mut dependencies = Self::collect(meshes, materials)?;
         let mut shared: BTreeSet<String> = dependencies.texture_roles.keys().cloned().collect();
         dependencies.lod_meshes = renderers()
@@ -1688,22 +1703,19 @@ impl CreationManifest {
 
     pub fn load_textures(&self, root: &ResourceRoot) -> Result<TextureMap, String> {
         self.validate()?;
+        self.load_texture_files(root, |_| true)
+    }
+
+    /// The textures whose ID is `wanted`, within the limit for one scene.
+    fn load_texture_files(
+        &self,
+        root: &ResourceRoot,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Result<TextureMap, String> {
         let mut textures = TextureMap::new();
         let mut bytes = 0;
-        for (id, path) in &self.textures {
-            let role = self
-                .texture_roles
-                .as_ref()
-                .and_then(|roles| roles.get(id))
-                .copied()
-                .unwrap_or(rot_assets::TextureRole::BaseColor);
-            let mut texture = root.texture_with_role(path, role)?;
-            if let Some(settings) = self.texture_settings.get(id) {
-                settings
-                    .validate()
-                    .map_err(|error| format!("texture {id}: {error}"))?;
-                texture = Arc::new(settings.apply(Arc::unwrap_or_clone(texture)));
-            }
+        for id in self.textures.keys().filter(|id| wanted(id)) {
+            let texture = self.load_texture(root, id)?;
             bytes = super::checked_texture_bytes(
                 bytes,
                 texture.payload_bytes().max(texture.fallback_upload_bytes()),
@@ -1714,6 +1726,31 @@ impl CreationManifest {
             textures.insert(id.clone(), texture);
         }
         Ok(textures)
+    }
+
+    fn load_texture(
+        &self,
+        root: &ResourceRoot,
+        id: &str,
+    ) -> Result<Arc<rot_assets::Texture>, String> {
+        let path = self
+            .textures
+            .get(id)
+            .ok_or_else(|| format!("texture {id} is not in this build"))?;
+        let role = self
+            .texture_roles
+            .as_ref()
+            .and_then(|roles| roles.get(id))
+            .copied()
+            .unwrap_or(rot_assets::TextureRole::BaseColor);
+        let texture = root.texture_with_role(path, role)?;
+        let Some(settings) = self.texture_settings.get(id) else {
+            return Ok(texture);
+        };
+        settings
+            .validate()
+            .map_err(|error| format!("texture {id}: {error}"))?;
+        Ok(Arc::new(settings.apply(Arc::unwrap_or_clone(texture))))
     }
 
     /// The pages, with `textures` the ones the package holds beside them.

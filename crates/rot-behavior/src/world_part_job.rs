@@ -1,7 +1,7 @@
 //! Making a World Part ready beside the game.
 //!
 //! What takes long (its objects with their own IDs, the collision shapes of
-//! its meshes) is done on another thread from the tick that finds the part
+//! its meshes, what its host holds for it) is done on another thread from the tick that finds the part
 //! near. The tick that places it is fixed beforehand, so a slow machine
 //! changes no result: that tick takes over work nobody has begun, and waits
 //! for work that is under way.
@@ -13,6 +13,7 @@ use rot_scene::component_scene::{
 };
 use rot_scene::{ColliderShape, Transform};
 
+use crate::part_assets::{PartAssets, PartContent};
 use crate::physics::mesh_basis;
 use crate::physics_mesh::CookedShapes;
 use crate::CollisionMeshes;
@@ -28,6 +29,9 @@ pub(crate) struct Order {
     pub(crate) world: DMat4,
     pub(crate) rotation: DQuat,
     pub(crate) meshes: CollisionMeshes,
+    /// The part's scene file, and what reads its content.
+    pub(crate) scene: String,
+    pub(crate) assets: Option<Arc<dyn PartAssets>>,
     /// Stands for a slow disk in tests.
     #[cfg(test)]
     pub(crate) delay: std::time::Duration,
@@ -37,6 +41,7 @@ pub(crate) struct Order {
 pub(crate) struct Prepared {
     pub(crate) instance: RuntimePrefabInstance,
     pub(crate) cooked: Arc<CookedShapes>,
+    pub(crate) content: Option<PartContent>,
 }
 
 enum State {
@@ -123,6 +128,10 @@ pub(crate) fn begin(jobs: Vec<Arc<Job>>) {
 fn prepare(order: Order) -> Result<Prepared, String> {
     #[cfg(test)]
     std::thread::sleep(order.delay);
+    let content = match &order.assets {
+        Some(assets) => Some(assets.load(&order.scene)?),
+        None => None,
+    };
     let instance = order
         .prefab
         .instantiate(
@@ -137,6 +146,7 @@ fn prepare(order: Order) -> Result<Prepared, String> {
     Ok(Prepared {
         instance,
         cooked: Arc::new(cooked),
+        content,
     })
 }
 

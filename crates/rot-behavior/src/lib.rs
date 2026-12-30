@@ -76,6 +76,7 @@ mod component_runtime;
 mod debug_draw;
 mod scene_flow;
 pub use scene_flow::{saved_window, SceneLoad, SceneRequest, SceneSession, SCENE_LOAD_STAGES};
+pub mod part_assets;
 mod part_ledger;
 mod runtime_camera;
 mod runtime_camera_area;
@@ -972,6 +973,8 @@ pub struct Engine {
     /// Whether typed commands run. Off unless the host turns it on: the
     /// editor's Play, a Development Build and a Play Check do.
     commands_enabled: bool,
+    /// Reads what only World Parts use.
+    part_assets: Option<Arc<dyn part_assets::PartAssets>>,
     /// Stands for a slow disk while a World Part is made ready.
     #[cfg(test)]
     part_delay: std::time::Duration,
@@ -1176,6 +1179,7 @@ impl Engine {
             project_modules: Rc::default(),
             predict_programs: Rc::default(),
             predicts: Cell::new(false),
+            part_assets: None,
             #[cfg(test)]
             part_delay: Default::default(),
             closing_play: Rc::default(),

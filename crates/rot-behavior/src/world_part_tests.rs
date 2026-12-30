@@ -1,5 +1,6 @@
 //! World Parts: scenes that come and go with distance.
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use rot_scene::component_scene::{
@@ -11,6 +12,7 @@ use rot_scene::RigidBodyType;
 use rot_support::save_data::SaveStore;
 
 use crate::lua_component_tests::{attach_file_script, simple_object};
+use crate::part_assets::{PartAssets, PartContent};
 use crate::physics::joint_break::tests::{body, joint};
 use crate::physics::tests::{base_scene, box_object, rb_component};
 use crate::{Engine, Limits, Runtime, SceneSession, WorldPartState};
@@ -685,4 +687,62 @@ fn a_part_that_comes_back_has_none_of_what_was_done_to_it() {
         "125 force 1.0 false",
     ];
     assert_eq!(logs, seen);
+}
+
+/// Stands for a host: a new thing for each visit, and whether it is held.
+#[derive(Default)]
+struct Shelf {
+    missing: bool,
+    handed: std::sync::Mutex<Vec<std::sync::Weak<String>>>,
+}
+
+impl PartAssets for Shelf {
+    fn load(&self, scene: &str) -> Result<PartContent, String> {
+        if self.missing {
+            return Err("ground.png is missing".into());
+        }
+        let thing = Arc::new(scene.to_owned());
+        self.handed.lock().unwrap().push(Arc::downgrade(&thing));
+        Ok(thing)
+    }
+}
+
+#[test]
+fn the_content_of_a_part_is_read_before_it_comes_and_let_go_when_it_leaves() {
+    let walk = "function place(f) return f < 200 and 88 or 0 end";
+    let shelf = Arc::new(Shelf::default());
+    let mut game = Game::new(&world(walk));
+    game.engine.set_part_assets(Some(shelf.clone()));
+    let held = |game: &Game| {
+        let content = game.run.world_part_content();
+        let files = content.map(|content| content.downcast_ref::<String>().unwrap().clone());
+        files.collect::<Vec<_>>()
+    };
+    game.steps(50);
+    assert!(held(&game).is_empty(), "nothing is shown of a part to come");
+    game.steps(50);
+    assert_eq!(game.states(), [WorldPartState::Placed]);
+    assert_eq!(held(&game), [FILE]);
+    let handed = || shelf.handed.lock().unwrap().clone();
+    assert_eq!(handed().len(), 1);
+    assert!(handed()[0].upgrade().is_some());
+    game.steps(110);
+    assert_eq!(game.states(), [WorldPartState::Away]);
+    assert!(held(&game).is_empty());
+    assert!(handed()[0].upgrade().is_none(), "let go");
+}
+
+#[test]
+fn a_part_whose_content_cannot_be_read_is_left_out() {
+    let mut game = Game::new(&world("function place(f) return 88 end"));
+    let shelf = Shelf {
+        missing: true,
+        ..Shelf::default()
+    };
+    game.engine.set_part_assets(Some(Arc::new(shelf)));
+    assert_eq!(
+        game.steps(200),
+        ["World Part \"east\" left out yard.scene.json: ground.png is missing"]
+    );
+    assert_eq!(game.states(), [WorldPartState::Failed]);
 }

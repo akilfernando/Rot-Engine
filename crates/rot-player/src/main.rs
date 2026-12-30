@@ -665,7 +665,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     let catalog = catalog
         .unwrap_or_else(|| SceneCatalog::from_startup(&scene.scene().id, transition.as_ref()));
     let meshes = manifest.load_meshes(&root)?;
-    let textures = manifest.load_textures(&root)?;
+    let (textures, parts) = manifest.load_textures_for(&root, scene.scene())?;
     let atlases = manifest.load_atlases(&root, &textures)?;
     let mut app = PlayerApp::from_packed_scene(
         manifest.title.clone(),
@@ -675,6 +675,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         atlases,
         tick_duration,
     )?;
+    app.set_part_textures(parts);
     app.set_debug_draw(debug_draw_requested(&options));
     app.allow_commands(development_mode(&options, &manifest));
     if let Some((player, players)) = options.play {
