@@ -986,7 +986,7 @@ fn model_yard() -> ComponentScene {
         .unwrap(),
     );
     yard.objects.push(rig);
-    yard.objects.push(simple_object("arm", Some("rig".into())));
+    yard.objects.push(simple_object("arm", Some("rig")));
     yard
 }
 

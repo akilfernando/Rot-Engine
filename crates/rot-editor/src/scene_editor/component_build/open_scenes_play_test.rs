@@ -350,10 +350,7 @@ fn a_built_game_reads_the_pictures_of_a_world_part_when_it_comes() {
         }
         let parts = parts.unwrap();
         assert!(!textures.contains_key(&floor));
-        assert_eq!(
-            parts.textures().into_iter().collect::<Vec<_>>(),
-            [floor.clone()]
-        );
+        assert!(parts.textures().iter().eq([&floor]));
         let first = parts.load("room.scene.json").unwrap();
         let second = parts.load("room.scene.json").unwrap();
         let picture = |content| Arc::clone(&PartMedia::of(content).unwrap().textures[&floor]);
