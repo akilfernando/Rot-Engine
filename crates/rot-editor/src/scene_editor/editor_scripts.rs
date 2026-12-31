@@ -37,6 +37,8 @@ mod gizmos;
 pub(in crate::scene_editor) mod headless;
 #[path = "editor_script_panel.rs"]
 mod panel;
+#[path = "editor_script_permission.rs"]
+mod permission;
 #[path = "editor_script_reload.rs"]
 mod reload;
 #[path = "editor_script_shortcuts.rs"]
@@ -111,6 +113,8 @@ pub(in crate::scene_editor) struct EditorScripts {
     gizmos: gizmos::Gizmos,
     /// Panel and Inspector drawings, with what each was drawn from.
     drawings: canvas::Drawings,
+    /// The question whether import and build scripts may run, while open.
+    question: Option<permission::Question>,
 }
 
 impl EditorScripts {

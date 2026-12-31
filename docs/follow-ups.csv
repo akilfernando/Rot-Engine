@@ -1515,3 +1515,4 @@ Audio,not verified,"Nobody has looked at the Audio Mixer's Effects box, its FX m
 Audio,flaw,"Reverb and echo amounts mix by the square root, so a bus gets up to 3 dB louder halfway when an effect sounds much like the dry signal",P5B-308,small,open
 Audio,flaw,"Leaving a reverb zone with Blend Distance 0 while a snapshot moves that bus's reverb fades in 17 ms instead of 50 ms (BusTrack::configure)",P5B-308,small,open
 Audio,left out,"An AI app cannot read the values of one snapshot over 24 KB (about fifty buses with every effect); project_audio_inspect lists it by name as too_large",P5B-308,small,open
+Editor shell,flaw,"Escape in the Run Hooks and other Version Control questions looks to be taken by the Inspector first (component_dock.rs checks surface_edit_pending, not version_control_asks); read in code, not run",P5B-312,small,open

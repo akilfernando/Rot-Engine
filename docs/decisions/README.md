@@ -1,5 +1,6 @@
 # Architecture and project decisions
 
+- [Import and build scripts](2026-12-31-import-and-build-scripts.md) records how P5B-312 asks a person before a project's import and build scripts run, and what the answer covers.
 - [Screen-space reflections](2026-12-30-screen-space-reflections.md) records how P5B-303 learns what each pixel mirrors, and what the other way would cost.
 - [Particles on the graphics card](2026-12-30-gpu-particles.md) records how P5B-306 counts particles in the game, moves them on the card and gives them back after a lost device.
 - [Assets loaded by address](2026-12-30-assets-by-address.md) records how P5B-307 reads an asset while the game runs, on which tick a script is told, and when the asset goes.

@@ -6781,6 +6781,7 @@ impl ComponentWorkspace {
             .set_game_audio_muted(self.workspace.prefs.mute_game_audio);
         self.run_queued_editor_script();
         self.reload_saved_editor_scripts(&ctx);
+        self.ask_about_project_scripts(&ctx);
         self.sync_runtime_rows();
         crate::focus::track_focus(&ctx);
         let raw_close =
@@ -6910,6 +6911,7 @@ impl ComponentWorkspace {
             || self.asset_uses_dialog.is_some()
             || self.play_checks.open
             || self.version_control_asks()
+            || self.project_scripts_question_open()
             || crate::branding::is_about_open(&ctx);
         #[cfg(any(target_os = "linux", windows))]
         self.asset_import_frame(&ctx, blocked);
@@ -7314,6 +7316,7 @@ impl ComponentWorkspace {
         self.show_sound_cue(&ctx);
         self.show_script_property(&ctx);
         self.show_editor_script_dialog(&ctx);
+        self.show_project_scripts_question(&ctx);
         // Wait for egui to release the modal layer before restoring Inspector focus.
         if self.manual_property_menu_focus.is_some()
             && self.sound_cue.is_none()

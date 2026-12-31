@@ -20,6 +20,7 @@ mod discard;
 mod history;
 #[path = "version_control_work.rs"]
 mod work;
+pub(in crate::scene_editor) use work::{ask, names, Answer};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Tab {

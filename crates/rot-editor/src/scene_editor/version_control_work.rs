@@ -620,21 +620,21 @@ impl ComponentWorkspace {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Answer {
+pub(in crate::scene_editor) enum Answer {
     /// Cancel, Escape or a click beside the question.
     Close,
     Second,
     Primary,
 }
 
-pub(super) struct Shown {
+pub(in crate::scene_editor) struct Shown {
     pub answer: Option<Answer>,
     #[cfg(test)]
     pub drawn: Vec<(String, egui::Id)>,
 }
 
 /// A list of names in a question, scrolling when it is long.
-pub(super) fn names(ui: &mut egui::Ui, id: &str, names: &[String]) {
+pub(in crate::scene_editor) fn names(ui: &mut egui::Ui, id: &str, names: &[String]) {
     ui.add_space(4.0);
     let height = ui.text_style_height(&egui::TextStyle::Body);
     egui::ScrollArea::vertical()
@@ -651,7 +651,7 @@ pub(super) fn names(ui: &mut egui::Ui, id: &str, names: &[String]) {
 
 /// A question with Cancel, a second answer when it differs from the first,
 /// and the first answer.
-pub(super) fn ask(
+pub(in crate::scene_editor) fn ask(
     ctx: &egui::Context,
     id: &str,
     [cancel, second, primary]: [Text; 3],

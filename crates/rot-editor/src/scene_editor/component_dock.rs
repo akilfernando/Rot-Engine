@@ -3063,6 +3063,7 @@ impl ComponentWorkspace {
             && self.scene_picker.is_none()
             && self.new_scene.is_none()
             && !self.surface_edit_pending()
+            && !self.project_scripts_question_open()
             && self.project_settings.is_none()
             && self.collider_tool.mode().is_none()
             && !popup_was_open

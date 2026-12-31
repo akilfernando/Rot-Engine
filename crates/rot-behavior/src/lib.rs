@@ -97,6 +97,7 @@ mod component_topology;
 mod editor_canvas;
 mod editor_gizmos;
 mod editor_script;
+mod editor_script_hooks;
 mod editor_script_shortcut;
 pub use editor_canvas::{
     draw_editor_inspector, draw_editor_panel, CanvasAlign, CanvasColor, CanvasShape, EditorDrawing,
@@ -111,8 +112,8 @@ pub use editor_gizmos::{
 pub use editor_script::{
     inspect_editor_script, run_editor_handle, run_editor_panel_script, run_editor_script,
     EditorScriptContext, EditorScriptDeclaration, EditorScriptDrawing, EditorScriptGizmos,
-    EditorScriptHost, EditorScriptInspector, EditorScriptPanel, EditorScriptReportKind,
-    EditorScriptReportLine, EditorScriptShortcut, EDITOR_SCRIPT_OPERATIONS,
+    EditorScriptHooks, EditorScriptHost, EditorScriptInspector, EditorScriptPanel,
+    EditorScriptReportKind, EditorScriptReportLine, EditorScriptShortcut, EDITOR_SCRIPT_OPERATIONS,
     MAX_EDITOR_SCRIPT_ARGUMENTS, MAX_EDITOR_SCRIPT_BUTTONS, MAX_EDITOR_SCRIPT_REPORT_LINES,
 };
 pub mod addressed;

@@ -1,0 +1,41 @@
+# Import and build scripts
+
+Package P5B-312. The brief sets what these scripts may do and that a person
+allows them once per project. The rest are the building agent's choices, not
+the user's. This changes the rule in [Editor scripts](2026-12-02-editor-scripts.md)
+that only a person's own command runs a script. The rule still holds for
+`run`; `import` and `build` run by themselves once allowed.
+
+**A person answers once per project folder.** The question names each file
+and what it declares. **Allow** or **Not Now** is kept in the editor's
+preferences (`project_scripts`), under the folder's full path. A copy or a
+moved project asks again. Nothing in a project is read for it, so a project
+from somebody else cannot answer for the person. Escape and a click beside
+the question are Not Now, which is also where Enter starts.
+
+**The answer covers later edits.** It is not tied to the files' contents, as
+the one for Git hooks is. A Git hook is any program; these functions run in
+the script sandbox with no files, processes or network. The worst a changed
+one can do is choose import settings, refuse files, stop a build or put
+wrong files into it.
+
+**It can be taken back.** Preferences, General has a switch for each project
+answered for. Reset on that page forgets the answers, which asks again. Past
+64 projects the oldest answer is forgotten, which asks again too. An answer
+that cannot be saved holds until the editor closes, and the Console says so.
+
+**Nothing waits for the answer.** It is asked when no other dialog, edit or
+Play is in the way. Until then the functions do not run.
+
+**AI apps cannot answer.** No operation reads or writes the answer. An AI
+app that a person lets run programs as them could change the preferences
+file, as it could the list of trusted AI apps.
+
+**Reading a file runs its top level.** To learn what a file declares, the
+editor evaluates it in the sandbox when the project opens, as it has since
+P5B-81. That happens before the question, with no `editor` table and no
+function called.
+
+**A misspelled name is an error.** `build` takes `before` and `after` only.
+A check that never ran because it was called `befor` would look like one
+that passed.
