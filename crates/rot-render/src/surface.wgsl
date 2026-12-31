@@ -655,6 +655,15 @@ fn tangent_normal(sampled: vec3<f32>, reconstruct_z: bool) -> vec3<f32> {
     return n;
 }
 
+// What the diffuse part keeps at a slant, where the reflection takes more. The
+// Fresnel term at the half vector does not follow the view, so without this
+// white gave back up to 1.35 of the light at 80 degrees. Straight on it is 1.
+fn rot_diffuse_share(nv: f32, roughness: f32) -> f32 {
+    let alpha = roughness * roughness;
+    let slant = 1.0 - clamp(nv, 0.0, 1.0);
+    let slant2 = slant * slant;
+    return 1.0 - slant2 * slant2 * slant / (1.0 + (6.0 + 54.0 * alpha) * alpha * slant2);
+}
 fn direct_response(albedo: vec3<f32>, n: vec3<f32>, view: vec3<f32>, light: vec3<f32>, response: vec4<f32>, metallic: f32) -> vec3<f32> {
     let nl = max(dot(n, light), 0.0);
     if response.x < 0.5 { return albedo * nl; }
@@ -675,7 +684,8 @@ fn direct_response(albedo: vec3<f32>, n: vec3<f32>, view: vec3<f32>, light: vec3
     let visibility = 0.5 / max(lambda_v + lambda_l, 1e-20);
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
     let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vh, 5.0);
-    let diffuse = albedo * (1.0 - metallic) * ((vec3<f32>(1.0) - fresnel) / 3.14159265359);
+    let diffuse = albedo * (1.0 - metallic) * ((vec3<f32>(1.0) - fresnel) / 3.14159265359)
+        * rot_diffuse_share(nv, roughness);
     return (diffuse + distribution * visibility * fresnel) * nl;
 }
 fn apply_fog(color: vec3<f32>, world_pos: vec3<f32>, view_depth: f32) -> vec3<f32> {
