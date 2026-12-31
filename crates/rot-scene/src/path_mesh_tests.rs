@@ -526,6 +526,16 @@ fn ground_heights_hold_for_moved_turned_tilted_and_overlapping_terrains() {
     for primitive in [crate::Primitive::Plane, crate::Primitive::Sphere] {
         assert!(height_grid(crate::builtin_mesh(primitive)).is_none());
     }
+    // Nor is a grid stood on its edge, or one line of samples.
+    let mut standing = (*mesh).clone();
+    for vertex in &mut standing.vertices {
+        vertex.position.swap(1, 2);
+        vertex.position[2] = 0.0;
+    }
+    assert!(height_grid(&Arc::new(standing)).is_none());
+    let mut line = (*mesh).clone();
+    line.vertices.truncate(terrain.columns);
+    assert!(height_grid(&Arc::new(line)).is_none());
 }
 
 fn highest_of(grounds: &[Ground]) -> Option<f64> {

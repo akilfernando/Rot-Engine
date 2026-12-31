@@ -147,9 +147,11 @@ mod shared_value_bench;
 mod shared_value_probe;
 mod surface_layers;
 mod surface_pick;
-// Drawing starts to use these with the choice of steps, the next step of P5B-314.
+// The next step of P5B-314 draws with these two.
 #[cfg_attr(not(test), expect(dead_code))]
 mod terrain_chunks;
+#[cfg_attr(not(test), expect(dead_code))]
+mod terrain_detail;
 mod terrain_layers;
 mod terrain_normals;
 use surface_pick::pick;
