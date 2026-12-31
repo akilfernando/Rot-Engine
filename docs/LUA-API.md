@@ -868,7 +868,7 @@ its files until a script asks.
 | `Asset.id` | The asset ID while ready, for a component field or a call that takes one, such as `MeshRenderer:set_material`; otherwise `nil`. |
 | `Asset.prefab` | For a prefab, what `host.spawn` takes, while ready; otherwise `nil`. |
 | `Asset:release()` | Lets go. A second call does nothing. When `done` has not run yet, it does not run. |
-| `Asset:keep()` | Holds the asset through the next scene change too. |
+| `Asset:keep()` | Holds the asset through the next scene change too, until this handle is released. |
 
 ```lua
 local ogre
@@ -892,8 +892,12 @@ ogre:release()
   Loads that are due on one tick are answered in the order they were asked for.
 - **How long.** An asset stays while a handle holds it. After the last release
   its files stay while an object of the scene uses them, and leave memory at
-  most 15 ticks after the last one went. Two loads of one address read it once
-  and have a handle each, and each needs its own release.
+  most 15 ticks after the last one went. An object uses what it draws and
+  plays, and also what it can place: the prefabs and scenes its scripts name in
+  properties, the scene of a World Part and the pieces of a Breakable. So an
+  ogre that throws rocks keeps the rock's files as long as it lives. Two loads
+  of one address read it once and have a handle each, and each needs its own
+  release.
 - **Scenes.** A scene that ends releases its handles. `Asset:keep()` holds an
   asset for the next scene, where a load of its address is answered on the next
   tick. It goes with the scene after that unless it was loaded and kept again.
@@ -905,7 +909,8 @@ ogre:release()
   places the object also when nothing has loaded its prefab; its files are read
   in that tick. The same goes for an object another player spawned.
 - **Before it is loaded** a script cannot name the asset in a component or in
-  `set_material`; the error says so, in Play as in a build.
+  `set_material`; the error says so, in Play as in a build. What a living
+  object has can be named, also after the release.
 - **Limit.** A scene can hold 4,096 handles. A load over that is an error at the
   call.
 

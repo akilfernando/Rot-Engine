@@ -7,13 +7,15 @@
 //! a slow disk holds the game up, and changes no result.
 //!
 //! The scene owns what it loaded. An asset stays while a script holds a
-//! handle to it. After that each of its files stays while an object names it.
+//! handle to it. After that each of its files stays while an object names it
+//! or can place what does.
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 
 use rot_scene::component_edit::CarriedAssets;
+use rot_scene::component_scene::ComponentScene;
 
 use crate::addressed::{Addressed, AddressedFiles, Joined};
 use crate::part_assets::{AssetFiles, PartContent};
@@ -128,14 +130,16 @@ struct Entry {
     coming: Option<(u64, Arc<Read>)>,
     /// The handles scripts have of it.
     handles: BTreeSet<u64>,
-    /// Stays for the next scene.
-    kept: bool,
+    /// Those of them that keep it for the next scene.
+    keeping: BTreeSet<u64>,
+    /// The scene before kept it, and no script here has loaded it.
+    arrived: bool,
 }
 
 impl Entry {
     /// Whether a script has it, or kept it from the scene before.
     fn is_held(&self) -> bool {
-        !self.handles.is_empty() || self.kept
+        !self.handles.is_empty() || self.arrived
     }
 }
 
@@ -216,7 +220,7 @@ impl AssetLoads {
     fn leaving(&self, objects: bool) -> Vec<Leaving> {
         let held = self.entries.iter().filter_map(|(key, entry)| {
             // For one scene change: a script there loads it to have it on.
-            let kept = entry.kept && !entry.handles.is_empty();
+            let kept = !entry.keeping.is_empty();
             let content = entry.content.as_ref().filter(|_| kept || objects)?;
             Some(Leaving {
                 key: key.clone(),
@@ -227,8 +231,8 @@ impl AssetLoads {
         held.collect()
     }
 
-    /// Have what came from the scene before, read as this scene does. All of
-    /// it is in memory, so nothing waits for a disk.
+    /// Have what came from the scene before, read as this scene does. It is
+    /// in memory, but for files that only the scene before had itself.
     fn arrived(&mut self, from: &[Leaving], all: &Addressed) {
         for Leaving { key, content, kept } in from {
             let Some(asset) = all.get(key) else { continue };
@@ -238,7 +242,7 @@ impl AssetLoads {
             let entry = Entry {
                 whole: content.files == asset.files,
                 content: Some(own),
-                kept: *kept,
+                arrived: *kept,
                 ..Entry::default()
             };
             self.entries.insert(key.clone(), entry);
@@ -318,7 +322,7 @@ impl AssetLoads {
                     let entry = self.entries.entry(key.to_owned()).or_default();
                     entry.handles.insert(handle);
                     // It is this scene's again.
-                    entry.kept = false;
+                    entry.arrived = false;
                     let tick = tick.saturating_add(ticks);
                     match &mut entry.coming {
                         Some((due, _)) => *due = (*due).min(tick),
@@ -338,7 +342,7 @@ impl AssetLoads {
                 AssetWrite::Keep(handle) => {
                     let mut entries = self.entries.values_mut();
                     if let Some(entry) = entries.find(|entry| entry.handles.contains(&handle)) {
-                        entry.kept = true;
+                        entry.keeping.insert(handle);
                     }
                 }
             }
@@ -354,11 +358,11 @@ impl AssetLoads {
         else {
             return;
         };
+        entry.keeping.remove(&handle);
         if !entry.handles.is_empty() {
             return;
         }
         self.released = true;
-        entry.kept = false;
         // Nobody waits for it: a thread need not read it.
         entry.coming = None;
         self.fresh.remove(key);
@@ -400,6 +404,7 @@ impl AssetLoads {
                     entry.whole = true;
                 }
                 Err(problem) => {
+                    entry.keeping.clear();
                     let handles = std::mem::take(&mut entry.handles);
                     failed.extend(handles.into_iter().map(|handle| (handle, problem.clone())));
                 }
@@ -431,9 +436,9 @@ impl AssetLoads {
         (self.released || tick.is_multiple_of(LOOK_AGAIN)) && self.entries.values().any(unheld)
     }
 
-    /// Let go of the files that no script holds and that no object names.
-    /// `named` are those the objects name. Returns whether any went.
-    pub(crate) fn let_go(&mut self, named: &AssetFiles, reader: &dyn AddressedFiles) -> bool {
+    /// Let go of the files that no script holds and that no object needs.
+    /// `needed` are those the objects need. Returns whether any went.
+    pub(crate) fn let_go(&mut self, needed: &AssetFiles, reader: &dyn AddressedFiles) -> bool {
         self.released = false;
         // A file that another asset holds is not on this one's account.
         let mut others = AssetFiles::default();
@@ -446,7 +451,7 @@ impl AssetLoads {
             let Some(content) = entry.content.as_ref().filter(|_| !entry.is_held()) else {
                 return true;
             };
-            let used = content.files.within(named).without(&others);
+            let used = content.files.within(needed).without(&others);
             if used.is_empty() {
                 went |= !content.files.is_empty();
                 return false;
@@ -454,7 +459,7 @@ impl AssetLoads {
             if used != content.files {
                 went = true;
                 entry.whole = false;
-                // The files are in memory, so nothing is read.
+                // They are in memory, so nothing is read.
                 entry.content = reader.load(&used).ok();
             }
             entry.content.is_some()
@@ -528,6 +533,7 @@ impl SceneAssets {
             all: self.all.clone(),
             joined: Arc::clone(&self.joined),
             whole: RefCell::new(self.loads.whole()),
+            held: RefCell::new(self.loads.content().cloned().collect()),
             brought: RefCell::default(),
         }
     }
@@ -549,13 +555,13 @@ impl SceneAssets {
     }
 
     /// The tick is committed: take what it brought, and let go what nothing
-    /// uses. `waiting` gives the handles that scripts wait for, and `named`
-    /// the files that objects name. Returns whether a file went.
+    /// uses. `waiting` gives the handles that scripts wait for, and `needed`
+    /// the files that objects need. Returns whether a file went.
     pub(crate) fn settle(
         &mut self,
         session: Option<&SessionAssets>,
         waiting: impl FnOnce() -> BTreeSet<u64>,
-        named: impl FnOnce() -> AssetFiles,
+        needed: impl FnOnce() -> AssetFiles,
     ) -> bool {
         let Some(all) = &self.all else { return false };
         let brought = session.map_or_else(Vec::new, |session| session.brought.take());
@@ -573,7 +579,7 @@ impl SceneAssets {
         }
         let mut went = false;
         if self.loads.looks(self.tick) {
-            went = Rc::make_mut(&mut self.loads).let_go(&named(), &*all.files());
+            went = Rc::make_mut(&mut self.loads).let_go(&needed(), &*all.files());
         }
         if let Some(session) = session {
             session.follow(&self.loads);
@@ -589,6 +595,8 @@ pub(crate) struct SessionAssets {
     pub(crate) joined: Arc<Joined>,
     /// The keys of those in memory as a whole.
     whole: RefCell<BTreeSet<String>>,
+    /// All that is in memory.
+    held: RefCell<Vec<Arc<PartContent>>>,
     /// Those the tick at work read, as it placed a prefab of them.
     brought: RefCell<Vec<(String, Arc<PartContent>)>>,
 }
@@ -598,33 +606,34 @@ impl SessionAssets {
     pub(crate) fn follow(&self, loads: &AssetLoads) {
         if self.all.is_some() {
             self.whole.replace(loads.whole());
+            self.held.replace(loads.content().cloned().collect());
             self.brought.take();
         }
     }
 
     /// Have the files of a prefab that is about to be placed. One that a
-    /// script loaded has them. A restored save, another player's spawn or a
-    /// handle to an asset that went reads them here, in the tick.
+    /// script loaded or that a living object can place has them. A restored
+    /// save, another player's spawn or a handle to an asset that went reads
+    /// them here, in the tick.
     pub(crate) fn bring(&self, prefab: &str) -> Result<(), String> {
         let Some(all) = self.all.as_ref() else {
             return Ok(());
         };
-        if !self.joined.prefabs.contains(prefab) || self.whole_with(prefab) {
+        if !self.joined.prefabs.contains(prefab) {
             return Ok(());
         }
-        let Some((key, asset)) = all.bringing(prefab) else {
+        let missing = {
+            let (held, brought) = (self.held.borrow(), self.brought.borrow());
+            let brought = brought.iter().map(|(_, content)| content);
+            all.missing_for(prefab, held.iter().chain(brought))
+        };
+        let Some((key, asset)) = missing else {
             return Ok(());
         };
         let content = all.files().load(&asset.files)?;
         self.whole.borrow_mut().insert(key.to_owned());
         self.brought.borrow_mut().push((key.to_owned(), content));
         Ok(())
-    }
-
-    fn whole_with(&self, prefab: &str) -> bool {
-        let whole = self.whole.borrow();
-        let mut assets = whole.iter().filter_map(|key| self.all.as_ref()?.get(key));
-        assets.any(|asset| asset.prefabs.contains(prefab))
     }
 
     /// What this tick brought, and the meshes and clips with it.
@@ -648,8 +657,8 @@ impl SessionAssets {
             .collect()
     }
 
-    pub(crate) fn has_loaded(&self) -> bool {
-        !self.whole.borrow().is_empty()
+    pub(crate) fn are_there(&self) -> bool {
+        self.all.is_some()
     }
 
     /// What a component can name because it is loaded by address.
@@ -664,8 +673,19 @@ impl SessionAssets {
     }
 
     /// Whether a material is in the game only by an address that is not
-    /// loaded.
-    pub(crate) fn waits_for(&self, material: &str) -> bool {
-        self.joined.materials.contains(material) && !self.loaded().materials.contains(material)
+    /// loaded, and no object of `scene` names it. `given` are the materials
+    /// that scripts gave to objects.
+    pub(crate) fn waits_for<'a>(
+        &self,
+        material: &str,
+        scene: &ComponentScene,
+        mut given: impl Iterator<Item = &'a String>,
+    ) -> bool {
+        self.joined.materials.contains(material)
+            && !self.loaded().materials.contains(material)
+            && !given.any(|id| id == material)
+            && !CarriedAssets::of_objects(scene)
+                .materials
+                .contains(material)
     }
 }

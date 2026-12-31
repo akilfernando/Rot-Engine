@@ -1,27 +1,16 @@
 //! What only the World Parts of a build use: their meshes, textures, sounds
 //! and clips. They are read when a part comes near, and let go when nothing
 //! in the game uses them.
-use super::{ComponentScene, CreationManifest, DrawDependencies, LoadedClips};
+use super::{ComponentScene, CreationManifest, LoadedClips};
 use crate::{audio::Sounds, MeshMap, ResourceRoot, TextureMap};
 use rot_assets::{Mesh, ResolvedSound, Texture};
 use rot_behavior::part_assets::{AssetFiles, PartAssets, PartContent};
 use rot_behavior::{SoundBeats, SoundDurations};
+use rot_scene::asset_needs::files_of_scene;
 use rot_scene::component_scene::{part_only_files, scene_part_key};
 use rot_scene::Clip;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
-
-/// Everything `scene` and what is baked in it use.
-pub fn files_used_by(scene: &ComponentScene) -> Result<AssetFiles, String> {
-    let drawn = DrawDependencies::from_components(scene)?;
-    let clips = scene.all_animation_clip_ids().into_iter();
-    Ok(AssetFiles {
-        meshes: drawn.meshes.into_iter().chain(drawn.lod_meshes).collect(),
-        textures: drawn.texture_roles.into_keys().collect(),
-        sounds: scene.sound_asset_references().assets,
-        clips: clips.map(str::to_owned).collect(),
-    })
-}
 
 /// What is in memory now, so that its users share it.
 struct Shared<T>(Mutex<BTreeMap<String, Weak<T>>>);
@@ -157,6 +146,21 @@ impl PartMedia {
     pub fn of(content: &PartContent) -> Option<&Self> {
         content.host.as_ref()?.downcast_ref()
     }
+
+    /// The files that `content` holds itself. It may name others that the
+    /// scene has at all times.
+    pub fn files_in(content: &PartContent) -> AssetFiles {
+        let mut files = AssetFiles {
+            meshes: content.meshes.keys().cloned().collect(),
+            clips: content.clips.keys().cloned().collect(),
+            ..AssetFiles::default()
+        };
+        if let Some(media) = Self::of(content) {
+            files.textures.extend(media.textures.keys().cloned());
+            files.sounds.extend(media.sounds.keys().cloned());
+        }
+        files
+    }
 }
 
 /// Whether `id` is among the assets `of` that only World Parts use.
@@ -182,7 +186,7 @@ impl CreationManifest {
         for file in &files {
             rest.runtime_prefabs.remove(&scene_part_key(file));
         }
-        let kept = files_used_by(&rest)?;
+        let kept = files_of_scene(&rest);
         // A picture of an atlas page is laid out with the page.
         let packed = |id: &String| {
             let mut pages = self.atlas_pages.values();
@@ -197,7 +201,7 @@ impl CreationManifest {
             let Some(part) = scene.runtime_prefabs.get(&scene_part_key(&file)) else {
                 continue;
             };
-            let mut uses = files_used_by(part.scene())?;
+            let mut uses = files_of_scene(part.scene());
             uses.meshes
                 .retain(|id| self.meshes.contains_key(id) && !kept.meshes.contains(id));
             uses.textures.retain(|id| {

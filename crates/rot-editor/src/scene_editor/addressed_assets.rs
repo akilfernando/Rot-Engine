@@ -3,11 +3,12 @@
 //! take them from here.
 use super::script_assets::{self, ProjectSources};
 use super::script_prefab_assets::ScriptPrefabs;
-use rot_app::creation::{files_used_by, material_textures, DrawDependencies, PartMedia};
+use rot_app::creation::{material_textures, DrawDependencies, PartMedia};
 use rot_assets::{AddressKind, AssetStore, TextureRole};
 use rot_behavior::addressed::{Addressed, AddressedAsset, AddressedFiles};
 use rot_behavior::part_assets::{AssetFiles, PartContent};
 use rot_scene::animation_clip::AnimationClip;
+use rot_scene::asset_needs::files_of_scene;
 use rot_scene::component_scene::{ComponentScene, RuntimePrefab};
 use rot_scene::{MaterialLibrary, Scene, Session};
 use std::collections::{BTreeMap, BTreeSet};
@@ -98,7 +99,7 @@ impl ProjectAddressed {
                         return Err(format!("{source} is not ready. Repair it in Assets."));
                     }
                 }
-                made.files = files_used_by(&scene)?;
+                made.files = files_of_scene(&scene);
                 // A missing level of detail is left out, as in a scene.
                 let drawn = DrawDependencies::from_components(&scene)?;
                 let missing = |id: &String| store.mesh(id).is_none();

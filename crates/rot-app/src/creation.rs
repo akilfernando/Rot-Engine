@@ -19,6 +19,8 @@ use std::{
 };
 
 mod addressed_files;
+#[cfg(test)]
+mod asset_needs_tests;
 mod catalog;
 mod clips;
 pub mod component_play_check;
@@ -28,7 +30,7 @@ pub use addressed_files::{
 };
 pub use catalog::{BuildScene, SceneCatalog, SCENE_CATALOG_NAME};
 pub use clips::{ClipCost, LoadedClips};
-pub use part_files::{files_used_by, PartFiles, PartMedia};
+pub use part_files::{PartFiles, PartMedia};
 
 pub const DESCRIPTOR_NAME: &str = "app.json";
 pub const FORMAT: &str = "rot-application";

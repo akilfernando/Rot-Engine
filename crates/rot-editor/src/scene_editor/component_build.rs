@@ -4015,6 +4015,9 @@ pub(super) mod play_players_test;
 #[path = "component_build/addressed_play_test.rs"]
 mod addressed_play_test;
 #[cfg(test)]
+#[path = "component_build/addressed_same_test.rs"]
+mod addressed_same_test;
+#[cfg(test)]
 #[path = "component_build/addressed_test.rs"]
 mod addressed_test;
 #[cfg(test)]

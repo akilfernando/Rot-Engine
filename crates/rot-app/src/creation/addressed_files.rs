@@ -179,8 +179,9 @@ impl AddressedGame {
             files: Arc::clone(&files),
             own: AssetFiles::default(),
         };
+        let all = Addressed::new(list.assets, list.problems, documents, Arc::new(view));
         Ok(Some(Arc::new(Self {
-            all: Addressed::new(list.assets, list.problems, documents, Arc::new(view)),
+            all,
             files,
             textures,
             heard: (list.sound_seconds, beats),
@@ -208,6 +209,8 @@ impl AddressedGame {
     }
 }
 
+/// Reads for a scene that has the files `own` itself. Those are not read
+/// again, and the content names them with the rest.
 struct SceneFiles {
     files: Arc<FileReader>,
     own: AssetFiles,
@@ -215,6 +218,8 @@ struct SceneFiles {
 
 impl AddressedFiles for SceneFiles {
     fn load(&self, files: &AssetFiles) -> Result<Arc<PartContent>, String> {
-        self.files.read(&files.without(&self.own)).map(Arc::new)
+        let mut content = self.files.read(&files.without(&self.own))?;
+        content.files.clone_from(files);
+        Ok(Arc::new(content))
     }
 }

@@ -1494,3 +1494,4 @@ Assets and import,left out,"Assets by address that come from the internet or a p
 Assets and import,left out,"All prefab, material and Animation Clip documents with an address stay in memory; a project with thousands of them pays for it at the start",P5B-307,small,open
 Assets and import,left out,"Editor Play has every asset of the project in memory, so only a build gives memory back; the By Address rows show what a build would hold",P5B-307,small,open
 Assets and import,flaw,"A loaded asset larger than its 30 ticks holds the game still until it is read; no progress is told to the script",P5B-307,small,open
+Assets and import,left out,"The files of a World Part inside an addressed prefab stay in memory while the prefab stands, also when the part is far away; a World Part of a scene gives them back",P5B-307,small,open

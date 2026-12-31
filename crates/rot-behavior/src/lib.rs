@@ -2861,6 +2861,8 @@ mod additive_scene_tests;
 #[cfg(test)]
 mod addressed_tests;
 #[cfg(test)]
+mod addressed_use_tests;
+#[cfg(test)]
 mod animation_player_tests;
 #[cfg(test)]
 mod animator_shapes_tests;

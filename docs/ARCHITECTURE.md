@@ -84,8 +84,9 @@ The editor's Play and the shipped player run the same runtime.
   textures and sounds.
 - **Assets by address:** `rot-assets/src/project_addresses.rs` reads the
   addresses, `rot-editor/src/scene_editor/addressed_assets.rs` finds what each
-  one uses for a build and for Play, and `rot-app/src/creation/addressed_files.rs`
-  reads a build's `addressed/`. `rot-behavior/src/asset_loads.rs` decides when a
+  one uses (by the rule in `rot-scene/src/asset_needs.rs`) for a build and for
+  Play, and `rot-app/src/creation/addressed_files.rs` reads a build's
+  `addressed/`. `rot-behavior/src/asset_loads.rs` decides when a
   script is told and when files go, `component_assets.rs` joins them to the
   running scene, and `lua_assets.rs` is `host.assets`. See
   [the decision](decisions/2026-12-30-assets-by-address.md).
