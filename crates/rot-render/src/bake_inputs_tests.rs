@@ -313,3 +313,89 @@ fn baked_lighting_sample_bake_times() {
         assert!(baked.vertices > 0);
     }
 }
+
+/// The Light Shapes room's wall over its window and the two walls under it
+/// meet along one line, and the light a bake gives them runs on across it.
+/// Those two were once laid out along their own normals, so each held one
+/// value for its whole side.
+#[test]
+fn baked_lightmaps_run_on_from_wall_to_wall() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content/light-shapes/light-shapes.scene.json");
+    let scene = ComponentScene::read_project_scene(&file).unwrap();
+    let frame = ComponentDrawPlan::build_initial_frame(&scene, 0, &Default::default()).unwrap();
+    let (meshes, textures) = (BTreeMap::new(), BTreeMap::new());
+    let collected = collect(
+        &frame,
+        &meshes,
+        &textures,
+        &|_| false,
+        &mut MeshDigests::default(),
+        scene.texels_per_metre(),
+    );
+    let layouts = collected.lightmaps().layouts;
+    let input = Input {
+        surfaces: collected.pieces.iter().map(surface).collect(),
+        lights: collected.lights.clone(),
+        cookies: collected.cookies.clone(),
+        sky: collected.sky,
+    };
+    let traced = bake_lighting::trace_with_lightmaps(
+        &input,
+        &layouts,
+        NonZeroUsize::new(4).unwrap(),
+        &AtomicBool::new(false),
+        &AtomicUsize::new(0),
+    )
+    .unwrap();
+    // The green light at a point of a wall's side toward the room.
+    let light = |wall: &str, y: f32, z: f32| {
+        let index = collected
+            .pieces
+            .iter()
+            .position(|piece| *piece.component == *wall)
+            .unwrap();
+        let (wall, layout) = (&input.surfaces[index], layouts[index].as_ref().unwrap());
+        let start = traced.maps.iter().find(|map| map.0 == index).unwrap().1;
+        let corners = wall
+            .indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|corners| corners.map(|corner| corner as usize))
+            .find(|corners| wall.normals[corners[0]].x > 0.9)
+            .unwrap();
+        let [a, b, c] = corners.map(|corner| {
+            let at = wall.positions[corner];
+            glam::Vec2::new(at.y, at.z)
+        });
+        let [u, v, w] = corners.map(|corner| glam::Vec2::from(layout.coords[corner].unwrap()));
+        let to_texels =
+            glam::Mat2::from_cols(v - u, w - u) * glam::Mat2::from_cols(b - a, c - a).inverse();
+        let texel = (u + to_texels * (glam::Vec2::new(y, z) - a)).as_uvec2();
+        traced.values[start + (texel.y * layout.width + texel.x) as usize][1]
+    };
+    for (wall, from, to) in [
+        ("wall-beside-window-mesh", -3.9, -2.6),
+        ("wall-near-window-mesh", -0.4, 3.9),
+    ] {
+        let (mut darkest, mut brightest) = (f32::INFINITY, 0.0_f32);
+        for step in 0..=10 {
+            let z = from + (to - from) * step as f32 / 10.0;
+            let (over, under) = (
+                light("wall-over-window-mesh", 2.35, z),
+                light(wall, 2.25, z),
+            );
+            assert!(
+                (over - under).abs() < 0.35 * over,
+                "{wall} at z {z}: {under} under the line, {over} over it"
+            );
+            darkest = darkest.min(under);
+            brightest = brightest.max(under);
+        }
+        assert!(
+            brightest > 1.8 * darkest,
+            "{wall} is lit unevenly: {darkest} to {brightest}"
+        );
+    }
+}
