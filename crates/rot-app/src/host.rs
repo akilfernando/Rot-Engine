@@ -1372,7 +1372,8 @@ impl<A: Application> eframe::App for Host<A> {
         if self.runtime.app_mut().service_network() {
             ctx.request_repaint_after(crate::SERVICE_INTERVAL);
         }
-        if self.runtime.is_running() {
+        // A game the debugger paused looks each tick whether it may go on.
+        if self.runtime.is_running() || self.runtime.waits_for_debugger() {
             ctx.request_repaint_after(
                 self.options
                     .tick_duration

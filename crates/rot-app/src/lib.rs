@@ -519,6 +519,10 @@ pub trait Application: 'static {
     fn debugger(&self) -> Option<std::sync::Arc<debug_link::Port>> {
         None
     }
+    /// Between ticks: let the debugger's port attach to the engine or leave.
+    fn sync_debugger(&mut self) -> Result<(), String> {
+        Ok(())
+    }
     /// Each tick's report since the last call, with its tick number, while
     /// timing is on.
     fn take_script_reports(&mut self) -> Option<Vec<(u64, rot_behavior::script_profile::Report)>> {
@@ -707,6 +711,8 @@ pub struct Runtime<A: Application> {
     tick: u64,
     dt: Duration,
     running: bool,
+    /// The script debugger paused the game between two ticks.
+    waiting: bool,
     accumulator: Duration,
     /// Rumble for the host to play or stop; the latest request wins.
     rumble: Option<(rot_scene::input::RumbleCommand, Option<RumbleStop>)>,
@@ -723,6 +729,7 @@ impl<A: Application> Runtime<A> {
             tick: 0,
             dt: tick_duration,
             running: false,
+            waiting: false,
             accumulator: Duration::ZERO,
             rumble: None,
         })
@@ -736,8 +743,39 @@ impl<A: Application> Runtime<A> {
     pub fn tick(&self) -> u64 {
         self.tick
     }
+    /// Ticks run. False too while the game waits for the script debugger.
     pub fn is_running(&self) -> bool {
-        self.running
+        self.running && !self.waiting
+    }
+    /// The script debugger paused the game between two ticks, after a step
+    /// past the end of a callback. It runs on when the editor continues.
+    pub fn waits_for_debugger(&self) -> bool {
+        self.waiting
+    }
+    /// Let the debugger attach or leave, and say whether the game waits.
+    fn debugger_pauses(&mut self) -> Result<bool, String> {
+        let Some(port) = self.app.debugger() else {
+            return Ok(false);
+        };
+        self.app.sync_debugger()?;
+        let waiting = port.paused();
+        if self.waiting != waiting {
+            let running = self.is_running();
+            self.waiting = waiting;
+            self.playback_follows(running);
+        }
+        Ok(waiting)
+    }
+    fn playback_follows(&mut self, was: bool) {
+        let running = self.is_running();
+        if !running {
+            self.app.cancel_action_input();
+            self.stop_rumble(RumbleStop::Paused);
+        }
+        if was != running {
+            self.app.playback_changed(running);
+        }
+        self.accumulator = Duration::ZERO;
     }
     fn stop_rumble(&mut self, moment: RumbleStop) {
         self.rumble = Some((rot_scene::input::RumbleCommand::Stop, Some(moment)));
@@ -748,17 +786,19 @@ impl<A: Application> Runtime<A> {
         self.rumble.take()
     }
     pub fn set_running(&mut self, running: bool) {
-        if !running {
-            self.app.cancel_action_input();
-            self.stop_rumble(RumbleStop::Paused);
-        }
-        if self.running != running {
-            self.app.playback_changed(running);
-        }
+        let was = self.is_running();
         self.running = running;
-        self.accumulator = Duration::ZERO;
+        self.playback_follows(was);
     }
     pub fn step(&mut self) -> Result<(), String> {
+        match self.debugger_pauses() {
+            Ok(false) => {}
+            Ok(true) => return Ok(()),
+            Err(error) => {
+                self.set_running(false);
+                return Err(error);
+            }
+        }
         if self.app.game_ui_session().is_some_and(|ui| ui.paused) {
             return Ok(());
         }
@@ -809,7 +849,8 @@ impl<A: Application> Runtime<A> {
     /// Interactive time is clamped to max(250 ms, one tick), at most four ticks per UI frame.
     /// Surplus debt is dropped after a stall/suspend; use explicit step for reproducible replay.
     pub fn advance(&mut self, elapsed: Duration) -> Result<usize, String> {
-        if !self.running {
+        // Also while the game is paused, so that the editor's Detach lands.
+        if self.debugger_pauses()? || !self.running {
             return Ok(0);
         }
         if self.app.completed() {
@@ -828,7 +869,11 @@ impl<A: Application> Runtime<A> {
             && !self.app.game_ui_session().is_some_and(|ui| ui.paused)
         {
             self.accumulator -= self.dt;
+            let before = self.tick;
             self.step()?;
+            if self.waiting && self.tick == before {
+                break;
+            }
             count += 1;
         }
         if self.accumulator >= self.dt {

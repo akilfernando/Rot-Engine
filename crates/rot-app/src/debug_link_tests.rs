@@ -84,18 +84,9 @@ struct Game {
     root: tempfile::TempDir,
     link: Option<Link>,
     port: Arc<Port>,
-    peers: AtomicU64,
     ticks: Arc<AtomicU64>,
     quit: Arc<AtomicBool>,
     threads: Vec<thread::JoinHandle<()>>,
-}
-
-/// Leaves as a closed connection does.
-struct Leaves(Arc<Port>, u64);
-impl Drop for Leaves {
-    fn drop(&mut self) {
-        self.0.release(Some(self.1));
-    }
 }
 
 impl Game {
@@ -123,7 +114,7 @@ impl Game {
         threads.push(thread::spawn(move || {
             let mut engine = Engine::new(Limits::default()).unwrap();
             let mut runtime: Runtime = engine.reset_component(&scene(), 0).unwrap();
-            own.publish_scripts(&[Script {
+            own.publish_scripts(vec![Script {
                 id: "mover-file".into(),
                 path: "Assets/Mover.lua".into(),
                 hash: source_hash(LUA),
@@ -142,7 +133,6 @@ impl Game {
             root,
             link,
             port,
-            peers: AtomicU64::new(0),
             ticks,
             quit,
             threads,
@@ -157,18 +147,7 @@ impl Game {
         if self.link.is_some() {
             return Debugger::attach(&self.running()).unwrap();
         }
-        let peer = self.peers.fetch_add(1, Ordering::Relaxed);
-        let leaves = Leaves(self.port.clone(), peer);
-        let request = move |request: &Value| {
-            // As bytes, and as small as a link's messages.
-            let sent = |value: &Value| {
-                let bytes = serde_json::to_vec(value).unwrap();
-                assert!(bytes.len() <= 12 * 1024, "{}", bytes.len());
-                serde_json::from_slice::<Value>(&bytes).unwrap()
-            };
-            Ok(sent(&leaves.0.answer(leaves.1, &sent(request))))
-        };
-        Debugger::over("Sample".into(), Box::new(request)).unwrap()
+        Debugger::direct(&self.port).unwrap()
     }
 
     fn attach(&self) -> Debugger {
@@ -227,7 +206,9 @@ fn debug_port_debugger_sends_a_full_stop_in_parts() {
 fn debugger_sends_a_full_stop_in_parts(by: By) {
     let game = Game::new(by);
     let mut debugger = game.attach();
-    assert_eq!(debugger.game(), "Sample");
+    if by == By::Link {
+        assert_eq!(debugger.game(), "Sample");
+    }
     let mut scripts = Vec::new();
     assert!(wait_for(WAIT, || {
         let revision = debugger.status().unwrap().scripts;
@@ -291,10 +272,18 @@ fn debugger_keeps_good_breakpoints_beside_a_bad_one(by: By) {
     let mut bad = point(7);
     bad.source_hash = "short".into();
     let mut points = vec![bad, point(7)];
-    // Enough to need parts, and to pass the limit.
-    points.extend((0..300).map(|line| point(1000 + line)));
-    assert_eq!(debugger.set_breakpoints(&points, &[]).unwrap(), 302 - 256);
+    // One in a file this scene does not run waits for one that does.
+    let mut elsewhere = point(7);
+    elsewhere.source_id = "Assets/Other.lua".into();
+    points.push(elsewhere);
+    // Enough to need parts, and to pass the limit; by path, as an editor does.
+    points.extend((0..300).map(|line| Breakpoint {
+        source_id: "Assets/Mover.lua".into(),
+        ..point(1000 + line)
+    }));
+    assert_eq!(debugger.set_breakpoints(&points, &[]).unwrap(), 1);
     assert_eq!(stopped(&mut debugger).line, Some(7));
+    assert_eq!(debugger.status().unwrap().left_out, 301 - 256);
 }
 
 #[test]

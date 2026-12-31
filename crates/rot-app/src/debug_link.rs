@@ -21,7 +21,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     io,
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex, MutexGuard, PoisonError,
+    },
     time::{Duration, Instant},
 };
 
@@ -42,13 +45,25 @@ pub struct Script {
     pub hash: String,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Point {
+    /// A script's id or its project path.
     id: String,
     hash: String,
     line: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     binding: Option<String>,
+}
+
+impl Point {
+    fn named(&self, id: &str) -> Breakpoint {
+        Breakpoint {
+            source_id: id.into(),
+            source_hash: self.hash.clone(),
+            line: self.line,
+            binding_id: self.binding.clone(),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -70,8 +85,9 @@ struct State {
     holder: Option<Holder>,
     /// What the engine has now, with the attachment it was made for.
     live: Option<(u64, DebugHandle)>,
-    /// The scripts as text, and a number that changes with them.
-    scripts: String,
+    scripts: Vec<Script>,
+    /// The same as text, and a number that changes with them.
+    listed: String,
     revision: u64,
 }
 
@@ -80,7 +96,11 @@ struct Holder {
     peer: u64,
     attachment: u64,
     asked: Instant,
-    points: Vec<Breakpoint>,
+    points: Vec<Point>,
+    /// The same as this scene's scripts are named, and how many of them are
+    /// over the engine's limit.
+    resolved: Vec<Breakpoint>,
+    left_out: usize,
     actions: Vec<ActionSource>,
     /// Breakpoints arriving in parts, and the part due next.
     incoming: (usize, String),
@@ -115,13 +135,33 @@ impl Port {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The scripts the game runs now: at start, and after a scene load.
-    pub fn publish_scripts(&self, scripts: &[Script]) {
-        let text = serde_json::to_string(scripts).expect("plain text");
+    /// Whether a reader holds the debugger, so that scripts are worth naming.
+    pub fn held(&self) -> bool {
+        self.lock().holder.is_some()
+    }
+
+    /// The scripts the game runs now: when a reader attaches, after a scene
+    /// load, and when others come in. Breakpoints find them at once.
+    pub fn publish_scripts(&self, scripts: Vec<Script>) {
+        let text = serde_json::to_string(&scripts).expect("plain text");
         let mut state = self.lock();
-        if state.scripts != text {
-            state.scripts = text;
+        if state.listed != text {
+            state.scripts = scripts;
+            state.listed = text;
             state.revision += 1;
+            state.place_points();
+        }
+    }
+
+    /// A scene load replaced the engine. The next [`Self::sync`] attaches to
+    /// the new one with the same breakpoints.
+    pub fn engine_replaced(&self) {
+        let mut state = self.lock();
+        if let Some((_, handle)) = state.live.take() {
+            handle.detach();
+        }
+        if let Some(holder) = &mut state.holder {
+            holder.paused = false;
         }
     }
 
@@ -174,7 +214,7 @@ impl Port {
             Some(holder) if holder.attachment == attachment => {
                 handle.set_actions(holder.actions.clone());
                 // Each was checked as it came.
-                let _ = handle.set_breakpoints(holder.points.clone());
+                let _ = handle.set_breakpoints(holder.resolved.clone());
             }
             // The reader left meanwhile; the next call takes it off.
             _ => handle.detach(),
@@ -204,7 +244,7 @@ impl Port {
             .is_some_and(|holder| holder.paused)
     }
 
-    /// The game starts over or changes scene; its breakpoints stay.
+    /// The game starts over; its breakpoints stay.
     pub fn unpause(&self) {
         if let Some(holder) = &mut self.lock().holder {
             holder.paused = false;
@@ -291,6 +331,8 @@ impl State {
             attachment: self.attachments,
             asked: Instant::now(),
             points: Vec::new(),
+            resolved: Vec::new(),
+            left_out: 0,
             actions: Vec::new(),
             incoming: Default::default(),
             stop: Default::default(),
@@ -302,7 +344,8 @@ impl State {
 
     fn report(&self) -> Value {
         let paused = self.holder.as_ref().is_some_and(|holder| holder.paused);
-        let mut report = json!({"scripts": self.revision.to_string()});
+        let left_out = self.holder.as_ref().map_or(0, |holder| holder.left_out);
+        let mut report = json!({"scripts": self.revision.to_string(), "left_out": left_out});
         let run = match self.handle() {
             None => "waiting",
             Some(handle) => match handle.stop() {
@@ -323,7 +366,7 @@ impl State {
         let gone = json!({"gone": true});
         let text = match of {
             // Revision 0: the game has not named its scripts yet.
-            "scripts" if self.revision > 0 && id == self.revision.to_string() => &self.scripts,
+            "scripts" if self.revision > 0 && id == self.revision.to_string() => &self.listed,
             "stop" => {
                 let Some(stop) = self.handle().and_then(DebugHandle::stop) else {
                     return gone;
@@ -374,17 +417,11 @@ impl State {
         };
         let sent = points.len();
         // One the engine would refuse must not keep the others from working.
-        holder.points = points
-            .into_iter()
-            .map(|point| Breakpoint {
-                source_id: point.id,
-                source_hash: point.hash,
-                line: point.line,
-                binding_id: point.binding,
-            })
-            .filter(|point| validate_breakpoints(std::slice::from_ref(point)).is_ok())
-            .take(MAX_BREAKPOINTS)
-            .collect();
+        holder.points = points;
+        holder.points.retain(|point| {
+            let id = if point.id.is_empty() { "" } else { "any" };
+            validate_breakpoints(&[point.named(id)]).is_ok()
+        });
         holder.actions = actions
             .into_iter()
             .map(|(source_hash, mut stops)| {
@@ -393,13 +430,43 @@ impl State {
                 ActionSource { source_hash, stops }
             })
             .collect();
-        let (points, actions) = (holder.points.clone(), holder.actions.clone());
-        let skipped = sent - points.len();
+        let skipped = sent - holder.points.len();
+        let actions = holder.actions.clone();
         if let Some(handle) = self.handle() {
+            // The actions first, so no stop at a new breakpoint misses them.
             handle.set_actions(actions);
-            let _ = handle.set_breakpoints(points);
         }
+        self.place_points();
         json!({"set": true, "skipped": skipped})
+    }
+
+    /// Give each breakpoint to every script it is in: the file's own text,
+    /// under each name this scene has for it.
+    fn place_points(&mut self) {
+        let Some(holder) = &mut self.holder else {
+            return;
+        };
+        let mut resolved: Vec<Breakpoint> = Vec::new();
+        for point in &holder.points {
+            let named = self
+                .scripts
+                .iter()
+                .filter(|script| script.hash == point.hash)
+                .filter(|script| script.id == point.id || script.path == point.id)
+                .map(|script| point.named(&script.id))
+                .filter(|point| validate_breakpoints(std::slice::from_ref(point)).is_ok());
+            for point in named {
+                if !resolved.contains(&point) {
+                    resolved.push(point);
+                }
+            }
+        }
+        holder.left_out = resolved.len().saturating_sub(MAX_BREAKPOINTS);
+        resolved.truncate(MAX_BREAKPOINTS);
+        holder.resolved.clone_from(&resolved);
+        if let Some(handle) = self.handle() {
+            let _ = handle.set_breakpoints(resolved);
+        }
     }
 
     /// Go on from the stop named, or with none from a pause between ticks.
@@ -446,6 +513,8 @@ pub struct Status {
     pub run: Run,
     /// Changes when [`Debugger::scripts`] would give another list.
     pub scripts: u64,
+    /// Breakpoints past the most a game keeps, which never stop.
+    pub left_out: usize,
 }
 
 /// The editor's end. It must ask something at least every second or the game
@@ -469,6 +538,27 @@ impl Debugger {
         }
         let game = reader.hello().game.clone();
         Self::over(game, Box::new(move |request| reader.request(request)))
+    }
+
+    /// Attach to a port of this process without a link, for tests where no
+    /// socket may be opened. Nothing notices when it falls silent.
+    pub fn direct(port: &Arc<Port>) -> io::Result<Result<Self, String>> {
+        /// Leaves as a closed connection does.
+        struct Leaves(Arc<Port>, u64);
+        impl Drop for Leaves {
+            fn drop(&mut self) {
+                self.0.release(Some(self.1));
+            }
+        }
+        static NEXT: AtomicU64 = AtomicU64::new(1 << 32);
+        let leaves = Leaves(port.clone(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let sent = |value: &Value| {
+            let bytes = serde_json::to_vec(value)?;
+            debug_assert!(bytes.len() <= 12 * 1024, "{} bytes", bytes.len());
+            serde_json::from_slice::<Value>(&bytes)
+        };
+        let request = move |request: &Value| Ok(sent(&leaves.0.answer(leaves.1, &sent(request)?))?);
+        Self::over("This game".into(), Box::new(request))
     }
 
     /// [`Self::attach`] to a game that `request` reaches.
@@ -514,6 +604,7 @@ impl Debugger {
                 _ => return Err(io::Error::other("an unknown state")),
             },
             scripts: id("scripts")?,
+            left_out: reply.get("left_out").and_then(Value::as_u64).unwrap_or(0) as usize,
         })
     }
 
@@ -553,7 +644,8 @@ impl Debugger {
         Err(io::Error::other("the game sent too much"))
     }
 
-    /// Replace every breakpoint. `actions` says where the actions of each
+    /// Replace every breakpoint. A `source_id` is a script's id or its project
+    /// path; the game finds it in each scene by that and its hash. `actions` says where the actions of each
     /// Visual Script start. Returns how many the game cannot use.
     pub fn set_breakpoints(
         &mut self,

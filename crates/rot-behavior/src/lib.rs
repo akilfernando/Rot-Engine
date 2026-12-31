@@ -76,6 +76,7 @@ mod animator_from_pose;
 pub use animator::{AnimatorRuntimeSnapshot, LiveAnimatorParamPatch, RuntimeParamValue};
 mod component_runtime;
 mod debug_draw;
+pub mod debug_scripts;
 mod scene_change;
 mod scene_flow;
 pub use scene_flow::{saved_window, SceneLoad, SceneRequest, SceneSession, SCENE_LOAD_STAGES};

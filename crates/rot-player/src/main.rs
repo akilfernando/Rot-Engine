@@ -681,6 +681,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     app.set_addressed(rot_app::creation::AddressedGame::load(&root)?)?;
     app.set_debug_draw(debug_draw_requested(&options));
     app.allow_commands(development_mode(&options, &manifest));
+    app.allow_debugger(offers_debugger(&manifest));
     if let Some((player, players)) = options.play {
         app.set_play_players(player, players);
     }
@@ -1039,6 +1040,12 @@ fn development_mode(options: &Options, manifest: &CreationManifest) -> bool {
     !options.headless && (options.development || manifest.development)
 }
 
+/// Only a Development Build lets the editor's script debugger attach. A
+/// release build started with `--development` never does.
+fn offers_debugger(manifest: &CreationManifest) -> bool {
+    manifest.development
+}
+
 fn player_view_report(content: &Content) -> Result<Option<serde_json::Value>, String> {
     let view = if let Some(view) = content
         .draw_frame()
@@ -1350,6 +1357,11 @@ mod tests {
         assert!(!development_mode(&native, &descriptor(false)));
         assert!(development_mode(&native, &descriptor(true)));
         assert!(development_mode(&flagged, &descriptor(false)));
+        assert!(offers_debugger(&descriptor(true)));
+        assert!(
+            !offers_debugger(&descriptor(false)),
+            "--development does not"
+        );
         assert!(!development_mode(&headless, &descriptor(true)));
     }
 
