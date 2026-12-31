@@ -55,6 +55,7 @@ mod audio_tests;
 pub use audio::{AudioBatch, AudioCue, MAX_AUDIO_REQUESTS_PER_STEP};
 pub mod debug;
 pub mod play_check;
+pub mod play_test;
 pub mod spatial;
 pub use spatial::world_collider_transform;
 mod state;
@@ -945,6 +946,9 @@ pub struct Engine {
     binding_count: Rc<Cell<u64>>,
     tick_count: Rc<Cell<u64>>,
     failure: Rc<Cell<Option<DiagnosticCode>>>,
+    /// The line of the script the instruction budget last stopped. Lua gives
+    /// an error raised in a hook no place of its own.
+    stopped_line: Rc<Cell<Option<u32>>>,
     debugger_armed: Rc<Cell<bool>>,
     debugger: Rc<RefCell<Option<debug::DebugSession>>>,
     batch_state: Rc<RefCell<Option<Table>>>,
@@ -1160,6 +1164,7 @@ impl Engine {
             sound_beats: Arc::default(),
             collision_meshes: Arc::default(),
             failure,
+            stopped_line: Rc::default(),
             debugger_armed,
             debugger,
             batch_state,
@@ -1235,6 +1240,7 @@ impl Engine {
             triggers = triggers.every_line().on_calls().on_returns();
         }
         let closing_play = self.closing_play.clone();
+        let stopped_line = Rc::clone(&self.stopped_line);
         self.lua
             .set_global_hook(triggers, move |lua, event| {
                 if (c.load(Ordering::Relaxed) && !closing_play.get())
@@ -1264,6 +1270,8 @@ impl Engine {
                     t.set(t.get().saturating_add(u64::from(interval)));
                     if b.get() > binding_limit || t.get() > tick_limit {
                         f.set(Some(DiagnosticCode::InstructionLimit));
+                        stopped_line
+                            .set(lua_component::script_location_from(lua, 0).map(|(_, line)| line));
                         return Err(mlua::Error::runtime(
                             "behavior instruction budget exhausted",
                         ));

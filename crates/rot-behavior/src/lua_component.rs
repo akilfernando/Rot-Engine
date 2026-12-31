@@ -2623,7 +2623,13 @@ fn format_lua_log(value: Value) -> mlua::Result<String> {
 
 /// The project script and line of the Lua code calling into the host.
 pub(super) fn script_location(lua: &Lua) -> Option<(String, u32)> {
-    (1..=8)
+    script_location_from(lua, 1)
+}
+
+/// [`script_location`], looking from `depth` on: 0 inside a hook, whose
+/// innermost function is the script's own.
+pub(super) fn script_location_from(lua: &Lua, depth: usize) -> Option<(String, u32)> {
+    (depth..=depth + 7)
         .map_while(|depth| {
             lua.inspect_stack(depth, |frame| {
                 let source = frame.source().source?;

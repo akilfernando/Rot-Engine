@@ -50,8 +50,8 @@ const INSTRUCTIONS: u64 = 10_000_000;
 const MEMORY_BYTES: usize = 64 * 1024 * 1024;
 const MAX_CALLS: usize = 1_024;
 const MAX_NAME_CHARS: usize = 80;
-const MAX_PRINT_LINES: usize = 1_000;
-const MAX_PRINT_BYTES: usize = 4_096;
+pub(crate) const MAX_PRINT_LINES: usize = 1_000;
+pub(crate) const MAX_PRINT_BYTES: usize = 4_096;
 /// Most lines in a panel run's report.
 pub const MAX_EDITOR_SCRIPT_REPORT_LINES: usize = 500;
 const MAX_REPORT_LINES: usize = MAX_EDITOR_SCRIPT_REPORT_LINES;
@@ -150,7 +150,8 @@ impl EditorScriptReportLine {
     }
 }
 
-fn limits() -> Limits {
+/// The limits of an editor script and of the Lua code of a play test.
+pub(crate) fn limits() -> Limits {
     Limits {
         binding_instructions: INSTRUCTIONS,
         tick_instructions: INSTRUCTIONS,
