@@ -1252,6 +1252,9 @@ fn build_trial_overrides(
                 entry.text.clone_from(&changes.text);
                 entry.values = None;
             }
+            if changes.input_text_change.is_some() {
+                entry.input_text_change = changes.input_text_change;
+            }
             if changes.values.is_some() {
                 entry.values.clone_from(&changes.values);
                 entry.text = None;

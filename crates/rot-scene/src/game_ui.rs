@@ -1326,6 +1326,8 @@ fn escape_values(
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UiOverride {
     pub text: Option<Arc<str>>,
+    /// The last committed Input Field edit, including replacements with the same visible text.
+    pub input_text_change: Option<UiInputTextChange>,
     pub color: Option<[f32; 4]>,
     pub fill: Option<f32>,
     pub interactable: Option<bool>,
@@ -1356,6 +1358,12 @@ pub struct UiOverride {
     /// A Rect Transform's Follow from `set_follow`; `Some(None)` after
     /// `clear_follow`.
     pub follow: Option<Option<follow::UiFollow>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UiInputTextChange {
+    pub revision: u64,
+    pub scripted: bool,
 }
 
 #[derive(Clone, Debug)]

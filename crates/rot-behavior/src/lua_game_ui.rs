@@ -433,9 +433,14 @@ impl UserData for UiInputFieldHandle {
                 };
                 return Err(mlua::Error::runtime(message));
             }
-            handle.0.change(&snapshot, |entry| {
-                entry.text = Some(Arc::from(text.as_ref()))
-            });
+            let current = handle.current(&snapshot, |entry| entry.text.clone());
+            if current.as_deref().unwrap_or(&field.text) != text.as_ref() {
+                snapshot.write_input_text(&handle.0.id, text.as_ref(), true);
+            } else {
+                handle.0.change(&snapshot, |entry| {
+                    entry.text = Some(Arc::from(text.as_ref()))
+                });
+            }
             Ok(())
         });
         methods.add_method("set_interactable", |lua, handle, interactable: bool| {

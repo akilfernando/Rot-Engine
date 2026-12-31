@@ -5,6 +5,10 @@ use rot_scene::component_scene::{ComponentScene, ScriptFile};
 use std::{fs, path::Path};
 
 fn start(scene_name: &str) -> rot_app::Runtime<PlayerApp> {
+    play(load_sample(scene_name))
+}
+
+fn load_sample(scene_name: &str) -> ComponentScene {
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/ui-input");
     let temp = tempfile::tempdir().unwrap();
     fs::create_dir(temp.path().join("Assets")).unwrap();
@@ -33,6 +37,10 @@ fn start(scene_name: &str) -> rot_app::Runtime<PlayerApp> {
         })
         .collect();
     scene.bake_script_assets(sources).unwrap();
+    scene
+}
+
+fn play(scene: ComponentScene) -> rot_app::Runtime<PlayerApp> {
     let dt = rot_behavior::DEFAULT_FIXED_TICK;
     let app = PlayerApp::from_component_scene(
         "Input".into(),
@@ -196,4 +204,57 @@ fn input_sample_edits_and_submits_a_note_and_a_password() {
     check(&runtime, note, password, "Password changed");
     pass(&mut runtime, vec![key(egui::Key::Enter, none, true)]);
     check(&runtime, note, password, "Password submitted");
+}
+
+#[test]
+fn input_sample_lua_set_text_replaces_the_multiline_draft_during_typing() {
+    let mut scene = load_sample("notes-and-password.scene.json");
+    assert_eq!(scene.script_files.len(), 1);
+    scene.script_files.values_mut().next().unwrap().text = r#"
+        return { on_value_changed = function(_, _, host)
+            local field = host.self:component("UiInputField")
+            if field.text == "draft\nlin!" or field.text == "kept\nrow?" then
+                field:set_text("kept\nrow")
+            end
+        end }
+    "#
+    .into();
+    let mut runtime = play(scene);
+    let context = egui::Context::default();
+    let check = |runtime: &rot_app::Runtime<PlayerApp>, expected| {
+        let game = runtime.app().runtime.as_ref().unwrap();
+        let ui = game.draw_frame().ui().unwrap();
+        let (note, _) = ui.input_field("note").unwrap();
+        assert_eq!(ui.input_text(note), Some(expected));
+        assert_eq!(game.tick(), 0);
+    };
+
+    game_ui_pass(
+        &mut runtime,
+        &context,
+        vec![egui::Event::Paste("draft\nline".into())],
+    );
+    check(&runtime, "draft\nline");
+    game_ui_pass(
+        &mut runtime,
+        &context,
+        vec![
+            egui::Event::Key {
+                key: egui::Key::ArrowLeft,
+                physical_key: Some(egui::Key::ArrowLeft),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::SHIFT,
+            },
+            egui::Event::Text("!".into()),
+        ],
+    );
+    check(&runtime, "kept\nrow");
+
+    // The first correction clears the selection and places the caret at the
+    // end. The second restores the same value the view already received.
+    game_ui_pass(&mut runtime, &context, vec![egui::Event::Text("?".into())]);
+    check(&runtime, "kept\nrow");
+    game_ui_pass(&mut runtime, &context, vec![egui::Event::Text(".".into())]);
+    check(&runtime, "kept\nrow.");
 }

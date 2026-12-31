@@ -2538,10 +2538,10 @@ focus, Start opens the menu, and no other button press or stick reaches gameplay
 | `UiInputField:set_interactable(enabled)` | Stages whether the field can be focused or typed in. Disabling it applies its Disabled Tint. |
 
 `host.ui.focus(object)` also accepts an Object with an Input Field. When
-Play ends, the authored text returns. A `set_text` while a player is
-typing puts the caret at the end of the new text and clears the
-selection, so typing goes on after it. IME composition is not
-supported.
+Play ends, the authored text returns. When `set_text` replaces what the
+player typed, it clears the selection and puts the caret at the end. This
+also applies when the script restores the text from before the edit. IME
+composition is not supported.
 
 ### Scrolling Layout Groups
 

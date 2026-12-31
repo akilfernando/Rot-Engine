@@ -12,7 +12,7 @@ use egui::{Pos2, Rect, Vec2};
 use rot_scene::{
     game_ui::{
         ButtonEntry, UiFillDirection, UiFrame, UiInput, UiInputContentType, UiInputField,
-        UiInputLineType, UiSession, UiSlider,
+        UiInputLineType, UiInputTextChange, UiSession, UiSlider,
     },
     input::{GamepadAxis, GamepadButton, GamepadEvent, GamepadFrame},
 };
@@ -73,6 +73,7 @@ struct Hit {
 struct FieldHit {
     field: UiInputField,
     shown: String,
+    text_change: Option<UiInputTextChange>,
     scale: f32,
     opacity: f32,
     align_right: bool,
@@ -176,6 +177,7 @@ struct Typing {
     sent: VecDeque<String>,
     /// The runtime's text when last looked at.
     seen: String,
+    seen_change: Option<UiInputTextChange>,
     /// Maximum length and whether the field accepts line breaks.
     limits: (u32, bool),
     /// The caret and the selection in `text`.
@@ -746,7 +748,7 @@ impl GameUiNavigation {
             .is_some_and(|(_, field)| field.content_type == UiInputContentType::Password)
     }
 
-    /// Keep the typed text for the focused field in step with the runtime:
+    /// Keep the typed text for the focused field in step with the runtime.
     /// Its echoes of what was sent are expected. An authored or scripted
     /// replacement, or a tighter limit that invalidates the draft, takes over.
     fn sync_typing(&mut self) {
@@ -772,9 +774,12 @@ impl GameUiNavigation {
                     typing.limits = limits;
                     typing.sent.retain(|sent| field.field.accepts(sent));
                 }
-                if invalid || shown != &typing.seen {
+                let new_change = field.text_change != typing.seen_change;
+                let replaced =
+                    new_change && field.text_change.is_some_and(|change| change.scripted);
+                if invalid || new_change || shown != &typing.seen {
                     match typing.sent.iter().position(|sent| sent == shown) {
-                        Some(index) if !invalid => {
+                        Some(index) if !invalid && !replaced => {
                             typing.sent.drain(..=index);
                         }
                         _ => {
@@ -785,6 +790,7 @@ impl GameUiNavigation {
                         }
                     }
                     typing.seen.clone_from(shown);
+                    typing.seen_change = field.text_change;
                 }
             }
             _ => {
@@ -796,6 +802,7 @@ impl GameUiNavigation {
                     text: shown.clone(),
                     sent: VecDeque::new(),
                     seen: shown.clone(),
+                    seen_change: field.text_change,
                     limits,
                     lit_at: self.tick,
                 });
@@ -1213,6 +1220,10 @@ impl GameUiNavigation {
                             FieldHit {
                                 field: field.clone(),
                                 shown: text.to_owned(),
+                                text_change: frame
+                                    .overrides
+                                    .get(&button.id)
+                                    .and_then(|entry| entry.input_text_change),
                                 scale,
                                 opacity,
                                 align_right: frame.direction.right_to_left,
