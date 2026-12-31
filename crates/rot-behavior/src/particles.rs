@@ -49,6 +49,10 @@ pub(super) enum Action {
     LinePoint(usize, [f32; 3]),
     /// Whether a Trail Renderer adds points, for the rest of Play.
     TrailEmitting(bool),
+    /// How a script changes a ribbon's look, for the rest of Play.
+    RibbonWidth(f32),
+    RibbonColor([f32; 4]),
+    RibbonOffset(f64),
     /// Drops a Trail Renderer's points.
     TrailClear,
 }
@@ -1023,7 +1027,7 @@ impl ParticleRuntime {
         self.playing.clone()
     }
 
-    /// Line points scripts set, for scripts to read back.
+    /// What scripts set on ribbons, for scripts to read back.
     pub(super) fn ribbon_states(&self) -> Option<Arc<RibbonStates>> {
         self.ribbons.states()
     }
@@ -1252,9 +1256,15 @@ impl ParticleRuntime {
                 Action::LinePoints(_)
                 | Action::LinePoint(..)
                 | Action::TrailEmitting(_)
+                | Action::RibbonWidth(_)
+                | Action::RibbonColor(_)
+                | Action::RibbonOffset(_)
                 | Action::TrailClear => {}
             }
             set_playing(&mut self.playing, &command.id, emitter.playing);
+        }
+        if ribbons_changed {
+            self.ribbons.refresh_states();
         }
         let trailing = self.ribbons.trailing();
         self.ribbons.advance(dt, poses);

@@ -1007,3 +1007,33 @@ fn loop_and_end_cap_save_under_their_names() {
         trail
     );
 }
+
+#[test]
+fn a_scripts_width_scale_keeps_round_ends_round() {
+    let line = LineRenderer {
+        points: vec![[0.0; 3], [4.0, 0.0, 0.0]],
+        start_width: 1.0,
+        width_curve: curve(&[(0.0, 1.0, CurveEase::Linear), (1.0, 0.5, CurveEase::Linear)]),
+        end_cap: EndCap::Round,
+        ..Default::default()
+    };
+    let change = RibbonChange {
+        width_scale: 3.0,
+        color: [0.5, 1.0, 1.0, 0.5],
+        ..Default::default()
+    };
+    let mut points = Vec::new();
+    line.ribbon_with(
+        &line.points,
+        Mat4::IDENTITY,
+        &line.cuts(),
+        &change,
+        &mut points,
+    );
+    assert_eq!(points[0].position.x, -1.5);
+    assert_eq!(points[CAP_POINTS].half_width, 1.5);
+    assert_eq!(points.last().unwrap().position.x, 4.75);
+    assert!(points
+        .iter()
+        .all(|point| point.color == [0.5, 1.0, 1.0, 0.5]));
+}

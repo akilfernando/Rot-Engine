@@ -3,7 +3,7 @@
 use super::*;
 use crate::net_share::Limit;
 use crate::particles::{Action, Command, MAX_PARTICLE_COMMANDS};
-use rot_scene::ribbon::{valid_point, LineRenderer, TrailRenderer, MAX_COORDINATE};
+use rot_scene::ribbon::{valid_point, LineRenderer, RibbonChange, TrailRenderer, MAX_COORDINATE};
 
 pub(super) struct LineHandle {
     pub(super) session: Weak<ObjectSession>,
@@ -114,6 +114,95 @@ fn point(value: Value) -> mlua::Result<[f32; 3]> {
     Ok(point)
 }
 
+/// What both handles share: how a script changes the ribbon's look.
+trait Handle: 'static {
+    const NAME: &'static str;
+    fn id(&self) -> &str;
+    /// An error unless the component is there in this Play.
+    fn check(&self, snapshot: &CallbackSnapshot) -> mlua::Result<()>;
+
+    /// The look as it was when the callback began.
+    fn change(&self, snapshot: &CallbackSnapshot) -> mlua::Result<RibbonChange> {
+        self.check(snapshot)?;
+        Ok(snapshot
+            .ribbon_states
+            .as_ref()
+            .and_then(|states| states.changes.get(self.id()).copied())
+            .unwrap_or_default())
+    }
+}
+
+impl Handle for LineHandle {
+    const NAME: &'static str = "LineRenderer";
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn check(&self, snapshot: &CallbackSnapshot) -> mlua::Result<()> {
+        authored(snapshot, &self.session, &self.owner, &self.id).map(|_| ())
+    }
+}
+
+impl Handle for TrailHandle {
+    const NAME: &'static str = "TrailRenderer";
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn check(&self, snapshot: &CallbackSnapshot) -> mlua::Result<()> {
+        let (session, name) = (&self.session, Self::NAME);
+        find(snapshot, session, &self.owner, &self.id, as_trail, name).map(|_| ())
+    }
+}
+
+fn look_fields<T: Handle, F: UserDataFields<T>>(fields: &mut F) {
+    fields.add_field_method_get("width_scale", |lua, handle| {
+        let snapshot = current_callback(lua)?;
+        Ok(handle.change(&snapshot)?.width_scale)
+    });
+    fields.add_field_method_get("color", |lua, handle| {
+        let snapshot = current_callback(lua)?;
+        let color = handle.change(&snapshot)?.color;
+        lua.create_sequence_from(color.map(f64::from))
+    });
+    fields.add_field_method_get("texture_offset", |lua, handle| {
+        let snapshot = current_callback(lua)?;
+        Ok(handle.change(&snapshot)?.texture_offset)
+    });
+}
+
+fn look_methods<T: Handle, M: UserDataMethods<T>>(methods: &mut M) {
+    methods.add_method("set_width_scale", |lua, handle, scale: f32| {
+        let snapshot = current_callback(lua)?;
+        handle.check(&snapshot)?;
+        let range = RibbonChange::WIDTH_SCALE;
+        if !range.contains(&scale) {
+            return Err(mlua::Error::runtime(format!(
+                "{}:set_width_scale needs a number between {} and {}",
+                T::NAME,
+                range.start(),
+                range.end()
+            )));
+        }
+        stage(&snapshot, handle.id(), Action::RibbonWidth(scale))
+    });
+    methods.add_method("set_color", |lua, handle, color: Table| {
+        let snapshot = current_callback(lua)?;
+        let alpha = handle.change(&snapshot)?.color[3];
+        let color = read_color4(&color, "set_color", alpha)?;
+        stage(&snapshot, handle.id(), Action::RibbonColor(color))
+    });
+    methods.add_method("set_texture_offset", |lua, handle, offset: f64| {
+        let snapshot = current_callback(lua)?;
+        handle.check(&snapshot)?;
+        if !offset.is_finite() {
+            return Err(mlua::Error::runtime(format!(
+                "{}:set_texture_offset needs a finite number",
+                T::NAME
+            )));
+        }
+        stage(&snapshot, handle.id(), Action::RibbonOffset(offset))
+    });
+}
+
 impl LineHandle {
     /// Points now: a script's, or the authored ones.
     fn point_count(&self, snapshot: &CallbackSnapshot) -> mlua::Result<usize> {
@@ -128,6 +217,7 @@ impl LineHandle {
 
 impl UserData for LineHandle {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        look_fields(fields);
         fields.add_field_method_get("point_count", |lua, handle| {
             let snapshot = current_callback(lua)?;
             handle.point_count(&snapshot)
@@ -136,6 +226,7 @@ impl UserData for LineHandle {
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         component_edits::add_remove(methods);
+        look_methods(methods);
         methods.add_method("set_points", |lua, handle, points: Table| {
             let snapshot = current_callback(lua)?;
             authored(&snapshot, &handle.session, &handle.owner, &handle.id)?;
@@ -169,6 +260,7 @@ impl UserData for LineHandle {
 
 impl UserData for TrailHandle {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        look_fields(fields);
         fields.add_field_method_get("emitting", |lua, handle| {
             let snapshot = current_callback(lua)?;
             let trail = find(
@@ -189,25 +281,15 @@ impl UserData for TrailHandle {
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         component_edits::add_remove(methods);
-        let check = |snapshot: &CallbackSnapshot, handle: &TrailHandle| {
-            find(
-                snapshot,
-                &handle.session,
-                &handle.owner,
-                &handle.id,
-                as_trail,
-                "TrailRenderer",
-            )
-            .map(|_| ())
-        };
-        methods.add_method("set_emitting", move |lua, handle, emitting: bool| {
+        look_methods(methods);
+        methods.add_method("set_emitting", |lua, handle, emitting: bool| {
             let snapshot = current_callback(lua)?;
-            check(&snapshot, handle)?;
+            handle.check(&snapshot)?;
             stage(&snapshot, &handle.id, Action::TrailEmitting(emitting))
         });
-        methods.add_method("clear", move |lua, handle, ()| {
+        methods.add_method("clear", |lua, handle, ()| {
             let snapshot = current_callback(lua)?;
-            check(&snapshot, handle)?;
+            handle.check(&snapshot)?;
             stage(&snapshot, &handle.id, Action::TrailClear)
         });
     }

@@ -5243,7 +5243,7 @@ impl UserData for MeshRendererHandle {
                 )
             })?;
             let current_alpha = snapshot.mesh_state(&snapshot.lookup.meshes[index]).0[3];
-            let rgba = read_color4(&table, current_alpha)?;
+            let rgba = read_color4(&table, "tint", current_alpha)?;
             snapshot.writes_dirty.set(true);
             snapshot
                 .writes
@@ -7127,22 +7127,22 @@ fn read_color3(table: &Table) -> mlua::Result<[f32; 3]> {
     ])
 }
 
-fn read_color4(table: &Table, default_alpha: f32) -> mlua::Result<[f32; 4]> {
+fn read_color4(table: &Table, name: &str, default_alpha: f32) -> mlua::Result<[f32; 4]> {
     let len = table.raw_len();
     if len != 3 && len != 4 {
-        return Err(mlua::Error::runtime(
-            "tint requires 3 or 4 numbers {r, g, b[, a]}",
-        ));
+        return Err(mlua::Error::runtime(format!(
+            "{name} requires 3 or 4 numbers {{r, g, b[, a]}}"
+        )));
     }
     let a = if len == 4 {
-        read_unit_channel(table.raw_get(4i64)?, "tint")?
+        read_unit_channel(table.raw_get(4i64)?, name)?
     } else {
         default_alpha
     };
     Ok([
-        read_unit_channel(table.raw_get(1i64)?, "tint")?,
-        read_unit_channel(table.raw_get(2i64)?, "tint")?,
-        read_unit_channel(table.raw_get(3i64)?, "tint")?,
+        read_unit_channel(table.raw_get(1i64)?, name)?,
+        read_unit_channel(table.raw_get(2i64)?, name)?,
+        read_unit_channel(table.raw_get(3i64)?, name)?,
         a,
     ])
 }

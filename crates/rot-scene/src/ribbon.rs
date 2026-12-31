@@ -67,6 +67,32 @@ pub struct RibbonPicture {
     pub repeats: bool,
 }
 
+/// What a script changes of how a ribbon looks while the game runs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RibbonChange {
+    /// Multiplies the width all along, round ends included.
+    pub width_scale: f32,
+    /// Multiplies the colours, alpha included.
+    pub color: [f32; 4],
+    /// Moves the texture on as Scroll does, in its own lengths.
+    pub texture_offset: f64,
+}
+
+impl RibbonChange {
+    /// Width scales a script can set.
+    pub const WIDTH_SCALE: std::ops::RangeInclusive<f32> = 0.0..=1_000.0;
+}
+
+impl Default for RibbonChange {
+    fn default() -> Self {
+        Self {
+            width_scale: 1.0,
+            color: WHITE,
+            texture_offset: 0.0,
+        }
+    }
+}
+
 /// A ribbon through a list of points: a beam, a rope, a path.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -447,9 +473,9 @@ impl LineRenderer {
         Ok(())
     }
 
-    fn style(&self) -> Style<'_> {
+    fn style(&self, width_scale: f32) -> Style<'_> {
         Style {
-            widths: [self.start_width, self.end_width],
+            widths: [self.start_width, self.end_width].map(|width| width * width_scale),
             colors: [self.start_color, self.end_color],
             width_curve: self.width_curve.as_ref(),
             gradient: self.gradient.as_ref(),
@@ -468,7 +494,7 @@ impl LineRenderer {
     /// Where the ribbon gets points between its own, for its curve and
     /// gradient. It changes only with the settings, so callers keep it.
     pub fn cuts(&self) -> Vec<f32> {
-        self.style().cuts()
+        self.style(1.0).cuts()
     }
 
     /// The ribbon through `points` (the authored ones, or a script's), placed
@@ -487,8 +513,20 @@ impl LineRenderer {
         cuts: &[f32],
         out: &mut Vec<RibbonPoint>,
     ) {
+        self.ribbon_with(points, world, cuts, &RibbonChange::default(), out);
+    }
+
+    /// [`Self::ribbon`] with the width and colour a script changed.
+    pub fn ribbon_with(
+        &self,
+        points: &[[f32; 3]],
+        world: Mat4,
+        cuts: &[f32],
+        change: &RibbonChange,
+        out: &mut Vec<RibbonPoint>,
+    ) {
         out.clear();
-        let style = self.style();
+        let style = self.style(change.width_scale);
         let near = style.near();
         let mut along = Vec::with_capacity(points.len());
         let mut total = 0.0_f32;
@@ -548,6 +586,7 @@ impl LineRenderer {
         if self.end_cap == EndCap::Round && !closed {
             round_ends(if stretch { total } else { self.tile_length }, stretch, out);
         }
+        tint(change.color, out);
     }
 }
 
@@ -592,9 +631,9 @@ impl TrailRenderer {
         Ok(())
     }
 
-    fn style(&self) -> Style<'_> {
+    fn style(&self, width_scale: f32) -> Style<'_> {
         Style {
-            widths: [self.start_width, self.end_width],
+            widths: [self.start_width, self.end_width].map(|width| width * width_scale),
             colors: [self.start_color, self.end_color],
             width_curve: self.width_curve.as_ref(),
             gradient: self.gradient.as_ref(),
@@ -613,7 +652,7 @@ impl TrailRenderer {
     /// Where the ribbon gets points between its own, for its curve and
     /// gradient. It changes only with the settings, so callers keep it.
     pub fn cuts(&self) -> Vec<f32> {
-        self.style().cuts()
+        self.style(1.0).cuts()
     }
 
     /// Seconds between remembered positions: two fewer spaces than points,
@@ -625,7 +664,7 @@ impl TrailRenderer {
     /// The width and colour of a point `age` seconds old: the start style at
     /// the object, the end style at the tail.
     pub fn style_at(&self, age: f64) -> (f32, [f32; 4]) {
-        self.style().at(self.share(age))
+        self.style(1.0).at(self.share(age))
     }
 
     /// How far along the trail a point `age` seconds old is, 0 to 1.
@@ -642,8 +681,19 @@ impl TrailRenderer {
         cuts: &[f32],
         out: &mut Vec<RibbonPoint>,
     ) {
+        self.ribbon_with(places, cuts, &RibbonChange::default(), out);
+    }
+
+    /// [`Self::ribbon`] with the width and colour a script changed.
+    pub fn ribbon_with(
+        &self,
+        places: impl IntoIterator<Item = TrailPlace>,
+        cuts: &[f32],
+        change: &RibbonChange,
+        out: &mut Vec<RibbonPoint>,
+    ) {
         out.clear();
-        let style = self.style();
+        let style = self.style(change.width_scale);
         let near = style.near();
         let mut shares = Vec::with_capacity(Self::POINTS + 1);
         // How far the object had travelled at the first place and the last.
@@ -686,6 +736,17 @@ impl TrailRenderer {
         if self.end_cap == EndCap::Round {
             round_ends(length, self.texture_mode == TextureMode::Stretch, out);
         }
+        tint(change.color, out);
+    }
+}
+
+/// Multiplies the colour of every point.
+fn tint(color: [f32; 4], points: &mut [RibbonPoint]) {
+    if color == WHITE {
+        return;
+    }
+    for point in points {
+        point.color = std::array::from_fn(|channel| point.color[channel] * color[channel]);
     }
 }
 
@@ -919,7 +980,8 @@ pub fn push_ribbon_system(
         frame.trail_alongs.extend(alongs);
         TrailPicture {
             first,
-            repeats: picture.repeats,
+            // One that a script moved goes on past its ends too.
+            repeats: picture.repeats || moved != 0.0,
         }
     });
     // The middle of the path, whatever points are added to it. The end of a

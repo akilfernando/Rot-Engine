@@ -729,6 +729,36 @@ pub const NOT_FIELDS: &[(&str, &str, &str)] = &[
     ("SpriteRenderer", "set_flip", "two toggles in one call"),
     ("LineRenderer", "set_points", "a list of points"),
     ("LineRenderer", "set_point", "a point"),
+    (
+        "LineRenderer",
+        "set_width_scale",
+        "a script's scale, not a saved field",
+    ),
+    (
+        "LineRenderer",
+        "set_color",
+        "a script's color, not a saved field",
+    ),
+    (
+        "LineRenderer",
+        "set_texture_offset",
+        "a script's offset, not a saved field",
+    ),
+    (
+        "TrailRenderer",
+        "set_width_scale",
+        "a script's scale, not a saved field",
+    ),
+    (
+        "TrailRenderer",
+        "set_color",
+        "a script's color, not a saved field",
+    ),
+    (
+        "TrailRenderer",
+        "set_texture_offset",
+        "a script's offset, not a saved field",
+    ),
     ("Tilemap", "set_cell", "tile cells"),
     ("Tilemap", "set_cells", "tile cells"),
     ("UiText", "set_values", "a list of values"),

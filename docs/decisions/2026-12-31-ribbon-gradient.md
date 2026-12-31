@@ -56,3 +56,13 @@ Chosen by the agent for P5B-311 on 2026-12-31; the user can change any of it.
   end without width has none, and neither has a loop.
 - **Texture on round ends.** A tiled one goes on at the same size. A stretched
   one covers the ribbon with its ends.
+
+# What scripts change on a ribbon
+
+- **Kept like Emitting.** The width scale, colour and texture offset last for
+  the rest of Play and an edit to the component resets them. The brief says
+  "saved as `emitting` is", and `host.save.objects` does not hold `emitting`,
+  so it does not hold these either. A script sets them again in `on_load`.
+- **Width.** The scale also applies to round ends, which stay round.
+- **Offset.** It adds to Scroll and goes the same way. A stretched texture
+  repeats while it is moved.

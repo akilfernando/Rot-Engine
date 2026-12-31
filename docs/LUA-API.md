@@ -2424,27 +2424,43 @@ Use `host.self:component("LineRenderer")`, or pass its component ID as the
 second argument. A point is a table `{x, y, z}` in the object's space, or
 in world space when the line uses world space. Changes take effect when
 the callback commits, also from a UI callback while time is paused, and
-`point_count` reads the state at callback start. They last for the rest
-of Play; an edit to the component in the Inspector replaces them.
+the values read the state at callback start. They last for the rest
+of Play; an edit to the component in the Inspector resets them. A save by
+`host.save.objects` does not hold them, so set them again in `on_load`.
 
 | Signature | Behavior |
 | --- | --- |
 | `LineRenderer.point_count` | The number of points the line runs through. |
 | `LineRenderer:set_points(points)` | Replace the points with a list of 2 to 256 points, each coordinate within 1,000,000. |
 | `LineRenderer:set_point(index, point)` | Move one point; `index` counts from 1 to `point_count`. |
+| `LineRenderer.width_scale` | What a script multiplies the width by, 1 at first. |
+| `LineRenderer.color` | The `{r, g, b, a}` a script multiplies the colors by, all 1 at first. |
+| `LineRenderer.texture_offset` | How far a script moved the texture, 0 at first. |
+| `LineRenderer:set_width_scale(scale)` | Multiply the width all along the ribbon by 0 to 1,000, round ends included. |
+| `LineRenderer:set_color({r, g, b[, a]})` | Multiply the colors along the ribbon, each channel 0 to 1. A left-out alpha stays as it is. |
+| `LineRenderer:set_texture_offset(offset)` | Move the texture on by this many of its own lengths, as Scroll does and on top of it. A ribbon without a texture shows no change. |
 | `LineRenderer:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 ### Trail Renderer
 
 Use `host.self:component("TrailRenderer")`, or pass its component ID as the
-second argument. Changes take effect when the callback commits, and
-`emitting` reads the state at callback start. A trail records its object
-on the scaled simulation clock and draws only in Play.
+second argument. Changes take effect when the callback commits, and the
+values read the state at callback start. They last for the rest of Play; an
+edit to the component in the Inspector resets them. A save by
+`host.save.objects` does not hold them, so set them again in `on_load`. A
+trail records its object on the scaled simulation clock and draws only in
+Play.
 
 | Signature | Behavior |
 | --- | --- |
 | `TrailRenderer.emitting` | Whether the trail adds points as the object moves. |
 | `TrailRenderer:set_emitting(on)` | Start or stop adding points for the rest of Play; a stopped trail shortens to nothing. An edit to the component in the Inspector resets it. |
+| `TrailRenderer.width_scale` | What a script multiplies the width by, 1 at first. |
+| `TrailRenderer.color` | The `{r, g, b, a}` a script multiplies the colors by, all 1 at first. |
+| `TrailRenderer.texture_offset` | How far a script moved the texture, 0 at first. |
+| `TrailRenderer:set_width_scale(scale)` | Multiply the width all along the ribbon by 0 to 1,000, round ends included. |
+| `TrailRenderer:set_color({r, g, b[, a]})` | Multiply the colors along the ribbon, each channel 0 to 1. A left-out alpha stays as it is. |
+| `TrailRenderer:set_texture_offset(offset)` | Move the texture on by this many of its own lengths, as Scroll does and on top of it. A ribbon without a texture shows no change. |
 | `TrailRenderer:clear()` | Remove the trail drawn so far. While emitting, a new trail starts from where the object is. |
 | `TrailRenderer:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 

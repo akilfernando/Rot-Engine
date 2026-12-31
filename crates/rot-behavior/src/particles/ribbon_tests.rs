@@ -860,3 +860,168 @@ fn a_trail_that_turns_back_keeps_round_ends() {
         assert_eq!(ahead > 0.0, tick <= 10, "tick {tick}: {ahead}");
     }
 }
+
+/// A line and a trail on one object that moves 0.1 a tick, both 1 wide and
+/// textured. `script` runs each tick with `line`, `trail` and `ticks`.
+fn both_scene(script: &str) -> ComponentScene {
+    let trail = TrailRenderer {
+        end_width: 1.0,
+        end_color: [1.0; 4],
+        texture: Some("rope".into()),
+        ..half_trail()
+    };
+    let code = format!("local line = host.self:component('LineRenderer')\n{script}");
+    let mut scene = trail_scene(trail, &run(1000, &code));
+    scene.objects[0].components.push(ComponentInstance {
+        id: "line".into(),
+        enabled: true,
+        kind: Component::LineRenderer(LineRenderer {
+            start_width: 1.0,
+            end_width: 1.0,
+            end_cap: EndCap::Round,
+            texture: Some("rope".into()),
+            texture_mode: TextureMode::Tile,
+            ..Default::default()
+        }),
+    });
+    scene
+}
+
+/// The widest half width, the first colour and where the texture starts, for
+/// each ribbon.
+fn looks(runtime: &Runtime) -> Vec<(f32, [f32; 4], f32)> {
+    let Some(frame) = runtime.draw_frame().particles() else {
+        return Vec::new();
+    };
+    let ribbons = frame.systems.iter().map(|system| {
+        let points = &frame.trail_points[system.trail.clone().unwrap()];
+        let widest = points.iter().map(|point| point.half_width.abs());
+        let first = system.trail_picture.unwrap().first;
+        let widest = widest.fold(0.0, f32::max);
+        (widest, points[0].color, frame.trail_alongs[first])
+    });
+    ribbons.collect()
+}
+
+#[test]
+fn a_script_changes_the_width_color_and_texture_of_both_ribbons() {
+    let scene = both_scene(
+        r#"
+        for _, ribbon in ipairs({ line, trail }) do
+            local color = ribbon.color
+            if ticks == 5 then
+                assert(ribbon.width_scale == 1 and ribbon.texture_offset == 0)
+                assert(#color == 4 and color[1] == 1 and color[4] == 1)
+                ribbon:set_width_scale(0.5)
+                ribbon:set_color({ 0.5, 1, 0, 0.25 })
+                ribbon:set_texture_offset(0.25)
+                -- Read back from the tick's start until it commits.
+                assert(ribbon.width_scale == 1)
+            elseif ticks == 6 then
+                assert(ribbon.width_scale == 0.5 and ribbon.texture_offset == 0.25)
+                assert(color[1] == 0.5 and color[3] == 0 and color[4] == 0.25)
+                -- A left-out alpha stays.
+                ribbon:set_color({ 1, 1, 1 })
+            end
+        end"#,
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    steps(&mut engine, &mut runtime, 4);
+    let before = looks(&runtime);
+    assert_eq!(before.len(), 2);
+    assert!(before
+        .iter()
+        .all(|look| look.0 == 0.5 && look.1 == [1.0; 4]));
+    steps(&mut engine, &mut runtime, 1);
+    let after = looks(&runtime);
+    let moved = |after: &[(f32, [f32; 4], f32)], of: usize| after[of].2 - before[of].2;
+    for (of, look) in after.iter().enumerate() {
+        assert_eq!((look.0, look.1), (0.25, [0.5, 1.0, 0.0, 0.25]), "{of}");
+    }
+    // The stretched trail starts at 0, now a quarter back; the round end of
+    // the narrower line is a quarter shorter too.
+    assert!((moved(&after, 0) - 0.75).abs() < 1e-5, "{after:?}");
+    assert!((moved(&after, 1) - 1.0).abs() < 1e-5, "{after:?}");
+    let frame = runtime.draw_frame().particles().unwrap();
+    assert!(frame.systems[0].trail_picture.unwrap().repeats, "moved");
+
+    // Kept while the game goes on.
+    steps(&mut engine, &mut runtime, 40);
+    for look in looks(&runtime) {
+        assert_eq!((look.0, look.1), (0.25, [1.0, 1.0, 1.0, 0.25]));
+    }
+    // Another part of the scene changes: still kept. The component itself is
+    // edited: back to what it says.
+    let edit = |engine: &mut Engine, runtime: &mut Runtime, index: usize| {
+        let mut component = scene.objects[0].components[index].clone();
+        match &mut component.kind {
+            Component::TrailRenderer(trail) => trail.time = 0.4,
+            Component::LineRenderer(line) => line.points[1] = [0.0, 0.0, 2.0],
+            other => panic!("{other:?}"),
+        }
+        let patch = LiveComponentPatch {
+            components: vec![("runner".into(), component)],
+            ..Default::default()
+        };
+        assert!(engine.apply_live_patch(runtime, &patch).unwrap());
+    };
+    edit(&mut engine, &mut runtime, 0);
+    let now = looks(&runtime);
+    assert_eq!((now[0].0, now[0].1), (0.5, [1.0; 4]));
+    assert_eq!((now[1].0, now[1].1[3]), (0.25, 0.25));
+    let line = scene.objects[0].components.len() - 1;
+    edit(&mut engine, &mut runtime, line);
+    let now = looks(&runtime);
+    assert_eq!((now[1].0, now[1].1), (0.5, [1.0; 4]));
+    // The scripts read that too, and a new Play starts as authored.
+    let fresh = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(looks(&fresh)[0].0, 0.5);
+}
+
+#[test]
+fn a_texture_offset_adds_to_scroll() {
+    let line = LineRenderer {
+        texture: Some("rope".into()),
+        scroll: 0.5,
+        ..Default::default()
+    };
+    let mut scene = line_scene(line);
+    attach_file_script(
+        &mut scene,
+        "beam",
+        "script",
+        "move",
+        "move.lua",
+        "return { on_update = function(_, _, _, host)\n\
+         host.self:component('LineRenderer'):set_texture_offset(-1e9 - 0.25)\nend }",
+        Default::default(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    steps(&mut engine, &mut runtime, 12);
+    let scrolled = 12.0 * Limits::default().fixed_dt as f32 * 0.5;
+    let start = alongs(&runtime)[0];
+    let expected = (0.25 - scrolled).rem_euclid(1.0);
+    assert!((start - expected).abs() < 1e-5, "{start} {expected}");
+}
+
+#[test]
+fn bad_ribbon_looks_are_refused_by_name() {
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    for kind in ["LineRenderer", "TrailRenderer"] {
+        for (call, message) in [
+            ("set_width_scale(-1)", format!("{kind}:set_width_scale")),
+            ("set_width_scale(1001)", "between 0 and 1000".into()),
+            ("set_width_scale(0/0)", "between 0 and 1000".into()),
+            ("set_color({ 1, 1 })", "set_color requires 3 or 4".into()),
+            ("set_color({ 1, 1, 2 })", "set_color".into()),
+            ("set_texture_offset(1/0)", "a finite number".into()),
+        ] {
+            let scene = both_scene(&format!("host.self:component('{kind}'):{call}"));
+            let mut runtime = engine.reset_component(&scene, 0).unwrap();
+            let error = engine.step(&mut runtime).unwrap_err();
+            assert!(error.message.contains(&message), "{call}: {error:?}");
+        }
+    }
+}

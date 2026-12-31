@@ -6,8 +6,8 @@ use rot_scene::{
     component_scene::ObjectNode,
     particles::ParticleFrame,
     ribbon::{
-        push_ribbon_system, LineRenderer, RibbonPicture, RibbonPoint, TrailPlace, TrailRenderer,
-        MAX_RIBBONS,
+        push_ribbon_system, LineRenderer, RibbonChange, RibbonPicture, RibbonPoint, TrailPlace,
+        TrailRenderer, MAX_RIBBONS,
     },
 };
 use std::{
@@ -17,11 +17,13 @@ use std::{
 
 /// What scripts read back: lines whose points a script replaced, by
 /// component ID, with their point count, and trails a script started or
-/// stopped, with whether they are emitting.
+/// stopped, with whether they are emitting; and how a script changed the look
+/// of either.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct RibbonStates {
     pub(crate) line_points: BTreeMap<String, usize>,
     pub(crate) trail_emitting: BTreeMap<String, bool>,
+    pub(crate) changes: BTreeMap<String, RibbonChange>,
 }
 
 /// How far a ribbon's picture has moved, in its own lengths, 0 to 1. It adds
@@ -68,7 +70,8 @@ struct Trail {
     emitting: bool,
     /// Seconds of Play this trail has seen, advanced by the scene's step.
     clock: f64,
-    /// Where the object was, newest first. One point past the tail is kept so the tail can be placed at exactly Time.
+    /// Where the object was, newest first. One point past the
+    /// tail is kept so the tail can be placed at exactly Time.
     points: VecDeque<Place>,
 }
 
@@ -135,7 +138,7 @@ impl Trail {
     }
 
     /// The ribbon from the object (while emitting) back to the tail.
-    fn ribbon(&self, head: Vec3, out: &mut Vec<RibbonPoint>) {
+    fn ribbon(&self, head: Vec3, change: &RibbonChange, out: &mut Vec<RibbonPoint>) {
         let time = f64::from(self.authored.time);
         let head = (self.emitting && head.is_finite()).then(|| TrailPlace {
             position: head,
@@ -175,7 +178,7 @@ impl Trail {
                     }
                 })
             });
-        self.authored.ribbon(places, &self.cuts, out);
+        self.authored.ribbon_with(places, &self.cuts, change, out);
     }
 }
 
@@ -190,6 +193,8 @@ struct Ribbon {
     id: String,
     owner: usize,
     owner_id: Arc<str>,
+    /// What a script changed of its look, until it is edited.
+    change: RibbonChange,
     kind: Kind,
 }
 
@@ -249,12 +254,33 @@ impl Ribbons {
         })
     }
 
-    /// Applies a script's command to a ribbon. Returns whether it was one.
+    /// Applies a script's command to a ribbon: whether it changed one, or None
+    /// if it was not for one. [`Self::refresh_states`] follows the last.
     pub(super) fn apply(&mut self, command: &Command) -> Option<bool> {
-        let ribbon = self
+        let mut ribbon = self
             .ribbons
             .iter_mut()
             .find(|ribbon| ribbon.id == command.id);
+        let look = match command.action {
+            Action::RibbonWidth(width_scale) => Some(RibbonChange {
+                width_scale,
+                ..ribbon.as_ref()?.change
+            }),
+            Action::RibbonColor(color) => Some(RibbonChange {
+                color,
+                ..ribbon.as_ref()?.change
+            }),
+            Action::RibbonOffset(texture_offset) => Some(RibbonChange {
+                texture_offset,
+                ..ribbon.as_ref()?.change
+            }),
+            _ => None,
+        };
+        if let (Some(look), Some(ribbon)) = (look, &mut ribbon) {
+            let changed = ribbon.change != look;
+            ribbon.change = look;
+            return Some(changed);
+        }
         let changed = match (&command.action, ribbon.map(|ribbon| &mut ribbon.kind)) {
             (Action::LinePoints(points), Some(Kind::Line(line))) => {
                 line.points = Some(points.clone());
@@ -285,13 +311,11 @@ impl Ribbons {
             ) => false,
             _ => return None,
         };
-        if changed {
-            self.refresh_states();
-        }
         Some(changed)
     }
 
-    fn refresh_states(&mut self) {
+    /// Lets scripts read what the commands before set.
+    pub(super) fn refresh_states(&mut self) {
         let line_points: BTreeMap<_, _> = self
             .ribbons
             .iter()
@@ -313,9 +337,16 @@ impl Ribbons {
                 _ => None,
             })
             .collect();
+        let changes = self
+            .ribbons
+            .iter()
+            .filter(|ribbon| ribbon.change != RibbonChange::default())
+            .map(|ribbon| (ribbon.id.clone(), ribbon.change))
+            .collect();
         let states = RibbonStates {
             line_points,
             trail_emitting,
+            changes,
         };
         if self
             .states
@@ -356,12 +387,17 @@ impl Ribbons {
             let (blend, picture, scrolled) = match &ribbon.kind {
                 Kind::Line(line) => {
                     let points = line.points.as_deref().unwrap_or(&line.authored.points);
-                    line.authored
-                        .ribbon(points, pose, &line.cuts, &mut self.points);
+                    line.authored.ribbon_with(
+                        points,
+                        pose,
+                        &line.cuts,
+                        &ribbon.change,
+                        &mut self.points,
+                    );
                     (line.authored.blend, &line.picture, line.scrolled)
                 }
                 Kind::Trail(trail) => {
-                    trail.ribbon(pose.w_axis.truncate(), &mut self.points);
+                    trail.ribbon(pose.w_axis.truncate(), &ribbon.change, &mut self.points);
                     (trail.authored.blend, &trail.picture, trail.scrolled)
                 }
             };
@@ -369,7 +405,9 @@ impl Ribbons {
                 frame,
                 Some(Arc::clone(&ribbon.owner_id)),
                 blend,
-                picture.as_ref().map(|picture| (picture, scrolled.0)),
+                picture
+                    .as_ref()
+                    .map(|picture| (picture, scrolled.0 + ribbon.change.texture_offset)),
                 &self.points,
             );
         }
@@ -387,21 +425,24 @@ impl Sync {
         let Some(owner_id) = self.admit(owner, object) else {
             return;
         };
-        let (points, scrolled) = match self.previous.remove(id) {
+        let (points, change, scrolled) = match self.previous.remove(id) {
+            Some(Ribbon {
+                kind: Kind::Line(previous),
+                change,
+                ..
+            }) if previous.authored == *line => (previous.points, change, previous.scrolled),
             // An authored edit clears what a script set.
             Some(Ribbon {
                 kind: Kind::Line(previous),
                 ..
-            }) => (
-                previous.points.filter(|_| previous.authored == *line),
-                previous.scrolled,
-            ),
-            _ => (None, Scrolled::default()),
+            }) => (None, RibbonChange::default(), previous.scrolled),
+            _ => Default::default(),
         };
         self.next.push(Ribbon {
             id: id.to_owned(),
             owner,
             owner_id,
+            change,
             kind: Kind::Line(Line {
                 authored: line.clone(),
                 cuts: line.cuts(),
@@ -422,27 +463,30 @@ impl Sync {
         let Some(owner_id) = self.admit(owner, object) else {
             return;
         };
-        let state = match self.previous.remove(id) {
+        let (state, change) = match self.previous.remove(id) {
             Some(Ribbon {
                 kind: Kind::Trail(mut previous),
                 owner: previous_owner,
+                mut change,
                 ..
             }) if previous_owner == owner => {
                 // An authored edit keeps the trail and resets what a script set.
                 if previous.authored != *trail {
+                    change = RibbonChange::default();
                     previous.emitting = trail.emitting;
                     previous.authored = trail.clone();
                     previous.cuts = trail.cuts();
                     previous.picture = trail.picture();
                 }
-                previous
+                (previous, change)
             }
-            _ => Trail::new(trail),
+            _ => (Trail::new(trail), RibbonChange::default()),
         };
         self.next.push(Ribbon {
             id: id.to_owned(),
             owner,
             owner_id,
+            change,
             kind: Kind::Trail(state),
         });
     }

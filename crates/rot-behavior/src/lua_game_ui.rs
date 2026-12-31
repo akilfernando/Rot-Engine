@@ -74,7 +74,7 @@ impl UiHandle {
             })
             .map_or(alpha, |color| color[3]);
         drop(staged);
-        let color = read_color4(&color, alpha)?;
+        let color = read_color4(&color, "tint", alpha)?;
         self.change(&snapshot, |entry| entry.color = Some(color));
         Ok(())
     }
