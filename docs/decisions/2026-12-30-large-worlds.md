@@ -17,7 +17,17 @@ part, unoptimised, load average 6 to 9 on 20 threads:
 | the same with 20 other parts baked in | 292 ms | 108 ms |
 | the same with a terrain in both, none other | 2,949 ms | 1,664 ms |
 
-An optimised build took 50 ms for the first row in P5B-108, a fifth of this.
+Optimised, on a quiet machine on 2026-12-31, the rows without a terrain take
+45, 32, 15 and 14 ms, and the last 131 ms.
+
+`bench_large_world_walk` walks the sample in real time, optimised:
+
+| Walk | Median tick | 99% | Longest as a part comes | Most objects |
+| --- | --- | --- | --- | --- |
+| All parts in one scene | 1.1 ms | 2.1 ms | | 474 |
+| Streamed | 0.8 ms | 1.7 ms | 6.4 ms | 168 |
+| Streamed, a path asked for each tick | 1.1 ms | 1.9 ms | 7.0 ms | 168 |
+
 A baked part is now checked once, not at each spawn of the game, and a
 collision shape is cooked once for a mesh, a scale and a kind.
 
