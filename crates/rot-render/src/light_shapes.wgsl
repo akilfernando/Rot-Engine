@@ -137,9 +137,10 @@ fn rot_area_light(light: LocalLight, world: vec3<f32>, albedo: vec3<f32>, n: vec
     let vh = clamp(sine * half_vector.x + nv * half_vector.z, 0.0, 1.0);
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
     let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vh, 5.0);
-    let diffuse = albedo * (1.0 - metallic) * (vec3<f32>(1.0) - fresnel) * diffuse_form.w;
-    // The highlight: the shape under the lobe's own transform.
     let roughness = clamp(response.y, 0.08, 1.0);
+    let diffuse = albedo * (1.0 - metallic) * (vec3<f32>(1.0) - fresnel) * diffuse_form.w
+        * rot_diffuse_share(nv, roughness);
+    // The highlight: the shape under the lobe's own transform.
     let cell = vec2<f32>((roughness - 0.08) / 0.92, sqrt(1.0 - min(nv, 1.0))) * 63.0 + 0.5;
     let m = rot_shape_table(1.0, cell);
     let k = rot_shape_table(2.0, cell);
