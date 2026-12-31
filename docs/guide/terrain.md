@@ -28,7 +28,8 @@ file stays in **Assets**. The next terrain is `Terrain 2.terrain`.
 ## Make ground from a height image
 
 1. Put a PNG, JPEG or TGA image in **Assets**. Bright pixels are high
-   ground and dark pixels are low. Up to 257 by 257 pixels are used.
+   ground and dark pixels are low. Up to 513 by 513 pixels are used;
+   a larger image is resampled to that.
 2. Select it and choose **Assets → Create → Terrain from Selected Image**.
    In the Linux editor its **Asset Actions** have **Create Terrain** too.
    A `.terrain` file appears beside it and imports as a mesh, 64 by 64
@@ -250,10 +251,28 @@ Open [Foxglove Ridge](../../examples/content/foliage/foxglove-ridge.scene.json)
 to try a painted grove using one Bayberry mesh and material, with a Draw
 Distance of 60 m and a light wind.
 
+## Large terrain
+
+A terrain is drawn in chunks of 32 by 32 squares. Far chunks have fewer
+triangles, only where the difference is less than a pixel on screen, and
+painted paths keep their shape for as long as they can be seen. There is
+nothing to set up. **LOD Bias** in Project Settings → Player, **Quality**,
+draws more detail above 1 and less below it. Rough ground has little to
+leave out and keeps more of its triangles than smooth hills.
+
+A Mesh Renderer with its own **LOD** list, a material that is Transparent or
+moves its vertices, and a terrain in a Foliage group are drawn whole.
+Colliders, navigation, foliage and light bakes always use the full ground.
+
 ## Limits
 
-- A terrain holds at most 257 by 257 samples, with no chunks or level of
-  detail for larger worlds.
+- A terrain holds at most 513 by 513 samples: 512 metres a side with one
+  sample a metre. Put several side by side for more.
+- A scene holds 256 MiB of meshes at a time, about twelve terrains of that
+  size.
+- Nav Agents plan on a grid of at most 512 cells a side over the whole
+  level. On ground 512 metres wide a cell is a metre, so a gap narrower
+  than that may count as closed.
 - Noise, stamps and erosion are written into the heights. There are no
   layers of edits to change later, only Undo.
 - A stamp picture has 256 grey levels, softened so that they leave no steps.

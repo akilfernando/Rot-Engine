@@ -591,7 +591,7 @@ fn bench_largest_terrain_collider() {
     use rot_scene::component_scene::Geometry;
     let side = rot_assets::MAX_TERRAIN_SAMPLES;
     let mesh = rot_assets::Terrain {
-        size: [256.0, 256.0],
+        size: [512.0, 512.0],
         height: 40.0,
         columns: side,
         rows: side,
@@ -650,7 +650,7 @@ fn bench_largest_terrain_collider() {
     }
     samples.sort_by(f64::total_cmp);
     println!(
-        "terrain collider: Play start with a 131,072-triangle Mesh collider {reset_ms:.1} ms; \
+        "terrain collider: Play start with a Mesh collider of {side} by {side} samples {reset_ms:.1} ms; \
          first tick with a 512 by 512 navigation bake {bake_ms:.1} ms; later ticks median {:.3} ms",
         samples[60]
     );

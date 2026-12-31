@@ -222,7 +222,7 @@ fn terrain_request(
             .map(|count| count as usize)
             .filter(|count| (2..=rot_assets::MAX_TERRAIN_SAMPLES).contains(count))
             .map(Some)
-            .ok_or_else(|| invalid("columns and rows must be whole numbers in 2..=257")),
+            .ok_or_else(|| invalid("columns and rows must be whole numbers in 2..=513")),
     };
     let size = match map.get("size") {
         None => None,
@@ -1247,7 +1247,7 @@ mod tests {
                 "invalid_arguments",
             ),
             (
-                Box::new(|args: &mut Value| args["rows"] = json!(258)),
+                Box::new(|args: &mut Value| args["rows"] = json!(514)),
                 "invalid_arguments",
             ),
             (

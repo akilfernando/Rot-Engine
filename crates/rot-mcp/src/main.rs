@@ -1101,7 +1101,7 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
         };
         let samples = |key: &str| {
             args.get(key)
-                .is_none_or(|value| value.as_u64().is_some_and(|n| (2..=257).contains(&n)))
+                .is_none_or(|value| value.as_u64().is_some_and(|n| (2..=513).contains(&n)))
         };
         return exact_keys(
             args,
@@ -1780,7 +1780,7 @@ fn tools() -> Value {
         }
         if name == "terrain_create" {
             let extent = json!({"type":"number","minimum":0.01,"maximum":10000});
-            let samples = json!({"type":"integer","minimum":2,"maximum":257,"description":"Default: the image's pixels, at most 257, or 129 without an image."});
+            let samples = json!({"type":"integer","minimum":2,"maximum":513,"description":"Default: the image's pixels, at most 513, or 129 without an image."});
             properties.insert("expected_asset_revision".into(), decimal.clone());
             properties.insert("image".into(), json!({"type":"string","minLength":1,"maxLength":256,"description":"PNG, JPEG or TGA under Assets/. Colour images use red. Leave out for a flat terrain."}));
             properties.insert("size".into(), json!({"type":"array","items":extent,"minItems":2,"maxItems":2,"description":"[x, z] footprint in units. Default [64, 64]."}));
@@ -3648,7 +3648,7 @@ mod tests {
             ])
         );
         assert_eq!(schema["additionalProperties"], false);
-        assert_eq!(schema["properties"]["columns"]["maximum"], 257);
+        assert_eq!(schema["properties"]["columns"]["maximum"], 513);
         assert_eq!(schema["properties"]["size"]["minItems"], 2);
         assert_eq!(schema["properties"]["height"]["maximum"], 10000);
 
@@ -3660,7 +3660,7 @@ mod tests {
         let mut full = good.clone();
         full["size"] = json!([128, 64.5]);
         full["height"] = json!(20);
-        full["columns"] = json!(257);
+        full["columns"] = json!(513);
         full["rows"] = json!(2);
         assert!(valid_arguments("terrain_create", &full));
         for (key, value) in [
@@ -3675,7 +3675,7 @@ mod tests {
             ("height", json!("8")),
             ("columns", json!(1)),
             ("columns", json!(4.5)),
-            ("rows", json!(258)),
+            ("rows", json!(514)),
             ("asset_id", json!("hills")),
         ] {
             let mut bad = full.clone();

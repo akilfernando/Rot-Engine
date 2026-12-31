@@ -40,3 +40,10 @@ other points. Pictures baked for reflections show every step at 1. So does a
 terrain whose steps are not worked out yet, which takes a worker a moment. A
 stroke makes a new mesh with every stamp, so ground is in full while it is
 being shaped. A Render Sequence waits for the worker.
+
+**A stamp works out only the rows it touched.** The mesh of the last stamp is
+brought up to the ground, with one more row on each side for the light, and is
+the same to the last bit as one made from nothing. The other way the brief
+offers, coarser ground while the brush is held, would show less just where the
+creator looks. The first stamp after picking up the brush still makes the whole
+mesh.

@@ -4171,6 +4171,10 @@ mod physics_material_build_test;
 mod road_build_test;
 
 #[cfg(test)]
+#[path = "component_build/terrain_build_test.rs"]
+mod terrain_build_test;
+
+#[cfg(test)]
 #[path = "component_build/editor_scripts_test.rs"]
 mod editor_scripts_test;
 

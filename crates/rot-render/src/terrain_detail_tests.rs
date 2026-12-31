@@ -326,12 +326,11 @@ fn only_a_terrain_has_detail() {
     assert!(terrain_detail(sphere).is_none());
 }
 
-/// Hills from Shape Terrain, painted by slope and height, seen by someone
-/// standing in a corner: a quarter of what the middle of a terrain with 513
-/// samples a side shows.
+/// Hills from Shape Terrain on the largest grid, painted by slope and height,
+/// seen by someone standing in the middle.
 #[test]
 fn ground_made_by_shape_terrain_is_drawn_with_a_share_of_its_triangles() {
-    let terrain = Terrain::flat([256.0, 256.0], 100.0, 257, 257).unwrap();
+    let terrain = Terrain::flat([512.0, 512.0], 100.0, 513, 513).unwrap();
     let rules = TerrainPaintRules {
         ground: 0,
         steep: 1,
@@ -354,7 +353,7 @@ fn ground_made_by_shape_terrain_is_drawn_with_a_share_of_its_triangles() {
         .terrain;
     let share = |terrain: &Terrain| {
         let (mesh, detail) = detail(terrain);
-        let eye = Vec3::new(-127.9, terrain.height_at(0, 0) + 2.0, -127.9);
+        let eye = Vec3::new(0.0, terrain.height_at(256, 256) + 2.0, 0.0);
         let view = camera(eye, eye + Vec3::new(1.0, 0.0, 1.0), 1.0);
         let steps = detail.steps(Mat4::IDENTITY, &view);
         let mut indices = Vec::new();
@@ -369,6 +368,39 @@ fn ground_made_by_shape_terrain_is_drawn_with_a_share_of_its_triangles() {
         ..shaped.clone()
     });
     assert!(painted < 1.0 / 3.0 && bare <= painted, "{painted} {bare}");
+}
+
+#[test]
+#[ignore = "release timing: the detail and the choice of step on the largest terrain"]
+fn bench_largest_terrain_detail() {
+    let mesh = Arc::new(hills(513).to_mesh().unwrap());
+    let start = std::time::Instant::now();
+    let detail = terrain_detail(&mesh).unwrap();
+    let made = start.elapsed().as_secs_f64() * 1_000.0;
+    let eye = Vec3::new(0.0, 60.0, 0.0);
+    let view = camera(eye, eye + Vec3::new(1.0, -0.2, 1.0), 1.0);
+    let (mut choices, mut writes) = (Vec::new(), Vec::new());
+    let mut indices = Vec::new();
+    for _ in 0..101 {
+        let start = std::time::Instant::now();
+        let steps = detail.steps(Mat4::IDENTITY, &view);
+        choices.push(start.elapsed().as_secs_f64() * 1_000.0);
+        indices.clear();
+        let start = std::time::Instant::now();
+        for chunk in 0..steps.len() {
+            detail.chunks.triangles(chunk, &steps, &mut indices);
+        }
+        writes.push(start.elapsed().as_secs_f64() * 1_000.0);
+    }
+    choices.sort_by(f64::total_cmp);
+    writes.sort_by(f64::total_cmp);
+    println!(
+        "terrain 513 by 513: detail {made:.1} ms once; a view chooses in {:.3} ms and writes {} of {} triangles in {:.3} ms",
+        choices[50],
+        indices.len() / 3,
+        mesh.indices.len() / 3,
+        writes[50]
+    );
 }
 
 #[test]
