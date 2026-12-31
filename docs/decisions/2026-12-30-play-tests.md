@@ -14,8 +14,15 @@ choice open. The user has not reviewed these.
 - **The function of `t:wait_until` cannot wait.** It would pass its own time
   limit, and each look must see one tick. `t:wait_until` itself cannot run
   inside `pcall`, also when it would not have to wait.
-- **A test that is done after its 60 seconds does not pass.** A check that
-  failed by then is still shown as the failure.
+- **A test that is done after its 60 seconds does not pass.** When a wait goes
+  over the time, the row names that wait.
+- **A wait in a paused game fails.** After `host.ui.pause(true)` the game is not
+  stepped, as in Play, and a test has no way to use the menu that would go on.
+  The tick that pauses is a whole one, and a scene the game asked for still
+  loads.
+- **`t:expect_equal` compares numbers as Lua's `==` does**, so two large whole
+  numbers that differ by one are not equal.
+- **`scene` is the file's name as written**, with any spaces around it.
 - **A language table that cannot be read is a warning**, once for a run, and
   the tests go on without it, as Play does.
 - **A failure cannot be caught.** `pcall` in a test catches ordinary Lua

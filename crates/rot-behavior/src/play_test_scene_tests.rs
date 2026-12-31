@@ -434,7 +434,7 @@ fn a_test_whose_last_tick_ends_over_its_time_does_not_pass() {
         std::thread::sleep(time);
         Ok((Arc::new(level("b", REST)), PlayTestAssets::default()))
     };
-    let source = "return { scene = 'a', tests = { one = function(t) t:wait_ticks(1) end } }";
+    let source = "return { scene = 'a', tests = { one = function(t)\nt:wait_ticks(1) end } }";
     let run = Run {
         start: &start,
         load: &mut load,
@@ -443,6 +443,11 @@ fn a_test_whose_last_tick_ends_over_its_time_does_not_pass() {
     };
     let (report, _) = run_within("Tests/slow.lua", source, "one", run);
     assert_eq!(report.status, PlayTestStatus::TimedOut, "{report:?}");
+    assert_eq!(report.line, Some(2));
+    assert!(
+        message(&report).starts_with("Still in t:wait_ticks(1) at tick "),
+        "{report:?}"
+    );
 }
 
 #[test]
@@ -524,4 +529,29 @@ fn a_menu_script_starts_and_quits_the_game() {
          t:wait_ticks(1)
          t:expect_equal(t:scene(), nil)",
     );
+}
+
+#[test]
+fn a_paused_game_still_goes_to_the_scene_it_asked_for() {
+    for call in ["load_scene('b')", "ui.start()"] {
+        let code = format!(
+            "return {{
+                on_start = function(_, _, host) host.ui.pause(true) host.{call} end,
+                on_update = function(_, _, _, host) host.vars.set('coins', 9) end}}"
+        );
+        let levels = [level("a", &code), level("b", REST)];
+        let mut start = started_in(&levels);
+        start.start_button = Some(StartButton {
+            scene: "a.scene.json".into(),
+            action: "go".into(),
+            destination: Ok("b.scene.json".into()),
+        });
+        let mut load = |_: &str| Ok((Arc::new(levels[1].clone()), PlayTestAssets::default()));
+        let body = "t:wait_ticks(1)
+            t:expect_equal(t:scene(), 'b.scene.json')
+            t:wait_ticks(5)
+            t:expect_equal(t:variable('coins'), 0)";
+        let report = run_through(&start, &mut load, body);
+        assert_eq!(report.status, PlayTestStatus::Passed, "{call}: {report:?}");
+    }
 }

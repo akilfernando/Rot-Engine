@@ -103,10 +103,10 @@ fn evaluate(
 
 fn declared(module: Table) -> mlua::Result<PlayTestFile> {
     let scene = match module.raw_get::<Value>("scene")? {
-        Value::String(scene) => scene.to_str()?.trim().to_owned(),
+        Value::String(scene) => scene.to_str()?.to_owned(),
         _ => String::new(),
     };
-    if scene.is_empty() {
+    if scene.trim().is_empty() {
         return Err(mlua::Error::runtime(format!(
             "scene needs the name of a scene file; {SHAPE}"
         )));

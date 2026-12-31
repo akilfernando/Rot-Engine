@@ -443,3 +443,48 @@ fn a_cancelled_run_reads_no_more_test_files() {
     };
     assert_eq!((read(false), read(true)), (2, 0));
 }
+
+#[test]
+fn a_cancel_stops_the_copy_of_the_project() {
+    use super::super::{copy_file, fill_scratch, COPY_PART};
+    let project = project();
+    write(&project, "a.lua", &file("lift", PASSES));
+    std::fs::create_dir(project.root.join("Assets/more")).unwrap();
+    std::fs::write(project.root.join("Assets/more/notes.txt"), "text").unwrap();
+    let scenes = ["lift.scene.json".to_owned()];
+    let directory = ProjectDirectory::capture(&project.root).unwrap();
+    let plan = Plan::read(&project.root, &scenes, None, &Arc::default());
+    let fill = |name: &str, cancelled: bool| {
+        let target = project.folder.path().join(name);
+        std::fs::create_dir(&target).unwrap();
+        let cancel = AtomicBool::new(cancelled);
+        let filled = fill_scratch(&directory, &target, &Default::default(), &plan, &cancel);
+        (filled.unwrap(), target)
+    };
+    let (filled, whole) = fill("whole", false);
+    assert!(filled);
+    assert_eq!(
+        std::fs::read_to_string(whole.join("Assets/more/notes.txt")).unwrap(),
+        "text"
+    );
+    let (filled, part) = fill("part", true);
+    assert!(!filled, "a cancel is no error of the project");
+    let bytes: u64 = std::fs::read_dir(&part)
+        .unwrap()
+        .map(|entry| entry.unwrap().metadata().unwrap())
+        .filter(|meta| meta.is_file())
+        .map(|meta| meta.len())
+        .sum();
+    assert_eq!(bytes, 0);
+    assert!(!part.join("Assets").exists());
+
+    // Files longer than one part, and of exactly one, arrive whole.
+    for length in [COPY_PART, COPY_PART + 3] {
+        let (from, to) = (part.join("from"), part.join("to"));
+        let mut bytes = vec![7; length as usize];
+        *bytes.last_mut().unwrap() = 9;
+        std::fs::write(&from, &bytes).unwrap();
+        copy_file(&from, &to, &AtomicBool::new(false)).unwrap();
+        assert!(std::fs::read(&to).unwrap() == bytes, "{length}");
+    }
+}

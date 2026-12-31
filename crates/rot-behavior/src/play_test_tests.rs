@@ -280,6 +280,49 @@ fn a_cancelled_look_at_a_file_stops_its_code() {
 }
 
 #[test]
+fn a_paused_game_is_not_stepped_and_the_wait_says_so() {
+    // Paused as it starts, the door never opens for a player.
+    let game = "return {
+        on_start = function(_, _, host) host.ui.pause(true) end,
+        on_update = function(transform) transform.translation[2] = 2 end}";
+    let (report, game) = within(game, "\nt:wait_ticks(1)", &Arc::default(), LONG);
+    assert_eq!(report.status, PlayTestStatus::Failed, "{report:?}");
+    assert_eq!((report.tick, report.line), (0, Some(3)));
+    assert_eq!(
+        message(&report),
+        "The game is paused, so t:wait_ticks(1) cannot go on at tick 0. A test cannot use a menu."
+    );
+    assert_eq!(game.unwrap().object_translation("door").unwrap()[1], 0.0);
+
+    // The tick that pauses is a whole one, and the test can look at it.
+    let game = "return {on_update = function(transform, _, _, host)
+        transform.translation[2] = transform.translation[2] + 1
+        if host.button('open').pressed then host.ui.pause(true) end
+    end}";
+    let body = "t:wait_ticks(2)
+        t:press('open')
+        t:wait_until(function() return t:object('door').position[2] > 2.5 end, 1)
+        print('looked')
+        t:wait(1)";
+    let report = run(game, body);
+    assert_eq!(report.status, PlayTestStatus::Failed, "{report:?}");
+    assert_eq!((report.tick, report.line), (3, Some(6)), "{report:?}");
+    assert_eq!(report.output, ["looked"]);
+}
+
+#[test]
+fn a_scene_name_is_read_as_written() {
+    let read = |scene: &str| {
+        let source = format!("return {{ scene = {scene:?}, tests = {{}} }}");
+        inspect_play_tests(FILE, &source, &Arc::default())
+    };
+    // Such a file can be there, and Create → Play Test writes its name.
+    let scene = " Hall.scene.json";
+    assert_eq!(read(scene).unwrap().scene, scene);
+    assert!(read("  ").unwrap_err().message.contains("scene needs"));
+}
+
+#[test]
 fn misuse_names_the_line_and_what_to_write() {
     for (body, line, expected) in [
         (

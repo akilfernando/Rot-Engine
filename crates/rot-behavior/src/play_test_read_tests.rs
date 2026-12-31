@@ -342,6 +342,7 @@ fn a_check_that_is_not_true_names_both_values_and_ends_only_its_test() {
     for body in [
         "t:expect(0) t:expect('')",
         "t:expect_equal(1, 1.0)",
+        "t:expect_equal(9007199254740992, 9007199254740992.0)",
         "t:expect_equal({1, {b = 2}}, {1, {b = 2}})",
         "t:expect_equal({}, {})",
         "t:expect_near(1.25, 1, 0.25)",
@@ -349,6 +350,16 @@ fn a_check_that_is_not_true_names_both_values_and_ends_only_its_test() {
     ] {
         let report = run_at(&start, body);
         assert_eq!(report.status, PlayTestStatus::Passed, "{body}: {report:?}");
+    }
+    // Neighbours that are the same number once they are rounded to a float.
+    let (a, b) = ("9007199254740992", "9007199254740993");
+    for body in [
+        format!("t:expect_equal({a}, {b})"),
+        format!("t:expect_equal({{x = {a}}}, {{x = {b}}})"),
+        format!("t:expect_equal({b}, {a}.0)"),
+    ] {
+        let report = run_at(&start, &body);
+        assert_eq!(report.status, PlayTestStatus::Failed, "{body}: {report:?}");
     }
     // Without a text the values stand alone, and pcall holds nothing back.
     let report = run_at(

@@ -3422,7 +3422,7 @@ The function runs between two ticks of the game. Only a wait moves the game on. 
 | `t:press(action, value?)` | Holds an Input Action from the next tick until `t:release`. A Button takes no value, a one-axis action -1, 0 or 1 (1 when left out), a two-axis action `{x, y}`. |
 | `t:release(action)` | Lets go of the action. Nothing happens when it is not held. |
 | `t:tap(action, value?)` | As `t:press`, for the next tick only. It does not wait. |
-| `t:wait(seconds)` | Plays the game this long, in whole ticks and at least one. |
+| `t:wait(seconds)` | Plays the game this long, in whole ticks and at least one. Every wait fails while `host.ui.pause(true)` holds the game. |
 | `t:wait_ticks(count)` | Plays this many ticks, 1 or more. |
 | `t:wait_until(check, seconds)` | Plays until `check()` gives a value other than `false` or `nil`, and returns that value. The test fails when the time is over first. `check` cannot wait itself. |
 | `t:object(name)` | The object with this name, or `nil`. Two objects with the name are an error that lists their IDs. |
@@ -3432,7 +3432,7 @@ The function runs between two ticks of the game. Only a wait moves the game on. 
 | `t:scene()` | The running scene's file, or `nil` once the game has quit. |
 | `t:tick()` | The ticks played so far, over all scenes. |
 | `t:expect(value, text?)` | Fails when `value` is `false` or `nil`. `text` names the check in the result. |
-| `t:expect_equal(actual, expected, text?)` | Fails when the two differ. |
+| `t:expect_equal(actual, expected, text?)` | Fails when the two differ. Tables are compared by what they hold. |
 | `t:expect_near(actual, expected, tolerance, text?)` | Fails when two numbers, or the numbers of two lists, are further apart than `tolerance`. |
 | `print(...)` | Adds a line to the test's result. |
 

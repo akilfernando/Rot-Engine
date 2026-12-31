@@ -29,6 +29,8 @@ use play_tests::{Plan, Stage, TestResult};
 
 /// The exit code for a project, its scenes or its assets that cannot be read.
 pub(crate) const EXIT_UNREADABLE: u8 = 3;
+/// The part of a file copied between two looks at a cancel.
+const COPY_PART: u64 = 16 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -464,12 +466,9 @@ pub(crate) fn run_project(
                 .tempdir(),
         }
         .map_err(|error| unreadable(format!("Couldn't make a scratch folder: {error}")))?;
-        copy_project(&root, folder.path(), &checked)
-            .map_err(|error| unreadable(format!("Couldn't copy {}: {error}", root.display())))?;
-        copy_declared_destinations(&directory, folder.path(), &checked)
-            .map_err(|error| unreadable(format!("Couldn't copy a check destination: {error}")))?;
-        if plan.plays() {
-            plan.copy_files(&directory, folder.path());
+        if !fill_scratch(&directory, folder.path(), &checked, &plan, cancel)? {
+            suite.cancelled = true;
+            return Ok(suite);
         }
         let mut store = rot_assets::AssetStore::open(folder.path())
             .map_err(|error| unreadable(format!("Assets: {error}")))?;
@@ -531,10 +530,40 @@ pub(crate) fn run_project(
     Ok(suite)
 }
 
+/// Copy what the run reads. `false` when it was cancelled on the way.
+fn fill_scratch(
+    project: &ProjectDirectory,
+    target: &Path,
+    checked: &BTreeSet<&String>,
+    plan: &Plan,
+    cancel: &AtomicBool,
+) -> Result<bool, SuiteError> {
+    let root = project.root();
+    let cancelled = || cancel.load(Ordering::Acquire);
+    if let Err(error) = copy_project(root, target, checked, cancel) {
+        if cancelled() {
+            return Ok(false);
+        }
+        let message = format!("Couldn't copy {}: {error}", root.display());
+        return Err(unreadable(message));
+    }
+    copy_declared_destinations(project, target, checked)
+        .map_err(|error| unreadable(format!("Couldn't copy a check destination: {error}")))?;
+    if plan.plays() {
+        plan.copy_files(project, target);
+    }
+    Ok(!cancelled())
+}
+
 /// Copy what a check reads: settings, the asset catalog with its import cache
 /// and accepted model generations, the checked scenes with their checks, and
 /// the `Assets` folder.
-fn copy_project(root: &Path, target: &Path, scenes: &BTreeSet<&String>) -> std::io::Result<()> {
+fn copy_project(
+    root: &Path,
+    target: &Path,
+    scenes: &BTreeSet<&String>,
+    cancel: &AtomicBool,
+) -> std::io::Result<()> {
     let mut files = vec![
         ".rot-project.json".to_owned(),
         ".rot-assets.json".to_owned(),
@@ -548,32 +577,49 @@ fn copy_project(root: &Path, target: &Path, scenes: &BTreeSet<&String>) -> std::
     for file in files {
         let source = root.join(&file);
         if std::fs::symlink_metadata(&source).is_ok_and(|meta| meta.is_file()) {
-            std::fs::copy(&source, target.join(&file))?;
+            copy_file(&source, &target.join(&file), cancel)?;
         }
     }
     // The catalog names accepted model generations in `.rot-models`.
     for folder in ["Assets", ".rot-cache", ".rot-models", ".rot-behaviors"] {
         let source = root.join(folder);
         if std::fs::symlink_metadata(&source).is_ok_and(|meta| meta.is_dir()) {
-            copy_tree(&source, &target.join(folder))?;
+            copy_tree(&source, &target.join(folder), cancel)?;
         }
     }
     Ok(())
 }
 
-fn copy_tree(source: &Path, target: &Path) -> std::io::Result<()> {
+fn copy_tree(source: &Path, target: &Path, cancel: &AtomicBool) -> std::io::Result<()> {
     std::fs::create_dir(target)?;
     for entry in std::fs::read_dir(source)? {
         let entry = entry?;
         let kind = entry.file_type()?;
         let destination = target.join(entry.file_name());
         if kind.is_dir() {
-            copy_tree(&entry.path(), &destination)?;
+            copy_tree(&entry.path(), &destination, cancel)?;
         } else if kind.is_file() {
-            std::fs::copy(entry.path(), destination)?;
+            copy_file(&entry.path(), &destination, cancel)?;
         }
     }
     Ok(())
+}
+
+/// Copy one file, looking at `cancel` before each part of it. A cancel is an
+/// error here; `fill_scratch` tells it apart.
+fn copy_file(source: &Path, target: &Path, cancel: &AtomicBool) -> std::io::Result<()> {
+    use std::io::Read;
+    let mut from = std::fs::File::open(source)?;
+    let mut to = std::fs::File::create(target)?;
+    loop {
+        if cancel.load(Ordering::Acquire) {
+            return Err(std::io::Error::other("cancelled"));
+        }
+        // `io::copy` lets the system copy between two files.
+        if std::io::copy(&mut from.by_ref().take(COPY_PART), &mut to)? < COPY_PART {
+            return Ok(());
+        }
+    }
 }
 
 fn copy_declared_destinations(

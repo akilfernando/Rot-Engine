@@ -126,11 +126,8 @@ fn numbers(value: &Value) -> Option<(bool, Vec<f64>)> {
 }
 
 /// Whether two values are the same: tables by what they hold, objects by
-/// which object they are. `None` when there is too much to compare.
+/// which object they are, numbers as Lua's `==` does. `None` when there is too much to compare.
 fn equal(a: &Value, b: &Value, depth: usize, left: &mut usize) -> mlua::Result<Option<bool>> {
-    if let (Some(a), Some(b)) = (number(a), number(b)) {
-        return Ok(Some(a == b));
-    }
     match (a, b) {
         (Value::UserData(a), Value::UserData(b)) => {
             let (a, b) = (a.borrow::<TestObject>(), b.borrow::<TestObject>());

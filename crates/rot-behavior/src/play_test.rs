@@ -126,6 +126,10 @@ struct Budget {
 }
 
 impl Budget {
+    fn most_ticks(self) -> String {
+        format!("A test takes at most {} ticks.", self.ticks)
+    }
+
     fn most_time(self) -> String {
         format!("A test takes at most {} seconds.", self.time.as_secs())
     }
@@ -408,7 +412,7 @@ fn play(
         let turn = test.resume();
         report.output.append(&mut test.take_output());
         let wait = match turn {
-            // Startup and the last tick may have gone over the time.
+            // Startup and code without a wait may have gone over the time.
             Ok(Turn::Done) if Instant::now() >= deadline => {
                 let ended = format!("Took too long and ended at tick {}.", report.tick);
                 let message = format!("{ended} {}", budget.most_time());
@@ -425,8 +429,11 @@ fn play(
             if cancel.load(Ordering::Acquire) {
                 return Err(End::cancelled(wait.line));
             }
-            if report.tick >= budget.ticks || Instant::now() >= deadline {
-                return Err(timed_out(&wait, report.tick, budget));
+            if report.tick >= budget.ticks {
+                return Err(still_in(&wait, report.tick, budget.most_ticks()));
+            }
+            if Instant::now() >= deadline {
+                return Err(still_in(&wait, report.tick, budget.most_time()));
             }
             // After Quit the test's ticks go on without a game.
             let Some(game) = shared.as_mut() else {
@@ -437,11 +444,15 @@ fn play(
             // A scene asked for while this one started takes this tick, and
             // neither scene is stepped. The test's input waits for the next.
             let mut request = asked(game, &mut menu_start);
-            let frame = request.is_none().then(|| test.next_frame());
-            if let Some(frame) = &frame {
+            let first = request.is_none();
+            if first {
+                // A paused game takes no input and is not stepped, but
+                // `host.ui.start()` works, as in Play.
+                let paused = game.runtime.ui_session().paused;
+                let frame = (!paused).then(|| test.next_frame());
                 let menu = std::mem::take(&mut menu_start);
                 let button = start_button.filter(|button| {
-                    let value = frame.0.get(&button.action);
+                    let value = frame.as_ref().and_then(|frame| frame.0.get(&button.action));
                     let pressed =
                         matches!(value, Some(ActionValue::Button(state)) if state.pressed);
                     (pressed || menu) && game.runtime.scene_file() == button.scene
@@ -452,13 +463,18 @@ fn play(
                         let message = format!("Couldn't follow the Start Button. {error}");
                         End::new(PlayTestStatus::ScriptError, wait.line, message)
                     })?;
-                    let load = SceneRequest::Load(destination);
-                    request = Some((load, false));
-                } else {
+                    request = Some((SceneRequest::Load(destination), false));
+                } else if let Some(frame) = &frame {
                     if let Err(error) = game.engine.step_with_input(&mut game.runtime, frame) {
                         return Err(game.failed(error, wait.line));
                     }
                     request = asked(game, &mut menu_start);
+                } else {
+                    let message = format!(
+                        "The game is paused, so {} cannot go on at tick {}. A test cannot use a menu.",
+                        wait.call, report.tick
+                    );
+                    return Err(End::new(PlayTestStatus::Failed, wait.line, message));
                 }
             }
             report.tick += 1;
@@ -467,7 +483,7 @@ fn play(
             match follow(game, request, &first_file, &mut run, wait.line)? {
                 Followed::Changed => {
                     menu_start = false;
-                    if frame.is_some() {
+                    if first {
                         test.let_go();
                     }
                 }
@@ -478,15 +494,15 @@ fn play(
                 Followed::Quit => *shared = None,
             }
         }
+        // The last tick may have gone over the time.
+        if Instant::now() >= deadline {
+            return Err(still_in(&wait, report.tick, budget.most_time()));
+        }
     }
 }
 
-fn timed_out(wait: &Wait, tick: u64, budget: Budget) -> End {
-    let limit = if tick >= budget.ticks {
-        format!("A test takes at most {} ticks.", budget.ticks)
-    } else {
-        budget.most_time()
-    };
+/// The test met a limit while it waited.
+fn still_in(wait: &Wait, tick: u64, limit: String) -> End {
     End::new(
         PlayTestStatus::TimedOut,
         wait.line,

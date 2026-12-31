@@ -261,7 +261,8 @@ real time plays most tests in well under a second.
 
 `Tests` is not part of the game: a build leaves it out. A test plays with
 Input Actions only. It cannot click a Canvas, move an object or change a
-value. The calls are listed in [Play tests](../LUA-API.md#play-tests), and
+value. A game that pauses itself with `host.ui.pause(true)` can therefore not
+go on, and the next wait fails and says so. The calls are listed in [Play tests](../LUA-API.md#play-tests), and
 [`Tests/counter.lua`](../../examples/content/button-counter/Tests/counter.lua)
 in the Button Counter sample is a complete file.
 
