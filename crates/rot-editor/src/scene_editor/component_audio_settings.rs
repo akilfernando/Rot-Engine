@@ -120,6 +120,80 @@ fn given<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     Option::deserialize(deserializer)
 }
 
+/// The most bytes of each list in the first page of `scene_inspect`, which
+/// has the rest of the project to tell.
+const SCENE_LIST_BYTES: usize = 12 * 1024;
+/// The most bytes of each list in a page of `project_audio_inspect`, and of
+/// any one row. Both lists fit in one reply of the bridge.
+const LIST_BYTES: usize = 24 * 1024;
+
+/// `row` as an AI app reads it, or what `too_large` makes of one that no page
+/// can hold.
+fn sendable<T: Serialize>(row: &T, too_large: fn(&T) -> serde_json::Value) -> serde_json::Value {
+    let whole = serde_json::json!(row);
+    if whole.to_string().len() >= LIST_BYTES {
+        too_large(row)
+    } else {
+        whole
+    }
+}
+
+fn bus_too_large(bus: &AudioBus) -> serde_json::Value {
+    serde_json::json!({"id": bus.id, "too_large": true})
+}
+
+fn snapshot_too_large(snapshot: &AudioSnapshot) -> serde_json::Value {
+    serde_json::json!({"name": snapshot.name, "too_large": true})
+}
+
+/// The rows of `list` from `offset` that fit in `bytes`, and where the rest
+/// begin.
+fn rows_from<T: Serialize>(
+    list: &[T],
+    offset: usize,
+    bytes: usize,
+    too_large: fn(&T) -> serde_json::Value,
+) -> Option<(Vec<serde_json::Value>, Option<String>)> {
+    let mut left = bytes;
+    let mut rows = Vec::new();
+    for row in list.get(offset..)? {
+        let row = sendable(row, too_large);
+        let size = row.to_string().len() + 1;
+        if size > left {
+            let next = (offset + rows.len()).to_string();
+            return Some((rows, Some(next)));
+        }
+        left -= size;
+        rows.push(row);
+    }
+    Some((rows, None))
+}
+
+/// The mixer's fingerprint and list sizes, with the buses and the snapshots
+/// from the offsets given, each list within `bytes`.
+fn audio_page(
+    settings: &AudioMixerSettings,
+    [buses, snapshots]: [Option<usize>; 2],
+    bytes: usize,
+) -> Option<serde_json::Value> {
+    let mut page = serde_json::json!({
+        "fingerprint": fingerprint(settings),
+        "bus_count": settings.buses.len(),
+        "snapshot_count": settings.snapshots.len(),
+    });
+    if let Some(offset) = buses {
+        let (rows, next) = rows_from(&settings.buses, offset, bytes, bus_too_large)?;
+        page["buses"] = rows.into();
+        page["next_bus_offset"] = next.into();
+    }
+    if let Some(offset) = snapshots {
+        let (rows, next) = rows_from(&settings.snapshots, offset, bytes, snapshot_too_large)?;
+        page["snapshots"] = rows.into();
+        page["next_snapshot_offset"] = next.into();
+    }
+    Some(page)
+}
+
 /// Some of an equaliser's fields.
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -238,6 +312,27 @@ impl DuckPatch {
 }
 
 impl AudioEdit {
+    /// The bus this changes, or none for a snapshot's edit.
+    fn bus_id(&self) -> Option<&str> {
+        match self {
+            Self::Add { bus_id, .. }
+            | Self::Rename { bus_id, .. }
+            | Self::Remove { bus_id }
+            | Self::SetVolume { bus_id, .. }
+            | Self::SetLowPass { bus_id, .. }
+            | Self::SetHighPass { bus_id, .. }
+            | Self::SetReverb { bus_id, .. }
+            | Self::SetEcho { bus_id, .. }
+            | Self::SetEq { bus_id, .. }
+            | Self::SetCompressor { bus_id, .. }
+            | Self::SetDuck { bus_id, .. } => Some(bus_id),
+            Self::CaptureSnapshot { .. }
+            | Self::ApplySnapshot { .. }
+            | Self::RenameSnapshot { .. }
+            | Self::RemoveSnapshot { .. } => None,
+        }
+    }
+
     fn apply(self, settings: &mut AudioMixerSettings) -> Result<(), SceneError> {
         let snapshot = |settings: &AudioMixerSettings, name: &str| {
             settings
@@ -300,24 +395,7 @@ impl AudioEdit {
             }
             _ => {}
         }
-        let id = match &self {
-            Self::Add { bus_id, .. }
-            | Self::Rename { bus_id, .. }
-            | Self::Remove { bus_id }
-            | Self::SetVolume { bus_id, .. }
-            | Self::SetLowPass { bus_id, .. }
-            | Self::SetHighPass { bus_id, .. }
-            | Self::SetReverb { bus_id, .. }
-            | Self::SetEcho { bus_id, .. }
-            | Self::SetEq { bus_id, .. }
-            | Self::SetCompressor { bus_id, .. }
-            | Self::SetDuck { bus_id, .. } => bus_id,
-            Self::CaptureSnapshot { .. }
-            | Self::ApplySnapshot { .. }
-            | Self::RenameSnapshot { .. }
-            | Self::RemoveSnapshot { .. } => unreachable!("handled above"),
-        }
-        .clone();
+        let id = self.bus_id().expect("handled above").to_owned();
         let index = settings.buses.iter().position(|bus| bus.id == id);
         let missing = || SceneError::Invalid(format!("Audio bus {id:?} no longer exists."));
         let nothing = |fields: &str| SceneError::Invalid(format!("Give at least one of {fields}."));
@@ -438,20 +516,35 @@ impl ComponentWorkspace {
         }
     }
 
+    /// The start of the mixer's lists, for the first page of the scene.
     pub(super) fn inspect_project_audio(&self) -> serde_json::Value {
         match self
             .observed_audio()
             .and_then(|observed| observed.audio_settings().map_err(SceneError::Invalid))
         {
             Ok(settings) => {
-                serde_json::json!({
-                    "buses": settings.buses,
-                    "snapshots": settings.snapshots,
-                    "fingerprint": fingerprint(&settings),
-                })
+                audio_page(&settings, [Some(0); 2], SCENE_LIST_BYTES).expect("a list has a start")
             }
             Err(error) => serde_json::json!({"error": error.to_string()}),
         }
+    }
+
+    /// `project_audio_inspect`: a page of the buses, of the snapshots or,
+    /// with no offset, the first of each. None for an offset past the end.
+    pub(super) fn inspect_project_audio_from(
+        &self,
+        [buses, snapshots]: [Option<usize>; 2],
+    ) -> Result<Option<serde_json::Value>, (&'static str, String)> {
+        let settings = self
+            .observed_audio()
+            .and_then(|observed| observed.audio_settings().map_err(SceneError::Invalid))
+            .map_err(|failure| ("audio_settings_unavailable", failure.to_string()))?;
+        let from = if buses.is_none() && snapshots.is_none() {
+            [Some(0); 2]
+        } else {
+            [buses, snapshots]
+        };
+        Ok(audio_page(&settings, from, LIST_BYTES))
     }
 
     pub(super) fn edit_project_audio(
@@ -472,20 +565,36 @@ impl ComponentWorkspace {
                 "Inspect the current project audio settings again.".into(),
             ));
         }
-        self.publish_audio_edit(&current, edit)
+        let bus_id = edit.bus_id().map(str::to_owned);
+        let after = self
+            .publish_audio_edit(&current, edit)
             .map_err(|failure| ("audio_edit_failed", failure.to_string()))?;
-        Ok(self.inspect_project_audio())
+        // A receipt, not the mixer: the edit is made by now, so its reply
+        // must always be one that can be sent.
+        let mut receipt = serde_json::json!({
+            "fingerprint": fingerprint(&after),
+            "bus_count": after.buses.len(),
+            "snapshot_count": after.snapshots.len(),
+        });
+        if let Some(bus) = after
+            .buses
+            .iter()
+            .find(|bus| Some(&bus.id) == bus_id.as_ref())
+        {
+            receipt["bus"] = sendable(bus, bus_too_large);
+        }
+        Ok(receipt)
     }
 
     pub(super) fn publish_audio_edit(
         &mut self,
         before: &AudioMixerSettings,
         edit: AudioEdit,
-    ) -> Result<(), SceneError> {
+    ) -> Result<AudioMixerSettings, SceneError> {
         let mut after = before.clone();
         edit.apply(&mut after)?;
         if &after == before {
-            return Ok(());
+            return Ok(after);
         }
         let observed = self.observed_audio()?;
         let encode = |audio: &AudioMixerSettings| {
@@ -510,9 +619,9 @@ impl ComponentWorkspace {
             },
         )?;
         self.runtime.set_audio_settings(after.clone());
-        self.audio_settings = after;
+        self.audio_settings = after.clone();
         self.observe_runtime();
-        Ok(())
+        Ok(after)
     }
 
     pub(super) fn show_audio_settings(&mut self, ui: &mut egui::Ui, editable: bool) {
@@ -560,8 +669,8 @@ impl ComponentWorkspace {
                     });
                     // Every bus, Master too, may have an equaliser and a
                     // compressor, each on its own lines.
-                    edit = eq_controls(ui, bus).or(edit.take());
-                    edit = compressor_controls(ui, bus).or(edit.take());
+                    edit = eq_controls(ui, bus, false).or(edit.take());
+                    edit = compressor_controls(ui, bus, false).or(edit.take());
                     if bus.id == MASTER_BUS {
                         return;
                     }
@@ -590,8 +699,8 @@ impl ComponentWorkspace {
                         }
                     });
                     // Reverb and echo tuning, while each is heard.
-                    edit = reverb_tuning(ui, bus).or(edit.take());
-                    edit = echo_tuning(ui, bus).or(edit.take());
+                    edit = reverb_tuning(ui, bus, false).or(edit.take());
+                    edit = echo_tuning(ui, bus, false).or(edit.take());
                 });
             }
             if ui.button(Text::AudioAddBus.plain()).clicked() {

@@ -1449,8 +1449,9 @@ Hierarchy,left out,"An asset dropped on a folder row does nothing; drop it in th
 Hierarchy,left out,"Editor scripts and script panels cannot read or change folders; MCP can, with scene_folder_edit",P5B-305,small,open
 Hierarchy,flaw,"An older editor refuses a scene with folders by naming the unknown field, not the version that is needed",P5B-305,small,open
 Networking,flaw,a_loopback_host_answers_only_loopback_and_at_most_20_a_second failed once in a loaded full run and passed 3 of 3 alone,P5B-305,small,done
-Audio,flaw,"scene_inspect lists every snapshot whole; dozens of them with effects on many buses could pass the 64 KB reply limit, and an agent then cannot inspect the scene",P5B-308,small,open
+Audio,flaw,"scene_inspect lists every snapshot whole; dozens of them with effects on many buses could pass the 64 KB reply limit, and an agent then cannot inspect the scene",P5B-308,small,done
 Audio,left out,"Mixer snapshots cannot be blended by weight, leave single values out or hold a bus's Duck",P5B-308,small,open
 Audio,not verified,"Nobody has listened to a snapshot moving effects, in Harbor Bell (N) or on a real device; offline renders were measured only",P5B-308,user,open
 Audio,not verified,"Nobody has looked at the Audio Mixer's Effects box, its FX marks or the values moving in Play in a window; tests draw the pane off screen",P5B-308,user,open
 Audio,flaw,"Reverb and echo amounts mix by the square root, so a bus gets up to 3 dB louder halfway when an effect sounds much like the dry signal",P5B-308,small,open
+Audio,left out,"An AI app cannot read the values of one snapshot over 24 KB (about fifty buses with every effect); project_audio_inspect lists it by name as too_large",P5B-308,small,open

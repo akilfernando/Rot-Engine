@@ -184,23 +184,38 @@ fn a_bus_filter_that_is_on_renders_the_same_samples_as_kiras() {
         let (mut filter, mut handle) = BusFilterBuilder {
             pass,
             cutoff: Some(700.0),
+            mix: ON,
         }
         .build();
         let rendered = run(filter.as_mut(), &input, |block| {
             if block == 20 {
-                handle.set(Some(250.0), true, tween);
+                handle.set(Some(250.0), ON, tween);
             }
         });
         assert_ne!(bits(&rendered), bits(&input));
         assert_eq!(bits(&rendered), bits(&expected), "{pass:?}");
         // One that is off leaves every sample as it came in.
-        let (mut off, _) = BusFilterBuilder { pass, cutoff: None }.build();
+        let (mut off, _) = BusFilterBuilder {
+            pass,
+            cutoff: None,
+            mix: FilterMix::default(),
+        }
+        .build();
         assert_eq!(bits(&run(off.as_mut(), &input, |_| {})), bits(&input));
     }
 }
 
+const ON: FilterMix = FilterMix {
+    wet: 1.0,
+    moving: false,
+};
+
+fn by_snapshot(wet: f32) -> FilterMix {
+    FilterMix { wet, moving: true }
+}
+
 #[test]
-fn turning_an_open_filter_on_and_off_does_not_swell() {
+fn an_open_filter_a_snapshot_brings_in_and_takes_out_does_not_swell() {
     let tween = Tween {
         duration: Duration::from_millis(50),
         ..Tween::default()
@@ -212,20 +227,24 @@ fn turning_an_open_filter_on_and_off_does_not_swell() {
     let (mut filter, mut handle) = BusFilterBuilder {
         pass: Pass::Low,
         cutoff: None,
+        mix: FilterMix::default(),
     }
     .build();
     let out = run(filter.as_mut(), &input, |block| match block {
         // Two changes before one block, as when ticks catch up. It was last
         // off at another cutoff, which must not be heard.
         10 => {
-            handle.set(Some(200.0), false, tween);
-            handle.set(None, true, tween);
+            handle.set(Some(200.0), ON, tween);
+            handle.set(None, FilterMix::default(), tween);
         }
+        // A snapshot brings it in and takes it out again.
         20 => {
-            handle.set(Some(20_000.0), false, tween);
-            handle.set(Some(19_000.0), true, tween);
+            handle.set(Some(20_000.0), by_snapshot(0.0), tween);
+            handle.set(Some(19_000.0), by_snapshot(0.6), tween);
         }
-        30 => handle.set(None, true, tween),
+        25 => handle.set(Some(19_000.0), ON, tween),
+        30 => handle.set(Some(19_500.0), by_snapshot(0.5), tween),
+        35 => handle.set(None, FilterMix::default(), tween),
         _ => {}
     });
     for (index, frame) in out.iter().enumerate().skip(BLOCK) {

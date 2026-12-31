@@ -3,12 +3,13 @@
 //!
 //! Stopped, a strip's fader and effects make the Audio page's edits with the
 //! Audio page's controls. In Play they show the game's live values, read
-//! only, with a peak meter; Mute and Solo change only what is heard (see
+//! only, with the settings a snapshot moves that are otherwise on the Audio
+//! page alone, and a peak meter; Mute and Solo change only what is heard (see
 //! `rot_app::audio::BusMonitor`). The pane never asks for a repaint: Play
 //! repaints for each frame it publishes, and the meter falls once per frame.
 use super::component_audio_settings::{
-    duck_controls, effect_amount, filter_cutoff, filter_toggle, volume_fader, volume_number,
-    AudioEdit, Effect, Filter,
+    compressor_controls, duck_controls, echo_tuning, effect_amount, eq_controls, filter_cutoff,
+    filter_toggle, reverb_tuning, volume_fader, volume_number, AudioEdit, Effect, Filter,
 };
 use super::component_field;
 use super::ComponentWorkspace;
@@ -217,7 +218,7 @@ impl ComponentWorkspace {
                                         ui,
                                         bus,
                                         (volume, meter.unwrap_or(0.0), [reduction, ducked]),
-                                        (editable, &all),
+                                        (editable, live.is_some(), &all),
                                         &mut monitor,
                                         &mut mute_audio,
                                         length,
@@ -399,7 +400,7 @@ fn strip(
     ui: &mut egui::Ui,
     bus: &AudioBus,
     (volume, meter, [reduction, ducked]): (f32, f32, [Option<f32>; 2]),
-    (editable, buses): (bool, &[AudioBus]),
+    (editable, live, buses): (bool, bool, &[AudioBus]),
     monitor: &mut rot_app::audio::BusMonitor,
     mute_audio: &mut bool,
     length: f32,
@@ -481,7 +482,25 @@ fn strip(
             edit = duck_controls(ui, bus, buses).or(edit.take());
         });
     }
+    if live {
+        live_effects(ui, bus);
+    }
     (edit, fader, mute, solo)
+}
+
+/// The settings a script or a snapshot moves in Play, with the Audio page's
+/// controls. Read only: they are edited there, while Play is stopped.
+fn live_effects(ui: &mut egui::Ui, bus: &AudioBus) {
+    ui.add_enabled_ui(false, |ui| {
+        if bus.eq.is_some() {
+            eq_controls(ui, bus, true);
+        }
+        if bus.compressor.is_some() {
+            compressor_controls(ui, bus, true);
+        }
+        reverb_tuning(ui, bus, true);
+        echo_tuning(ui, bus, true);
+    });
 }
 
 fn toggle(set: &mut std::collections::BTreeSet<String>, id: &str, on: bool) {

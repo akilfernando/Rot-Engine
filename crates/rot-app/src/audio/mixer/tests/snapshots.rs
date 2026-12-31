@@ -12,15 +12,15 @@ const RATE: u32 = 48_000;
 const PER_TICK: usize = 800;
 const LEVEL: f32 = 0.4;
 
-/// A loop of a tone of `period` samples on the left channel.
-fn tone(period: usize) -> ResolvedSound {
+/// A loop of a tone of `cycles` in `period` samples on the left channel.
+fn tone(cycles: usize, period: usize) -> ResolvedSound {
     ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
         beat: None,
         channels: 2,
         sample_rate: RATE,
         frames: (0..RATE as usize)
             .map(|frame| {
-                let phase = (frame % period) as f32 / period as f32;
+                let phase = (frame * cycles % period) as f32 / period as f32;
                 [(std::f32::consts::TAU * phase).sin() * LEVEL, 0.0]
             })
             .collect(),
@@ -45,7 +45,7 @@ fn all_effects() -> BusEffects {
     }
 }
 
-/// Muffled (a low-pass on Music), Dull (Master's high shelf down), Wild
+/// Muffled (a low-pass on Music), Thin (a high-pass), Dull (Master's high shelf down), Wild
 /// (every effect), Clear (none of them) and Quiet (volumes only).
 fn settings() -> AudioMixerSettings {
     let snapshot = |name: &str, effects: Vec<(&str, BusEffects)>| AudioSnapshot {
@@ -82,6 +82,16 @@ fn settings() -> AudioMixerSettings {
                 BusEffects {
                     reverb: 0.0,
                     ..low_pass
+                },
+            )],
+        ),
+        snapshot(
+            "Thin",
+            vec![(
+                MUSIC_BUS,
+                BusEffects {
+                    high_pass_hz: Some(400.0),
+                    ..none
                 },
             )],
         ),
@@ -158,10 +168,14 @@ impl Game {
     }
 
     fn play(&mut self, bus: &str, period: usize) {
+        self.play_cycles(bus, 1, period);
+    }
+
+    fn play_cycles(&mut self, bus: &str, cycles: usize, period: usize) {
         assert_eq!(
             self.device.play(
                 bus,
-                &tone(period),
+                &tone(cycles, period),
                 request(bus, Some(bus), Route::Flat(None))
             ),
             OutputStatus::Ready
@@ -359,4 +373,133 @@ fn a_reverb_zone_wins_over_a_moving_reverb_and_blends_from_what_is_reached() {
         assert!(seen[30] > 0.1 && seen[30] < 0.3, "{seen:?}");
         assert_eq!(seen[69], 0.4);
     }
+}
+
+fn bits(samples: &[f32]) -> Vec<u32> {
+    samples.iter().map(|sample| sample.to_bits()).collect()
+}
+
+#[test]
+fn a_filter_comes_and_goes_unheard_at_the_ends_of_the_band() {
+    // 20 kHz under a low-pass and 20 Hz under a high-pass: the tones an open
+    // filter would already lower by 6 dB.
+    for (snapshot, cycles, period, span) in [
+        ("Muffled", 5, 12, PER_TICK),
+        ("Thin", 1, 2_400, 3 * PER_TICK),
+    ] {
+        // There and back, then turned round a sixth of a second in.
+        let mut game = Game::new(&format!(
+            r#"if f == 13 or f == 313 then h.audio.set_snapshot("{snapshot}", 2) end
+               if f == 163 or f == 323 then h.audio.set_snapshot("Clear", 2) end"#
+        ));
+        let mut dry = Game::new("");
+        for game in [&mut game, &mut dry] {
+            game.play_cycles(MUSIC_BUS, cycles, period);
+            game.ticks(12);
+        }
+        // The move begins at exactly the sound without a filter.
+        let mut heard = game.tick();
+        assert_eq!(bits(&heard), bits(&dry.tick()), "{snapshot}");
+        heard.extend(game.ticks(464));
+        let ticks = span / PER_TICK;
+        let levels = levels(&heard, span);
+        assert!((levels[0] - 1.0).abs() < 0.12, "{snapshot}: {levels:.3?}");
+        assert!(levels[140 / ticks] < 0.02, "{snapshot}: {levels:.3?}");
+        let step = largest_change(&levels) / ticks as f32;
+        eprintln!("{snapshot}: largest change in a tick {step:.3}");
+        assert!(step < 0.08, "{snapshot}: {step} in {levels:.3?}");
+        // And it ends there.
+        dry.ticks(464);
+        assert_eq!(bits(&game.ticks(6)), bits(&dry.ticks(6)), "{snapshot}");
+    }
+}
+
+/// Kira's filter, sent what the mixer sent it before it had a filter of its
+/// own.
+struct KiraFilter {
+    effect: Box<dyn kira::effect::Effect>,
+    handle: FilterHandle,
+    cutoff: Option<f32>,
+}
+
+impl KiraFilter {
+    fn new(mode: kira::effect::filter::FilterMode, open: f64) -> Self {
+        let (mut effect, handle) = kira::effect::EffectBuilder::build(
+            FilterBuilder::new().mode(mode).cutoff(open).mix(Mix::DRY),
+        );
+        effect.init(RATE, 128);
+        Self {
+            effect,
+            handle,
+            cutoff: None,
+        }
+    }
+
+    fn set(&mut self, cutoff: Option<f32>) {
+        if self.cutoff == cutoff {
+            return;
+        }
+        if let Some(cutoff) = cutoff {
+            let tween = if self.cutoff.is_some() {
+                VOLUME_TWEEN
+            } else {
+                IMMEDIATE
+            };
+            self.handle.set_cutoff(f64::from(cutoff), tween);
+            self.handle.set_mix(Mix::WET, VOLUME_TWEEN);
+        } else {
+            self.handle.set_mix(Mix::DRY, VOLUME_TWEEN);
+        }
+        self.cutoff = cutoff;
+    }
+
+    fn tick(&mut self, frames: &mut [Frame]) {
+        let info = kira::info::MockInfoBuilder::new().build();
+        self.effect.on_start_processing();
+        for block in frames.chunks_mut(128) {
+            self.effect.process(block, 1.0 / f64::from(RATE), &info);
+        }
+    }
+}
+
+#[test]
+fn a_filter_a_script_turns_on_and_off_sounds_as_it_did_before_snapshots_had_effects() {
+    use kira::effect::filter::FilterMode;
+    // On, moved while it fades in, off, and on again while it fades out.
+    let low = [(5, 500), (6, 900), (20, 0), (21, 2_000), (40, 0), (60, 700)];
+    let high = [(9, 300), (30, 60), (50, 0)];
+    let mut body = String::new();
+    for (name, changes) in [("low", &low[..]), ("high", &high[..])] {
+        for (frame, hz) in changes {
+            let hz = if *hz == 0 {
+                "nil".into()
+            } else {
+                hz.to_string()
+            };
+            body +=
+                &format!("if f == {frame} then h.audio.set_bus_{name}_pass(\"Music\", {hz}) end\n");
+        }
+    }
+    let mut game = Game::new(&body);
+    let mut dry = Game::new("");
+    game.play(MUSIC_BUS, 100);
+    dry.play(MUSIC_BUS, 100);
+    let mut high_pass = KiraFilter::new(FilterMode::HighPass, 20.0);
+    let mut low_pass = KiraFilter::new(FilterMode::LowPass, 20_000.0);
+    let mut changed = 0;
+    for tick in 1..=80 {
+        for (filter, changes) in [(&mut low_pass, &low[..]), (&mut high_pass, &high[..])] {
+            if let Some((_, hz)) = changes.iter().find(|(frame, _)| *frame == tick) {
+                filter.set((*hz > 0).then_some(*hz as f32));
+            }
+        }
+        let dry = dry.tick();
+        let mut frames: Vec<_> = dry.iter().map(|left| Frame::new(*left, 0.0)).collect();
+        high_pass.tick(&mut frames);
+        low_pass.tick(&mut frames);
+        let expected: Vec<f32> = frames.iter().map(|frame| frame.left).collect();
+        assert_eq!(bits(&game.tick()), bits(&expected), "tick {tick}");
+        changed += usize::from(bits(&expected) != bits(&dry));
+    }
+    assert!(changed > 60, "{changed}");
 }

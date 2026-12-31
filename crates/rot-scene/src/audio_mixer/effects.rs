@@ -76,6 +76,12 @@ impl BusEffects {
             .map_or(Ok(()), BusCompressor::validate)
     }
 
+    /// How much of the sound goes through the low-pass and the high-pass
+    /// while they stand still: all or none.
+    pub fn filters_wet(&self) -> [f32; 2] {
+        [self.low_pass_hz, self.high_pass_hz].map(|hz| if hz.is_some() { 1.0 } else { 0.0 })
+    }
+
     /// Why Master may not have these effects, as a whole sentence: it takes
     /// an equaliser and a compressor only, and no reverb or echo tuning.
     pub fn refused_on_master(&self) -> Option<&'static str> {
@@ -113,6 +119,31 @@ fn by_ratio(from: f32, to: f32, t: f32) -> f32 {
 /// the range where it lets the most through.
 fn cutoff(from: Option<f32>, to: Option<f32>, open: f32, t: f32) -> Option<f32> {
     (from.is_some() || to.is_some()).then(|| by_ratio(from.unwrap_or(open), to.unwrap_or(open), t))
+}
+
+/// How much of a bus's sound goes through one of its filters. Even a filter
+/// at the end of its range lowers the sounds there, so one that comes or goes
+/// with a snapshot is blended with the sound it takes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FilterMix {
+    /// 0 for none of the sound, 1 for all of it.
+    pub wet: f32,
+    /// A snapshot is moving the filter or this blend.
+    pub moving: bool,
+}
+
+/// The blend on the way. A filter that comes or goes does so while its
+/// cutoff is within an octave of the open end, or over the whole move if
+/// that is shorter.
+fn wet(start: f32, cutoffs: (Option<f32>, Option<f32>), open: f32, t: f32) -> f32 {
+    let (from, to) = cutoffs;
+    let octaves = (to.unwrap_or(open) / from.unwrap_or(open)).log2().abs();
+    let steepness = octaves.max(1.0);
+    if to.is_some() {
+        even(start, 1.0, (t * steepness).min(1.0))
+    } else {
+        start * ((1.0 - t) * steepness).min(1.0)
+    }
 }
 
 /// An equaliser on the way. One that is off is the other with every band
@@ -167,24 +198,53 @@ fn compressor(
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EffectFade {
     pub from: BusEffects,
+    /// How much of the sound went through the low-pass and the high-pass
+    /// when the move began.
+    pub wet: [f32; 2],
     pub seconds: f32,
     pub elapsed: f32,
 }
 
 impl EffectFade {
-    /// A move from `from` to `to`, or none if it would change nothing over
+    /// A move from `from`, its filters blended in by `wet`, to `to`, or none if it would change nothing over
     /// time. The echo time changes once, at the start: it crosses over and
     /// cannot follow a new value every tick.
-    pub fn new(from: BusEffects, to: &BusEffects, seconds: f32) -> Option<Self> {
+    pub fn new(from: BusEffects, wet: [f32; 2], to: &BusEffects, seconds: f32) -> Option<Self> {
         let from = BusEffects {
             echo_ms: to.echo_ms,
             ..from
         };
-        (seconds > 0.0 && from != *to).then_some(Self {
+        let fade = Self {
             from,
+            wet,
             seconds,
             elapsed: 0.0,
-        })
+        };
+        (seconds > 0.0 && fade.moves(to)).then_some(fade)
+    }
+
+    /// Whether anything changes on the way to `to`.
+    pub fn moves(&self, to: &BusEffects) -> bool {
+        self.from != *to || self.wet != to.filters_wet()
+    }
+
+    /// How far the low-pass and the high-pass are blended in on the way.
+    pub fn filters(&self, to: &BusEffects) -> [FilterMix; 2] {
+        let t = (self.elapsed / self.seconds).clamp(0.0, 1.0);
+        let end = to.filters_wet();
+        let mix = |index: usize, from: Option<f32>, to: Option<f32>, open: f32| FilterMix {
+            wet: if t >= 1.0 {
+                end[index]
+            } else {
+                wet(self.wet[index], (from, to), open, t)
+            },
+            moving: from != to || self.wet[index] != end[index],
+        };
+        let (from, range) = (&self.from, LOW_PASS_RANGE);
+        [
+            mix(0, from.low_pass_hz, to.low_pass_hz, *range.end()),
+            mix(1, from.high_pass_hz, to.high_pass_hz, *range.start()),
+        ]
     }
 
     /// The effects reached on the way to `to`.
@@ -334,7 +394,7 @@ mod tests {
     #[test]
     fn effects_on_the_way_move_frequencies_by_ratio_and_the_rest_evenly() {
         let halfway = |from: BusEffects, to: BusEffects| {
-            let mut fade = EffectFade::new(from, &to, 2.0).unwrap();
+            let mut fade = EffectFade::new(from, from.filters_wet(), &to, 2.0).unwrap();
             fade.elapsed = 1.0;
             fade.reached(&to)
         };
@@ -369,19 +429,69 @@ mod tests {
             assert!(near(half.compressor.unwrap().ratio, 2.5));
             assert_eq!(half.compressor.unwrap().threshold_db, -18.0);
         }
-        let start = EffectFade::new(none, &full(), 2.0).unwrap();
+        let start = EffectFade::new(none, [0.0; 2], &full(), 2.0).unwrap();
         let start = start.reached(&full());
         assert_eq!(start.low_pass_hz, Some(20_000.0));
         assert_eq!(start.high_pass_hz, Some(20.0));
         assert_eq!(start.eq.unwrap().high_db, 0.0);
         assert_eq!(start.compressor.unwrap().ratio, 1.0);
         // At the end it is the target itself: no filter left at 20,000 Hz.
-        let mut end = EffectFade::new(full(), &none, 2.0).unwrap();
+        let mut end = EffectFade::new(full(), [1.0; 2], &none, 2.0).unwrap();
         end.elapsed = 2.0;
         assert_eq!(end.reached(&none), none);
         // No move is made where nothing would move.
-        assert_eq!(EffectFade::new(full(), &full(), 2.0), None);
-        assert_eq!(EffectFade::new(none, &full(), 0.0), None);
+        assert_eq!(EffectFade::new(full(), [1.0; 2], &full(), 2.0), None);
+        assert_eq!(EffectFade::new(none, [0.0; 2], &full(), 0.0), None);
+    }
+
+    #[test]
+    fn a_filter_blends_in_over_its_first_octave_and_out_over_its_last() {
+        let at = |mut fade: EffectFade, to: &BusEffects, t: f32| {
+            fade.elapsed = t * fade.seconds;
+            fade.filters(to)
+        };
+        let low = |hz| BusEffects {
+            low_pass_hz: hz,
+            ..BusEffects::default()
+        };
+        // Four octaves under the open end.
+        let (off, on) = (low(None), low(Some(1_250.0)));
+        let coming = EffectFade::new(off, [0.0; 2], &on, 2.0).unwrap();
+        let going = EffectFade::new(on, [1.0, 0.0], &off, 2.0).unwrap();
+        for (t, wet) in [
+            (0.0, 0.0),
+            (0.125, 0.5),
+            (0.25, 1.0),
+            (0.6, 1.0),
+            (1.0, 1.0),
+        ] {
+            let [low, high] = at(coming, &on, t);
+            assert!((low.wet - wet).abs() < 1e-5 && low.moving, "{t}: {low:?}");
+            // The filter that is off at both ends stays out of it.
+            assert_eq!(high, FilterMix::default());
+            let [back, _] = at(going, &off, 1.0 - t);
+            assert!(
+                (back.wet - wet).abs() < 1e-5 && back.moving,
+                "{t}: {back:?}"
+            );
+        }
+        // Turned round while half in: on from there, both ways, and to the
+        // very cutoff it had reached.
+        let half = low(Some(14_000.0));
+        for to in [off, on, half] {
+            let turned = EffectFade::new(half, [0.5, 0.0], &to, 2.0).unwrap();
+            let start = at(turned, &to, 0.0)[0];
+            assert!((start.wet - 0.5).abs() < 1e-5 && start.moving, "{start:?}");
+            assert_eq!(at(turned, &to, 1.0)[0].wet, to.filters_wet()[0]);
+        }
+        // One that only the other effects move past.
+        let louder = BusEffects { reverb: 0.5, ..on };
+        let past = EffectFade::new(on, [1.0, 0.0], &louder, 2.0).unwrap();
+        let still = FilterMix {
+            wet: 1.0,
+            moving: false,
+        };
+        assert_eq!(at(past, &louder, 0.5)[0], still);
     }
 
     #[test]

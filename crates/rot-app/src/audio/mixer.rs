@@ -32,7 +32,7 @@ use kira::{
     Mix,
 };
 use rot_assets::{AssetError, ResolvedSound, SoundDecoder, SoundStream};
-use rot_scene::audio_mixer::{BusCompressor, BusEffects, BusEq};
+use rot_scene::audio_mixer::{BusCompressor, BusEffects, BusEq, FilterMix};
 use rot_scene::{
     audio_beat::{BeatClock, BeatUnit},
     audio_mixer::{AudioMixerState, BusFade, MASTER_BUS, UI_BUS},
@@ -510,7 +510,7 @@ fn bus_track_builder(
     gain: &Arc<LevelControl>,
     monitor: &Arc<LevelControl>,
     [meter, reduction, ducked]: [&Arc<Peak>; 3],
-    effects: BusEffects,
+    (effects, [low_mix, high_mix]): (BusEffects, [FilterMix; 2]),
     (levels, wiring): (&Arc<DuckLevels>, DuckWiring),
 ) -> (TrackBuilder, BusHandles) {
     let mut builder = TrackBuilder::new()
@@ -519,10 +519,12 @@ fn bus_track_builder(
     let high_filter = builder.add_effect(BusFilterBuilder {
         pass: Pass::High,
         cutoff: effects.high_pass_hz,
+        mix: high_mix,
     });
     let filter = builder.add_effect(BusFilterBuilder {
         pass: Pass::Low,
         cutoff: effects.low_pass_hz,
+        mix: low_mix,
     });
     let eq = builder.add_effect(BusEqBuilder(effects.eq));
     let echo = builder.add_effect(EchoBuilder {
@@ -578,7 +580,7 @@ impl BusTrack {
         track: TrackHandle,
         handles: BusHandles,
         volume: BusVolume,
-        effects: BusEffects,
+        effects: (BusEffects, [FilterMix; 2]),
         paused: bool,
         monitor: (Arc<LevelControl>, bool, [Arc<Peak>; 3]),
     ) -> Self {
@@ -588,7 +590,7 @@ impl BusTrack {
             handles,
             spatial_pages: Vec::new(),
             volume,
-            effects,
+            effects: effects.0,
             paused: false,
             monitor,
             heard,
@@ -600,7 +602,11 @@ impl BusTrack {
         bus
     }
 
-    fn configure(&mut self, effects: BusEffects, paused: bool) {
+    fn configure(
+        &mut self,
+        (effects, [low_mix, high_mix]): (BusEffects, [FilterMix; 2]),
+        paused: bool,
+    ) {
         if self.effects.reverb != effects.reverb {
             self.handles
                 .reverb
@@ -646,22 +652,15 @@ impl BusTrack {
                 .set(effects.compressor.as_ref(), VOLUME_TWEEN);
             self.effects.compressor = effects.compressor;
         }
-        // Fade a filter in and out so a change does not click; a new cutoff
-        // on a filter that is already heard glides to it.
-        let was = self.effects.low_pass_hz;
-        if was != effects.low_pass_hz {
-            self.handles
-                .filter
-                .set(effects.low_pass_hz, was.is_some(), VOLUME_TWEEN);
-            self.effects.low_pass_hz = effects.low_pass_hz;
-        }
-        let was = self.effects.high_pass_hz;
-        if was != effects.high_pass_hz {
-            self.handles
-                .high_filter
-                .set(effects.high_pass_hz, was.is_some(), VOLUME_TWEEN);
-            self.effects.high_pass_hz = effects.high_pass_hz;
-        }
+        // A filter fades in and out so a change does not click.
+        self.handles
+            .filter
+            .set(effects.low_pass_hz, low_mix, VOLUME_TWEEN);
+        self.effects.low_pass_hz = effects.low_pass_hz;
+        self.handles
+            .high_filter
+            .set(effects.high_pass_hz, high_mix, VOLUME_TWEEN);
+        self.effects.high_pass_hz = effects.high_pass_hz;
         if self.paused != paused {
             self.paused = paused;
             if paused {
@@ -723,30 +722,30 @@ impl BusTrack {
     }
 }
 
-/// The effects a bus track has reached. Master's equaliser and compressor
-/// are on the main track, so a source routed to Master has a track without
-/// them.
-fn bus_effects(mixer: &AudioMixerState, id: &str) -> BusEffects {
-    if id == MASTER_BUS {
-        BusEffects::default()
-    } else {
-        mixer.effects(id)
-    }
-}
-
 /// Master's equaliser and compressor, as far as they have moved.
 fn master_effects(mixer: &AudioMixerState) -> (Option<BusEq>, Option<BusCompressor>) {
     let effects = mixer.effects(MASTER_BUS);
     (effects.eq, effects.compressor)
 }
 
-/// A bus's effects with the reverb Audio Reverb Zones give it now.
-fn zoned_effects(mixer: &AudioMixerState, zones: &BTreeMap<String, f32>, id: &str) -> BusEffects {
-    let mut effects = bus_effects(mixer, id);
+/// The effects a bus track has reached, with the reverb Audio Reverb Zones
+/// give it now, and how far its low-pass and high-pass are blended in.
+/// Master's effects are on the main track, so a source routed to Master has
+/// a track without them.
+fn zoned_effects(
+    mixer: &AudioMixerState,
+    zones: &BTreeMap<String, f32>,
+    id: &str,
+) -> (BusEffects, [FilterMix; 2]) {
+    let (mut effects, filters) = if id == MASTER_BUS {
+        Default::default()
+    } else {
+        (mixer.effects(id), mixer.filters(id))
+    };
     if let Some(reverb) = zones.get(id) {
         effects.reverb = *reverb;
     }
-    effects
+    (effects, filters)
 }
 
 fn bus_volume(mixer: &AudioMixerState, id: &str) -> f32 {

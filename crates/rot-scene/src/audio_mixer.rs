@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod effects;
-pub use effects::{BusEffects, EffectFade};
+pub use effects::{BusEffects, EffectFade, FilterMix};
 
 pub const MASTER_BUS: &str = "master";
 pub const MUSIC_BUS: &str = "music";
@@ -452,15 +452,30 @@ impl AudioMixerState {
 
     /// The effects a bus has now, on the way if they are moving.
     pub fn effects(&self, id: &str) -> BusEffects {
-        let target = self
-            .settings
-            .buses
-            .iter()
-            .find(|bus| bus.id == id)
-            .map_or_else(BusEffects::default, AudioBus::effects);
+        let target = self.target_effects(id);
         self.effect_fades
             .get(id)
             .map_or(target, |fade| fade.reached(&target))
+    }
+
+    /// How far a bus's low-pass and high-pass are blended in now.
+    pub fn filters(&self, id: &str) -> [FilterMix; 2] {
+        let target = self.target_effects(id);
+        match self.effect_fades.get(id) {
+            Some(fade) => fade.filters(&target),
+            None => target
+                .filters_wet()
+                .map(|wet| FilterMix { wet, moving: false }),
+        }
+    }
+
+    /// The effects a bus holds, where any move of them ends.
+    fn target_effects(&self, id: &str) -> BusEffects {
+        self.settings
+            .buses
+            .iter()
+            .find(|bus| bus.id == id)
+            .map_or_else(BusEffects::default, AudioBus::effects)
     }
 }
 

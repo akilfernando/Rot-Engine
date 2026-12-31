@@ -27,9 +27,26 @@ order they were made, and a snapshot drops those made before it on its buses.
 **The engine's own bus filter.** Kira's filter fades in with a mix that keeps
 the power of two unlike sounds. An open filter gives nearly the sound it
 takes, so the bus swelled by 3 dB as a move began and ended. The filter in
-`bus_effects.rs` crosses over evenly and renders the same samples as Kira's
-once it is on. It also takes the swell out of `set_bus_low_pass` and
-`set_bus_high_pass`.
+`bus_effects.rs` crosses over evenly while a snapshot moves it. Turned on or
+off by `set_bus_low_pass` or `set_bus_high_pass` it renders the same samples
+as Kira's, so projects without effect snapshots sound as they did. A
+snapshot over 0 seconds has no move and counts as such a plain change.
+
+**A filter that comes or goes is blended in.** Even at 20,000 Hz the low-pass
+lowers a tone there by 6 dB, and so does the high-pass at 20 Hz. A move
+therefore carries how much of the sound goes through each filter: none at
+the open end, all of it an octave further on, or over the whole move if that
+is shorter. A second snapshot goes on from the blend reached.
+
+**An AI app reads a large mixer in pages.** The reply to an edit is a receipt
+with the new fingerprint, so an edit that was made can always be answered.
+`scene_inspect` holds the start of the buses and snapshots and
+`project_audio_inspect` the rest. A single snapshot over 24 KB (more than
+about fifty buses with every effect) is listed by name as `too_large`.
+
+**The strips show more in Play than while stopped.** EQ, compressor, reverb
+and echo settings appear read only while they are on. They are edited on the
+Audio page as before, so the stopped strips stay short.
 
 **`host.audio.snapshot()` is the last one set.** It is not cleared by a later
 change to one bus, goes along through scene changes and is not saved: a new

@@ -444,6 +444,46 @@ fn a_bus_call_midway_takes_over_that_effect_alone() {
 }
 
 #[test]
+fn a_filter_blends_in_with_a_snapshot_and_a_bus_call_sets_it_whole() {
+    let low = |runtime: &Runtime| runtime.audio_mixer().filters("music")[0];
+    let (mut engine, mut runtime, _) = play(
+        r#"
+        if f == 1 then h.audio.set_snapshot("Muffled", 2) end
+        if f == 11 then h.audio.set_snapshot("Clear", 2) end
+        if f == 21 then h.audio.set_snapshot("Muffled", 2) end
+        if f == 25 then h.audio.set_bus_low_pass("Music", 900) end
+        if f == 28 then h.audio.set_bus_low_pass("Music", nil) end
+        "#,
+        1,
+    );
+    // Each tick moves it a little, also as it turns round: 6.6 octaves in
+    // 2 seconds are 0.055 of the blend a tick.
+    let mut last = low(&runtime).wet;
+    assert!(last < 0.06, "{last}");
+    let mut most = last;
+    for tick in 2..=24 {
+        steps(&mut engine, &mut runtime, 1);
+        let now = low(&runtime);
+        assert!(now.moving, "tick {tick}");
+        assert!(
+            (now.wet - last).abs() < 0.06,
+            "tick {tick}: {last} to {now:?}"
+        );
+        last = now.wet;
+        most = most.max(last);
+    }
+    assert!(most > 0.4 && most < 0.7, "{most}");
+    // A plain call is all on or all off, and no longer the snapshot's, while
+    // the other effects go on.
+    for wet in [1.0, 0.0] {
+        steps(&mut engine, &mut runtime, 3);
+        let set = low(&runtime);
+        assert_eq!((set.wet, set.moving), (wet, false));
+        assert!(runtime.audio_mixer().effect_fades.contains_key("music"));
+    }
+}
+
+#[test]
 fn zero_seconds_sets_the_effects_at_once_and_the_later_call_in_a_tick_wins() {
     let (mut engine, mut runtime, _) = play(
         r#"

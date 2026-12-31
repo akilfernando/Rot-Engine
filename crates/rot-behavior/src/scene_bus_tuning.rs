@@ -65,7 +65,10 @@ impl Moving {
 
     fn edit(&mut self, edit: BusEdit) {
         if let BusEdit::Snapshot(snapshot, seconds) = edit {
-            self.fade = EffectFade::new(self.reached(), &snapshot, seconds);
+            let wet = self.fade.map_or(self.target.filters_wet(), |fade| {
+                fade.filters(&self.target).map(|filter| filter.wet)
+            });
+            self.fade = EffectFade::new(self.reached(), wet, &snapshot, seconds);
             self.target = snapshot;
             return;
         }
@@ -74,8 +77,14 @@ impl Moving {
         // stands still while the others go on.
         if let Some(fade) = &mut self.fade {
             edit.apply(&mut fade.from);
+            let filters = self.target.filters_wet();
+            match edit {
+                BusEdit::LowPass(_) => fade.wet[0] = filters[0],
+                BusEdit::HighPass(_) => fade.wet[1] = filters[1],
+                _ => {}
+            }
         }
-        self.fade = self.fade.filter(|fade| fade.from != self.target);
+        self.fade = self.fade.filter(|fade| fade.moves(&self.target));
     }
 }
 

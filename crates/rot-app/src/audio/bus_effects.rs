@@ -14,8 +14,8 @@ use kira::{
     info::Info,
     Decibels, Frame, Mix, Parameter, Tween, Tweenable, Value,
 };
-use rot_scene::audio_mixer::{BusCompressor, BusEq, LOW_PASS_RANGE};
-use std::{f64::consts::PI, sync::Arc};
+use rot_scene::audio_mixer::{BusCompressor, BusEq, FilterMix, LOW_PASS_RANGE};
+use std::{f64::consts::PI, sync::Arc, time::Duration};
 
 /// One setting on the audio thread: its parameter and the commands for it.
 struct Setting<T: Tweenable + Send> {
@@ -82,15 +82,29 @@ pub(super) enum Pass {
     High,
 }
 
-/// A bus's low-pass or high-pass. Once it is fully on it renders the same
-/// samples as Kira's filter. Turning it on or off crosses over evenly, where
-/// Kira's mix keeps the power of two unlike sounds: a filter that is wide
-/// open gives nearly the sound it takes, and would swell by 3 dB on the way.
+/// How a filter's sound is blended with the sound it takes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Blend {
+    /// As Kira's filter does, keeping the power of two unlike sounds: for a
+    /// filter turned on or off by itself.
+    Power,
+    /// In even shares: for one a snapshot moves. It comes and goes nearly
+    /// open, where it gives nearly the sound it takes, and the other blend
+    /// would swell by 3 dB on the way.
+    Even,
+}
+
+/// A bus's low-pass or high-pass. It renders the same samples as Kira's
+/// filter except while a snapshot blends it in or out.
 pub(super) struct BusFilter {
     pass: Pass,
     cutoff: Setting<f64>,
-    /// 1 while the filter is on and 0 while off, faded between.
-    on: Setting<f64>,
+    wet: Setting<Mix>,
+    blend: Blend,
+    /// The blend last asked for. It is taken up once the filter is all in or
+    /// all out, where the two give the same samples.
+    next_blend: Blend,
+    blends: CommandReader<Blend>,
     ic1: Frame,
     ic2: Frame,
 }
@@ -98,11 +112,23 @@ pub(super) struct BusFilter {
 pub(super) struct BusFilterBuilder {
     pub(super) pass: Pass,
     pub(super) cutoff: Option<f32>,
+    pub(super) mix: FilterMix,
 }
 
 pub(super) struct BusFilterHandle {
     cutoff: Control<f64>,
-    on: Control<f64>,
+    wet: Control<Mix>,
+    blend: CommandWriter<Blend>,
+    /// What was last sent.
+    sent: (Option<f32>, FilterMix),
+}
+
+fn blend(moving: bool) -> Blend {
+    if moving {
+        Blend::Even
+    } else {
+        Blend::Power
+    }
 }
 
 impl EffectBuilder for BusFilterBuilder {
@@ -114,52 +140,83 @@ impl EffectBuilder for BusFilterBuilder {
             Pass::High => *LOW_PASS_RANGE.start(),
         };
         let (cutoff, cutoff_control) = setting(f64::from(self.cutoff.unwrap_or(open)));
-        let (on, on_control) = setting(if self.cutoff.is_some() { 1.0 } else { 0.0 });
+        let (wet, wet_control) = setting(Mix(self.mix.wet));
+        let (blend_writer, blends) = command_writer_and_reader();
+        let blend = blend(self.mix.moving);
         (
             Box::new(BusFilter {
                 pass: self.pass,
                 cutoff,
-                on,
+                wet,
+                blend,
+                next_blend: blend,
+                blends,
                 ic1: Frame::ZERO,
                 ic2: Frame::ZERO,
             }),
             BusFilterHandle {
                 cutoff: cutoff_control,
-                on: on_control,
+                wet: wet_control,
+                blend: blend_writer,
+                sent: (self.cutoff, self.mix),
             },
         )
     }
 }
 
 impl BusFilterHandle {
-    /// Glide to `cutoff` over `tween`. One that was off (`was_on` false)
-    /// fades in; one turned off fades out where it is.
-    pub(super) fn set(&mut self, cutoff: Option<f32>, was_on: bool, tween: Tween) {
-        if let Some(cutoff) = cutoff {
-            self.cutoff.set(f64::from(cutoff), tween);
+    /// Glide to `cutoff` and `mix` over `tween`. One turned off fades out
+    /// where it is.
+    pub(super) fn set(&mut self, cutoff: Option<f32>, mix: FilterMix, tween: Tween) {
+        let (was, was_mix) = self.sent;
+        if (was, was_mix) == (cutoff, mix) {
+            return;
         }
-        if cutoff.is_some() != was_on {
-            self.on.set(if cutoff.is_some() { 1.0 } else { 0.0 }, tween);
+        self.sent = (cutoff, mix);
+        // The last step of a snapshot's move is still part of it.
+        let by_snapshot = mix.moving || was_mix.moving;
+        self.blend.write(blend(by_snapshot));
+        if let Some(cutoff) = cutoff.filter(|_| was != cutoff) {
+            // One that was off is there at once, unheard.
+            let duration = if was.is_some() {
+                tween.duration
+            } else {
+                Duration::ZERO
+            };
+            self.cutoff
+                .set(f64::from(cutoff), Tween { duration, ..tween });
+        }
+        // A plain change sends it again, as it always has, so one made while
+        // the filter fades in starts that fade over.
+        if !by_snapshot || mix.wet != was_mix.wet {
+            self.wet.set(Mix(mix.wet), tween);
         }
     }
 }
 
 impl Effect for BusFilter {
     fn on_start_processing(&mut self) {
-        // While unheard it takes a cutoff at once, so it never fades in on
-        // the way from the cutoff it was last turned off at.
-        if self.on.value.value() == 0.0 {
+        if let Some(blend) = self.blends.read() {
+            self.next_blend = blend;
+        }
+        let wet = self.wet.value.value().0;
+        if wet == 0.0 || wet == 1.0 {
+            self.blend = self.next_blend;
+        }
+        // While a snapshot has it unheard it takes a cutoff at once, so it
+        // never comes in on the way from the one it was last turned off at.
+        if self.blend == Blend::Even && wet == 0.0 {
             self.cutoff.poll_jump();
         } else {
             self.cutoff.poll();
         }
-        self.on.poll();
+        self.wet.poll();
     }
 
     fn process(&mut self, input: &mut [Frame], dt: f64, info: &Info) {
         let seconds = dt * input.len() as f64;
         self.cutoff.update(seconds, info);
-        self.on.update(seconds, info);
+        self.wet.update(seconds, info);
         let coefficients = |cutoff: f64| {
             let g = (PI * (cutoff / (1.0 / dt)).clamp(0.0001, 0.5)).tan();
             let a1 = 1.0 / (1.0 + g * (g + 2.0));
@@ -184,8 +241,12 @@ impl Effect for BusFilter {
                 Pass::Low => v2,
                 Pass::High => *frame - v1 * 2.0 - v2,
             };
-            let on = self.on.at(amount) as f32;
-            *frame = output * on + *frame * (1.0 - on);
+            let wet = self.wet.at(amount).0.clamp(0.0, 1.0);
+            let (wet, dry) = match self.blend {
+                Blend::Power => (wet.sqrt(), (1.0 - wet).sqrt()),
+                Blend::Even => (wet, 1.0 - wet),
+            };
+            *frame = output * wet + *frame * dry;
         }
     }
 }

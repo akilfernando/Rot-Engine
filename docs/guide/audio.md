@@ -139,8 +139,13 @@ deletes it; each is one Undo step, and none can be changed during Play.
 From a script, `host.audio.set_snapshot("Combat", 1.5)` moves the whole
 mix there over a second and a half. Volumes move as one `fade_bus` a bus,
 and effects move with them; an effect that is off comes in from, or goes
-out to, a setting that changes nothing. During Play the Audio Mixer shows
-the values on the way. A later `fade_bus` or `set_bus_volume` on one bus
+out to, a setting that changes nothing. A filter that comes in or goes out
+blends with the unfiltered sound while its cutoff is within an octave of
+the end of its range, so the highest and lowest sounds do not jump. With 0
+seconds the change is the same as setting each bus from the script.
+During Play the Audio Mixer shows the values on the way: each strip gains
+the bus's EQ, compressor, reverb and echo settings, read only, while that
+effect is on. A later `fade_bus` or `set_bus_volume` on one bus
 takes over its volume, and a call such as `set_bus_low_pass` takes over
 that effect alone. A bus added after the snapshot was captured is left
 alone, and a bus removed since is passed over.
@@ -159,6 +164,14 @@ In Harbor Bell, the bell plays on Voice and Music ducks under it by
 Calm snapshot (Music 0.6, SFX 0.5) and Lively (everything at 1). N muffles
 the mix with low-pass filters, and N again goes back to the mix before;
 all three snapshots hold effects.
+
+An approved AI app reads the mixer as `project_audio` on the first
+`scene_inspect` page. A mixer with many snapshots does not fit there: when
+`next_snapshot_offset` or `next_bus_offset` is not null, call
+`project_audio_inspect` through `rot_tools` with it for the next page. A
+snapshot of more buses than one reply holds, dozens with effects, is
+listed by name with `too_large`; it still applies. `project_audio_edit`
+answers with the new fingerprint and the changed bus, not the whole mixer.
 
 ## Check reverb during Play
 

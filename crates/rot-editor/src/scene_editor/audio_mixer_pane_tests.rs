@@ -77,6 +77,8 @@ fn music_volume(editor: &ComponentWorkspace) -> f32 {
 struct PaneFrames {
     ctx: egui::Context,
     time: f64,
+    /// The last frame as a screen reader gets it.
+    nodes: Vec<(egui::accesskit::NodeId, egui::accesskit::Node)>,
 }
 
 impl PaneFrames {
@@ -84,7 +86,12 @@ impl PaneFrames {
         let ctx = egui::Context::default();
         crate::editor_theme::configure(&ctx);
         ctx.all_styles_mut(|style| style.animation_time = 0.0);
-        Self { ctx, time: 0.0 }
+        ctx.enable_accesskit();
+        Self {
+            ctx,
+            time: 0.0,
+            nodes: Vec::new(),
+        }
     }
 
     /// One frame; returns how soon it asked to be drawn again.
@@ -104,7 +111,21 @@ impl PaneFrames {
             |ui| editor.audio_mixer_pane(ui, false),
         );
         output.textures_delta.clear();
+        self.nodes = output.platform_output.accesskit_update.unwrap().nodes;
         output.viewport_output[&egui::ViewportId::ROOT].repaint_delay
+    }
+
+    /// The number the field called `name` shows in the strip whose fader is
+    /// `fader`, and whether it can be edited.
+    fn number(&self, fader: egui::Id, name: &str) -> Option<(f64, bool)> {
+        let left = f64::from(self.response(fader).rect.left());
+        self.nodes.iter().find_map(|(_, node)| {
+            let across = node.bounds()?.x0 - left;
+            // The meter is to the left of the fader.
+            let inside = (-40.0..150.0).contains(&across);
+            (inside && node.label() == Some(name))
+                .then(|| Some((node.numeric_value()?, !node.is_disabled())))?
+        })
     }
 
     fn response(&self, id: egui::Id) -> egui::Response {
@@ -755,6 +776,7 @@ fn play_shows_effects_on_the_way_and_moves_them_as_the_engine_alone_does() {
     assert_eq!(play.editor.audio_settings, settings);
     let mut pane = PaneFrames::new();
     let mut moving = 0;
+    let mut shown = std::collections::BTreeMap::<&str, std::collections::BTreeSet<u64>>::new();
     for tick in 1..=45 {
         play.step_to(tick);
         while alone.tick() < tick {
@@ -767,11 +789,39 @@ fn play_shows_effects_on_the_way_and_moves_them_as_the_engine_alone_does() {
         pane.frame(&mut play.editor, vec![]);
         for bus in &settings.buses {
             let drawn = play.editor.audio_mixer.drawn[&bus.id];
-            assert_eq!(drawn.effects, mixer.effects(&bus.id), "tick {tick}");
+            let reached = mixer.effects(&bus.id);
+            assert_eq!(drawn.effects, reached, "tick {tick}");
+            // Each moving value is on the strip, read only, and gone with
+            // its effect.
+            let (eq, compressor) = (reached.eq, reached.compressor);
+            let reverb = (reached.reverb > 0.0).then_some(reached);
+            let echo = (reached.echo > 0.0).then_some(reached);
+            for (name, value) in [
+                ("Low Frequency", eq.map(|eq| eq.low_hz)),
+                ("High Gain", eq.map(|eq| eq.high_db)),
+                ("Mid Width", eq.map(|eq| eq.mid_octaves)),
+                ("Threshold", compressor.map(|c| c.threshold_db)),
+                ("Ratio", compressor.map(|c| c.ratio)),
+                ("Makeup", compressor.map(|c| c.makeup_db)),
+                ("Reverb Size", reverb.map(|e| e.reverb_size)),
+                ("Reverb Damping", reverb.map(|e| e.reverb_damping)),
+                ("Echo Time", echo.map(|e| e.echo_ms)),
+                ("Echo Feedback", echo.map(|e| e.echo_feedback_db)),
+            ] {
+                let drawn = pane.number(drawn.fader, name);
+                let value = value.map(|value| (f64::from(value), false));
+                assert_eq!(drawn, value, "tick {tick}, {} {name}", bus.name);
+                if let Some((value, _)) = value {
+                    shown.entry(name).or_default().insert(value.to_bits());
+                }
+            }
         }
         moving += usize::from(!mixer.effect_fades.is_empty());
     }
     assert!(moving > 30, "{moving} ticks with a move");
+    assert_eq!(shown.len(), 10, "{shown:?}");
+    // Master's compressor and Music's equaliser were seen on the way.
+    assert!(shown["Ratio"].len() > 10 && shown["High Gain"].len() > 10);
     assert_eq!(alone.audio_mixer().effects("music"), BusEffects::default());
     // Play changed nothing in the project.
     assert_eq!(play.editor.audio_settings, settings);
