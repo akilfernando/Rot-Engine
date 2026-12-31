@@ -521,7 +521,7 @@ Profiling and debugging,Read a built game's log afterwards,Player.log,Saved/Logs
 Profiling and debugging,Save a capture and open it later,Save and Load profile data,Trace files (.utrace),advanced,done,Save Capture and Open Capture for a built game; memory snapshots too; not the editor's own Play frames
 Profiling and debugging,Add named timing markers in script,ProfilerMarker,TRACE_CPUPROFILER_EVENT_SCOPE,advanced,done,host.profile.scope names a stretch of script time shown in the Profiler and captures (P5B-254)
 Profiling and debugging,Type commands into a running game,,Console commands,advanced,done,host.commands.add and a Console command line in Play and Development Builds (P5B-254); only help is built in
-Profiling and debugging,Attach a script debugger to a built game,Script Debugging in player,Attach to process,advanced,none,
+Profiling and debugging,Attach a script debugger to a built game,Script Debugging in player,Attach to process,advanced,none,P5B-313 planned
 AI workflow,Connect an AI assistant to the open editor,Unity AI Assistant,Remote Control API,common,done,ai.md: Connect and approve an app; rot-mcp over stdio
 AI workflow,Approve which AI apps may edit the project,,,common,done,"Allow Once, Allow Always, Deny and Pause AI Edits (ai.md)"
 AI workflow,Let an AI edit the scene with Undo shared with the creator,Unity AI Assistant,Python editor scripting,common,done,scene_* MCP tools; scene_undo and scene_redo
@@ -559,8 +559,8 @@ Extensibility,Export a folder of assets as one package file,Export Package,Migra
 Extensibility,Import a package into another project with references intact,Import Package,Migrate,common,done,P5B-54; asset_packages.rs; a package imports into a project once
 Extensibility,Install and update packages from a registry or store,Package Manager,Fab,common,none,
 Extensibility,Write a native plugin in a compiled language,Native plugins,C++ plugins and modules,advanced,none,
-Extensibility,Run code when assets are imported,AssetPostprocessor,Interchange pipelines,advanced,none,
-Extensibility,Run code before or after a build,IPreprocessBuildWithReport,,advanced,none,
+Extensibility,Run code when assets are imported,AssetPostprocessor,Interchange pipelines,advanced,none,P5B-312 planned
+Extensibility,Run code before or after a build,IPreprocessBuildWithReport,,advanced,none,P5B-312 planned
 Extensibility,Run editor code from the command line without a window,-batchmode -executeMethod,Commandlets,advanced,done,rot-editor --run PROJECT --script NAME runs one Tools script; --save keeps it (P5B-276)
 Networking,Host a session or join one by address,NetworkManager StartHost and StartClient,Listen server and open command,common,done,host.net.host and join over TCP; networking.md
 Networking,React when players join or leave,OnClientConnectedCallback,PostLogin and Logout,common,done,net_peer_joined and net_peer_left events
