@@ -384,12 +384,14 @@ Draws a camera-facing ribbon through a list of points: a beam, a rope or a path.
 | --- | --- | --- | --- | --- |
 | Points, Add Point, Remove Point | `points` | number[3] array | 2..256 points [x,y,z], each axis -1000000..1000000. A camera-facing ribbon runs through them in order, in the object's space unless use_world_space. Lua LineRenderer:set_points and set_point replace them in Play only. | `[[0.0,0.0,0.0],[0.0,0.0,1.0]]` |
 | Use World Space | `use_world_space` | boolean | The points are world positions and stay put when the object moves. | `false` |
+| Loop | `loop` | boolean | Join the last point to the first; the way back counts as part of the length. With texture_mode tile, a whole number of copies fits it. A line of fewer than three places stays open. | `false` |
 | Start Width | `start_width` | number | 0..1000 scene units at the first point; the width follows the distance along the line to end_width. | `0.5` |
 | End Width | `end_width` | number | 0..1000 scene units at the last point. | `0.5` |
 | Start Color | `start_color` | RGBA | Colour at the first point, alpha included; channels 0..1. It follows the distance along the line to end_color. | `[1.0,1.0,1.0,1.0]` |
 | End Color | `end_color` | RGBA | Colour at the last point; channels 0..1. | `[1.0,1.0,1.0,1.0]` |
 | Width Curve, Width Multiplier, Preset, Key Time, Key Value, Ease | `width_curve` | object or null | {keys:[{time,value,ease}]}: 1..64 keys as particle_system size_curve, times 0..1 from the first point to the last, values 0..1000 that multiply start_width. Replaces end_width. null or omitted is off. | None |
 | Use Gradient, Gradient, Add Color Stop, Add Alpha Stop, Location, Color, Alpha | `gradient` | object or null | {colors:[{time,color:[r,g,b]}],alphas:[{time,alpha}]}: 2..8 of each, strictly increasing times 0..1 from the first point to the last, channels 0..1; colors omitted is white, alphas omitted is opaque. Replaces start_color and end_color. null or omitted is off. | None |
+| End Cap, Flat, Round (when Loop is off) | `end_cap` | enum | flat cuts the ribbon straight at its ends; round adds a half circle past each, as wide as the ribbon there. Unused with loop. | `"flat"` |
 | Texture | `texture` | ID or null | Base Color texture asset ID shown along the ribbon, its height across it. The colours or the gradient multiply it, and its alpha replaces the soft edges. null is plain colour. | None |
 | Texture Mode, Stretch, Tile (when a texture is chosen) | `texture_mode` | enum | stretch shows the texture once from the first point to the last; tile repeats it every tile_length. | `"stretch"` |
 | Tile Length (when a texture is chosen and Texture Mode is Tile) | `tile_length` | number | 0.001..10000 scene units one copy covers, for tile. | `1.0` |
@@ -782,6 +784,7 @@ Leaves a ribbon behind a moving object that fades and narrows over its Time. Ins
 | End Color | `end_color` | RGBA | Colour at the tail; channels 0..1. Alpha 0 fades the trail out. | `[1.0,1.0,1.0,0.0]` |
 | Width Curve, Width Multiplier, Preset, Key Time, Key Value, Ease | `width_curve` | object or null | {keys:[{time,value,ease}]}: 1..64 keys as particle_system size_curve, times 0..1 from the object to the tail, values 0..1000 that multiply start_width. Replaces end_width. null or omitted is off. | None |
 | Use Gradient, Gradient, Add Color Stop, Add Alpha Stop, Location, Color, Alpha | `gradient` | object or null | {colors:[{time,color:[r,g,b]}],alphas:[{time,alpha}]}: 2..8 of each, strictly increasing times 0..1 from the object to the tail, channels 0..1; colors omitted is white, alphas omitted is opaque. Replaces start_color and end_color. null or omitted is off. | None |
+| End Cap, Flat, Round | `end_cap` | enum | flat cuts the ribbon straight at its ends; round adds a half circle past each, as wide as the ribbon there. | `"flat"` |
 | Texture | `texture` | ID or null | Base Color texture asset ID shown along the ribbon, its height across it. The colours or the gradient multiply it, and its alpha replaces the soft edges. null is plain colour. | None |
 | Texture Mode, Stretch, Tile (when a texture is chosen) | `texture_mode` | enum | stretch shows the texture once from the object to the tail; tile repeats it every tile_length. | `"stretch"` |
 | Tile Length (when a texture is chosen and Texture Mode is Tile) | `tile_length` | number | 0.001..10000 scene units one copy covers, for tile. | `1.0` |

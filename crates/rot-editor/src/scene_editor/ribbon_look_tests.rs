@@ -1,7 +1,7 @@
 //! Width Curve and Use Gradient of the Line and Trail Renderers in the
 //! Inspector: Undo steps, what they switch off, and Save.
 use super::*;
-use rot_scene::ribbon::{LineRenderer, TrailRenderer};
+use rot_scene::ribbon::{EndCap, LineRenderer, TrailRenderer};
 use rot_scene::Gradient;
 
 fn press(rig: &mut Rig, field: Text) {
@@ -236,4 +236,57 @@ fn a_ribbons_texture_is_listed_among_its_uses() {
     let uses = answer["result"]["uses"].as_array().expect("uses");
     let slots: Vec<_> = uses.iter().map(|one| one["slot"].clone()).collect();
     assert_eq!(slots, ["line_renderer", "trail_renderer"], "{answer}");
+}
+
+#[test]
+fn loop_and_end_cap_are_one_undo_step_each_and_save() {
+    let ribbons = [
+        Component::LineRenderer(LineRenderer::default()),
+        Component::TrailRenderer(TrailRenderer::default()),
+    ];
+    for ribbon in ribbons {
+        let mut rig = Rig::new(|scene| {
+            scene.objects[0].components.push(ComponentInstance {
+                id: "ribbon".into(),
+                enabled: true,
+                kind: ribbon.clone(),
+            });
+        });
+        let before = rig.editor.session.scene().clone();
+        click(&mut rig, Text::RibbonFlat.plain());
+        click(&mut rig, Text::RibbonRound.plain());
+        assert_eq!(rig.editor.session.history_position(), (1, 1));
+        let label = rig.editor.session.history_label(true);
+        assert_eq!(label, Some(Text::RibbonEndCap.plain()));
+        let rounded = rig.editor.session.scene().clone();
+        let is_line = matches!(ribbon, Component::LineRenderer(_));
+        let field = component_field::test_field(&rig.ctx, Text::LineLoop);
+        assert_eq!(field.is_some(), is_line, "a trail has no Loop");
+        if is_line {
+            press(&mut rig, Text::LineLoop);
+            assert_eq!(rig.editor.session.history_position(), (2, 2));
+            // The ends met: the list no longer opens.
+            click(&mut rig, Text::RibbonRound.plain());
+            let shapes = rig.frame(vec![]);
+            assert!(!shapes.iter().any(|shape| matches!(&shape.shape,
+                egui::Shape::Text(text) if text.galley.job.text == Text::RibbonFlat.plain())));
+        }
+        match kind(&rig) {
+            Component::LineRenderer(line) => {
+                assert_eq!((line.looped, line.end_cap), (true, EndCap::Round));
+            }
+            Component::TrailRenderer(trail) => assert_eq!(trail.end_cap, EndCap::Round),
+            other => panic!("{other:?}"),
+        }
+        let shown = rig.editor.session.scene().clone();
+        assert!(rig.editor.save());
+        let reopened = ComponentSession::open(&rig.editor.path).unwrap();
+        assert_eq!(reopened.scene(), &shown);
+        if is_line {
+            rig.editor.command(Action::Undo);
+        }
+        assert_eq!(rig.editor.session.scene(), &rounded);
+        rig.editor.command(Action::Undo);
+        assert_eq!(rig.editor.session.scene(), &before);
+    }
 }

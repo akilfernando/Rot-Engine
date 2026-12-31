@@ -2,7 +2,7 @@
 //! are switched on, and the ribbon points drawn from it.
 use glam::{Mat4, Vec3};
 use rot_scene::particles::{DrawTrailPoint, ParticleTrail};
-use rot_scene::ribbon::{push_ribbon, RibbonPoint};
+use rot_scene::ribbon::{push_ribbon, RibbonPart, RibbonPoint};
 
 const POINTS: usize = ParticleTrail::POINTS;
 /// A particle without a trail.
@@ -170,7 +170,7 @@ impl Trails {
             half_width,
             fade: 1.0,
             color,
-            between: 0.0,
+            part: RibbonPart::Path,
             along: 0.0,
         }; POINTS + 1];
         for (point, &(position, offset)) in ribbon.iter_mut().zip(&kept[..count]) {

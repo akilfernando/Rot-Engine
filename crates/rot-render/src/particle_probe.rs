@@ -834,7 +834,7 @@ fn ribbon_gpu_probe() {
                 half_width: width * 0.5,
                 fade: 1.0,
                 color,
-                between: 0.0,
+                part: Default::default(),
                 along: 0.0,
             }
         })
@@ -936,4 +936,77 @@ fn ribbon_picture_gpu_probe() {
     };
     let missing = draw(&line, &BTreeMap::new(), 0.0);
     assert!(missing == draw(&plain, &textures, 0.0));
+}
+
+#[test]
+#[ignore = "offscreen Vulkan readback of a looped ribbon and round ends"]
+fn ribbon_shape_gpu_probe() {
+    use rot_scene::ribbon::{push_ribbon_system, EndCap, LineRenderer};
+    let harness = Harness::new([256, 192], 1);
+    let background = [0, 137, 0];
+    let draw = |line: &LineRenderer| {
+        let mut points = Vec::new();
+        line.ribbon(&line.points, glam::Mat4::IDENTITY, &[], &mut points);
+        let mut frame = ParticleFrame::default();
+        assert!(push_ribbon_system(
+            &mut frame,
+            None,
+            ParticleBlend::Alpha,
+            None,
+            &points
+        ));
+        let mut scene = SceneDrawFrame::new(plain_scene(), None);
+        scene.set_particles(Some(Arc::new(frame)));
+        harness.draw(&scene, &BTreeMap::new(), true)
+    };
+    let shows = |image: &_, x: f32, y: f32| harness.pixel(image, x, y)[0] > 200;
+
+    // The last stretch, from the top left down to the start.
+    let mut square = LineRenderer {
+        points: vec![
+            [-0.8, -0.8, 0.0],
+            [0.8, -0.8, 0.0],
+            [0.8, 0.8, 0.0],
+            [-0.8, 0.8, 0.0],
+        ],
+        start_width: 0.2,
+        end_width: 0.2,
+        ..Default::default()
+    };
+    let open = draw(&square);
+    square.looped = true;
+    let closed = draw(&square);
+    assert_eq!(harness.pixel(&open, -0.8, 0.0), background);
+    for (x, y) in [
+        (-0.8, 0.0),
+        (0.0, -0.8),
+        (0.8, 0.0),
+        (0.0, 0.8),
+        (-0.8, -0.8),
+    ] {
+        assert!(shows(&closed, x, y), "{x} {y}");
+    }
+    assert_eq!(harness.pixel(&closed, 0.0, 0.0), background);
+
+    // Wide enough that the ends' shape shows.
+    let mut beam = LineRenderer {
+        points: vec![[-0.6, 0.0, 0.0], [0.6, 0.0, 0.0]],
+        start_width: 1.0,
+        end_width: 1.0,
+        ..Default::default()
+    };
+    let flat = draw(&beam);
+    beam.end_cap = EndCap::Round;
+    let round = draw(&beam);
+    for side in [-1.0, 1.0] {
+        assert_eq!(harness.pixel(&flat, side * 0.8, 0.0), background);
+        assert!(shows(&round, side * 0.8, 0.0));
+        // Outside the half circle, inside the square around it.
+        assert_eq!(harness.pixel(&round, side * 1.05, 0.42), background);
+    }
+    // No change between the ends.
+    assert_eq!(
+        harness.pixel(&flat, 0.0, 0.3),
+        harness.pixel(&round, 0.0, 0.3)
+    );
 }

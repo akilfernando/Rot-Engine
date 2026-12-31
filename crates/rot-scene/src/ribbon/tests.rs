@@ -45,7 +45,7 @@ fn defaults_write_nothing_and_read_back() {
             .unwrap();
     assert_eq!(read, line);
     assert!(serde_json::from_value::<ComponentInstance>(
-        json!({"id": "line", "enabled": true, "type": "line_renderer", "loop": true})
+        json!({"id": "line", "enabled": true, "type": "line_renderer", "closed": true})
     )
     .is_err());
 }
@@ -768,4 +768,242 @@ fn texture_settings_are_checked_and_saved() {
     assert_eq!(saved["scroll"], -2.0);
     let read: LineRenderer = serde_json::from_value(saved).unwrap();
     assert_eq!(read, line);
+}
+
+/// A square of side 2, its corners in order.
+fn square() -> LineRenderer {
+    LineRenderer {
+        points: vec![[0.0; 3], [2.0, 0.0, 0.0], [2.0, 2.0, 0.0], [0.0, 2.0, 0.0]],
+        looped: true,
+        ..Default::default()
+    }
+}
+
+fn frame_of(line: &LineRenderer) -> ParticleFrame {
+    let mut frame = ParticleFrame::default();
+    let picture = line.picture();
+    let picture = picture.as_ref().map(|picture| (picture, 0.0));
+    assert!(push_ribbon_system(
+        &mut frame,
+        None,
+        line.blend,
+        picture,
+        &placed(line)
+    ));
+    frame
+}
+
+#[test]
+fn a_loop_meets_at_a_corner_like_the_others() {
+    let line = LineRenderer {
+        end_width: 0.1,
+        ..square()
+    };
+    let points = placed(&line);
+    assert_eq!(points.len(), 5);
+    assert_eq!(points[4].position, points[0].position);
+    // Width by distance along, the way back included.
+    assert_eq!(points[2].half_width, 0.5 * (0.5 + 0.1) * 0.5);
+    assert!((points[4].half_width - 0.05).abs() < 1e-6);
+
+    let frame = frame_of(&line);
+    let drawn = &frame.trail_points;
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let near = |tangent: [f32; 3], x: f32, y: f32| {
+        let off = (Vec3::from_array(tangent) - Vec3::new(x, y, 0.0)).length();
+        assert!(off < 1e-6, "{tangent:?} is not {x} {y}");
+    };
+    // Each corner lies along its neighbours, the seam too, both times.
+    near(drawn[0].tangent, -half, half);
+    near(drawn[1].tangent, -half, -half);
+    near(drawn[4].tangent, -half, half);
+    assert_eq!(frame.systems[0].center, [1.0, 1.0, 0.0]);
+    // Points the gradient adds in the last stretch turn into the seam.
+    let gradient = Gradient {
+        colors: [0.0, 0.875, 1.0]
+            .map(|time| crate::ColorStop {
+                time,
+                color: [1.0; 3],
+            })
+            .to_vec(),
+        ..Default::default()
+    };
+    let detailed = frame_of(&LineRenderer {
+        gradient: Some(gradient),
+        ..line
+    });
+    assert_eq!(detailed.trail_points[4].position, [0.0, 1.0, 0.0]);
+    near(detailed.trail_points[4].tangent, 0.0, 1.0);
+    assert_eq!(detailed.systems[0].center, [1.0, 1.0, 0.0]);
+}
+
+#[test]
+fn a_loops_texture_meets_itself_at_the_seam() {
+    let stretch = LineRenderer {
+        texture: Some("rope".into()),
+        ..square()
+    };
+    assert_eq!(alongs(&placed(&stretch)), [0.0, 0.25, 0.5, 0.75, 1.0]);
+    assert!(stretch.picture().unwrap().repeats, "filtered over the seam");
+    // 8 long, 3 a copy: three copies are nearest.
+    let mut tile = LineRenderer {
+        texture_mode: TextureMode::Tile,
+        tile_length: 3.0,
+        ..stretch
+    };
+    assert_eq!(alongs(&placed(&tile)), [0.0, 0.75, 1.5, 2.25, 3.0]);
+    tile.tile_length = 100.0;
+    assert_eq!(placed(&tile)[4].along, 1.0, "one at least");
+}
+
+#[test]
+fn a_loop_of_too_few_places_stays_open() {
+    let line = |points: &[[f32; 3]]| LineRenderer {
+        points: points.to_vec(),
+        end_cap: EndCap::Round,
+        ..square()
+    };
+    let (a, b, c) = ([0.0; 3], [2.0, 0.0, 0.0], [2.0, 2.0, 0.0]);
+    let open = LineRenderer {
+        looped: false,
+        ..line(&[a, b])
+    };
+    assert_eq!(placed(&line(&[a, b])), placed(&open));
+    assert_eq!(placed(&line(&[a, b, a])), placed(&open));
+    assert!(placed(&line(&[a, a])).is_empty());
+    assert!(placed(&line(&[a, a, a])).is_empty());
+    // Closed by hand already: the same loop, without caps.
+    assert_eq!(placed(&line(&[a, b, c, a])), placed(&line(&[a, b, c])));
+    assert_eq!(placed(&line(&[a, b, c])).len(), 4);
+}
+
+#[test]
+fn a_loop_that_folds_keeps_its_edges_through_the_seam() {
+    // Out and sharply back twice, so its edges turn over on the way.
+    let line = LineRenderer {
+        points: vec![[0.0; 3], [4.0, 0.0, 0.0], [0.0, 0.5, 0.0]],
+        ..square()
+    };
+    let drawn = frame_of(&line).trail_points;
+    for pair in drawn.windows(2) {
+        let [a, b] = [0, 1].map(|index| Vec3::from_array(pair[index].tangent));
+        assert!(a.dot(b) >= 0.0, "{drawn:?}");
+    }
+    let [first, last] = [drawn[0], drawn[3]].map(|point| Vec3::from_array(point.tangent));
+    assert!(first == last || first == -last, "one line at the seam");
+}
+
+#[test]
+fn round_ends_are_half_circles_that_change_nothing_else() {
+    let flat = LineRenderer {
+        points: vec![[0.0; 3], [4.0, 0.0, 0.0], [4.0, 3.0, 0.0]],
+        start_width: 1.0,
+        end_width: 0.5,
+        start_color: [1.0, 0.0, 0.0, 1.0],
+        ..Default::default()
+    };
+    let round = LineRenderer {
+        end_cap: EndCap::Round,
+        ..flat.clone()
+    };
+    let (flat, round) = (frame_of(&flat), frame_of(&round));
+    let points = &round.trail_points;
+    assert_eq!(points.len(), 3 + 2 * CAP_POINTS);
+    let (start, end) = (CAP_POINTS, CAP_POINTS + 2);
+    // The path is as it was. Only the mark of a new ribbon moved to the tip.
+    let mut own = points[start..=end].to_vec();
+    own[0].half_width = -own[0].half_width;
+    assert_eq!(own, flat.trail_points);
+    assert_eq!(round.systems[0].center, flat.systems[0].center);
+    for (index, point) in points.iter().enumerate() {
+        let (centre, radius, like) = match index {
+            index if index < start => (Vec3::ZERO, 0.5, &points[start]),
+            index if index > end => (Vec3::new(4.0, 3.0, 0.0), 0.25, &points[end]),
+            _ => continue,
+        };
+        let past = Vec3::from_array(point.position).distance(centre);
+        assert!((past.hypot(point.half_width) - radius).abs() < 1e-5);
+        assert_eq!((point.tangent, point.color), (like.tangent, like.color));
+    }
+    assert_eq!(points[0].position, [-0.5, 0.0, 0.0], "the way it leaves");
+    let tip = points.last().unwrap();
+    assert!((tip.position[1] - 3.25).abs() < 1e-6, "{tip:?}");
+    assert!(tip.half_width < 1e-6);
+}
+
+#[test]
+fn a_texture_goes_on_over_round_ends() {
+    let mut line = LineRenderer {
+        points: vec![[0.0; 3], [3.0, 0.0, 0.0]],
+        start_width: 1.0,
+        end_width: 1.0,
+        end_cap: EndCap::Round,
+        texture: Some("rope".into()),
+        texture_mode: TextureMode::Tile,
+        tile_length: 2.0,
+        ..Default::default()
+    };
+    let ends = |line: &LineRenderer| {
+        let points = placed(line);
+        let last = points.len() - 1;
+        let picked = [0, CAP_POINTS, last - CAP_POINTS, last];
+        (picked.map(|index| points[index].along), points)
+    };
+    let (along, points) = ends(&line);
+    assert_eq!(along, [-0.25, 0.0, 1.5, 1.75]);
+    // At one rate from tip to tip.
+    for pair in points.windows(2) {
+        let rate = (pair[1].along - pair[0].along) * 2.0;
+        let step = pair[1].position.distance(pair[0].position);
+        assert!((rate - step).abs() < 1e-6);
+    }
+    // Once, from tip to tip.
+    line.texture_mode = TextureMode::Stretch;
+    assert_eq!(ends(&line).0, [0.0, 0.125, 0.875, 1.0]);
+}
+
+#[test]
+fn an_end_without_width_gets_no_cap() {
+    let trail = TrailRenderer {
+        end_cap: EndCap::Round,
+        ..Default::default()
+    };
+    let place = |x: f32, age| TrailPlace {
+        position: Vec3::new(x, 0.0, 0.0),
+        age,
+        travelled: f64::from(x),
+    };
+    let mut points = Vec::new();
+    trail.ribbon([place(4.0, 0.0), place(0.0, 1.0)], &[], &mut points);
+    // Round at the object, a point at the tail.
+    assert_eq!(points.len(), 2 + CAP_POINTS);
+    assert_eq!(points[0].position.x, 4.25);
+    assert_eq!(points.last().unwrap().part, RibbonPart::Path);
+    // Still short, its tail has a width and so an end.
+    trail.ribbon([place(4.0, 0.0), place(2.0, 0.5)], &[], &mut points);
+    assert_eq!(points.len(), 2 + 2 * CAP_POINTS);
+}
+
+#[test]
+fn loop_and_end_cap_save_under_their_names() {
+    let line = LineRenderer {
+        end_cap: EndCap::Round,
+        ..square()
+    };
+    let saved = serde_json::to_value(&line).unwrap();
+    assert_eq!(
+        (&saved["loop"], &saved["end_cap"]),
+        (&json!(true), &json!("round"))
+    );
+    assert_eq!(serde_json::from_value::<LineRenderer>(saved).unwrap(), line);
+    let trail = TrailRenderer {
+        end_cap: EndCap::Round,
+        ..Default::default()
+    };
+    let saved = serde_json::to_value(&trail).unwrap();
+    assert_eq!(saved, json!({"end_cap": "round"}));
+    assert_eq!(
+        serde_json::from_value::<TrailRenderer>(saved).unwrap(),
+        trail
+    );
 }

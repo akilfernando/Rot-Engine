@@ -4,7 +4,7 @@ use crate::{Engine, Limits, LiveComponentPatch, Runtime, ScriptLogLevel};
 use rot_scene::{
     component_scene::{Component, ComponentInstance, ComponentScene},
     particles::DrawTrailPoint,
-    ribbon::{LineRenderer, TextureMode, TrailRenderer},
+    ribbon::{EndCap, LineRenderer, TextureMode, TrailRenderer, CAP_POINTS},
     Transform,
 };
 use std::sync::Arc;
@@ -795,4 +795,68 @@ fn a_textured_line_starts_play_as_it_shows_in_edit() {
         .reset_component(&line_scene(LineRenderer::default()), 0)
         .unwrap();
     assert!(alongs(&runtime).is_empty());
+}
+
+#[test]
+fn a_script_moves_a_loop_and_edit_shows_the_same_loop() {
+    let line = LineRenderer {
+        points: vec![[0.0; 3], [2.0, 0.0, 0.0], [2.0, 2.0, 0.0]],
+        looped: true,
+        texture: Some("rope".into()),
+        ..Default::default()
+    };
+    let mut scene = line_scene(line);
+    let edit = rot_scene::ribbon::authored_lines(&scene).unwrap();
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let runtime = engine.reset_component(&scene, 0).unwrap();
+    let play = runtime.draw_frame().particles().unwrap();
+    assert_eq!(play.trail_points, edit.trail_points);
+    assert_eq!(play.trail_alongs, edit.trail_alongs);
+    assert_eq!(play.systems[0].trail_picture, edit.systems[0].trail_picture);
+
+    // The script counts its own points, and the line closes at its new first.
+    attach_file_script(
+        &mut scene,
+        "beam",
+        "script",
+        "close",
+        "close.lua",
+        "return { on_update = function(_, _, _, host)\n\
+         local line = host.self:component('LineRenderer')\n\
+         assert(line.point_count == 3)\n\
+         line:set_point(1, {0, 1, 0})\nend }",
+        Default::default(),
+    );
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    let drawn = positions(&runtime);
+    assert_eq!(drawn.len(), 4);
+    assert_eq!(drawn[0], [10.0, 1.0, 0.0]);
+    assert_eq!(drawn[3], drawn[0]);
+}
+
+#[test]
+fn a_trail_that_turns_back_keeps_round_ends() {
+    let trail = TrailRenderer {
+        end_width: 0.5,
+        end_cap: EndCap::Round,
+        ..half_trail()
+    };
+    // Out along X for 10 ticks and back along the same line.
+    let back = "if ticks > 10 then pose.translation[1] = pose.translation[1] - 0.2 end";
+    let scene = trail_scene(trail, &run(1000, back));
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    for tick in 1..=60 {
+        engine.step(&mut runtime).unwrap();
+        let points = ribbon_points(&runtime);
+        assert!(points.len() >= 2 + 2 * CAP_POINTS, "tick {tick}");
+        assert!(points.iter().all(|point| {
+            let tangent = glam::Vec3::from_array(point.tangent);
+            (tangent.length() - 1.0).abs() < 1e-4 && point.position.iter().all(|at| at.is_finite())
+        }));
+        // The head is round the way the object goes.
+        let ahead = points[0].position[0] - points[CAP_POINTS].position[0];
+        assert_eq!(ahead > 0.0, tick <= 10, "tick {tick}: {ahead}");
+    }
 }

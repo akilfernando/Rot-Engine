@@ -41,3 +41,18 @@ Chosen by the agent for P5B-311 on 2026-12-31; the user can change any of it.
 - **Data.** Only textured ribbons carry a texture position, four bytes a point
   in a buffer of its own. The 48-byte points of other ribbons and of particle
   trails are as before.
+
+# A ribbon's shape
+
+- **Loop.** The way back from the last point to the first is part of the
+  length, so widths, colours, a curve and a gradient run over it and meet at
+  the first point. Give both ends the same look for a loop without a step.
+- **Copies in a loop.** A tiled texture shows a whole number of copies, the
+  nearest to Tile Length, so that it meets itself. A line of two places, or one
+  that only goes there and back, stays open.
+- **Round ends.** Eight added points a side make a half circle past the end, as
+  wide as the ribbon there. It lies along the ribbon's direction, so it looks
+  shorter where the ribbon points towards the camera, as the ribbon does. An
+  end without width has none, and neither has a loop.
+- **Texture on round ends.** A tiled one goes on at the same size. A stretched
+  one covers the ribbon with its ends.

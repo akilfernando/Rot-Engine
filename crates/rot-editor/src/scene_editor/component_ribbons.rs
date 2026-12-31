@@ -10,7 +10,7 @@ use rot_assets::AssetStore;
 use rot_scene::component_scene::{Component, ComponentScene};
 use rot_scene::particles::{ParticleBlend, ParticleFrame};
 use rot_scene::ribbon::{
-    LineRenderer, TextureMode, TrailRenderer, MAX_COORDINATE, SCROLL, TILE_LENGTH, WIDTH,
+    EndCap, LineRenderer, TextureMode, TrailRenderer, MAX_COORDINATE, SCROLL, TILE_LENGTH, WIDTH,
     WIDTH_CURVE,
 };
 use rot_scene::{Curve, CurveEase, CurveKey, Gradient};
@@ -20,12 +20,17 @@ const BLENDS: [(ParticleBlend, Text); 2] = [
     (ParticleBlend::Additive, Text::ParticleAdditive),
 ];
 
+const CAPS: [(EndCap, Text); 2] = [
+    (EndCap::Flat, Text::RibbonFlat),
+    (EndCap::Round, Text::RibbonRound),
+];
+
 const MODES: [(TextureMode, Text); 2] = [
     (TextureMode::Stretch, Text::RibbonStretch),
     (TextureMode::Tile, Text::RibbonTile),
 ];
 
-/// Points, Use World Space, the widths and colours at each end, and Blend.
+/// Points, Use World Space, Loop, the widths and colours at each end, and Blend.
 pub(in crate::scene_editor) fn line_fields(
     ui: &mut egui::Ui,
     line: &mut LineRenderer,
@@ -43,6 +48,9 @@ pub(in crate::scene_editor) fn line_fields(
     if world.changed() {
         component_field::note(ui, Text::LineUseWorldSpace);
     }
+    if let Some(on) = switch(ui, line.looped, Text::LineLoop, Text::LineLoopTip) {
+        line.looped = on;
+    }
     style(
         ui,
         Look {
@@ -52,6 +60,8 @@ pub(in crate::scene_editor) fn line_fields(
             start_color: &mut line.start_color,
             end_color: &mut line.end_color,
             gradient: &mut line.gradient,
+            end_cap: &mut line.end_cap,
+            looped: line.looped,
             texture: &mut line.texture,
             texture_mode: &mut line.texture_mode,
             tile_length: &mut line.tile_length,
@@ -87,6 +97,8 @@ pub(in crate::scene_editor) fn trail_fields(
             start_color: &mut trail.start_color,
             end_color: &mut trail.end_color,
             gradient: &mut trail.gradient,
+            end_cap: &mut trail.end_cap,
+            looped: false,
             texture: &mut trail.texture,
             texture_mode: &mut trail.texture_mode,
             tile_length: &mut trail.tile_length,
@@ -112,6 +124,9 @@ struct Look<'a> {
     start_color: &'a mut [f32; 4],
     end_color: &'a mut [f32; 4],
     gradient: &'a mut Option<Gradient>,
+    end_cap: &'a mut EndCap,
+    /// Its ends meet, so End Cap does nothing.
+    looped: bool,
     texture: &'a mut Option<String>,
     texture_mode: &'a mut TextureMode,
     tile_length: &'a mut f32,
@@ -120,7 +135,7 @@ struct Look<'a> {
 }
 
 /// The widths and the curve that replaces End Width, the colours and the
-/// gradient that replaces them, the texture with how it lies, and Blend.
+/// gradient that replaces them, End Cap, the texture with how it lies, and Blend.
 fn style(ui: &mut egui::Ui, look: Look, assets: Option<&AssetStore>) {
     let start = Text::RibbonStartWidth;
     number(ui, start, look.start_width, 0.01, WIDTH, false, "");
@@ -190,6 +205,13 @@ fn style(ui: &mut egui::Ui, look: Look, assets: Option<&AssetStore>) {
             component_field::note(ui, Text::Gradient);
         }
     }
+    ui.add_enabled_ui(!look.looped, |ui| {
+        hinted(ui, Text::RibbonEndCapTip, |ui| {
+            choice(ui, Text::RibbonEndCap, look.end_cap, false, &CAPS)
+        });
+    })
+    .response
+    .on_disabled_hover_text(Text::RibbonEndCapLooped.plain());
     let words = (Text::UiTexture, Text::RibbonTextureTip);
     texture_row(ui, look.texture, assets, false, words);
     if look.texture.is_some() {
@@ -223,7 +245,7 @@ fn style(ui: &mut egui::Ui, look: Look, assets: Option<&AssetStore>) {
     choice(ui, Text::ParticleBlend, look.blend, false, &BLENDS);
 }
 
-/// A check box row that turns an optional part on or off. Returns the new
+/// A check box row that turns a part on or off. Returns the new
 /// state when it changed.
 fn switch(ui: &mut egui::Ui, mut on: bool, label: Text, tip: Text) -> Option<bool> {
     let row = ui_kit::checkbox_row(ui, &mut on, label.plain()).on_hover_text(tip.plain());
