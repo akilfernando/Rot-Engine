@@ -4946,6 +4946,85 @@ mod tests {
             assert_eq!(refused["ok"], false, "{why}: {refused}");
             assert_eq!(editor.audio_settings, before, "{why}");
         }
+
+        // With effects: Muffled holds the low-pass, Clear holds none.
+        let run = |editor: &mut ComponentWorkspace, step: Value| {
+            let done = edit(editor, step.clone());
+            assert_eq!(done["ok"], true, "{step}: {done}");
+        };
+        let music = |editor: &ComponentWorkspace| editor.audio_settings.buses[1].effects();
+        let low_pass = |hz: Value| json!({"action":"set_low_pass","bus_id":"music","cutoff_hz":hz});
+        run(
+            &mut editor,
+            json!({"action":"capture_snapshot","name":"Clear","effects":true}),
+        );
+        run(&mut editor, low_pass(json!(500)));
+        run(
+            &mut editor,
+            json!({"action":"capture_snapshot","name":"Muffled","effects":true}),
+        );
+        run(
+            &mut editor,
+            json!({"action":"apply_snapshot","name":"Clear"}),
+        );
+        assert_eq!(music(&editor).low_pass_hz, None);
+        run(
+            &mut editor,
+            json!({"action":"apply_snapshot","name":"Muffled"}),
+        );
+        assert_eq!(music(&editor).low_pass_hz, Some(500.0));
+        editor.command(Action::Undo);
+        assert_eq!(music(&editor).low_pass_hz, None, "one Undo step");
+        editor.command(Action::Redo);
+        // Left out, an existing snapshot keeps its kind and a new one holds
+        // volumes only; false drops the effects.
+        run(&mut editor, low_pass(json!(700)));
+        run(
+            &mut editor,
+            json!({"action":"capture_snapshot","name":"Muffled"}),
+        );
+        let snapshot = |editor: &ComponentWorkspace, name: &str| {
+            editor.audio_settings.snapshot(name).unwrap().clone()
+        };
+        assert_eq!(
+            snapshot(&editor, "Muffled").effects["music"].low_pass_hz,
+            Some(700.0)
+        );
+        assert!(!snapshot(&editor, "Calm").holds_effects());
+        run(
+            &mut editor,
+            json!({"action":"capture_snapshot","name":"Calm"}),
+        );
+        assert!(!snapshot(&editor, "Calm").holds_effects());
+        run(
+            &mut editor,
+            json!({"action":"capture_snapshot","name":"Clear","effects":false}),
+        );
+        assert!(!snapshot(&editor, "Clear").holds_effects());
+        // The agent reads the effects back, an absent filter as null.
+        let listed = inspect(&mut editor)["project_audio"]["snapshots"].clone();
+        let muffled = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|one| one["name"] == "Muffled")
+            .unwrap();
+        assert_eq!(muffled["effects"]["music"]["low_pass_hz"], 700.0);
+        assert!(muffled["effects"]["sfx"]["low_pass_hz"].is_null());
+
+        // Removing a bus takes its values out of every snapshot.
+        assert!(snapshot(&editor, "Muffled").effects.contains_key("ui"));
+        run(&mut editor, json!({"action":"remove","bus_id":"ui"}));
+        let muffled = snapshot(&editor, "Muffled");
+        assert!(!muffled.effects.contains_key("ui") && !muffled.volumes.contains_key("ui"));
+
+        // Save and reopen gives the same mixer.
+        let saved = editor.audio_settings.clone();
+        editor.command(Action::Save);
+        drop(editor);
+        let reopened =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        assert_eq!(reopened.audio_settings, saved);
     }
 
     #[test]

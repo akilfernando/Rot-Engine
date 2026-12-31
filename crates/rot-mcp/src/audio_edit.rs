@@ -83,11 +83,15 @@ fn snapshot_name(value: &Value) -> bool {
         .is_some_and(|name| !name.trim().is_empty() && name.len() <= 128)
 }
 
-/// Whether a snapshot action has exactly its fields: `name`, and
-/// `new_name` to rename.
+/// Whether a snapshot action has exactly its fields: `name`, `new_name` to
+/// rename, and an optional true or false `effects` to capture.
 pub(super) fn valid_snapshot(action: Option<&str>, edit: &Map<String, Value>) -> bool {
     let rename = action == Some("rename_snapshot");
-    edit.len() == if rename { 3 } else { 2 }
+    let effects = edit
+        .get("effects")
+        .filter(|_| action == Some("capture_snapshot"));
+    edit.len() == if rename || effects.is_some() { 3 } else { 2 }
+        && effects.is_none_or(Value::is_boolean)
         && edit.get("name").is_some_and(snapshot_name)
         && (!rename || edit.get("new_name").is_some_and(snapshot_name))
 }
@@ -189,6 +193,9 @@ pub(super) fn schemas(id: &Value) -> [Value; 9] {
         if rename {
             fields["new_name"] = name.clone();
             required.push("new_name");
+        }
+        if action == "capture_snapshot" {
+            fields["effects"] = json!({"type":"boolean","description":"Also store each bus's filters, EQ, reverb, echo and compressor. Left out: a new snapshot holds volumes only and an existing one keeps its kind."});
         }
         json!({"type":"object","properties":fields,"required":required,"additionalProperties":false})
     };

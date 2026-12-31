@@ -518,6 +518,101 @@ fn capture_apply_rename_and_remove_a_snapshot_are_one_undo_step_each() {
 }
 
 #[test]
+fn a_snapshot_captured_with_effects_applies_them_as_one_undo_step_and_reopens() {
+    use rot_scene::audio_mixer::BusEffects;
+    let (folder, mut editor) = project(false);
+    let mut pane = PaneFrames::new();
+    let effects_of = |editor: &ComponentWorkspace, id: &str| {
+        let buses = &editor.audio_settings.buses;
+        buses.iter().find(|bus| bus.id == id).unwrap().effects()
+    };
+    let set = |editor: &mut ComponentWorkspace, value: serde_json::Value| {
+        edit(editor, serde_json::from_value(value).unwrap());
+    };
+    let box_ticked = |editor: &ComponentWorkspace| editor.audio_mixer.snapshots_drawn.effects;
+    pane.frame(&mut editor, vec![]);
+    pane.frame(&mut editor, vec![]);
+    let (effects_box, ticked) = box_ticked(&editor).unwrap();
+    let capture = editor.audio_mixer.snapshots_drawn.capture.unwrap();
+    assert!(!ticked, "off at first");
+
+    // Snapshot 1 holds the plain mix with its effects, all of them off.
+    pane.click(&mut editor, effects_box);
+    assert!(box_ticked(&editor).unwrap().1);
+    let steps = editor.session.history_position().0;
+    pane.click(&mut editor, capture);
+    assert_eq!(editor.session.history_position().0, steps + 1);
+    let plain = &editor.audio_settings.snapshots[0];
+    assert_eq!(plain.effects.len(), 4, "every bus: {plain:?}");
+    assert_eq!(plain.effects["music"], BusEffects::default());
+    // The box is off again, so Snapshot 2 holds volumes only and no mark.
+    assert!(!box_ticked(&editor).unwrap().1);
+    pane.click(&mut editor, capture);
+    assert!(!editor.audio_settings.snapshots[1].holds_effects());
+    assert_eq!(editor.audio_mixer.snapshots_drawn.marked, ["Snapshot 1"]);
+
+    // Muffle the mix. Applying volumes only leaves the effects alone.
+    for value in [
+        serde_json::json!({"action":"set_low_pass","bus_id":"music","cutoff_hz":600}),
+        serde_json::json!({"action":"set_echo","bus_id":"sfx","amount":0.3,"time_ms":120}),
+        serde_json::json!({"action":"set_compressor","bus_id":"master","compressor":{}}),
+        serde_json::json!({"action":"set_volume","bus_id":"music","volume":0.4}),
+    ] {
+        set(&mut editor, value);
+    }
+    let muffled = editor.audio_settings.buses.clone();
+    let (apply, _) = editor.audio_mixer.snapshots_drawn.rows["Snapshot 2"];
+    pane.click(&mut editor, apply);
+    assert_eq!(volume_of(&editor, "music"), 1.0);
+    assert_eq!(effects_of(&editor, "music").low_pass_hz, Some(600.0));
+    editor.command(Action::Undo);
+    assert_eq!(editor.audio_settings.buses, muffled);
+
+    // Applying Snapshot 1 takes every effect away with the volume, in one step.
+    let steps = editor.session.history_position().0;
+    let (apply, _) = editor.audio_mixer.snapshots_drawn.rows["Snapshot 1"];
+    pane.click(&mut editor, apply);
+    assert_eq!(editor.session.history_position().0, steps + 1);
+    assert_eq!(volume_of(&editor, "music"), 1.0);
+    for bus in ["master", "music", "sfx", "ui"] {
+        assert_eq!(effects_of(&editor, bus), BusEffects::default(), "{bus}");
+    }
+    editor.command(Action::Undo);
+    assert_eq!(editor.audio_settings.buses, muffled);
+
+    // Typing its name ticks the box, and capturing over it keeps the kind.
+    editor.audio_mixer.snapshot_name = "Snapshot 1".into();
+    pane.frame(&mut editor, vec![]);
+    assert!(box_ticked(&editor).unwrap().1);
+    pane.click(&mut editor, capture);
+    let again = &editor.audio_settings.snapshots[0];
+    assert_eq!(again.volumes["music"], 0.4);
+    assert_eq!(again.effects["music"].low_pass_hz, Some(600.0));
+    assert_eq!(again.effects["sfx"].echo_ms, 120.0);
+
+    // Save and reopen gives the same snapshots.
+    let saved = editor.audio_settings.clone();
+    editor.command(Action::Save);
+    drop(editor);
+    let path = folder.path().join("scene.scene.json");
+    let mut editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+    assert_eq!(editor.audio_settings, saved);
+
+    // Unticking the box makes it a snapshot of volumes only.
+    editor.audio_mixer.snapshot_name = "Snapshot 1".into();
+    let mut pane = PaneFrames::new();
+    pane.frame(&mut editor, vec![]);
+    pane.frame(&mut editor, vec![]);
+    let effects_box = box_ticked(&editor).unwrap().0;
+    pane.click(&mut editor, effects_box);
+    assert!(!box_ticked(&editor).unwrap().1);
+    let capture = editor.audio_mixer.snapshots_drawn.capture.unwrap();
+    pane.click(&mut editor, capture);
+    assert!(!editor.audio_settings.snapshots[0].holds_effects());
+    assert!(editor.audio_mixer.snapshots_drawn.marked.is_empty());
+}
+
+#[test]
 fn a_duck_edit_is_one_undo_step_and_play_shows_how_far_it_holds_the_bus() {
     let (_folder, mut editor) = project(false);
     edit(

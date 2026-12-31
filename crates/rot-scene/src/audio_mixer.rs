@@ -365,6 +365,11 @@ pub struct AudioSnapshot {
 }
 
 impl AudioSnapshot {
+    /// Whether it holds effects beside the volumes.
+    pub fn holds_effects(&self) -> bool {
+        !self.effects.is_empty()
+    }
+
     /// The volumes of the buses `settings` has, by bus ID.
     pub fn volumes_in<'a>(
         &'a self,

@@ -92,11 +92,15 @@ pub(super) enum AudioEdit {
         duck: Option<DuckPatch>,
     },
     /// Store every bus's volume now under `name`, replacing a snapshot of
-    /// that name.
+    /// that name, with every bus's effects if `effects` is true. Left out, a
+    /// new snapshot holds volumes only and an existing one keeps its kind.
     CaptureSnapshot {
         name: String,
+        #[serde(default)]
+        effects: Option<bool>,
     },
-    /// Set every bus the snapshot names to its volume there.
+    /// Set every bus the snapshot names to its volume there, and to its
+    /// effects if the snapshot holds them.
     ApplySnapshot {
         name: String,
     },
@@ -245,29 +249,41 @@ impl AudioEdit {
                 })
         };
         match self {
-            Self::CaptureSnapshot { name } => {
+            Self::CaptureSnapshot { name, effects } => {
                 let name = name.trim().to_owned();
-                let volumes = settings
-                    .buses
-                    .iter()
-                    .map(|bus| (bus.id.clone(), bus.volume))
-                    .collect();
-                match settings.snapshots.iter_mut().find(|s| s.name == name) {
-                    Some(existing) => existing.volumes = volumes,
-                    None => settings.snapshots.push(AudioSnapshot {
-                        name,
-                        volumes,
-                        effects: Default::default(),
-                    }),
+                let existing = settings.snapshots.iter().position(|s| s.name == name);
+                let with_effects = effects.unwrap_or_else(|| {
+                    existing.is_some_and(|index| settings.snapshots[index].holds_effects())
+                });
+                let buses = &settings.buses;
+                let captured = AudioSnapshot {
+                    name,
+                    volumes: buses
+                        .iter()
+                        .map(|bus| (bus.id.clone(), bus.volume))
+                        .collect(),
+                    effects: buses
+                        .iter()
+                        .filter(|_| with_effects)
+                        .map(|bus| (bus.id.clone(), bus.effects()))
+                        .collect(),
+                };
+                match existing {
+                    Some(index) => settings.snapshots[index] = captured,
+                    None => settings.snapshots.push(captured),
                 }
                 return settings.validate();
             }
             Self::ApplySnapshot { name } => {
                 let index = snapshot(settings, &name)?;
-                let volumes = settings.snapshots[index].volumes.clone();
-                for bus in &mut settings.buses {
-                    if let Some(volume) = volumes.get(&bus.id) {
+                let AudioMixerSettings { buses, snapshots } = settings;
+                let snapshot = &snapshots[index];
+                for bus in buses {
+                    if let Some(volume) = snapshot.volumes.get(&bus.id) {
                         bus.volume = *volume;
+                    }
+                    if let Some(effects) = snapshot.effects.get(&bus.id) {
+                        bus.set_effects(*effects);
                     }
                 }
                 return settings.validate();

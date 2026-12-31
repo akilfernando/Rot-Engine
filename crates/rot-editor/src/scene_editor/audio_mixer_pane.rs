@@ -44,6 +44,9 @@ pub(in crate::scene_editor) struct MixerPane {
     ducks: BTreeMap<String, f32>,
     /// The name typed for the next Capture.
     snapshot_name: String,
+    /// The Effects box for the next Capture once it is clicked. Until then it
+    /// shows what the snapshot of the typed name holds, or off for a new one.
+    snapshot_effects: Option<bool>,
     /// The bar, beat and tempo the last frame showed.
     #[cfg(test)]
     pub(in crate::scene_editor) beat: Option<(i64, i64, f64)>,
@@ -60,6 +63,10 @@ pub(in crate::scene_editor) struct MixerPane {
 #[derive(Clone, Debug, Default)]
 pub(in crate::scene_editor) struct DrawnSnapshots {
     pub capture: Option<egui::Id>,
+    /// The Effects box and whether it is ticked.
+    pub effects: Option<(egui::Id, bool)>,
+    /// The snapshots marked as holding effects.
+    pub marked: Vec<String>,
     /// Apply and Remove for each snapshot.
     pub rows: BTreeMap<String, (egui::Id, egui::Id)>,
 }
@@ -243,12 +250,14 @@ impl ComponentWorkspace {
                 .map(|failure| failure.to_string());
             if captured && self.error.is_none() {
                 self.audio_mixer.snapshot_name.clear();
+                self.audio_mixer.snapshot_effects = None;
             }
         }
     }
 
-    /// The Snapshots list: a name and Capture, then each snapshot with its
-    /// name to rename it, Apply and Remove. Read only in Play.
+    /// The Snapshots list: a name, Capture and Effects, then each snapshot
+    /// with its name to rename it, Apply, Remove and a mark if it holds
+    /// effects. Read only in Play.
     fn snapshot_list(
         &mut self,
         ui: &mut egui::Ui,
@@ -261,18 +270,26 @@ impl ComponentWorkspace {
             self.audio_mixer.snapshots_drawn = DrawnSnapshots::default();
         }
         ui_kit::section_card(ui).show(ui, |ui| {
-            ui.set_width(STRIP_WIDTH * 1.4);
+            ui.set_width(STRIP_WIDTH * 1.6);
             ui.vertical(|ui| {
                 ui.label(egui::RichText::new(Text::AudioSnapshots.plain()).strong())
                     .on_hover_text(Text::AudioSnapshotsHelp.plain());
                 ui.add_enabled_ui(editable, |ui| {
+                    let name = &mut self.audio_mixer.snapshot_name;
+                    component_field::text(ui, name, |text| {
+                        text.desired_width(STRIP_WIDTH * 1.4)
+                            .hint_text(Text::AudioSnapshotName.plain())
+                    })
+                    .on_hover_text(Text::AudioSnapshotName.plain());
+                    // Capturing an existing name keeps its kind unless the
+                    // box is clicked, so the box shows that kind.
+                    let chosen = &mut self.audio_mixer.snapshot_effects;
+                    let mut effects = chosen.unwrap_or_else(|| {
+                        snapshots
+                            .iter()
+                            .any(|s| s.name == name.trim() && s.holds_effects())
+                    });
                     ui.horizontal(|ui| {
-                        let name = &mut self.audio_mixer.snapshot_name;
-                        component_field::text(ui, name, |text| {
-                            text.desired_width(STRIP_WIDTH * 0.8)
-                                .hint_text(Text::AudioSnapshotName.plain())
-                        })
-                        .on_hover_text(Text::AudioSnapshotName.plain());
                         let capture = ui
                             .button(Text::AudioSnapshotCapture.plain())
                             .on_hover_text(Text::AudioSnapshotCaptureHelp.plain());
@@ -280,6 +297,17 @@ impl ComponentWorkspace {
                         #[cfg(test)]
                         {
                             self.audio_mixer.snapshots_drawn.capture = Some(capture.id);
+                        }
+                        let tick = ui
+                            .checkbox(&mut effects, Text::AudioSnapshotEffects.plain())
+                            .on_hover_text(Text::AudioSnapshotEffectsHelp.plain());
+                        let tick = stopped_hint(tick, editable);
+                        if tick.changed() {
+                            *chosen = Some(effects);
+                        }
+                        #[cfg(test)]
+                        {
+                            self.audio_mixer.snapshots_drawn.effects = Some((tick.id, effects));
                         }
                         if capture.clicked() {
                             let typed = name.trim();
@@ -293,7 +321,10 @@ impl ComponentWorkspace {
                             } else {
                                 typed.to_owned()
                             };
-                            edit = Some(AudioEdit::CaptureSnapshot { name });
+                            edit = Some(AudioEdit::CaptureSnapshot {
+                                name,
+                                effects: Some(effects),
+                            });
                         }
                     });
                     for snapshot in snapshots {
@@ -319,6 +350,15 @@ impl ComponentWorkspace {
                                     .button(Text::AudioSnapshotRemove.plain())
                                     .on_hover_text(Text::AudioSnapshotRemoveHelp.plain());
                                 let remove = stopped_hint(remove, editable);
+                                if snapshot.holds_effects() {
+                                    ui.weak(Text::AudioSnapshotHasEffects.plain())
+                                        .on_hover_text(Text::AudioSnapshotHasEffectsHelp.plain());
+                                    #[cfg(test)]
+                                    self.audio_mixer
+                                        .snapshots_drawn
+                                        .marked
+                                        .push(snapshot.name.clone());
+                                }
                                 #[cfg(test)]
                                 self.audio_mixer
                                     .snapshots_drawn
