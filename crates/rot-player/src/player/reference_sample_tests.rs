@@ -2440,6 +2440,49 @@ fn harbor_bell_sample_switches_its_mix_between_two_snapshots_on_a_key() {
 }
 
 #[test]
+fn harbor_bell_sample_muffles_its_mix_on_a_key_and_goes_back_to_the_mix_before() {
+    let mut run = play("harbor-bell", "harbor-bell.scene.json");
+    let ids = ["master", "music", "sfx", "ui", "voice"];
+    let effects = |run: &Run| ids.map(|id| game(run).audio_mixer().effects(id));
+    let last = |run: &Run| game(run).audio_mixer().snapshot.clone();
+    let project = effects(&run);
+    // M: Calm. It holds the project's effects, so nothing but volumes moves.
+    step_input(&mut run, press("switch_mix"));
+    step(&mut run, ticks(2.0));
+    assert_eq!(effects(&run), project);
+    // N: Muffled, over a second.
+    step_input(&mut run, press("muffle_mix"));
+    step(&mut run, ticks(0.5));
+    let music = effects(&run)[1].low_pass_hz.unwrap();
+    eprintln!("muffling: Music low-pass at {music:.0} Hz half way");
+    assert!(music > 2_000.0 && music < 4_500.0, "{music}");
+    step(&mut run, ticks(1.0));
+    let muffled = effects(&run);
+    let low_pass = muffled.map(|effects| effects.low_pass_hz);
+    assert_eq!(
+        low_pass,
+        [None, Some(450.0), Some(600.0), None, Some(800.0)]
+    );
+    // The rest of the project's mix stays under it.
+    assert_eq!(muffled[0], project[0]);
+    assert_eq!(muffled[1].eq, project[1].eq);
+    assert_eq!(last(&run).as_deref(), Some("Muffled"));
+    // N again: back to Calm, with no filter left on.
+    step_input(&mut run, press("muffle_mix"));
+    step(&mut run, ticks(1.5));
+    assert_eq!(effects(&run), project);
+    assert_eq!(game(&run).audio_mixer().level("music"), 0.6);
+    assert_eq!(last(&run).as_deref(), Some("Calm"));
+    // M goes back from Muffled as well.
+    step_input(&mut run, press("muffle_mix"));
+    step(&mut run, ticks(1.5));
+    step_input(&mut run, press("switch_mix"));
+    step(&mut run, ticks(2.0));
+    assert_eq!(effects(&run), project);
+    assert_eq!(last(&run).as_deref(), Some("Lively"));
+}
+
+#[test]
 fn harbor_bell_sample_steps_crossfades_at_the_boathouse_and_renders_the_same_twice() {
     use rot_scene::component_audio::SourceAction;
     let first = render_harbor(9.0);

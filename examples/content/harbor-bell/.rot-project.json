@@ -13,6 +13,18 @@
         ]
       }
     },
+    "muffle_mix": {
+      "label": "Muffle Mix",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "n"
+        ],
+        "gamepad_buttons": [
+          "west"
+        ]
+      }
+    },
     "ring_bell": {
       "label": "Ring Bell",
       "kind": {
@@ -96,6 +108,31 @@
           "sfx": 0.5,
           "ui": 1.0,
           "voice": 1.0
+        },
+        "effects": {
+          "master": {
+            "compressor": {
+              "threshold_db": -20.0,
+              "ratio": 3.0,
+              "attack_ms": 10.0,
+              "release_ms": 200.0,
+              "makeup_db": 2.0
+            }
+          },
+          "music": {
+            "eq": {
+              "low_hz": 200.0,
+              "low_db": -4.0,
+              "mid_hz": 1000.0,
+              "mid_db": 0.0,
+              "mid_octaves": 1.0,
+              "high_hz": 5000.0,
+              "high_db": 3.0
+            }
+          },
+          "sfx": {},
+          "ui": {},
+          "voice": {}
         }
       },
       {
@@ -106,6 +143,73 @@
           "sfx": 1.0,
           "ui": 1.0,
           "voice": 1.0
+        },
+        "effects": {
+          "master": {
+            "compressor": {
+              "threshold_db": -20.0,
+              "ratio": 3.0,
+              "attack_ms": 10.0,
+              "release_ms": 200.0,
+              "makeup_db": 2.0
+            }
+          },
+          "music": {
+            "eq": {
+              "low_hz": 200.0,
+              "low_db": -4.0,
+              "mid_hz": 1000.0,
+              "mid_db": 0.0,
+              "mid_octaves": 1.0,
+              "high_hz": 5000.0,
+              "high_db": 3.0
+            }
+          },
+          "sfx": {},
+          "ui": {},
+          "voice": {}
+        }
+      },
+      {
+        "name": "Muffled",
+        "volumes": {
+          "master": 1.0,
+          "music": 0.8,
+          "sfx": 0.8,
+          "ui": 1.0,
+          "voice": 0.9
+        },
+        "effects": {
+          "master": {
+            "compressor": {
+              "threshold_db": -20.0,
+              "ratio": 3.0,
+              "attack_ms": 10.0,
+              "release_ms": 200.0,
+              "makeup_db": 2.0
+            }
+          },
+          "music": {
+            "low_pass_hz": 450.0,
+            "eq": {
+              "low_hz": 200.0,
+              "low_db": -4.0,
+              "mid_hz": 1000.0,
+              "mid_db": 0.0,
+              "mid_octaves": 1.0,
+              "high_hz": 5000.0,
+              "high_db": 3.0
+            }
+          },
+          "sfx": {
+            "low_pass_hz": 600.0,
+            "reverb": 0.2
+          },
+          "ui": {},
+          "voice": {
+            "low_pass_hz": 800.0,
+            "reverb": 0.2
+          }
         }
       }
     ]
