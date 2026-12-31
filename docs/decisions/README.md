@@ -1,5 +1,6 @@
 # Architecture and project decisions
 
+- [Screen-space reflections](2026-12-30-screen-space-reflections.md) records how P5B-303 learns what each pixel mirrors, and what the other way would cost.
 - [Particles on the graphics card](2026-12-30-gpu-particles.md) records how P5B-306 counts particles in the game, moves them on the card and gives them back after a lost device.
 - [Assets loaded by address](2026-12-30-assets-by-address.md) records how P5B-307 reads an asset while the game runs, on which tick a script is told, and when the asset goes.
 - [Folders in the Hierarchy](2026-12-30-hierarchy-folders.md) records where P5B-305 keeps folders, what an older editor says to them, and why a game never sees one.

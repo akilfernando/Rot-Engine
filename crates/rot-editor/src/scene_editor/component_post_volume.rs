@@ -56,11 +56,17 @@ fn label(path: &str) -> Text {
         "chromatic_aberration.strength" => Text::ScenePostAberration,
         "motion_blur.strength" => Text::ScenePostMotionBlur,
         "motion_blur.quality" => Text::ScenePostMotionQuality,
+        "screen_reflections.enabled" => Text::ScenePostReflections,
+        "screen_reflections.intensity" => Text::ScenePostReflectionIntensity,
+        "screen_reflections.distance" => Text::ScenePostReflectionDistance,
+        "screen_reflections.roughness_limit" => Text::ScenePostReflectionRoughness,
+        "screen_reflections.thickness" => Text::ScenePostReflectionThickness,
+        "screen_reflections.quality" => Text::ScenePostReflectionQuality,
         _ => Text::ScenePost,
     }
 }
 
-/// The label of a named value: a tonemapper or a motion blur quality.
+/// The label of a named value: a tonemapper or an effect's quality.
 fn choice_label(name: &str) -> Text {
     match name {
         "aces_fitted" => Text::ScenePostTmAces,

@@ -1704,7 +1704,8 @@ fn tools() -> Value {
                 "render_scale":{"type":"number","minimum":0.5,"maximum":1},
                 "shadow_resolution":{"enum":[256,512,1024,2048]},
                 "lod_bias":{"type":"number","minimum":0.25,"maximum":4},
-                "light_shafts":{"enum":["off","low","medium","high"]}
+                "light_shafts":{"enum":["off","low","medium","high"]},
+                "screen_reflections":{"enum":["off","low","medium","high"]}
             }), vec![]);
             let mut quality_levels = object_schema(
                 json!({"low":level.clone(),"medium":level.clone(),"high":level}),

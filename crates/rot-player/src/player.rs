@@ -94,6 +94,8 @@ mod right_to_left_sample_tests;
 #[cfg(test)]
 mod save_objects_sample_tests;
 mod scene_load;
+#[cfg(test)]
+mod screen_reflections_sample_tests;
 mod server_log;
 #[cfg(test)]
 mod shader_value_tests;

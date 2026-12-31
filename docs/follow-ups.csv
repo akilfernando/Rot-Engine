@@ -1498,4 +1498,13 @@ Assets and import,left out,"Assets by address that come from the internet or a p
 Assets and import,left out,"All prefab, material and Animation Clip documents with an address stay in memory; a project with thousands of them pays for it at the start",P5B-307,small,open
 Assets and import,left out,"Editor Play has every asset of the project in memory, so only a build gives memory back; the By Address rows show what a build would hold",P5B-307,small,open
 Assets and import,flaw,"A loaded asset larger than its 30 ticks holds the game still until it is read; no progress is told to the script",P5B-307,small,open
+Post-processing,left out,"Screen Reflections: water, glass and blended things neither mirror the scene nor show in a mirror; no bounced light from the screen",P5B-303,package,open
+Post-processing,flaw,"Screen Reflections hold one mirror for each pixel: a coat's or the material's under it, whichever shows more; the other keeps its baked reflection",P5B-303,small,open
+Post-processing,flaw,"Screen Reflections with MSAA hold one mirror for each pixel: along the edge where two mirrors meet, the other one's samples keep their baked reflection",P5B-303,small,open
+Post-processing,flaw,"Screen Reflections mirror only opaque things in the picture as they face the camera; no ray goes back to the last frame or to a second layer of depth",P5B-303,package,open
+Post-processing,flaw,"A custom surface function draws in the Screen Reflections pass again whatever its roughness, as the CPU cannot know what it returns",P5B-303,small,open
+Post-processing,not verified,"Nobody has looked at Screen Reflections: open the screen reflections sample, press Play, change Mirror Quality and Thickness, and judge the floor",P5B-303,user,open
+Post-processing,flaw,"Screen Reflections with MSAA light up a few pixels too much where a box meets a floor at a slant: there both have one depth within its last bits",P5B-303,small,open
+Lighting and shadows,not verified,"Baked reflections and light cookies now survive a frame that is encoded but never shown; whether kept shadow maps and other things drawn once do was not looked at",P5B-303,small,open
+Post-processing,not verified,"Screen Reflections were not tried on a discrete, AMD or NVIDIA graphics card",P5B-303,hardware,open
 Assets and import,left out,"The files of a World Part inside an addressed prefab stay in memory while the prefab stands, also when the part is far away; a World Part of a scene gives them back",P5B-307,small,open

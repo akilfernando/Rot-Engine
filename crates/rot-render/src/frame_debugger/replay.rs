@@ -296,8 +296,6 @@ pub(crate) fn draw_mesh_range(
     group: &crate::DrawGroup,
     range: std::ops::Range<u32>,
 ) -> u32 {
-    pass.set_bind_group(1, r.materials.bind(&group.binding), &[]);
-    let mesh = r.builtins.group_mesh(group, &r.meshes);
     // A material with a surface function draws with its own variation of
     // the HDR bank; elsewhere, and when its source failed, as built in.
     let pipelines = r.lod_fades.for_group(group).unwrap_or_else(|| {
@@ -308,6 +306,19 @@ pub(crate) fn draw_mesh_range(
             .and_then(|source| r.surface_pipelines(pipelines, source))
             .unwrap_or(pipelines)
     });
+    draw_mesh_with(pass, r, pipelines, group, range)
+}
+
+/// A group's mesh and material with pipelines of the caller's choice.
+pub(crate) fn draw_mesh_with(
+    pass: &mut wgpu::RenderPass<'_>,
+    r: &SharedResources,
+    pipelines: &ScenePipelines,
+    group: &crate::DrawGroup,
+    range: std::ops::Range<u32>,
+) -> u32 {
+    pass.set_bind_group(1, r.materials.bind(&group.binding), &[]);
+    let mesh = r.builtins.group_mesh(group, &r.meshes);
     pass.set_pipeline(pipelines.for_mesh(mesh, group.double_sided, group.alpha_mode));
     pass.set_vertex_buffer(0, mesh.vertices.slice(..));
     pass.set_vertex_buffer(1, mesh.uvs.as_ref().unwrap_or(&r.zero_uv).slice(..));

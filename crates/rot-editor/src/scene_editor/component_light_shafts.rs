@@ -50,30 +50,37 @@ pub(super) fn edit_fog_shafts(ui: &mut egui::Ui, shafts: &mut LightShafts) {
                 .on_hover_text(hint.plain());
         });
     }
-    let text = Text::SceneFogShaftQuality;
+    quality_row(
+        ui,
+        "fog-shaft-quality",
+        (Text::SceneFogShaftQuality, Text::SceneFogShaftQualityTip),
+        &mut shafts.quality,
+    );
+}
+
+/// Low, Medium or High.
+pub(super) fn quality_row(
+    ui: &mut egui::Ui,
+    salt: &str,
+    (text, tip): (Text, Text),
+    quality: &mut ShaftQuality,
+) {
     ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
-        let salt = "fog-shaft-quality";
         let focus = ComboFocus::capture(ui, salt);
         let mut chosen = false;
         let combo = egui::ComboBox::from_id_salt(salt)
-            .selected_text(quality_label(shafts.quality).plain())
+            .selected_text(quality_label(*quality).plain())
             .show_ui(ui, |ui| {
                 for choice in ShaftQuality::ALL {
                     let shown = quality_label(choice).plain();
-                    if ui
-                        .selectable_value(&mut shafts.quality, choice, shown)
-                        .clicked()
-                    {
+                    if ui.selectable_value(quality, choice, shown).clicked() {
                         chosen = true;
                         ui.close();
                     }
                 }
             });
         focus.restore(ui, &combo.response, chosen);
-        combo
-            .response
-            .labelled_by(label)
-            .on_hover_text(Text::SceneFogShaftQualityTip.plain());
+        combo.response.labelled_by(label).on_hover_text(tip.plain());
         if chosen {
             component_field::note(ui, text);
         }
