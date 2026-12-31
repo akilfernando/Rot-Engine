@@ -6727,6 +6727,89 @@ mod tests {
         key
     }
 
+    #[test]
+    fn input_sample_edits_and_submits_a_note_and_a_password_in_editor_play() {
+        use rot_scene::game_ui::UiInput;
+
+        let scene = baked_example("ui-input", "notes-and-password.scene.json");
+        let mut worker = Worker::start_with_limits(Limits::default(), None).unwrap();
+        let key = worker.advance(1, 0).unwrap();
+        worker
+            .try_request(Command::ResetComponent {
+                key,
+                scene: Arc::new(scene),
+                sounds: Sounds::new(),
+                clips: Default::default(),
+                meshes: Default::default(),
+                physics: Default::default(),
+            })
+            .unwrap();
+        let reset = worker.events.recv().unwrap();
+        assert!(matches!(reset, Event::Reset { .. }), "{reset:?}");
+        let start = worker.last_good_frame().unwrap();
+        let send = |input, note, password, status| {
+            worker
+                .try_request(Command::GameUi {
+                    key,
+                    scene_id: start.scene.id.clone(),
+                    visit: start.visit_number(),
+                    input,
+                })
+                .unwrap();
+            // Pause is queued after GameUi and acknowledges without stepping.
+            // If an input was ignored, the old frame fails the assertions.
+            worker.try_request(Command::Pause { key }).unwrap();
+            let ack = worker.events.recv().unwrap();
+            assert!(
+                matches!(
+                    ack,
+                    Event::State {
+                        state: State::Paused,
+                        ..
+                    }
+                ),
+                "{ack:?}"
+            );
+            let frame = worker.last_good_frame().unwrap();
+            assert_eq!(frame.tick, 0);
+            let ui = frame.draw_frame.as_ref().unwrap().ui().unwrap();
+            for (object, expected) in [("note", note), ("password", password)] {
+                let (entry, _) = ui.input_field(object).unwrap();
+                assert_eq!(ui.input_text(entry), Some(expected), "{object}");
+            }
+            assert_eq!(ui.overrides["status-text"].text.as_deref(), Some(status));
+        };
+
+        // The Game view sends full text after typing, Shift+Enter and paste.
+        // Use the same text and ordered callbacks as the player sample test.
+        let note = "Two lines\nbring rope\nbring water";
+        for text in ["Two lines", "Two lines\n", note] {
+            send(
+                UiInput::TextChanged("note".into(), text.into()),
+                text,
+                "",
+                "Note changed",
+            );
+        }
+        send(UiInput::Submit("note".into()), note, "", "Note submitted");
+        let password = "e\u{301}👩‍🚀سلام";
+        send(
+            UiInput::TextChanged("password".into(), password.into()),
+            note,
+            password,
+            "Password changed",
+        );
+        send(
+            UiInput::Submit("password".into()),
+            note,
+            password,
+            "Password submitted",
+        );
+
+        worker.request_shutdown().unwrap();
+        worker.thread.take().unwrap().join().unwrap();
+    }
+
     /// P5B-129: in editor Play a scroll of the Game view's list reaches the
     /// list's `ui_scrolled` listeners, as it does in a built game (P5B-101).
     #[test]
