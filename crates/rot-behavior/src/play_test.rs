@@ -446,13 +446,20 @@ fn play(
             let mut request = asked(game, &mut menu_start);
             let first = request.is_none();
             if first {
-                // A paused game takes no input and is not stepped, but
-                // `host.ui.start()` works, as in Play.
-                let paused = game.runtime.ui_session().paused;
-                let frame = (!paused).then(|| test.next_frame());
+                // Of a paused game only a scene load or Quit goes on, as in
+                // Play. `host.ui.start()` waits for the end of the pause, and
+                // only a menu can end it, which a test cannot use.
+                if game.runtime.ui_session().paused {
+                    let message = format!(
+                        "The game is paused, so {} cannot go on at tick {}. A test cannot use a menu.",
+                        wait.call, report.tick
+                    );
+                    return Err(End::new(PlayTestStatus::Failed, wait.line, message));
+                }
+                let frame = test.next_frame();
                 let menu = std::mem::take(&mut menu_start);
                 let button = start_button.filter(|button| {
-                    let value = frame.as_ref().and_then(|frame| frame.0.get(&button.action));
+                    let value = frame.0.get(&button.action);
                     let pressed =
                         matches!(value, Some(ActionValue::Button(state)) if state.pressed);
                     (pressed || menu) && game.runtime.scene_file() == button.scene
@@ -464,17 +471,11 @@ fn play(
                         End::new(PlayTestStatus::ScriptError, wait.line, message)
                     })?;
                     request = Some((SceneRequest::Load(destination), false));
-                } else if let Some(frame) = &frame {
-                    if let Err(error) = game.engine.step_with_input(&mut game.runtime, frame) {
+                } else {
+                    if let Err(error) = game.engine.step_with_input(&mut game.runtime, &frame) {
                         return Err(game.failed(error, wait.line));
                     }
                     request = asked(game, &mut menu_start);
-                } else {
-                    let message = format!(
-                        "The game is paused, so {} cannot go on at tick {}. A test cannot use a menu.",
-                        wait.call, report.tick
-                    );
-                    return Err(End::new(PlayTestStatus::Failed, wait.line, message));
                 }
             }
             report.tick += 1;

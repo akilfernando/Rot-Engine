@@ -2,7 +2,7 @@
 //! the same Run All or `rot-editor --test`. A test starts and changes scenes
 //! as Play does, from the run's scratch copy; the test files themselves are
 //! read from the project and never copied, built or packed.
-use super::{Outcome, ScriptAt};
+use super::{copy_file, Cancelled, Outcome, ScriptAt};
 use crate::behavior_ui::prepare_start_target;
 use crate::console::Location;
 use crate::scene_editor::project_startup::{Observation, ProjectDirectory};
@@ -308,8 +308,14 @@ impl Plan {
 
     /// Copy what Play reads besides the checks' files: every scene the tests
     /// start or the game can load, and the language tables. A file that
-    /// cannot be copied is reported by the test that needs it.
-    pub(super) fn copy_files(&self, project: &ProjectDirectory, target: &Path) {
+    /// cannot be copied is reported by the test that needs it. A cancelled
+    /// run copies no more of them.
+    pub(super) fn copy_files(
+        &self,
+        project: &ProjectDirectory,
+        target: &Path,
+        cancelled: Cancelled<'_>,
+    ) {
         let mut files: BTreeSet<String> =
             self.files.iter().map(|file| file.scene.clone()).collect();
         let listed = project
@@ -324,9 +330,12 @@ impl Plan {
         }
         files.extend(["strings.csv".to_owned(), "localized-assets.csv".to_owned()]);
         for file in files {
+            if cancelled() {
+                return;
+            }
             let (from, to) = (project.root().join(&file), target.join(&file));
             if !to.exists() && std::fs::symlink_metadata(&from).is_ok_and(|meta| meta.is_file()) {
-                let _ = std::fs::copy(from, to);
+                let _ = copy_file(&from, &to, cancelled);
             }
         }
     }

@@ -768,3 +768,44 @@ fn sample_opened_in_the_editor_runs_from_its_accepted_catalog() {
         .unwrap();
     assert_eq!(level.status, Outcome::Passed, "{level:?}");
 }
+
+#[test]
+fn a_cancel_during_the_copy_of_the_checks_destinations_leaves_out_the_rest() {
+    let project = Project::new();
+    let names = ["a", "b", "x", "y"];
+    for name in names {
+        project.scene(name, None);
+        let path = project.root.join(format!("{name}.scene.json"));
+        let mut scene: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        scene["scene"]["id"] = json!(name);
+        std::fs::write(&path, serde_json::to_vec(&scene).unwrap()).unwrap();
+    }
+    let listed = names.map(|name| (format!("{name}.scene.json"), name.to_owned()));
+    let directory = ProjectDirectory::capture(&project.root).unwrap();
+    directory.edit_build_scenes(listed.to_vec()).unwrap();
+    // The check of a goes to x, the one of b to y.
+    for (scene, destination) in [("a", "x"), ("b", "y")] {
+        project.check(scene, 1, 1.0);
+        let path = check::sidecar_path(&project.root.join(format!("{scene}.scene.json")));
+        let mut case = PlayCheck::decode(&std::fs::read(&path).unwrap()).unwrap();
+        case.scene_load = Some(check::ExpectedSceneLoad {
+            file: format!("{destination}.scene.json"),
+            scene_id: destination.into(),
+            identity: project.identity(destination),
+            build_scenes_sha256: check::build_scene_list_sha256(&listed),
+        });
+        std::fs::write(path, case.encode().unwrap()).unwrap();
+    }
+    let checked = ["a.scene.json".to_owned(), "b.scene.json".to_owned()];
+    let fill = |name: &str, cancel: bool| {
+        let target = project.folder.path().join(name);
+        std::fs::create_dir(&target).unwrap();
+        let (x, y) = (target.join("x.scene.json"), target.join("y.scene.json"));
+        let cancelled = || cancel && x.exists();
+        let checked = checked.iter().collect();
+        let filled = fill_scratch(&directory, &target, &checked, &Plan::default(), &cancelled);
+        (filled.unwrap(), x.exists(), y.exists())
+    };
+    assert_eq!(fill("whole", false), (true, true, true));
+    assert_eq!(fill("part", true), (false, true, false));
+}

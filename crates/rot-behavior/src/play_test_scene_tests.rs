@@ -532,11 +532,11 @@ fn a_menu_script_starts_and_quits_the_game() {
 }
 
 #[test]
-fn a_paused_game_still_goes_to_the_scene_it_asked_for() {
-    for call in ["load_scene('b')", "ui.start()"] {
+fn a_paused_game_goes_to_the_scene_it_asked_for_and_does_not_start() {
+    let play = |calls: &str, body: &str| {
         let code = format!(
             "return {{
-                on_start = function(_, _, host) host.ui.pause(true) host.{call} end,
+                on_start = function(_, _, host) host.ui.pause(true) {calls} end,
                 on_update = function(_, _, _, host) host.vars.set('coins', 9) end}}"
         );
         let levels = [level("a", &code), level("b", REST)];
@@ -547,11 +547,38 @@ fn a_paused_game_still_goes_to_the_scene_it_asked_for() {
             destination: Ok("b.scene.json".into()),
         });
         let mut load = |_: &str| Ok((Arc::new(levels[1].clone()), PlayTestAssets::default()));
-        let body = "t:wait_ticks(1)
-            t:expect_equal(t:scene(), 'b.scene.json')
-            t:wait_ticks(5)
-            t:expect_equal(t:variable('coins'), 0)";
-        let report = run_through(&start, &mut load, body);
-        assert_eq!(report.status, PlayTestStatus::Passed, "{call}: {report:?}");
+        run_through(&start, &mut load, body)
+    };
+    let report = play(
+        "host.load_scene('b')",
+        "t:wait_ticks(1)
+         t:expect_equal(t:scene(), 'b.scene.json')
+         t:wait_ticks(5)
+         t:expect_equal(t:variable('coins'), 0)",
+    );
+    assert_eq!(report.status, PlayTestStatus::Passed, "{report:?}");
+    let report = play(
+        "host.ui.quit()",
+        "t:wait_ticks(1)\nt:expect_equal(t:scene(), nil)",
+    );
+    assert_eq!(report.status, PlayTestStatus::Passed, "{report:?}");
+
+    // A start waits for the end of the pause, which a player ends in a menu.
+    // The Start Button is not read either.
+    for (calls, before) in [("host.ui.start()", ""), ("", "t:press('go')")] {
+        let report = play(calls, &format!("{before}\nt:wait_ticks(1)"));
+        assert_eq!(report.status, PlayTestStatus::Failed, "{report:?}");
+        assert_eq!((report.tick, report.line), (0, Some(3)), "{report:?}");
+        assert!(
+            message(&report).starts_with("The game is paused, so t:wait_ticks(1) "),
+            "{report:?}"
+        );
     }
+    // Asked for before the pause ends in another call of the same script, it
+    // is still there in the next tick.
+    let report = play(
+        "host.ui.start() host.ui.pause(false)",
+        "t:wait_ticks(1)\nt:expect_equal(t:scene(), 'b.scene.json')",
+    );
+    assert_eq!(report.status, PlayTestStatus::Passed, "{report:?}");
 }

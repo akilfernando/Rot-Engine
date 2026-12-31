@@ -18,8 +18,9 @@ choice open. The user has not reviewed these.
   over the time, the row names that wait.
 - **A wait in a paused game fails.** After `host.ui.pause(true)` the game is not
   stepped, as in Play, and a test has no way to use the menu that would go on.
-  The tick that pauses is a whole one, and a scene the game asked for still
-  loads.
+  The tick that pauses is a whole one. A scene the game asked for still loads
+  and `host.ui.quit()` still quits. `host.ui.start()` waits for the end of the
+  pause, so it does not go on in a test.
 - **`t:expect_equal` compares numbers as Lua's `==` does**, so two large whole
   numbers that differ by one are not equal.
 - **`scene` is the file's name as written**, with any spaces around it.

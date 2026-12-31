@@ -3449,7 +3449,7 @@ An object can only be read:
 
 Using an object after it was destroyed, or after the game went to another scene, is an error. What the test holds is let go when the scene changes; press it again. After `host.quit()` the test goes on and can check `t:scene()`, but reading the game is an error.
 
-A press of the Start Button of Project Settings takes one tick and goes to its scene, without kept objects. `host.ui.start()` does the same.
+A press of the Start Button of Project Settings takes one tick and goes to its scene, without kept objects. `host.ui.start()` does the same, but not while the game is paused.
 
 A test takes at most 36,000 ticks and 60 seconds; one that is done later does not pass. The code between two waits has the instructions of one editor script run.
 

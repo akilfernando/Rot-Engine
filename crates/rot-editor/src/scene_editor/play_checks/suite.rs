@@ -466,7 +466,8 @@ pub(crate) fn run_project(
                 .tempdir(),
         }
         .map_err(|error| unreadable(format!("Couldn't make a scratch folder: {error}")))?;
-        if !fill_scratch(&directory, folder.path(), &checked, &plan, cancel)? {
+        let cancelled = || cancel.load(Ordering::Acquire);
+        if !fill_scratch(&directory, folder.path(), &checked, &plan, &cancelled)? {
             suite.cancelled = true;
             return Ok(suite);
         }
@@ -530,27 +531,29 @@ pub(crate) fn run_project(
     Ok(suite)
 }
 
+/// Whether the run was cancelled, asked again and again while files are copied.
+type Cancelled<'a> = &'a dyn Fn() -> bool;
+
 /// Copy what the run reads. `false` when it was cancelled on the way.
 fn fill_scratch(
     project: &ProjectDirectory,
     target: &Path,
     checked: &BTreeSet<&String>,
     plan: &Plan,
-    cancel: &AtomicBool,
+    cancelled: Cancelled<'_>,
 ) -> Result<bool, SuiteError> {
     let root = project.root();
-    let cancelled = || cancel.load(Ordering::Acquire);
-    if let Err(error) = copy_project(root, target, checked, cancel) {
+    if let Err(error) = copy_project(root, target, checked, cancelled) {
         if cancelled() {
             return Ok(false);
         }
         let message = format!("Couldn't copy {}: {error}", root.display());
         return Err(unreadable(message));
     }
-    copy_declared_destinations(project, target, checked)
+    copy_declared_destinations(project, target, checked, cancelled)
         .map_err(|error| unreadable(format!("Couldn't copy a check destination: {error}")))?;
     if plan.plays() {
-        plan.copy_files(project, target);
+        plan.copy_files(project, target, cancelled);
     }
     Ok(!cancelled())
 }
@@ -562,7 +565,7 @@ fn copy_project(
     root: &Path,
     target: &Path,
     scenes: &BTreeSet<&String>,
-    cancel: &AtomicBool,
+    cancelled: Cancelled<'_>,
 ) -> std::io::Result<()> {
     let mut files = vec![
         ".rot-project.json".to_owned(),
@@ -577,42 +580,42 @@ fn copy_project(
     for file in files {
         let source = root.join(&file);
         if std::fs::symlink_metadata(&source).is_ok_and(|meta| meta.is_file()) {
-            copy_file(&source, &target.join(&file), cancel)?;
+            copy_file(&source, &target.join(&file), cancelled)?;
         }
     }
     // The catalog names accepted model generations in `.rot-models`.
     for folder in ["Assets", ".rot-cache", ".rot-models", ".rot-behaviors"] {
         let source = root.join(folder);
         if std::fs::symlink_metadata(&source).is_ok_and(|meta| meta.is_dir()) {
-            copy_tree(&source, &target.join(folder), cancel)?;
+            copy_tree(&source, &target.join(folder), cancelled)?;
         }
     }
     Ok(())
 }
 
-fn copy_tree(source: &Path, target: &Path, cancel: &AtomicBool) -> std::io::Result<()> {
+fn copy_tree(source: &Path, target: &Path, cancelled: Cancelled<'_>) -> std::io::Result<()> {
     std::fs::create_dir(target)?;
     for entry in std::fs::read_dir(source)? {
         let entry = entry?;
         let kind = entry.file_type()?;
         let destination = target.join(entry.file_name());
         if kind.is_dir() {
-            copy_tree(&entry.path(), &destination, cancel)?;
+            copy_tree(&entry.path(), &destination, cancelled)?;
         } else if kind.is_file() {
-            copy_file(&entry.path(), &destination, cancel)?;
+            copy_file(&entry.path(), &destination, cancelled)?;
         }
     }
     Ok(())
 }
 
-/// Copy one file, looking at `cancel` before each part of it. A cancel is an
+/// Copy one file, asking `cancelled` before each part of it. A cancel is an
 /// error here; `fill_scratch` tells it apart.
-fn copy_file(source: &Path, target: &Path, cancel: &AtomicBool) -> std::io::Result<()> {
+fn copy_file(source: &Path, target: &Path, cancelled: Cancelled<'_>) -> std::io::Result<()> {
     use std::io::Read;
     let mut from = std::fs::File::open(source)?;
     let mut to = std::fs::File::create(target)?;
     loop {
-        if cancel.load(Ordering::Acquire) {
+        if cancelled() {
             return Err(std::io::Error::other("cancelled"));
         }
         // `io::copy` lets the system copy between two files.
@@ -622,10 +625,12 @@ fn copy_file(source: &Path, target: &Path, cancel: &AtomicBool) -> std::io::Resu
     }
 }
 
+/// Stops without an error when the run was cancelled.
 fn copy_declared_destinations(
     project: &ProjectDirectory,
     target: &Path,
     checked: &BTreeSet<&String>,
+    cancelled: Cancelled<'_>,
 ) -> std::io::Result<()> {
     let targets: Vec<_> = checked
         .iter()
@@ -645,6 +650,9 @@ fn copy_declared_destinations(
         return Ok(());
     };
     for load in targets {
+        if cancelled() {
+            break;
+        }
         let destination = target.join(&load.file);
         if destination.exists()
             || !scenes

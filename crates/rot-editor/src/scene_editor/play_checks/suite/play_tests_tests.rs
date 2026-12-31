@@ -457,8 +457,9 @@ fn a_cancel_stops_the_copy_of_the_project() {
     let fill = |name: &str, cancelled: bool| {
         let target = project.folder.path().join(name);
         std::fs::create_dir(&target).unwrap();
-        let cancel = AtomicBool::new(cancelled);
-        let filled = fill_scratch(&directory, &target, &Default::default(), &plan, &cancel);
+        let filled = fill_scratch(&directory, &target, &Default::default(), &plan, &|| {
+            cancelled
+        });
         (filled.unwrap(), target)
     };
     let (filled, whole) = fill("whole", false);
@@ -484,7 +485,30 @@ fn a_cancel_stops_the_copy_of_the_project() {
         let mut bytes = vec![7; length as usize];
         *bytes.last_mut().unwrap() = 9;
         std::fs::write(&from, &bytes).unwrap();
-        copy_file(&from, &to, &AtomicBool::new(false)).unwrap();
+        copy_file(&from, &to, &|| false).unwrap();
         assert!(std::fs::read(&to).unwrap() == bytes, "{length}");
+    }
+}
+
+#[test]
+fn a_cancel_during_the_copy_of_the_tests_scenes_leaves_out_the_rest() {
+    use super::super::fill_scratch;
+    let project = project();
+    std::fs::write(project.root.join("strings.csv"), "key,en\n").unwrap();
+    write(&project, "a.lua", &file("lift", PASSES));
+    let scenes = ["lift.scene.json".to_owned()];
+    let directory = ProjectDirectory::capture(&project.root).unwrap();
+    let plan = Plan::read(&project.root, &scenes, None, &Arc::default());
+    let target = project.folder.path().join("part");
+    std::fs::create_dir(&target).unwrap();
+    // Cancelled once the first of them is there, and not before.
+    let first = target.join("end.scene.json");
+    let filled = fill_scratch(&directory, &target, &Default::default(), &plan, &|| {
+        first.exists()
+    });
+    assert!(!filled.unwrap());
+    assert!(target.join("Assets").is_dir() && first.exists());
+    for rest in ["lift.scene.json", "strings.csv"] {
+        assert!(!target.join(rest).exists(), "{rest}");
     }
 }
