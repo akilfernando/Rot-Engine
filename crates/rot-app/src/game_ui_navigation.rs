@@ -6,7 +6,10 @@ use crate::{
 };
 use egui::{Pos2, Rect, Vec2};
 use rot_scene::{
-    game_ui::{ButtonEntry, UiFillDirection, UiFrame, UiInput, UiInputField, UiSession, UiSlider},
+    game_ui::{
+        ButtonEntry, UiFillDirection, UiFrame, UiInput, UiInputField, UiInputLineType, UiSession,
+        UiSlider,
+    },
     input::{GamepadAxis, GamepadButton, GamepadEvent, GamepadFrame},
 };
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -739,12 +742,13 @@ impl GameUiNavigation {
 
     /// Text typed or pasted at the caret, over any selection.
     fn type_text(&mut self, typed: &str, input: &mut GameUiInput) {
-        let max = self.field().map(|(_, field)| field.max_length as usize);
         let next = self
             .typing
             .as_ref()
-            .zip(max)
-            .map(|(typing, max)| caret::insert(&typing.text, typing.selection, typed, max));
+            .zip(self.field())
+            .map(|(typing, (_, field))| {
+                caret::insert(&typing.text, typing.selection, typed, field)
+            });
         if let Some(next) = next {
             self.edit(next, input);
         }
@@ -775,11 +779,7 @@ impl GameUiNavigation {
         input: &mut GameUiInput,
     ) {
         use egui::Key;
-        let Some((owner, typing)) = self
-            .field()
-            .map(|(owner, _)| owner.to_owned())
-            .zip(self.typing.as_ref())
-        else {
+        let Some(((owner, field), typing)) = self.field().zip(self.typing.as_ref()) else {
             return;
         };
         let text = typing.text.as_str();
@@ -841,10 +841,19 @@ impl GameUiNavigation {
                 },
             ),
             Key::Enter => {
-                if !repeat {
-                    input.events.push(UiInput::Submit(owner));
+                let newline = match field.line_type {
+                    UiInputLineType::SingleLine => false,
+                    UiInputLineType::MultiLineSubmit => modifiers.shift,
+                    UiInputLineType::MultiLineNewline => true,
+                };
+                if newline && field.allows_newlines() {
+                    caret::insert(text, selection, "\n", field)
+                } else {
+                    if !repeat {
+                        input.events.push(UiInput::Submit(owner.to_owned()));
+                    }
+                    return;
                 }
-                return;
             }
             _ => return,
         };
@@ -1192,11 +1201,10 @@ impl GameUiNavigation {
         });
     }
 
-    /// The pad while an input field has focus follows the keyboard's rule:
-    /// South submits as Enter does, Up and Down still move focus, Start
-    /// still opens the menu, and nothing else reaches gameplay. Presses stop
-    /// here, releases pass so a control held before typing lets go, and the
-    /// right stick and triggers read as centred.
+    /// While an input field has focus, South submits, Up and Down move
+    /// focus, and Start opens the menu. Other presses stop here. Releases
+    /// pass so a control held before typing lets go, and the right stick
+    /// and triggers read as centred.
     fn pad_in_field(
         &mut self,
         owner: String,
@@ -1636,7 +1644,7 @@ impl GameUiNavigation {
                 return false;
             }
             // Its keys are text, not gameplay: the caret and editing
-            // keys work, Enter submits, Up, Down and Tab still move
+            // keys work, Enter follows Line Type, Up, Down and Tab still move
             // focus, and other Ctrl, Alt and Command chords pass.
             egui::Event::Key {
                 key,

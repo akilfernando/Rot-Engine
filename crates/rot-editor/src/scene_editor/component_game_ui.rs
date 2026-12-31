@@ -1244,7 +1244,7 @@ pub(in crate::scene_editor) fn input_fields(ui: &mut egui::Ui, value: &mut UiInp
         (
             Text::UiPlaceholder,
             &mut value.placeholder,
-            UiInputField::MAX_LENGTH as usize,
+            UiInputField::MAX_PLACEHOLDER_LENGTH,
         ),
     ] {
         ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {

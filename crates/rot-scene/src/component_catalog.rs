@@ -500,7 +500,7 @@ pub fn catalog() -> Value {
             "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. The same-object Image is the background. A player types into it; Enter submits."),
             "text": optional("string", "", "Text at the start of Play. One line, at most max_length characters. Scripts read and set it; on_value_changed runs when a player changes it, on_submit on Enter."),
             "placeholder": optional("string", field.placeholder, "Shown while the field is empty. At most 256 characters."),
-            "max_length": optional("integer", 32, "Most characters a player may enter. 1..256."),
+            "max_length": optional("integer", 32, "Most characters a player may enter. 1..4096."),
             "font_size": optional("number", 20, "Canvas units. 1..1024."),
             "text_color": optional("RGBA", field.text_color, "Channels 0..1."),
             "placeholder_color": optional("RGBA", field.placeholder_color, "Channels 0..1."),

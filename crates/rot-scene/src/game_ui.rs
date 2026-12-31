@@ -762,6 +762,41 @@ impl UiToggle {
     }
 }
 
+/// How Enter acts in an Input Field.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiInputLineType {
+    /// Enter submits.
+    #[default]
+    SingleLine,
+    /// Enter submits and Shift+Enter inserts a line break.
+    MultiLineSubmit,
+    /// Enter inserts a line break.
+    MultiLineNewline,
+}
+
+impl UiInputLineType {
+    fn is_single_line(&self) -> bool {
+        *self == Self::SingleLine
+    }
+}
+
+/// How an Input Field displays its text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiInputContentType {
+    #[default]
+    Standard,
+    /// Masks the display of a single line of text.
+    Password,
+}
+
+impl UiInputContentType {
+    fn is_standard(&self) -> bool {
+        *self == Self::Standard
+    }
+}
+
 /// A box a player types into, like Unity's Input Field. The same-object
 /// Image is its background; the field paints its own text and caret.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -784,6 +819,10 @@ pub struct UiInputField {
     /// As a Text's Font.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub font: String,
+    #[serde(skip_serializing_if = "UiInputLineType::is_single_line")]
+    pub line_type: UiInputLineType,
+    #[serde(skip_serializing_if = "UiInputContentType::is_standard")]
+    pub content_type: UiInputContentType,
 }
 
 impl Default for UiInputField {
@@ -802,18 +841,22 @@ impl Default for UiInputField {
             pressed: tints.pressed,
             disabled: tints.disabled,
             font: String::new(),
+            line_type: UiInputLineType::SingleLine,
+            content_type: UiInputContentType::Standard,
         }
     }
 }
 
 impl UiInputField {
     /// Most characters any field may allow.
-    pub const MAX_LENGTH: u32 = 256;
+    pub const MAX_LENGTH: u32 = 4096;
+    pub const MAX_PLACEHOLDER_LENGTH: usize = 256;
 
     pub fn is_valid(&self) -> bool {
-        (1..=Self::MAX_LENGTH).contains(&self.max_length)
+        self.valid_types()
+            && (1..=Self::MAX_LENGTH).contains(&self.max_length)
             && self.accepts(&self.text)
-            && self.placeholder.chars().count() <= Self::MAX_LENGTH as usize
+            && self.placeholder.chars().count() <= Self::MAX_PLACEHOLDER_LENGTH
             && !self.placeholder.chars().any(char::is_control)
             && (1.0..=1024.0).contains(&self.font_size)
             && valid_font(&self.font)
@@ -829,18 +872,37 @@ impl UiInputField {
             .all(valid_color)
     }
 
-    /// Whether the field may hold this text: within its length, one line,
-    /// no control characters.
-    pub fn accepts(&self, text: &str) -> bool {
-        text.chars().count() <= self.max_length as usize && !text.chars().any(char::is_control)
+    fn valid_types(&self) -> bool {
+        self.content_type.is_standard() || self.line_type.is_single_line()
     }
 
-    /// The text after a player types `typed`: control characters are
-    /// dropped and the rest is taken up to the length limit.
+    pub fn allows_newlines(&self) -> bool {
+        self.content_type.is_standard() && !self.line_type.is_single_line()
+    }
+
+    fn accepts_char(&self, character: char) -> bool {
+        !character.is_control() || character == '\n' && self.allows_newlines()
+    }
+
+    /// Whether the field may hold this text within its length and line type.
+    pub fn accepts(&self, text: &str) -> bool {
+        text.chars().count() <= self.max_length as usize
+            && text.chars().all(|character| self.accepts_char(character))
+    }
+
+    /// Keep the characters a player can type or paste into this field. In a
+    /// multiline field, dropping CR leaves one LF from each Windows line ending.
+    pub fn typed_chars<'a>(&'a self, typed: &'a str) -> impl Iterator<Item = char> + 'a {
+        typed
+            .chars()
+            .filter(move |&character| self.accepts_char(character))
+    }
+
+    /// The text after a player enters `typed`, up to the length limit.
     pub fn typed(&self, text: &str, typed: &str) -> String {
         let room = (self.max_length as usize).saturating_sub(text.chars().count());
         let mut next = text.to_owned();
-        next.extend(typed.chars().filter(|c| !c.is_control()).take(room));
+        next.extend(self.typed_chars(typed).take(room));
         next
     }
 
@@ -1155,7 +1217,15 @@ pub(crate) fn validate_ui(
             ),
             Component::UiSlider(value) => (5, value.is_valid()),
             Component::UiLayout(value) => (6, value.is_valid()),
-            Component::UiInputField(value) => (7, value.is_valid()),
+            Component::UiInputField(value) => {
+                if !value.valid_types() {
+                    return Err(SceneError::Invalid(format!(
+                        "Input Field {} requires Single Line for Password.",
+                        item.id
+                    )));
+                }
+                (7, value.is_valid())
+            }
             Component::UiToggle(value) => (8, value.is_valid()),
             Component::UiDropdown(value) => (9, value.is_valid()),
             Component::UiOnScreenControl(value) => (10, value.is_valid()),

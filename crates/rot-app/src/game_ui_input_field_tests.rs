@@ -357,6 +357,43 @@ fn the_length_limit_holds_on_insert_and_on_paste() {
 }
 
 #[test]
+fn enter_submits_or_breaks_the_line_according_to_line_type() {
+    let submit = || UiInput::Submit("name".into());
+    let newline = || changed("Ada\n");
+    for (line_type, enter, shift_enter) in [
+        (UiInputLineType::SingleLine, submit(), submit()),
+        (UiInputLineType::MultiLineSubmit, submit(), newline()),
+        (UiInputLineType::MultiLineNewline, newline(), newline()),
+    ] {
+        for (modifiers, expected) in [(egui::Modifiers::NONE, enter), (SHIFT, shift_enter)] {
+            let mut rig = Rig::new(UiInputField {
+                line_type,
+                ..UiInputField::default()
+            });
+            rig.pass(vec![text("Ada")]);
+            let entered = rig.pass(vec![press(egui::Key::Enter, modifiers)]);
+            assert_eq!(entered.input.events, [expected], "{line_type:?}");
+        }
+    }
+}
+
+#[test]
+fn a_multiline_paste_counts_each_line_ending_once() {
+    for line_type in [
+        UiInputLineType::MultiLineSubmit,
+        UiInputLineType::MultiLineNewline,
+    ] {
+        let mut rig = Rig::new(UiInputField {
+            line_type,
+            max_length: 7,
+            ..UiInputField::default()
+        });
+        let pasted = rig.pass(vec![egui::Event::Paste("Ada\r\nB\ty\nron".into())]);
+        assert_eq!(pasted.input.events, [changed("Ada\nBy\n")]);
+    }
+}
+
+#[test]
 fn a_combined_character_and_an_emoji_are_moved_over_and_removed_whole() {
     let mut rig = Rig::new(UiInputField::default());
     // e with a combining accent, a thumbs-up with a skin tone, then x.

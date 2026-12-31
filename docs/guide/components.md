@@ -262,7 +262,7 @@ Lets a player type one line of text into a Game UI. Inspector header: **Input Fi
 | Interactable | `interactable` | boolean | Requires a Rect Transform on the same object under a Canvas. The same-object Image is the background. A player types into it; Enter submits. | `true` |
 | Text | `text` | string | Text at the start of Play. One line, at most max_length characters. Scripts read and set it; on_value_changed runs when a player changes it, on_submit on Enter. | `""` |
 | Placeholder | `placeholder` | string | Shown while the field is empty. At most 256 characters. | `"Enter text"` |
-| Max Length | `max_length` | integer | Most characters a player may enter. 1..256. | `32` |
+| Max Length | `max_length` | integer | Most characters a player may enter. 1..4096. | `32` |
 | Font Size | `font_size` | number | Canvas units. 1..1024. | `20` |
 | Text Color | `text_color` | RGBA | Channels 0..1. | Long; see `topic:components` |
 | Placeholder Color | `placeholder_color` | RGBA | Channels 0..1. | Long; see `topic:components` |
