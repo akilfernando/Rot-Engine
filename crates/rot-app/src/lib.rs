@@ -2,6 +2,7 @@
 pub mod audio;
 pub mod bidi_text;
 pub mod creation;
+pub mod debug_link;
 pub use rot_render::{
     game_ui_views, player_view_projection, transform_camera_output_projection,
     transform_camera_projection, world_ui::WorldUi, GameUiView, PictureSample,
@@ -511,6 +512,12 @@ pub trait Application: 'static {
     /// What the ticks that ran typed commands logged since the last call.
     fn take_command_output(&mut self) -> Vec<String> {
         Vec::new()
+    }
+    /// The script debugger's port, which the Profiler link offers to the
+    /// editor. Only a Development Build has one, never a release build
+    /// started with `--development`.
+    fn debugger(&self) -> Option<std::sync::Arc<debug_link::Port>> {
+        None
     }
     /// Each tick's report since the last call, with its tick number, while
     /// timing is on.

@@ -567,10 +567,11 @@ impl<A: Application> Host<A> {
         // The editor can attach while a run with a logs folder profiles.
         let folder = self.options.capture_folder.as_deref();
         if let Some(folder) = folder.filter(|_| on && self.development) {
-            match crate::profile_link::Link::open(
+            match crate::profile_link::Link::open_with(
                 folder,
                 &self.options.title,
                 self.adapter.as_deref(),
+                self.runtime.app().debugger(),
             ) {
                 Ok(link) => self.link = Some(link),
                 Err(error) => self.profiler_note = Some(format!("Editor link not opened: {error}")),
@@ -1541,6 +1542,7 @@ mod tests {
     struct ProfiledApp {
         content: Content,
         timing: bool,
+        debugger: Option<Arc<crate::debug_link::Port>>,
     }
 
     impl ProfiledApp {
@@ -1548,6 +1550,7 @@ mod tests {
             Self {
                 content: Content::new(rot_scene::Scene::demo(), MeshMap::new()).unwrap(),
                 timing: false,
+                debugger: None,
             }
         }
     }
@@ -1564,6 +1567,9 @@ mod tests {
         }
         fn set_script_timing(&mut self, on: bool) {
             self.timing = on;
+        }
+        fn debugger(&self) -> Option<Arc<crate::debug_link::Port>> {
+            self.debugger.clone()
         }
         fn memory_rows(&self) -> Vec<crate::memory_snapshot::MemoryRow> {
             use crate::memory_snapshot::{MemoryKind, MemoryRow};
@@ -1922,6 +1928,32 @@ mod tests {
         assert!(host.link.is_none() && !locator.exists());
         assert!(list(root.path()).is_empty());
         assert!(reader.ask().is_err());
+    }
+
+    /// `--development` on a release build gives it a development window, and
+    /// with it the Profiler's link, but no debugger.
+    #[test]
+    fn profile_link_debugger_needs_a_development_build() {
+        use crate::debug_link::{list, Debugger, Port};
+        for (offered, port) in [(false, None), (true, Some(Arc::new(Port::default())))] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = ProfiledApp::new();
+            app.debugger = port;
+            let mut host = test_host(app, true);
+            host.options.capture_folder = Some(root.path().join("Sample").join("logs"));
+            host.set_profiling(true);
+            let running = list(root.path()).pop().expect("the Profiler's link");
+            let attached = Debugger::attach(&running).unwrap();
+            assert_eq!(attached.is_ok(), offered);
+            // Asking all the same gets no further.
+            let mut reader = crate::profile_link::Reader::connect(&running).unwrap();
+            assert_eq!(reader.takes_debugger(), offered);
+            let reply = reader
+                .request(&serde_json::json!({"ask": "debug", "do": "attach"}))
+                .unwrap();
+            assert!(reply.get("refused").is_some(), "{reply}");
+            assert!(reader.ask().is_ok(), "the Profiler still reads");
+        }
     }
 
     /// Frame time of a headless Development Build host with its Profiler
