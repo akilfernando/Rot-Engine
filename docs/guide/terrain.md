@@ -251,6 +251,43 @@ Open [Foxglove Ridge](../../examples/content/foliage/foxglove-ridge.scene.json)
 to try a painted grove using one Bayberry mesh and material, with a Draw
 Distance of 60 m and a light wind.
 
+## Change the size or the number of samples
+
+1. Select the object that shows the terrain and choose the Scene view's
+   **Tools → Terrain Settings…**.
+2. Set **Width** and **Length** in units along X and Z, **Height**, the
+   highest the ground can reach, and **Samples X** and **Samples Z**, up to
+   513 each. The window says how far apart the samples are.
+3. Choose **Apply** or press Enter. The file changes as one **Change
+   Terrain** step on Undo.
+
+A new footprint stretches the ground and its paint, and every place keeps its
+height. A **Height** below the highest ground is refused. Fewer samples lose
+small shapes, and a hole smaller than the new squares may close. Move or
+paint again what stood on ground that was stretched, such as plants.
+
+## Put terrains side by side
+
+1. In **Terrain Settings…**, choose a side beside **Add Neighbor**: -X, +X,
+   -Z or +Z. A new file with the same settings is written, and
+   an object with the same material, collider, turn and scale stands edge to
+   edge with the first. Its ground goes on from the shared edge and levels
+   out. Undo removes the object; the file stays in **Assets**.
+2. Sculpt and paint both. A brush stops at the edge of its terrain.
+3. Select one of the two and choose **Match Edges** in its Terrain Settings.
+
+**Match Edges** changes only the selected terrain, as one Undo step. Its
+edges take the heights and paint of the terrains beside it, and the ground
+next to them takes their slope, so that the light agrees too. The change
+fades into the ground over 32 samples. It takes all four sides at once, and
+terrains of scenes open beside this one count.
+
+Terrains can be matched when they stand edge to edge with the same turn,
+scale and distance between samples, and their shared edges are equally long.
+Otherwise the window says what is wrong, and nothing changes. Two neighbors
+that part at a corner must be matched to each other first. Give their materials
+the same layers in the same order, as paint is matched by layer.
+
 ## Large terrain
 
 A terrain is drawn in chunks of 32 by 32 squares. Far chunks have fewer
@@ -267,7 +304,8 @@ Colliders, navigation, foliage and light bakes always use the full ground.
 ## Limits
 
 - A terrain holds at most 513 by 513 samples: 512 metres a side with one
-  sample a metre. Put several side by side for more.
+  sample a metre. For more, [put several side by
+  side](#put-terrains-side-by-side).
 - A scene holds 256 MiB of meshes at a time, about twelve terrains of that
   size.
 - Nav Agents plan on a grid of at most 512 cells a side over the whole
@@ -279,8 +317,8 @@ Colliders, navigation, foliage and light bakes always use the full ground.
 - Noise, stamps and erosion are written into the heights. There are no
   layers of edits to change later, only Undo.
 - A stamp picture has 256 grey levels, softened so that they leave no steps.
-- A terrain cannot be resized or resampled after it is made, and its
-  settings are not in the Inspector.
+- A terrain's settings are in Tools → Terrain Settings…, not in the
+  Inspector.
 - The edge of a hole follows the grid squares.
 - Layers have no roughness or mask maps, and the collider is a mesh, not
   a height field.

@@ -96,6 +96,9 @@ mod sprite_preview;
 #[path = "terrain_pictures.rs"]
 mod terrain_pictures;
 #[cfg(any(target_os = "linux", windows))]
+#[path = "terrain_settings_window.rs"]
+mod terrain_settings_window;
+#[cfg(any(target_os = "linux", windows))]
 #[path = "terrain_shape_request.rs"]
 mod terrain_shape_request;
 #[cfg(any(target_os = "linux", windows))]
@@ -898,6 +901,10 @@ pub(super) struct ComponentWorkspace {
     /// object goes under once the mesh has imported.
     #[cfg(any(target_os = "linux", windows))]
     terrain_placement: Option<Option<String>>,
+    /// The object a new terrain goes beside, and the side, when it is not
+    /// placed at the origin.
+    #[cfg(any(target_os = "linux", windows))]
+    terrain_beside: Option<(String, rot_assets::TerrainSide)>,
     #[cfg(all(any(target_os = "linux", windows), feature = "inspection"))]
     inspection_asset_drop: bool,
     runtime: RuntimeUi,
@@ -977,6 +984,8 @@ pub(super) struct ComponentWorkspace {
     area_light_tool: component_collider::area_light::Tool,
     #[cfg(any(target_os = "linux", windows))]
     terrain_shape: terrain_shape_window::ShapeWindow,
+    #[cfg(any(target_os = "linux", windows))]
+    terrain_settings: terrain_settings_window::SettingsWindow,
     #[cfg(any(target_os = "linux", windows))]
     terrain_pictures: terrain_pictures::Pictures,
     #[cfg(any(target_os = "linux", windows))]
@@ -1403,6 +1412,8 @@ impl ComponentWorkspace {
             #[cfg(any(target_os = "linux", windows))]
             terrain_shape: Default::default(),
             #[cfg(any(target_os = "linux", windows))]
+            terrain_settings: Default::default(),
+            #[cfg(any(target_os = "linux", windows))]
             terrain_pictures: Default::default(),
             #[cfg(any(target_os = "linux", windows))]
             terrain_tool: Default::default(),
@@ -1567,6 +1578,8 @@ impl ComponentWorkspace {
             material_create: None,
             #[cfg(any(target_os = "linux", windows))]
             terrain_placement: None,
+            #[cfg(any(target_os = "linux", windows))]
+            terrain_beside: None,
             #[cfg(all(any(target_os = "linux", windows), feature = "inspection"))]
             inspection_asset_drop: false,
             runtime,
@@ -2310,6 +2323,7 @@ impl ComponentWorkspace {
                     self.finish_native_visual_script_save(&errors);
                     self.settle_terrain_stroke(&errors);
                     self.settle_terrain_shape(&errors);
+                    self.settle_terrain_settings(&errors);
                     if let Some(stroke) = terrain_stroke {
                         self.record_terrain_stroke(stroke);
                     }
@@ -2385,8 +2399,10 @@ impl ComponentWorkspace {
                     }
                     self.finish_terrain_create(&["The project asset worker stopped.".into()], None);
                     self.terrain_placement = None;
+                    self.terrain_beside = None;
                     self.settle_terrain_stroke(&["The project asset worker stopped.".into()]);
                     self.settle_terrain_shape(&["The project asset worker stopped.".into()]);
+                    self.settle_terrain_settings(&["The project asset worker stopped.".into()]);
                 }
                 Err(TryRecvError::Empty) => {}
             }
@@ -4646,6 +4662,12 @@ impl ComponentWorkspace {
                 self.foliage_tool.exit();
                 #[cfg(any(target_os = "linux", windows))]
                 self.toggle_terrain_shape();
+                return Handled::Done;
+            }
+            Action::TerrainSettings => {
+                self.foliage_tool.exit();
+                #[cfg(any(target_os = "linux", windows))]
+                self.toggle_terrain_settings();
                 return Handled::Done;
             }
             #[cfg(any(target_os = "linux", windows))]
@@ -7098,6 +7120,7 @@ impl ComponentWorkspace {
                             | Action::SnapVertexToVertex
                             | Action::SculptTerrain
                             | Action::ShapeTerrain
+                            | Action::TerrainSettings
                             | Action::CreateFoliage
                             | Action::PaintFoliage
                             | Action::PaintTiles
@@ -7219,7 +7242,8 @@ impl ComponentWorkspace {
                             Action::SnapSelectionToSurface | Action::SnapVertexToVertex
                         ) || self.can_snap_to_surface())
                         && (action != Action::SculptTerrain || self.sculpt_terrain_available())
-                        && (action != Action::ShapeTerrain || self.shape_terrain_available())
+                        && (!matches!(action, Action::ShapeTerrain | Action::TerrainSettings)
+                            || self.shape_terrain_available())
                         && (action != Action::CreateFoliage || self.can_create_foliage())
                         && (action != Action::PaintFoliage || self.can_paint_foliage())
                         && (!matches!(action, Action::PaintTiles | Action::EraseTiles)
@@ -7364,6 +7388,8 @@ impl ComponentWorkspace {
         self.show_rig2d(&ctx);
         #[cfg(any(target_os = "linux", windows))]
         self.show_terrain_shape(&ctx);
+        #[cfg(any(target_os = "linux", windows))]
+        self.show_terrain_settings(&ctx);
         #[cfg(any(target_os = "linux", windows))]
         self.show_render_sequence(&ctx);
         self.show_apply_all_overrides(&ctx);

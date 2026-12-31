@@ -68,3 +68,13 @@ samples, or half the terrain if that is less. The whole shared edge must line
 up. Two neighbors must agree at a corner, as only the selected terrain
 changes. Close to such a corner two slopes compete: heights and paint meet
 exactly and the light nearly, and matching again may move that ground a little.
+
+**A neighbor is a terrain that stands there.** Match Edges looks at where
+enabled terrain objects stand, in this scene and in those open beside it, not
+at a stored link. More than half of the shorter edge must be shared, within
+one and a half samples. Such a terrain that is off by more than a fiftieth of
+a sample, turned, scaled or showing the same file is named with the reason.
+
+**Terrain Settings stays open** after Apply, as the next step is often a
+neighbor or a match. It shares its place with Shape Terrain and Sculpt
+Terrain, and only one of the three is open.

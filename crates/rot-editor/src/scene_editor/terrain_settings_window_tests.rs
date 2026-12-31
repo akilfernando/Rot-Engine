@@ -1,0 +1,395 @@
+//! Terrain Settings on a real project folder: what each button writes.
+use super::super::component_terrain::tests::{create, editor, settle};
+use super::*;
+use crate::workspace::Action;
+use rot_assets::{TerrainNoise, TerrainShape};
+use rot_scene::component_scene::ComponentSession;
+use std::time::{Duration, Instant};
+
+const FILE: &str = "Assets/Terrain.terrain";
+const SECOND: &str = "Assets/Terrain 2.terrain";
+
+/// An editor on a new terrain with the window open, and the terrain's object.
+fn opened(root: &Path, ctx: &egui::Context) -> (ComponentWorkspace, String) {
+    let mut editor = editor(root);
+    create(&mut editor, ctx);
+    let object = editor.selection.iter().next().unwrap().clone();
+    open(&mut editor, &object);
+    (editor, object)
+}
+
+fn open(editor: &mut ComponentWorkspace, object: &str) {
+    editor.select(Some(object.into()));
+    editor.refresh();
+    editor.close_terrain_settings();
+    editor.command(Action::TerrainSettings);
+    assert_eq!(editor.error, None);
+    editor.update_terrain_settings();
+    assert!(window(editor).draft.is_some(), "{:?}", window(editor).error);
+}
+
+fn window(editor: &mut ComponentWorkspace) -> &mut Open {
+    editor.terrain_settings.open.as_mut().expect("it is open")
+}
+
+/// Wait for the asset worker's answer to a button, and give its error.
+fn answered(editor: &mut ComponentWorkspace, ctx: &egui::Context) -> Option<String> {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while editor.terrain_settings.busy() || editor.asset_import.is_some() {
+        assert!(Instant::now() < deadline, "the asset worker never answered");
+        editor.asset_import_frame(ctx, false);
+        editor.poll_assets(ctx);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    settle(editor, ctx);
+    editor.update_terrain_settings();
+    window(editor).error.clone()
+}
+
+fn bytes(root: &Path, file: &str) -> Vec<u8> {
+    std::fs::read(root.join(file)).unwrap()
+}
+
+fn terrain(root: &Path, file: &str) -> Terrain {
+    Terrain::parse(&bytes(root, file)).unwrap()
+}
+
+fn object(editor: &ComponentWorkspace, id: &str) -> ObjectNode {
+    let mut objects = editor.session.scene().objects.iter();
+    objects.find(|one| one.id == id).unwrap().clone()
+}
+
+fn put(editor: &mut ComponentWorkspace, object: ObjectNode) {
+    let revision = editor.session.revision();
+    editor.session.put_object(revision, object).unwrap();
+    editor.refresh();
+}
+
+/// Cover the open window's terrain with hills and paint of its own.
+fn shape(editor: &mut ComponentWorkspace, ctx: &egui::Context, seed: u32) {
+    let source = window(editor).source.clone();
+    let shape = TerrainShape::Noise {
+        noise: TerrainNoise {
+            seed,
+            size: 30.0,
+            ..TerrainNoise::DEFAULT
+        },
+        height: 3.0,
+    };
+    let edit = TerrainEdit::Shape {
+        source,
+        shape: Some(shape),
+        paint: Some(rot_assets::TerrainPaintRules {
+            ground: 1,
+            steep: 2,
+            steep_from: 12.0,
+            high: 3,
+            high_from: 3.5,
+        }),
+    };
+    assert!(editor.submit_terrain_settings(Ok(edit)));
+    assert_eq!(answered(editor, ctx), None);
+}
+
+/// Both files hold the same edge between them, and the ground goes on
+/// through it with one slope.
+fn check_joined(west: &Terrain, east: &Terrain) {
+    let last = west.columns - 1;
+    for row in 0..west.rows {
+        let (here, there) = (row * west.columns, row * east.columns);
+        assert_eq!(west.heights[here + last], east.heights[there], "{row}");
+        let paint = |terrain: &Terrain, at: usize| terrain.weights.as_ref().unwrap()[at];
+        assert_eq!(paint(west, here + last), paint(east, there), "{row}");
+        let rise = |terrain: &Terrain, at: usize| {
+            i32::from(terrain.heights[at + 1]) - i32::from(terrain.heights[at])
+        };
+        assert_eq!(rise(west, here + last - 1), rise(east, there), "{row}");
+    }
+}
+
+#[test]
+fn match_edges_joins_heights_slope_and_paint_in_one_undo_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    let (mut editor, first) = opened(dir.path(), &ctx);
+    shape(&mut editor, &ctx, 1);
+    editor.add_terrain_neighbor(TerrainSide::East);
+    assert_eq!(answered(&mut editor, &ctx), None);
+    let second = editor.selection.iter().next().unwrap().clone();
+    assert_ne!(second, first);
+    // The new terrain gets hills of its own, so the edges part.
+    open(&mut editor, &second);
+    shape(&mut editor, &ctx, 2);
+    let (west, parted) = (bytes(dir.path(), FILE), bytes(dir.path(), SECOND));
+    let edge = |terrain: Terrain| terrain.height_at(0, 60);
+    assert_ne!(
+        edge(terrain(dir.path(), SECOND)),
+        terrain(dir.path(), FILE).height_at(128, 60)
+    );
+
+    let steps = editor.session.history_position().0;
+    editor.match_open_terrain();
+    assert_eq!(answered(&mut editor, &ctx), None);
+    check_joined(&terrain(dir.path(), FILE), &terrain(dir.path(), SECOND));
+    assert_eq!(
+        bytes(dir.path(), FILE),
+        west,
+        "only the selected file changes"
+    );
+    assert_eq!(editor.session.history_position().0, steps + 1);
+    assert_eq!(editor.session.history_label(true), Some("Match Edges"));
+    let matched = bytes(dir.path(), SECOND);
+
+    // Once is enough.
+    editor.match_open_terrain();
+    let said = answered(&mut editor, &ctx);
+    assert_eq!(said.as_deref(), Some(Text::TerrainMatchSame.plain()));
+    assert_eq!(editor.session.history_position().0, steps + 1);
+
+    editor.command(Action::Undo);
+    assert_eq!(editor.error, None);
+    assert_eq!(bytes(dir.path(), SECOND), parted);
+    settle(&mut editor, &ctx);
+    editor.command(Action::Redo);
+    assert_eq!(editor.error, None);
+    assert_eq!(bytes(dir.path(), SECOND), matched);
+}
+
+#[test]
+fn a_terrain_of_a_scene_open_beside_counts_as_a_neighbor() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    let (mut editor, first) = opened(dir.path(), &ctx);
+    shape(&mut editor, &ctx, 1);
+    editor.add_terrain_neighbor(TerrainSide::East);
+    assert_eq!(answered(&mut editor, &ctx), None);
+    let second = editor.selection.iter().next().unwrap().clone();
+    // The first terrain moves to a scene of its own.
+    let mut other = editor.session.scene().clone();
+    other.id = "other".into();
+    other.objects.retain(|object| object.id == first);
+    let path = dir.path().join("other.scene.json");
+    other.save_new(&path).unwrap();
+    open(&mut editor, &second);
+    shape(&mut editor, &ctx, 2);
+    let revision = editor.session.revision();
+    editor
+        .session
+        .remove_subtrees(revision, &[first.as_str()])
+        .unwrap();
+    editor.refresh();
+    editor.match_open_terrain();
+    let said = window(&mut editor).error.clone();
+    assert_eq!(said.as_deref(), Some(Text::TerrainMatchNone.plain()));
+
+    editor
+        .open_beside(path.clone(), ComponentSession::open(&path).unwrap())
+        .unwrap();
+    editor.match_open_terrain();
+    assert_eq!(answered(&mut editor, &ctx), None);
+    check_joined(&terrain(dir.path(), FILE), &terrain(dir.path(), SECOND));
+    // A side taken in another scene is taken.
+    editor.add_terrain_neighbor(TerrainSide::West);
+    let said = window(&mut editor).error.clone();
+    assert_eq!(said.as_deref(), Some(Text::TerrainNeighborTaken.plain()));
+    assert!(!editor.terrain_settings.busy() && editor.terrain_placement.is_none());
+}
+
+#[test]
+fn apply_resamples_the_file_as_one_undo_step_and_the_window_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    let (mut editor, _) = opened(dir.path(), &ctx);
+    shape(&mut editor, &ctx, 3);
+    let before = bytes(dir.path(), FILE);
+    let was = terrain(dir.path(), FILE);
+    let steps = editor.session.history_position().0;
+    // Nothing is changed yet, so there is nothing to apply.
+    editor.apply_terrain_settings();
+    assert!(!editor.terrain_settings.busy());
+
+    window(&mut editor).draft = Some(Settings {
+        size: [128.0, 64.0],
+        height: 20.0,
+        samples: [257, 129],
+    });
+    editor.apply_terrain_settings();
+    assert_eq!(answered(&mut editor, &ctx), None);
+    let is = terrain(dir.path(), FILE);
+    assert_eq!((is.size, is.height), ([128.0, 64.0], 20.0));
+    assert_eq!((is.columns, is.rows), (257, 129));
+    for (column, row) in [(0, 0), (31, 77), (128, 128)] {
+        let apart = is.height_at(column * 2, row) - was.height_at(column, row);
+        assert!(apart.abs() < 0.001, "{apart}");
+    }
+    assert_eq!(editor.session.history_position().0, steps + 1);
+    assert_eq!(editor.session.history_label(true), Some("Change Terrain"));
+    let shown = window(&mut editor);
+    assert_eq!(shown.file, shown.draft);
+
+    // Too low for the ground: the reason is in the window and nothing is
+    // written.
+    let kept = bytes(dir.path(), FILE);
+    window(&mut editor).draft.as_mut().unwrap().height = 0.5;
+    editor.apply_terrain_settings();
+    let said = answered(&mut editor, &ctx).expect("it is refused");
+    assert!(said.contains("The ground reaches"), "{said}");
+    assert_eq!(bytes(dir.path(), FILE), kept);
+
+    editor.command(Action::Undo);
+    assert_eq!(editor.error, None);
+    assert_eq!(bytes(dir.path(), FILE), before);
+    settle(&mut editor, &ctx);
+    editor.update_terrain_settings();
+    let shown = window(&mut editor).draft.unwrap();
+    assert_eq!(shown, Settings::of(&was), "the rows follow the file");
+}
+
+#[test]
+fn add_neighbor_stands_edge_to_edge_with_the_same_look_as_one_undo_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    let (mut editor, first) = opened(dir.path(), &ctx);
+    let mut turned = object(&editor, &first);
+    turned.transform.rotation = [0.0, 0.7, 0.0];
+    turned.transform.scale = [2.0, 1.0, 0.5];
+    turned.transform.translation = [30.0, -4.0, 9.0];
+    turned.layer = 3;
+    put(&mut editor, turned.clone());
+    open(&mut editor, &first);
+    let count = editor.session.scene().objects.len();
+    for (made, side) in TerrainSide::ALL.into_iter().enumerate() {
+        open(&mut editor, &first);
+        let steps = editor.session.history_position().0;
+        editor.add_terrain_neighbor(side);
+        assert_eq!(answered(&mut editor, &ctx), None);
+        assert_eq!(editor.error, None);
+        assert_eq!(editor.session.history_position().0, steps + 1);
+        assert_eq!(editor.session.history_label(true), Some("Add Neighbor"));
+        let new = object(&editor, editor.selection.iter().next().unwrap());
+        assert_eq!(new.name, format!("Terrain {}", made + 2));
+        assert_eq!((new.layer, new.components.len()), (3, 2));
+        assert_eq!(new.transform.rotation, turned.transform.rotation);
+        // It stands where Match Edges looks for it, and meets already.
+        let beside = editor.terrains_beside(&first);
+        let found = beside
+            .iter()
+            .find(|one| one.0 == side)
+            .expect("it is there");
+        assert!(found.1.is_ok(), "{found:?}");
+        assert_eq!(beside.len(), made + 1);
+    }
+    assert_eq!(editor.session.scene().objects.len(), count + 4);
+    editor.command(Action::Undo);
+    assert_eq!(editor.session.scene().objects.len(), count + 3);
+    assert!(dir.path().join("Assets/Terrain 5.terrain").exists());
+}
+
+#[test]
+fn a_neighbor_that_cannot_be_joined_says_why() {
+    let ours = Footprint {
+        size: [64.0, 32.0],
+        step: [0.5; 2],
+    };
+    let at = |x, y, z| DMat4::from_translation(DVec3::new(x, y, z));
+    let stands = |place| stands_at(ours, ours, place);
+    use TerrainSide::*;
+    for (place, side) in [
+        (at(-64.0, 1.5, 0.0), West),
+        (at(64.0, 1.5, 0.0), East),
+        (at(0.0, 1.5, -32.0), North),
+        (at(0.0, 1.5, 32.0), South),
+    ] {
+        assert_eq!(stands(place), Some((side, Ok(1.5))));
+    }
+    let apart = Some((East, Err(Text::TerrainMatchApart)));
+    assert_eq!(stands(at(64.4, 0.0, 0.0)), apart);
+    assert_eq!(stands(at(63.6, 0.0, 0.0)), apart);
+    assert_eq!(stands(at(64.0, 0.0, 0.5)), apart);
+    let turned = at(64.0, 0.0, 0.0) * DMat4::from_rotation_y(std::f64::consts::PI);
+    assert_eq!(stands(turned), Some((East, Err(Text::TerrainMatchTurned))));
+    let scaled = at(64.0, 0.0, 0.0) * DMat4::from_scale(DVec3::new(1.0, 2.0, 1.0));
+    assert_eq!(stands(scaled), Some((East, Err(Text::TerrainMatchTurned))));
+    // Only at a corner, on top, or far away is not beside.
+    for place in [at(64.0, 0.0, 32.0), at(0.0, 5.0, 0.0), at(70.0, 0.0, 0.0)] {
+        assert_eq!(stands(place), None);
+    }
+}
+
+#[test]
+fn a_disabled_terrain_is_no_neighbor_and_the_same_file_twice_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    let (mut editor, first) = opened(dir.path(), &ctx);
+    let mut copy = object(&editor, &first);
+    copy.id = "copy".into();
+    for part in &mut copy.components {
+        part.id = format!("copy-{}", part.id);
+    }
+    copy.transform.translation[0] += 64.0;
+    put(&mut editor, copy.clone());
+    editor.match_open_terrain();
+    let said = window(&mut editor).error.clone().expect("it is refused");
+    assert_eq!(
+        said,
+        "The terrain on side +X shows the same file as this one."
+    );
+    copy.enabled = false;
+    put(&mut editor, copy);
+    editor.match_open_terrain();
+    let said = window(&mut editor).error.clone();
+    assert_eq!(said.as_deref(), Some(Text::TerrainMatchNone.plain()));
+}
+
+fn frame(editor: &mut ComponentWorkspace, ctx: &egui::Context, key: Option<Key>) {
+    let events = key.map(|key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Default::default(),
+    });
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1024.0, 640.0),
+        )),
+        events: events.into_iter().collect(),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| {
+        let ctx = ui.ctx().clone();
+        editor.show_terrain_settings(&ctx);
+    });
+    output.textures_delta.clear();
+}
+
+#[test]
+fn enter_applies_escape_closes_and_the_window_fits_a_small_screen() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    editor_theme::configure(&ctx);
+    let (mut editor, _) = opened(dir.path(), &ctx);
+    for _ in 0..3 {
+        frame(&mut editor, &ctx, None);
+    }
+    let area = ctx
+        .memory(|memory| memory.area_rect(egui::Id::unique("terrain_settings")))
+        .expect("the window is drawn");
+    assert!(area.width() < 360.0 && area.bottom() < 640.0, "{area:?}");
+    window(&mut editor).draft.as_mut().unwrap().samples = [65, 65];
+    frame(&mut editor, &ctx, Some(Key::Enter));
+    assert!(editor.terrain_settings.busy(), "Enter applies");
+    assert_eq!(answered(&mut editor, &ctx), None);
+    assert_eq!(terrain(dir.path(), FILE).columns, 65);
+
+    window(&mut editor).focus = true;
+    window(&mut editor).draft.as_mut().unwrap().height = 99.0;
+    let kept = bytes(dir.path(), FILE);
+    for _ in 0..2 {
+        frame(&mut editor, &ctx, None);
+    }
+    frame(&mut editor, &ctx, Some(Key::Escape));
+    assert!(editor.terrain_settings.open.is_none(), "Escape closes");
+    assert_eq!(bytes(dir.path(), FILE), kept);
+}

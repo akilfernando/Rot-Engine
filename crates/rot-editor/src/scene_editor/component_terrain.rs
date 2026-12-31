@@ -36,8 +36,10 @@ impl ComponentWorkspace {
     /// selected, as one Undo step. Undo removes the object; the file stays.
     pub(super) fn place_created_terrain(&mut self, created: Option<(String, PathBuf)>) {
         let Some(parent) = self.terrain_placement.take() else {
+            self.terrain_beside = None;
             return;
         };
+        let beside = self.terrain_beside.take();
         let Some((asset, source)) = created else {
             self.error = self.asset_import_error.clone();
             return;
@@ -48,6 +50,10 @@ impl ComponentWorkspace {
                     .plain()
                     .replace("{path}", &source.to_string_lossy()),
             );
+            return;
+        }
+        if let Some((object, side)) = beside {
+            self.place_neighbor(&object, side, asset, &source);
             return;
         }
         let parent = parent.filter(|id| {
