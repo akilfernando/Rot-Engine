@@ -15,6 +15,8 @@ use mlua::{Lua, Thread, Value};
 #[path = "debug_actions.rs"]
 mod actions;
 pub use actions::ActionSource;
+#[path = "debug_wire.rs"]
+pub mod wire;
 
 const MAX_BREAKPOINTS: usize = 256;
 const MAX_FRAMES: usize = 8;
@@ -74,7 +76,7 @@ impl std::fmt::Display for DebugError {
     }
 }
 impl std::error::Error for DebugError {}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StopReason {
     Breakpoint,
@@ -192,14 +194,14 @@ pub fn resolve_watch(stop: &StopSnapshot, frame: usize, path: &str) -> WatchValu
         Some(_) => WatchValue::Value(node),
     }
 }
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Frame {
     pub name: Option<String>,
     pub source: Option<String>,
     pub line: Option<u32>,
     pub locals: Vec<Local>,
 }
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Local {
     pub ordinal: u32,
     pub name: String,
@@ -1185,10 +1187,8 @@ mod tests {
         })
     }
 
-    // Scripts cannot set metatables, but host tables can carry them. A watch
-    // must read through neither __index nor __pairs.
-    #[test]
-    fn a_watch_never_runs_a_raising_index_or_pairs() {
+    /// The stop where `code` calls `capture()`.
+    pub(super) fn stop_in(code: &str) -> StopSnapshot {
         let lua = Lua::new();
         let taken = Rc::new(RefCell::new(None));
         let sink = taken.clone();
@@ -1199,17 +1199,23 @@ mod tests {
             })
             .unwrap();
         lua.globals().set("capture", capture).unwrap();
-        lua.load(
+        lua.load(code).exec().unwrap();
+        let stop = taken.borrow_mut().take();
+        stop.expect("the code calls capture()")
+    }
+
+    // Scripts cannot set metatables, but host tables can carry them. A watch
+    // must read through neither __index nor __pairs.
+    #[test]
+    fn a_watch_never_runs_a_raising_index_or_pairs() {
+        let stop = stop_in(
             r#"
             local raise = function() error("ran") end
             local guarded = setmetatable({ kept = 1 }, { __index = raise, __pairs = raise })
             local self = { guarded = guarded }
             capture()
             "#,
-        )
-        .exec()
-        .unwrap();
-        let stop = taken.borrow_mut().take().unwrap();
+        );
         let value = |path: &str| resolve_watch(&stop, 0, path);
         assert_eq!(value("guarded.missing"), WatchValue::NotFound);
         assert_eq!(value("self.guarded.missing"), WatchValue::NotFound);
