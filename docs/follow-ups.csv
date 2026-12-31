@@ -36,7 +36,7 @@ Build and platforms,left out,An in-game console for a built game (the log file l
 Build and platforms,not verified,Physical Windows export and editor (P5A-04),,hardware,open
 Game UI,left out,Dropdown,,package,done
 Game UI,flaw,Toggle `set_on` ignores the toggle group,,small,done
-Game UI,left out,"Input Field: a movable caret, selection, copy and paste, IME, multi-line, masking",P5B-36,package,open
+Game UI,left out,Input Field composition through an input method (IME),P5B-36,package,open
 Game UI,flaw,Gamepad buttons reach gameplay while an Input Field has focus,P5B-36,small,done
 Game UI,not verified,The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own,P5B-36,small,done
 Game UI,left out,"Drag to scroll, a draggable bar and scroll position from Lua",P5B-101,package,done
@@ -1449,6 +1449,12 @@ Hierarchy,left out,"An asset dropped on a folder row does nothing; drop it in th
 Hierarchy,left out,"Editor scripts and script panels cannot read or change folders; MCP can, with scene_folder_edit",P5B-305,small,open
 Hierarchy,flaw,"An older editor refuses a scene with folders by naming the unknown field, not the version that is needed",P5B-305,small,open
 Networking,flaw,a_loopback_host_answers_only_loopback_and_at_most_20_a_second failed once in a loaded full run and passed 3 of 3 alone,P5B-305,small,done
-Documentation,not verified,Editor component_reference stopped at authoring_guides_filter_and_open_the_reference_without_editing_the_scene. Three later UI tests are unverified.,P5B-309,small,open
+Documentation,not verified,The component_reference_render workspace tests are unverified. The run stalled at authoring_guides_filter_and_open_the_reference_without_editing_the_scene.,P5B-309,small,open
 Game UI,not verified,"Left and Right use one visual order for the whole field in mixed-direction text. Row crossings in multiline fields are untested.",P5B-309,small,done
 Game UI,not verified,The full-workspace Input Field Inspector test stalled. The isolated card and production Inspector commit path passed.,P5B-309,small,open
+Game UI,not verified,The cost of typing one letter into a 4096-character multiline field is unmeasured. Record machine load with the timing.,P5B-309,small,open
+Game UI,not verified,"Hand typing, system clipboard paste, and caret screenshots for Notes and Password in native editor Play and a packaged game remain unverified.",P5B-309,user,open
+Game UI,not verified,Multiline selection and password dots were checked as headless paint shapes. Rendering on a graphics adapter is unverified.,P5B-309,hardware,open
+Game UI,not verified,The standard single-line caret and selection tests passed. A full before-and-after shape comparison is unverified.,P5B-309,small,open
+Game UI,not verified,Input Field authoring was exercised through the in-process MCP dispatcher. Authoring through a connected client remains unverified.,P5B-309,user,open
+Build and platforms,not verified,The full Linux and Windows gate for multiline and password Input Fields was deferred to hosted CI.,P5B-309,hardware,open
