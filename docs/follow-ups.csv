@@ -1296,8 +1296,8 @@ Lighting and shadows,left out,An Area Light's real-time shadow is drawn from its
 Lighting and shadows,left out,"Scripts, Visual Script and Timeline cannot change a light's Cookie, a render texture cannot be one, and Point and Area Lights take none",P5B-280,small,open
 Lighting and shadows,left out,A disc draws as sixteen sides and costs twice a rectangle (4.4 ms against 1.9 ms over a full 1080p image on Iris Xe); fewer sides far away would save most of it,P5B-280,small,open
 Lighting and shadows,not verified,"Area Light and Cookie cost was timed in a debug build on one integrated GPU under load, without shadows; no discrete GPU was timed",P5B-280,hardware,open
-Lighting and shadows,flaw,"A Point Light's own shadow darkens open ground by up to a third along the seam between its cube faces, before and after P5B-280; an Area Light steps around it",P5B-280,small,open
-Lighting and shadows,flaw,"After Bake Lighting some boxes (light-shapes' Wall Near Window and Wall Beside Window) show flat light and a step beside longer walls, with Point Lights too; cause not known",P5B-280,small,open
+Lighting and shadows,flaw,"A Point Light's own shadow darkens open ground by up to a third along the seam between its cube faces, before and after P5B-280; an Area Light steps around it",P5B-280,small,done
+Lighting and shadows,flaw,"After Bake Lighting some boxes (light-shapes' Wall Near Window and Wall Beside Window) show flat light and a step beside longer walls, with Point Lights too; cause not known",P5B-280,small,done
 "Terrain, foliage, water",not verified,"Nobody has used Shape Terrain or the Noise, Stamp and Erode brushes by hand; tests and driven screenshots only",P5B-288,user,open
 "Terrain, foliage, water",not verified,"Terrain shapes were timed in debug builds only (257 × 257: noise 74 ms, ten erosion passes 9 s, load about 11); time them in release",P5B-288,small,open
 "Terrain, foliage, water",left out,"Plants keep their places when terrain is shaped or sculpted, so they float or sink until erased and repainted; nothing offers to drop them",P5B-288,small,open
@@ -1369,7 +1369,7 @@ Materials,flaw,"An asset thumbnail shows Coat by its strength only; its maps and
 Materials,flaw,"Height maps get their slide from world-space derivatives in 32-bit floats: beyond about 1 km from the origin close-ups may shimmer",P5B-292,small,open
 Materials,not verified,"The height map and coat shaders were not compiled through HLSL for DX12; only Vulkan and Naga WGSL validation ran",P5B-292,small,open
 Materials,not verified,"No real AI client set a height map or a coat; MCP was checked in process only",P5B-292,small,open
-Materials,flaw,"The engine's nonmetallic response can give back more light than came in at a slant (1.18 for white in the coat energy test); found while measuring coats",P5B-292,small,open
+Materials,flaw,"White nonmetal gives back up to 1.35 of the light at 80 degrees off: diffuse ignores the view's own reflected share. The fix darkens slanted floors (9% grey, 27% smooth), so it needs a choice",P5B-292,small,open
 2D,left out,"Light 2D casts no shadows: Tilemap and box collider edges would have to be gathered each tick and masked for each Point light",P5B-287,package,open
 2D,left out,"Lit sprites have no normal maps, so a Light 2D has no direction; blend styles, freeform shapes and light textures are not there either",P5B-287,package,open
 2D,flaw,"Past 64 Point Light 2Ds in a view, or 8 sets of them, lights are dropped or merged and nothing on screen says so",P5B-287,small,open

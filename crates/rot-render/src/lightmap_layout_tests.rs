@@ -155,3 +155,44 @@ fn lightmap_layout_packs_large_faces_side_by_side_before_falling_back() {
         layout.height
     );
 }
+
+/// A box's six sides are as large in its lightmap as they are in the world,
+/// whatever its size. Rounding of a side's normal once let the side be laid
+/// along its own normal, which left it one texel.
+#[test]
+fn lightmap_layout_keeps_every_side_of_a_box_of_any_size() {
+    let sizes = [0.2, 0.3, 0.9, 1.0, 1.3, 1.5, 2.75, 3.2, 4.5, 8.0];
+    let mut wrong = Vec::new();
+    for x in sizes {
+        for y in sizes {
+            for z in sizes {
+                let scale = Vec3::new(x, y, z);
+                let density = density(glam::Mat4::from_scale(scale), 8.0);
+                let layout = layout(rot_scene::builtin_cube(), density).unwrap();
+                let texels = |a: usize, b: usize| {
+                    let side = |axis: usize| density[axis].ceil() as u32 + 2 * BORDER;
+                    let (a, b) = (side(a), side(b));
+                    [a.max(b), a.min(b)]
+                };
+                let mut wanted =
+                    [[0, 1], [0, 1], [0, 2], [0, 2], [1, 2], [1, 2]].map(|[a, b]| texels(a, b));
+                let mut drawn: Vec<_> = layout
+                    .charts
+                    .iter()
+                    .map(|chart| [chart.rect.width, chart.rect.height])
+                    .collect();
+                wanted.sort_unstable();
+                drawn.sort_unstable();
+                if drawn != wanted {
+                    wrong.push((scale, drawn, wanted));
+                }
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of 1000 boxes, first {:?}",
+        wrong.len(),
+        wrong[0]
+    );
+}

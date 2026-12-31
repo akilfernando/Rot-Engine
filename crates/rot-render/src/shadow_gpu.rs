@@ -6,7 +6,7 @@ use crate::frustum::{skinned_world_aabb, world_aabb, Frustum};
 use crate::lighting_gpu::{LocalLightGpu, LocalShadowCaster, SHARED_BYTES};
 use crate::shadow_math::{
     fit_cascaded_directional_shadows_within, fit_directional_shadow, fit_point_shadow_faces,
-    fit_spot_shadow, ShadowFitError, MAX_CSM_CASCADES,
+    fit_spot_shadow, point_depth_scale, ShadowFitError, MAX_CSM_CASCADES,
 };
 use rot_scene::SunShadow;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -67,7 +67,8 @@ pub(super) struct LocalShadowEntry {
     /// x: depth bias, y: world normal bias, z: inv atlas size, w: kind (1 spot, 0 point).
     bias_params: [f32; 4],
     /// x: filter radius in atlas texels (0 keeps the 3x3 filter), y: one
-    /// texel's width per metre from the light.
+    /// texel's width per metre from the light, z: a Point Light's
+    /// `point_depth_scale` a texel (0 for others).
     soft: [f32; 4],
 }
 
@@ -1377,6 +1378,9 @@ impl ShadowGpu {
                             if let Some(slot) = local_lights_out.get_mut(caster.light_index) {
                                 slot.params[1] = base_tile as f32;
                             }
+                            let mut soft = local_soft(caster, std::f32::consts::FRAC_PI_2);
+                            soft[2] =
+                                point_depth_scale(caster.range) * 2.0 / ATLAS_TILE_SIZE as f32;
                             for (face_idx, (vp, _)) in faces.into_iter().enumerate() {
                                 let tile_idx = base_tile + face_idx;
                                 let tx = (tile_idx as u32 % ATLAS_GRID) as f32 * du;
@@ -1385,7 +1389,7 @@ impl ShadowGpu {
                                     view_projection: vp.to_cols_array(),
                                     atlas_rect: [tx, ty, du, du],
                                     bias_params: [depth_bias, normal_bias, inv_atlas, 0.0],
-                                    soft: local_soft(caster, std::f32::consts::FRAC_PI_2),
+                                    soft,
                                 });
                                 tile_vps.push((tile_idx, vp, caster.excluded_layers));
                                 self.write_slot(queue, MAX_CSM_CASCADES + tile_idx, vp);
