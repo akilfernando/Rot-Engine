@@ -411,6 +411,8 @@ pub struct AudioMixerState {
     /// Buses whose effects are moving to a snapshot's, by bus ID. The bus
     /// already holds the effects each ends at.
     pub effect_fades: BTreeMap<String, EffectFade>,
+    /// The snapshot a script last switched to in this session.
+    pub snapshot: Option<String>,
 }
 
 /// A bus moving to its volume over time, counted on unscaled time that waits

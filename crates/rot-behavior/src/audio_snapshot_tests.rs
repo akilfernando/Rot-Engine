@@ -550,3 +550,72 @@ fn a_tick_that_fails_after_a_snapshot_moves_nothing() {
     assert!(mixer.effect_fades.is_empty());
     assert_eq!(mixer.settings, effect_settings());
 }
+
+#[test]
+fn a_script_reads_the_snapshot_names_and_the_last_one_it_switched_to() {
+    let read = r#"
+        h.log(f .. " " .. table.concat(h.audio.snapshots(), ",")
+            .. " " .. tostring(h.audio.snapshot()))
+    "#;
+    let temp = tempfile::tempdir().unwrap();
+    let store = SaveStore::for_game(&temp.path().canonicalize().unwrap(), "Names").unwrap();
+    let body = format!(
+        r#"
+        if f == 2 then h.audio.set_snapshot("Muffled", 1) end
+        if f == 3 then h.audio.set_bus_volume("Music", 0.9) end
+        if f == 4 then h.audio.set_snapshot("Busy", 0); h.audio.set_snapshot("Clear", 0) end
+        {read}
+        "#
+    );
+    let (mut engine, mut runtime) = start_with(effect_settings(), &body, Some(store.clone()));
+    let logs = steps(&mut engine, &mut runtime, 5);
+    let names = "Calm,Busy,Muffled,Clear";
+    // Committed after the tick, as every mixer change; one bus set on its
+    // own does not clear it, and the later of two calls counts.
+    assert_eq!(
+        logs,
+        ["nil", "nil", "Muffled", "Muffled", "Clear"]
+            .iter()
+            .enumerate()
+            .map(|(tick, last)| format!("{} {names} {last}", tick + 1))
+            .collect::<Vec<_>>()
+    );
+    // It goes with the player to the next scene.
+    let carried = runtime.scene_session_for("next.scene.json".into());
+    let mut next_engine = Engine::new(Limits::default()).unwrap();
+    let mut next = next_engine
+        .reset_component_with_session(&scene(read), 0, false, carried)
+        .unwrap();
+    let logs = steps(&mut next_engine, &mut next, 1);
+    assert!(logs[0].ends_with(&format!("{names} Clear")), "{logs:?}");
+    // A new session has switched to none, whatever was saved.
+    runtime.flush_saves();
+    let (mut engine, mut runtime) = start_with(effect_settings(), read, Some(store));
+    assert_eq!(
+        steps(&mut engine, &mut runtime, 1),
+        [format!("1 {names} nil")]
+    );
+    // A project without snapshots gives an empty list.
+    let (mut engine, mut runtime) = start_with(
+        AudioMixerSettings::default(),
+        "h.log(#h.audio.snapshots() .. tostring(h.audio.snapshot()))",
+        None,
+    );
+    assert_eq!(steps(&mut engine, &mut runtime, 1), ["0nil"]);
+}
+
+#[test]
+fn a_snapshot_that_changes_nothing_is_still_the_last_one() {
+    // Every volume and effect is there already.
+    let (mut engine, mut runtime, _) = play(
+        r#"
+        if f == 1 then h.audio.set_snapshot("Clear", 0) end
+        if f == 2 then h.audio.set_snapshot("Busy", 0); error("stop") end
+        "#,
+        1,
+    );
+    assert_eq!(runtime.audio_mixer().snapshot.as_deref(), Some("Clear"));
+    // A tick that fails switches to nothing.
+    engine.step(&mut runtime).unwrap_err();
+    assert_eq!(runtime.audio_mixer().snapshot.as_deref(), Some("Clear"));
+}

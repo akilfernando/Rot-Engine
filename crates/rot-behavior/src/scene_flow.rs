@@ -808,7 +808,14 @@ impl SceneFlow {
                 })
             });
         let effects = bus_tuning::changed(&self.session.mixer, &writes.bus_edits);
-        if changes_volume || !effects.is_empty() || paused != self.session.mixer.paused {
+        let snapshot = writes
+            .snapshot
+            .filter(|name| self.session.mixer.snapshot.as_ref() != Some(name));
+        if changes_volume
+            || !effects.is_empty()
+            || snapshot.is_some()
+            || paused != self.session.mixer.paused
+        {
             let reached: HashMap<String, f32> = writes
                 .bus_fade
                 .keys()
@@ -816,6 +823,9 @@ impl SceneFlow {
                 .collect();
             let mixer = Arc::make_mut(&mut self.session.mixer);
             mixer.paused = paused;
+            if snapshot.is_some() {
+                mixer.snapshot = snapshot;
+            }
             for bus in &mut mixer.settings.buses {
                 if let Some(volume) = writes.bus_volume.get(&bus.id) {
                     bus.volume = *volume;
@@ -904,6 +914,8 @@ pub(super) struct SceneWrites {
     bus_fade: HashMap<String, f32>,
     /// Changes to buses' effects, in the order they were made.
     bus_edits: Vec<(String, bus_tuning::BusEdit)>,
+    /// The mixer snapshot switched to, by name.
+    snapshot: Option<String>,
     mixer_paused: Option<bool>,
     /// Strings added to a language, in the order they were added.
     locale_tables: Vec<(String, BTreeMap<String, String>)>,
@@ -1543,7 +1555,20 @@ impl SceneCallback {
                 .bus_edits
                 .push((id.to_owned(), BusEdit::Snapshot(effects, seconds as f32)));
         }
+        writes.snapshot = Some(snapshot.name.clone());
         Ok(())
+    }
+
+    /// `host.audio.snapshots`: the project's snapshots by name, in the order
+    /// the Audio Mixer lists them.
+    pub(super) fn snapshots(&self) -> Vec<String> {
+        let snapshots = &self.mixer.settings.snapshots;
+        snapshots.iter().map(|found| found.name.clone()).collect()
+    }
+
+    /// `host.audio.snapshot`: the last snapshot a script switched to.
+    pub(super) fn snapshot(&self) -> Option<String> {
+        self.mixer.snapshot.clone()
     }
 
     pub(super) fn set_mixer_paused(&self, paused: bool) {
