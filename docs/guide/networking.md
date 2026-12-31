@@ -246,6 +246,13 @@ object with Near or Owner Only when a game joins, until the host says the
 game gets it. A Net Sync object under a hidden one is hidden with it, and
 a Near object above one that a game gets is sent as well.
 
+[World Parts](scene.md#large-worlds-in-parts) do not follow the session. Each
+game brings them by its own active camera, or by the one object in **Measure
+From**. When a client walks away from the host, the host has no ground under
+that player, and a server with no window measures from its scene's camera.
+Keep what synced objects stand on and run into in the scene itself, and use
+World Parts for scenery. A build warns about a scene with both.
+
 A script on the host can decide for one game, whatever **Send To** says:
 
 ```lua

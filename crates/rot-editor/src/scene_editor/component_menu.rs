@@ -144,6 +144,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::Path(_) => AddComponent::Path,
         Component::PathMesh(_) => AddComponent::PathMesh,
         Component::TargetGroup(_) => AddComponent::TargetGroup,
+        Component::WorldPart(_) => AddComponent::WorldPart,
         Component::ParticleSystem(_) => AddComponent::ParticleSystem,
         Component::SpriteRenderer(_) => AddComponent::SpriteRenderer,
         Component::Tilemap(_) => AddComponent::Tilemap,

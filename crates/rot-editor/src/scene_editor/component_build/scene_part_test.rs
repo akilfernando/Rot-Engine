@@ -191,7 +191,7 @@ pub(super) fn project(root: &Path) -> (ComponentSession, AssetStore) {
     (ComponentSession::open(&path).unwrap(), store)
 }
 
-fn floor_texture(store: &AssetStore) -> String {
+pub(super) fn floor_texture(store: &AssetStore) -> String {
     store
         .infos()
         .find(|info| info.source == "Assets/Floor.png")

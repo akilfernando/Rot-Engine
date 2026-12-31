@@ -4,7 +4,7 @@
 //! A snapshot file is its own format, `rot-memory-snapshot` version 1; the
 //! Profiler capture format is unchanged.
 
-use rot_behavior::Engine;
+use rot_behavior::{Engine, Runtime};
 pub use rot_render::profiler::memory::{MemoryKind, MemoryRow, MemorySnapshot};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -25,6 +25,14 @@ pub fn engine_rows(engine: &Engine) -> Vec<MemoryRow> {
             .map(|(id, bytes)| MemoryRow::asset(MemoryKind::AnimationClip, id, bytes as u64)),
     );
     rows
+}
+
+/// What scripts loaded by address. One that is still loading has no bytes.
+pub fn address_rows(run: &Runtime) -> Vec<MemoryRow> {
+    let loaded = run.loaded_assets().into_iter();
+    loaded
+        .map(|asset| MemoryRow::named(MemoryKind::ByAddress, asset.address, asset.bytes))
+        .collect()
 }
 
 /// Each decoded sound. Streamed sounds hold no decoded samples and are left out.

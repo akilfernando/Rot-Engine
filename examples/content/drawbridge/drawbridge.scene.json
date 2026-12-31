@@ -1,0 +1,702 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "drawbridge",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.0,
+            15.0,
+            19.0
+          ],
+          "rotation": [
+            -0.67,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 50.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            8.0,
+            0.0
+          ],
+          "rotation": [
+            -0.9,
+            0.5,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.96,
+              0.88
+            ],
+            "intensity": 1.6,
+            "kind": {
+              "type": "directional",
+              "shadow": {
+                "enabled": true,
+                "quality": "standard",
+                "depth_bias_texels": 1.5,
+                "normal_bias_texels": 2.0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "west",
+        "name": "West Bank",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -8.0,
+            -0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            10.0,
+            1.0,
+            6.0
+          ]
+        },
+        "components": [
+          {
+            "id": "west-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.45,
+              0.48,
+              0.42,
+              1.0
+            ]
+          },
+          {
+            "id": "west-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "east",
+        "name": "East Bank",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            9.5,
+            -0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            13.0,
+            1.0,
+            6.0
+          ]
+        },
+        "components": [
+          {
+            "id": "east-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.45,
+              0.48,
+              0.42,
+              1.0
+            ]
+          },
+          {
+            "id": "east-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "bridge",
+        "name": "Bridge Hinge",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            1.3
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "deck",
+        "name": "Bridge Deck",
+        "enabled": true,
+        "parent": "bridge",
+        "transform": {
+          "translation": [
+            3.0,
+            -0.1,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            6.0,
+            0.2,
+            2.4
+          ]
+        },
+        "components": [
+          {
+            "id": "deck-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.5,
+              0.34,
+              0.2,
+              1.0
+            ]
+          },
+          {
+            "id": "deck-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "wall",
+        "name": "Wall Hinge",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            8.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "bricks",
+        "name": "Wall",
+        "enabled": true,
+        "parent": "wall",
+        "transform": {
+          "translation": [
+            -0.125,
+            1.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.25,
+            3.0,
+            6.0
+          ]
+        },
+        "components": [
+          {
+            "id": "bricks-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.6,
+              0.35,
+              0.3,
+              1.0
+            ]
+          },
+          {
+            "id": "bricks-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "home",
+        "name": "Home",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -10.0,
+            0.02,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.8,
+            0.04,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "home-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.25,
+              0.75,
+              0.35,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gate",
+        "name": "Gate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            5.5,
+            0.02,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.8,
+            0.04,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "gate-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.85,
+              0.75,
+              0.25,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "court",
+        "name": "Court",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            13.5,
+            0.02,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.8,
+            0.04,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "court-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.25,
+              0.5,
+              0.85,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "castle",
+        "name": "Castle",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "castle-castle",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "castle",
+              "source_id": "drawbridge-castle-lua",
+              "enabled": true,
+              "properties": {}
+            }
+          }
+        ]
+      },
+      {
+        "id": "walker",
+        "name": "Walker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -10.0,
+            0.6,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "capsule"
+            },
+            "tint": [
+              0.9,
+              0.5,
+              0.15,
+              1.0
+            ]
+          },
+          {
+            "id": "walker-nav",
+            "enabled": true,
+            "type": "nav_agent"
+          },
+          {
+            "id": "walker-walker",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "walker",
+              "source_id": "drawbridge-walker-lua",
+              "enabled": true,
+              "properties": {}
+            }
+          }
+        ]
+      },
+      {
+        "id": "hud",
+        "name": "HUD",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-canvas",
+            "enabled": true,
+            "type": "ui_canvas",
+            "sort_order": 0,
+            "reference_height": 1080.0
+          }
+        ]
+      },
+      {
+        "id": "line",
+        "name": "Line",
+        "enabled": true,
+        "parent": "hud",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "line-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.0,
+              1.0
+            ],
+            "anchor_max": [
+              0.0,
+              1.0
+            ],
+            "offset_min": [
+              40.0,
+              -100.0
+            ],
+            "offset_max": [
+              1240.0,
+              -40.0
+            ]
+          },
+          {
+            "id": "line-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "",
+            "font_size": 32.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "left",
+            "align_y": "center",
+            "wrap": false
+          }
+        ]
+      }
+    ],
+    "display": {
+      "type": "surface_hdr",
+      "exposure_stops": 0.0
+    },
+    "background": [
+      0.4,
+      0.6,
+      0.8
+    ],
+    "sky": {
+      "zenith": [
+        0.12,
+        0.3,
+        0.68
+      ],
+      "horizon": [
+        0.62,
+        0.74,
+        0.85
+      ],
+      "ground": [
+        0.2,
+        0.2,
+        0.18
+      ],
+      "intensity": 0.9,
+      "show_backdrop": true
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

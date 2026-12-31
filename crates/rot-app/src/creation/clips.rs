@@ -146,8 +146,30 @@ impl CreationManifest {
         previous: &LoadedClips,
     ) -> Result<LoadedClips, String> {
         self.validate()?;
+        self.load_clip_files(root, previous, |_| true)
+    }
+
+    pub(super) fn load_clip(&self, root: &ResourceRoot, id: &str) -> Result<Arc<Clip>, String> {
+        let path = self
+            .animations
+            .as_ref()
+            .and_then(|clips| clips.get(id))
+            .ok_or_else(|| format!("animation clip {id} is not in this build"))?;
+        let bytes = root.read(path, rot_scene::MAX_CLIP_BYTES)?;
+        let clip = Clip::decode(&bytes).map_err(|error| format!("animation clip {id}: {error}"))?;
+        Ok(Arc::new(clip))
+    }
+
+    /// The clips whose ID is `wanted`.
+    pub(super) fn load_clip_files(
+        &self,
+        root: &ResourceRoot,
+        previous: &LoadedClips,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Result<LoadedClips, String> {
         let mut loaded = LoadedClips::default();
-        for (id, path) in self.animations.iter().flatten() {
+        let all = self.animations.iter().flatten();
+        for (id, path) in all.filter(|(id, _)| wanted(id)) {
             let bytes = root.read(path, rot_scene::MAX_CLIP_BYTES)?;
             let pin = ResourcePin::clip(&bytes);
             let encoded_bytes = bytes.len() as u64;

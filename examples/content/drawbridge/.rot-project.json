@@ -1,0 +1,15 @@
+{
+  "game_identity": {
+    "id": "2f830183142983684dedbcef0940fd57"
+  },
+  "startup_scene": {
+    "file": "drawbridge.scene.json",
+    "scene_id": "drawbridge"
+  },
+  "scenes_in_build": [
+    {
+      "file": "drawbridge.scene.json",
+      "scene_id": "drawbridge"
+    }
+  ]
+}

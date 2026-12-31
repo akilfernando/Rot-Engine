@@ -126,6 +126,7 @@ pub(crate) struct ComponentWorld {
     pose_scratch: RefCell<BlendedPoseScratch>,
     pub(crate) colliders: Arc<Vec<ComponentColliderSlot>>,
     pub(super) collision_meshes: super::CollisionMeshes,
+    pub(super) clips: Arc<super::Clips>,
     pub(crate) physics: Option<Rc<RefCell<PhysicsState>>>,
     pub(crate) layer_overrides: Option<Arc<LayerOverrides>>,
     pub(crate) draw_plan: Arc<ComponentDrawPlan>,
@@ -162,6 +163,8 @@ pub(crate) struct ComponentWorld {
     pub(super) path_warnings: super::runtime_path_camera::PathWarnings,
     /// Target Groups' members for this Play and where they were this tick.
     pub(super) target_groups: super::target_group::TargetGroups,
+    /// The World Parts, and what this tick does to them.
+    parts: component_parts::WorldParts,
 }
 
 impl Runtime {
@@ -242,6 +245,14 @@ impl RebuiltPopulation {
                 slot.owner_index = owner;
             } else if slot.owner_index != usize::MAX {
                 slot.owner_index = usize::MAX;
+                // A World Part brings the same objects again: what is left of
+                // this one must not be taken for theirs.
+                if modules.as_deref().is_some_and(|modules| {
+                    modules.lookup.session.parts.owner(&slot.owner_id).is_some()
+                }) {
+                    slot.owner_id.clear();
+                    slot.component_id.clear();
+                }
                 let modules = modules.as_deref_mut().expect("script slots have modules");
                 modules.instances[index] = None;
                 Rc::make_mut(&mut modules.host_per_slot)[index] = None;
@@ -360,6 +371,7 @@ impl RebuiltPopulation {
     }
 
     fn install_without_scripts(self, world: &mut ComponentWorld) -> rot_scene::SceneDrawFrame {
+        world.take_in_brought(&self.lookup.session);
         world
             .two_bone_ik
             .sync(&self.scene, &self.hierarchy, &self.object_indices);
@@ -373,6 +385,7 @@ impl RebuiltPopulation {
         world.scene = self.scene;
         world.timeline.sync(&world.scene);
         world.target_groups.sync(&world.scene);
+        world.parts.sync(&world.scene);
         world.hierarchy = self.hierarchy;
         world.object_indices = self.object_indices;
         if let Some(layers) = &mut world.layer_overrides {
@@ -738,14 +751,23 @@ impl ComponentWorld {
             .first()
             .map_or(scene.objects.len(), |(range, _)| range.start);
         let added = first_added..scene.objects.len();
+        let (meshes, clips) = session
+            .assets
+            .with_brought(&self.collision_meshes, &self.clips);
+        let held = (&meshes, clips.as_ref());
         let (mut spawned_animations, mut spawned_animator_states, new_animated) =
-            engine.resolve_animators(&scene, &hierarchy, &object_indices, added.clone())?;
+            engine.resolve_animators(held, &scene, &hierarchy, &object_indices, added.clone())?;
         animated_objects.extend(new_animated);
         // Animators a script switched back on start again from their start.
         let switched_on = switched_on_animators(&self.scene, &scene, &self.animations);
         for owner in switched_on.iter().map(|(owner, _)| *owner) {
-            let (animations, states, animated) =
-                engine.resolve_animators(&scene, &hierarchy, &object_indices, owner..owner + 1)?;
+            let (animations, states, animated) = engine.resolve_animators(
+                held,
+                &scene,
+                &hierarchy,
+                &object_indices,
+                owner..owner + 1,
+            )?;
             for (animation, state) in animations.into_iter().zip(states) {
                 if switched_on.contains(&(owner, animation.component_id.clone())) {
                     spawned_animations.push(animation);
@@ -899,7 +921,7 @@ impl ComponentWorld {
                 &Default::default(),
             )
             .map_err(invalid)?
-            .with_ground(&scene, &hierarchy, &engine.collision_meshes);
+            .with_ground(&scene, &hierarchy, &meshes);
             Ok::<_, Diagnostic>(Arc::clone(plan.get_or_init(|| Arc::new(made))))
         };
         let resolve = |local: &[Transform]| {
@@ -993,6 +1015,8 @@ mod component_ui;
 
 #[path = "component_animation_events.rs"]
 mod component_animation_events;
+#[path = "component_assets.rs"]
+mod component_assets;
 #[path = "component_beat.rs"]
 mod component_beat;
 #[path = "component_breaks.rs"]
@@ -1009,6 +1033,9 @@ pub(crate) mod component_net_stand;
 mod component_object_loads;
 #[path = "component_particle_hits.rs"]
 mod component_particle_hits;
+#[path = "component_parts.rs"]
+mod component_parts;
+pub use component_parts::WorldPartState;
 #[path = "component_predict.rs"]
 pub(crate) mod component_predict;
 #[path = "component_save_edits.rs"]
@@ -1776,6 +1803,12 @@ impl LiveComponentPatch {
                         // A run only owns the WAV assets captured at Reset.
                         return None;
                     }
+                    (Component::WorldPart(before), Component::WorldPart(after))
+                        if before.scene != after.scene =>
+                    {
+                        // Play holds the scenes baked when it started.
+                        return None;
+                    }
                     (
                         Component::Script {
                             binding: b_prev,
@@ -2498,6 +2531,8 @@ impl Engine {
                     Component::TargetGroup(group) => {
                         group_edits.push((updated.id.clone(), group.members.clone()));
                     }
+                    // The next tick measures with the new box and distances.
+                    Component::WorldPart(_) => {}
                 }
                 *existing = updated.clone();
             }
@@ -2799,6 +2834,7 @@ impl Engine {
                         settings: runtime.scene_flow.physics_settings(),
                         overrides: layers.as_deref(),
                     },
+                    &[],
                 )?
                 .map(|p| Rc::new(RefCell::new(p))),
             )
@@ -2860,19 +2896,6 @@ impl Engine {
         if let Some(next_overrides) = staged_overrides {
             world_mut.visual_overrides = Arc::new(next_overrides);
         }
-        if patch
-            .components
-            .iter()
-            .any(|(_, part)| matches!(part.kind, Component::NavLink(_)))
-            || transformed_owners.iter().any(|&index| {
-                world_mut.scene.objects[index]
-                    .components
-                    .iter()
-                    .any(|part| matches!(part.kind, Component::NavLink(_)))
-            })
-        {
-            world_mut.nav.invalidate_grids();
-        }
         let local_changed = staged_local.is_some();
         if let Some(next_local) = staged_local {
             let prev_local =
@@ -2892,7 +2915,6 @@ impl Engine {
         world_mut.layer_overrides = layers;
         if let Some(next_physics) = rebuilt_physics {
             world_mut.physics = next_physics;
-            world_mut.nav.invalidate_grids();
         } else if let Some(physics) = world_mut.physics.as_ref() {
             let mut physics = physics.borrow_mut();
             if !patch.object_layers.is_empty() {
@@ -2930,6 +2952,7 @@ impl Engine {
             world_mut.two_bone_ik = ik;
         }
         world_mut.prune_loose();
+        NavRuntime::settle(world_mut);
         let _ = animator_updates;
         for (object, &enabled) in &patch.object_enabled {
             world_mut.net_sync.set_hidden_enabled(object, enabled);
@@ -3726,6 +3749,15 @@ impl Engine {
         session: super::SceneSession,
         prepared: Option<&PreparedComponentScene>,
     ) -> Result<Runtime, Diagnostic> {
+        let own;
+        let mut session = session;
+        let scene = match &self.addressed {
+            Some(all) => {
+                own = component_assets::scene_with(all, scene, prepared, &mut session);
+                &*own
+            }
+            None => scene,
+        };
         let mut candidate = super::lua_modules::ProjectModules::default();
         candidate.files.clone_from(&scene.script_modules);
         let previous =
@@ -3759,6 +3791,8 @@ impl Engine {
             self.script_profile.new_session();
         }
         let mut scene_flow = super::scene_flow::SceneFlow::new(session);
+        scene_flow.seed_assets(self.addressed.clone());
+        let start = self.start_meshes(&scene_flow);
         scene_flow.seed_kept(scene);
         scene_flow.seed_post(scene.post_process.clone());
         scene_flow.seed_wind(scene.wind);
@@ -3796,7 +3830,7 @@ impl Engine {
             Some(prepared) => Arc::clone(&prepared.draw_plan),
             None => component_draw_plan(scene, &hierarchy, &object_indices, revision)?,
         };
-        let draw_plan = grounded_plan(draw_plan, scene, &hierarchy, &self.collision_meshes);
+        let draw_plan = grounded_plan(draw_plan, scene, &hierarchy, &start.meshes);
         for camera in draw_plan.chase_cameras() {
             camera
                 .view
@@ -3810,8 +3844,13 @@ impl Engine {
                 })?;
         }
 
-        let (animations, mut animator_states, animated_objects) =
-            self.resolve_animators(scene, &hierarchy, &object_indices, 0..scene.objects.len())?;
+        let (animations, mut animator_states, animated_objects) = self.resolve_animators(
+            (&start.meshes, &start.clips),
+            scene,
+            &hierarchy,
+            &object_indices,
+            0..scene.objects.len(),
+        )?;
         let animations = Arc::new(animations);
         let two_bone_ik = TwoBoneIkRuntime::new(scene, &hierarchy, &object_indices);
 
@@ -3989,7 +4028,7 @@ impl Engine {
         let reset_anim_states = Arc::new(animator_states.clone());
         // Scenes open beside this one join it as a script's
         // `host.load_additive` would add them, so their scripts can run.
-        let opens_parts = !scene.open_parts.is_empty();
+        let opens_parts = scene.brings_scenes();
         if !scripts.is_empty() || opens_parts {
             let input = Rc::new(
                 ValidatedActionFrame::neutral(&authoring.actions)
@@ -4087,7 +4126,8 @@ impl Engine {
                 let shared = &scene_arc;
                 let session = Rc::new(
                     ObjectSession::new(Arc::clone(shared), Arc::clone(&hierarchy))
-                        .with_meshes(Arc::clone(&self.collision_meshes)),
+                        .with_meshes(Arc::clone(&start.meshes))
+                        .with_assets(scene_flow.assets.for_session()),
                 );
                 Rc::new(ObjectLookup::new(
                     session,
@@ -4507,7 +4547,8 @@ impl Engine {
                 authored_transforms,
                 pose_scratch: RefCell::new(pose_scratch),
                 colliders,
-                collision_meshes: Arc::clone(&self.collision_meshes),
+                collision_meshes: start.meshes,
+                clips: start.clips,
                 physics: None,
                 layer_overrides: stage_layer_overrides(scene, None, reset_writes.as_ref()),
                 draw_plan,
@@ -4551,6 +4592,7 @@ impl Engine {
                 camera_area: Default::default(),
                 path_warnings: Default::default(),
                 target_groups: Default::default(),
+                parts: component_parts::WorldParts::holding(start.held),
             }),
         };
         {
@@ -4607,6 +4649,7 @@ impl Engine {
             if let Some(writes) = reset_writes.as_ref() {
                 world.timeline.pending = writes.timeline_commands.clone();
             }
+            self.start_world_parts(world, &runtime.draw_frame, &mut topology);
             if !topology.is_empty() || scene_with_enabled.is_some() {
                 let module_set = world
                     .modules
@@ -4614,21 +4657,48 @@ impl Engine {
                     .expect("topology requires Lua modules")
                     .clone();
                 let mut modules = module_set.borrow_mut();
-                if let Some(rebuilt) = world.rebuild_population(
-                    self,
-                    topology,
-                    scene_with_enabled.map(Cow::Owned),
-                    &world.local_transforms,
-                    &world.visual_overrides,
-                    &runtime.authoring,
-                    &modules.lookup.session,
-                    &modules.lookup.slots,
-                    revision,
-                    reset_writes
-                        .as_ref()
-                        .map_or(&EMPTY_FROM_POSE, |writes| &writes.animators_from_pose),
-                    Vec::new,
-                )? {
+                if let Some(due) = world.parts.due() {
+                    due.put_back(&mut topology, &modules.lookup.session, world);
+                }
+                let changes = (topology, scene_with_enabled);
+                let build =
+                    |engine: &mut Self, (topology, enabled): (_, Option<ComponentScene>)| {
+                        let rebuilt = world.rebuild_population(
+                            engine,
+                            topology,
+                            enabled.map(Cow::Owned),
+                            &world.local_transforms,
+                            &world.visual_overrides,
+                            &runtime.authoring,
+                            &modules.lookup.session,
+                            &modules.lookup.slots,
+                            revision,
+                            reset_writes
+                                .as_ref()
+                                .map_or(&EMPTY_FROM_POSE, |writes| &writes.animators_from_pose),
+                            Vec::new,
+                        )?;
+                        if let (Some(population), Some(_)) = (&rebuilt, world.parts.due()) {
+                            // A part whose bodies cannot be made is left out too.
+                            let layers = CollisionLayers {
+                                settings: runtime.scene_flow.physics_settings(),
+                                overrides: world.layer_overrides.as_deref(),
+                            };
+                            world.rebuild_physics(
+                                population,
+                                engine.limits.fixed_dt,
+                                false,
+                                layers,
+                            )?;
+                        }
+                        Ok(rebuilt)
+                    };
+                let (rebuilt, refused) =
+                    component_parts::with_parts_that_fit(self, changes, build)?;
+                if let Some(due) = world.parts.due() {
+                    due.refuse(refused);
+                }
+                if let Some(rebuilt) = rebuilt {
                     self.check_cancelled()?;
                     if let Some(spawned) = &rebuilt.spawned_scripts {
                         runtime.state = spawned.prepare_state(self, &runtime.state)?;
@@ -4655,7 +4725,10 @@ impl Engine {
                     )
                     .map_err(invalid_commit)?;
             }
-            if let Some(physics) = PhysicsState::build(
+            let due = world.parts.due().cloned();
+            let made_ready: Vec<_> = due.iter().flat_map(|due| due.cooked()).collect();
+            if let Some(physics) = PhysicsState::rebuild_preserving_velocities(
+                None,
                 &world.scene,
                 &world.hierarchy,
                 &world.local_transforms,
@@ -4669,6 +4742,7 @@ impl Engine {
                     settings: runtime.scene_flow.physics_settings(),
                     overrides: world.layer_overrides.as_deref(),
                 },
+                &made_ready,
             )? {
                 let mut physics = physics;
                 if let Some(arrival) = runtime.scene_flow.arrival.as_ref() {
@@ -4794,6 +4868,8 @@ impl Engine {
             writes.ui_controls.commit(&mut runtime, 0);
         }
         globals.commit(staged_globals);
+        self.settle_assets(&mut runtime);
+        self.settle_world_parts(&mut runtime);
         Ok(runtime)
     }
 
@@ -4805,12 +4881,18 @@ impl Engine {
         devices: &InputDevices,
         ui_event: Option<&rot_scene::game_ui::UiInput>,
     ) -> Result<(), Diagnostic> {
+        if ui_event.is_none() {
+            self.plan_assets(runtime);
+            self.plan_world_parts(runtime);
+        }
         let calls = script_calls(runtime);
         let device = component_input_device::in_use(runtime, input, devices, ui_event.is_none());
         let result =
             self.step_component_pass(runtime, input, mouse_position, devices, device, ui_event);
         settle_calls(runtime, calls, result.is_err());
         if result.is_ok() {
+            self.settle_assets(runtime);
+            self.settle_world_parts(runtime);
             runtime.scene_flow.set_input_device(device);
             // A switch or a rebinding shows in the frame it was made in.
             runtime.publish_ui_text();
@@ -4915,7 +4997,7 @@ impl Engine {
         // Net Sync costs nothing until a session has peers or events.
         let net_active = (!world.net_sync.is_empty() || runtime.scene_flow.net.spawns())
             && !runtime.scene_flow.net.is_idle();
-        if world.is_static() && advance && !net_active {
+        if world.is_static() && advance && !net_active && world.parts.due().is_none() {
             runtime.scene_flow.net.consume_unheard();
             let world_mut = runtime
                 .component_world
@@ -5012,6 +5094,7 @@ impl Engine {
             && world.ai.is_empty()
             && world.two_bone_ik.is_empty()
             && !net_active
+            && world.parts.due().is_none()
         {
             self.check_cancelled()?;
             runtime.scene_flow.net.consume_unheard();
@@ -5747,6 +5830,24 @@ impl Engine {
                 )?;
             }
         }
+        // The last tick changed the walkable ground.
+        if let (true, Some(modules), Some(callback)) = (
+            simulate && world.nav.changed,
+            modules.as_deref_mut(),
+            callback.as_ref(),
+        ) {
+            had_device_writes |= component_beat::tell_scripts(
+                self,
+                world,
+                &runtime.authoring,
+                modules,
+                callback,
+                next,
+                &mut staged_transforms,
+                Module::hears_nav_changed,
+                |module, pose| module.invoke_nav_changed(self, pose, next),
+            )?;
+        }
         // What `host.save.restore` staged reaches its objects' scripts
         // first, after spawned scripts start.
         let mut had_load_writes = false;
@@ -6360,6 +6461,9 @@ impl Engine {
         }
         drop(span);
         if let (Some(modules), Some(cb)) = (modules.as_deref_mut(), callback.as_ref()) {
+            if let Some(due) = world.parts.due() {
+                cb.change_topology(|topology| due.queue(topology));
+            }
             let result = run_lifecycle_changes(
                 self,
                 cb,
@@ -6506,8 +6610,10 @@ impl Engine {
         // Explicit script destinations follow controller destinations.
         // Scenes with Navigation Areas keep them current for queries too.
         let span = self.system_span(System::Navigation);
-        let navigating =
-            !world.nav_agents.is_empty() || !world.nav.area_cache.slots(&world.scene).is_empty();
+        // Ground a script alone asks about follows the level too.
+        let navigating = !world.nav_agents.is_empty()
+            || !world.nav.area_cache.slots(&world.scene).is_empty()
+            || world.nav.has_level();
         let staged_nav = if !navigating || (modules.is_none() && !simulate) {
             None
         } else {
@@ -6854,78 +6960,87 @@ impl Engine {
                 // Kept for another try only when a spawn may need one.
                 let spawns = component_net_stand::has_spawns(net_spawns);
                 let (mut topology, mut scene_with_enabled) = (topology, scene_with_enabled);
+                if let Some(due) = world.parts.due() {
+                    due.put_back(&mut topology, &session, world);
+                }
                 let contained = self.plays_on_after_peer_faults();
                 let ticks = self.tick_count.get();
-                let (rebuilt, physics, warnings, hidden) = component_net_stand::sift_spawns(
-                    net_spawns,
-                    &mut peer_warnings,
-                    contained,
-                    |actions| {
-                        let mut topology = if spawns {
-                            topology.clone()
-                        } else {
-                            std::mem::take(&mut topology)
-                        };
-                        let enabled = if spawns {
-                            scene_with_enabled.as_ref().map(Cow::Borrowed)
-                        } else {
-                            scene_with_enabled.take().map(Cow::Owned)
-                        };
-                        let (mut warnings, mut hidden) = (Vec::new(), Vec::new());
-                        crate::net_spawn::receive(
-                            &mut topology,
-                            actions,
-                            &session,
-                            &world.scene,
-                            &world.object_indices,
-                            &mut warnings,
-                            |root| {
-                                net_view.as_ref().is_some_and(|view| {
-                                    NetSyncRuntime::starts_hidden(&view.state, root)
-                                })
-                            },
-                            &mut hidden,
-                        );
-                        let rebuilt = world
-                            .rebuild_population(
-                                self,
-                                topology,
-                                enabled,
-                                staged_transforms
-                                    .as_deref()
-                                    .unwrap_or(&world.local_transforms),
-                                trial_overrides,
-                                &runtime.authoring,
+                let (rebuilt, physics, warnings, hidden, refused) =
+                    component_net_stand::sift_spawns(
+                        net_spawns,
+                        &mut peer_warnings,
+                        contained,
+                        |actions| {
+                            let mut topology = if spawns {
+                                topology.clone()
+                            } else {
+                                std::mem::take(&mut topology)
+                            };
+                            let enabled = if spawns {
+                                scene_with_enabled.as_ref().map(Cow::Borrowed)
+                            } else {
+                                scene_with_enabled.take().map(Cow::Owned)
+                            };
+                            let (mut warnings, mut hidden) = (Vec::new(), Vec::new());
+                            crate::net_spawn::receive(
+                                &mut topology,
+                                actions,
                                 &session,
-                                &slots,
-                                runtime.draw_frame.scene().revision,
-                                from_pose,
-                                placed,
-                            )
-                            .inspect_err(|_| {
-                                if contained {
-                                    self.forget_failure(ticks);
-                                }
-                            })?;
-                        let physics = rebuilt
-                            .as_ref()
-                            .map(|population| {
-                                world.rebuild_physics(
-                                    population,
-                                    self.limits.fixed_dt,
-                                    breaks_land,
-                                    CollisionLayers {
-                                        settings: runtime.scene_flow.physics_settings(),
-                                        overrides: layer_overrides
-                                            .as_deref()
-                                            .or(world.layer_overrides.as_deref()),
-                                    },
-                                )
-                            })
-                            .transpose()?;
-                        Ok((rebuilt, physics, warnings, hidden))
-                    },
-                )?;
+                                &world.scene,
+                                &world.object_indices,
+                                &mut warnings,
+                                |root| {
+                                    net_view.as_ref().is_some_and(|view| {
+                                        NetSyncRuntime::starts_hidden(&view.state, root)
+                                    })
+                                },
+                                &mut hidden,
+                            );
+                            let build = |engine: &mut Self, (topology, enabled): (_, _)| {
+                                let rebuilt = world.rebuild_population(
+                                    engine,
+                                    topology,
+                                    enabled,
+                                    staged_transforms
+                                        .as_deref()
+                                        .unwrap_or(&world.local_transforms),
+                                    trial_overrides,
+                                    &runtime.authoring,
+                                    &session,
+                                    &slots,
+                                    runtime.draw_frame.scene().revision,
+                                    from_pose,
+                                    placed,
+                                )?;
+                                let physics = rebuilt.as_ref().map(|population| {
+                                    world.rebuild_physics(
+                                        population,
+                                        engine.limits.fixed_dt,
+                                        breaks_land,
+                                        CollisionLayers {
+                                            settings: runtime.scene_flow.physics_settings(),
+                                            overrides: layer_overrides
+                                                .as_deref()
+                                                .or(world.layer_overrides.as_deref()),
+                                        },
+                                    )
+                                });
+                                Ok((rebuilt, physics.transpose()?))
+                            };
+                            let changes = (topology, enabled);
+                            let ((rebuilt, physics), refused) =
+                                component_parts::with_parts_that_fit(self, changes, build)
+                                    .inspect_err(|_| {
+                                        if contained {
+                                            self.forget_failure(ticks);
+                                        }
+                                    })?;
+                            Ok((rebuilt, physics, warnings, hidden, refused))
+                        },
+                    )?;
+                if let Some(due) = world.parts.due() {
+                    due.refuse(refused);
+                }
                 net_warnings.extend(warnings);
                 spawned_hidden = hidden;
                 (rebuilt, physics)
@@ -7150,7 +7265,6 @@ impl Engine {
                 &mut runtime.animation_starts,
             ));
             world_mut.physics = rebuilt_physics.expect("staged topology rebuilt physics");
-            world_mut.nav.invalidate_grids();
             let moves = world_mut.net_sync.refresh(&world_mut.scene);
             if let Some(writes) = &mut staged_net_sync {
                 writes.renumber(&moves);
@@ -7371,6 +7485,8 @@ impl Engine {
             net_warnings.extend(world_mut.halt_lost(&lost));
         }
         drop(span);
+        // No profiler span: Navigation records once, in its step.
+        NavRuntime::settle(world_mut);
         if !topology_changed {
             for index in pressed {
                 runtime.animation_starts[index] = Some(next);

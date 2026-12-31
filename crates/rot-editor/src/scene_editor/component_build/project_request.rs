@@ -5,6 +5,7 @@ use super::super::project_startup::{
     configurations::DEFAULT_CONFIGURATION, BuildFormat, Observation, ProjectDirectory,
 };
 use super::*;
+use rot_scene::component_scene::{Component, ComponentScene};
 
 /// Read the Startup Scene, its Start Transition target and Scenes in Build
 /// from disk, as Build does while its dialog prepares.
@@ -51,6 +52,7 @@ pub(crate) fn installed_player() -> Result<PathBuf, ProjectBuildError> {
     Ok(player_beside_editor()?)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum CapturePurpose {
     Export,
     EditorPlay,
@@ -92,6 +94,10 @@ impl BuildStartup {
                     BuildRequest::capture_with(scene, assets, languages.as_ref())
                 };
                 let request = capture(source).and_then(|mut request| {
+                    request.addressed = assets
+                        .map(|assets| addressed::AddressedBuild::capture(assets, purpose))
+                        .transpose()?
+                        .flatten();
                     request.project_root = observation.observed.project_root().to_owned();
                     request.game_name = game_key;
                     request.player = player;
@@ -245,11 +251,25 @@ impl BuildStartup {
     }
 }
 
+/// Net Sync beside World Parts: a host brings no part for another player.
+fn net_parts_warning(scene: &ComponentScene) -> Option<String> {
+    let has = |kind: fn(&Component) -> bool| {
+        let mut parts = scene.objects.iter().flat_map(|object| &object.components);
+        parts.any(|part| part.enabled && kind(&part.kind))
+    };
+    let both = has(|kind| matches!(kind, Component::WorldPart(_)))
+        && has(|kind| matches!(kind, Component::NetSync(_)));
+    both.then(|| Text::WorldPartNetWarning.plain().to_owned())
+}
+
 impl BuildRequest {
     /// The scene files this request and the scenes it carries bake in as
     /// additive parts: the same parts the build cooks.
     fn scene_parts<'a>(&'a self, parts: &mut BTreeSet<&'a str>) {
         parts.extend(self.script_prefabs.scene_parts());
+        if let Some(addressed) = &self.addressed {
+            parts.extend(addressed.scene_parts());
+        }
         if let Some((_, target)) = &self.transition {
             target.scene_parts(parts);
         }
@@ -258,11 +278,15 @@ impl BuildRequest {
         }
     }
 
-    /// One line per missing inner prefab, and per picture or sound a
-    /// language cannot use, naming the scene that holds it.
+    /// One line per missing inner prefab, per picture or sound a language
+    /// cannot use, and per Particle System whose Simulate on GPU leaves a
+    /// setting out, naming the scene that holds it.
     pub(super) fn prefab_warnings(&self) -> Vec<String> {
         let mut lines = Vec::new();
         self.collect_prefab_warnings(&mut lines);
+        if let Some(addressed) = &self.addressed {
+            lines.extend(addressed.warnings().cloned());
+        }
         lines
     }
 
@@ -271,12 +295,21 @@ impl BuildRequest {
             || self.scene.scene().id.clone(),
             |name| name.to_string_lossy().into_owned(),
         );
+        let net = net_parts_warning(self.scene.scene());
+        // Settings a game's Simulate on GPU systems do without.
+        let gpu_particles: Vec<String> =
+            rot_scene::particles::gpu::gpu_warnings(self.scene.scene())
+                .into_iter()
+                .map(|(_, line)| line)
+                .collect();
         let warnings = self
             .placed_prefabs
             .warnings()
             .iter()
+            .chain(&net)
             .chain(self.script_prefabs.warnings())
-            .chain(&self.language_assets.warnings);
+            .chain(&self.language_assets.warnings)
+            .chain(&gpu_particles);
         for warning in warnings {
             let line = Text::BuildSceneWarning
                 .plain()

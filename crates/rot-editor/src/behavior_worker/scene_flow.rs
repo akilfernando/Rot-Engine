@@ -26,9 +26,23 @@ pub(crate) struct PlayScenes {
     /// The project's Input Actions, given to every scene Play loads.
     pub actions: Arc<rot_scene::input::ActionMap>,
     pub assets: Option<rot_assets::PlayAssetSnapshot>,
+    /// The assets scripts can load by address.
+    pub addressed: Option<crate::scene_editor::PlayAddressed>,
 }
 
 impl PlayScenes {
+    /// Let a scene load the project's assets by address. `sounds` are those
+    /// the editor plays from.
+    pub(super) fn give_addressed(&self, engine: &mut Engine, sounds: &mut rot_app::audio::Sounds) {
+        let Some(addressed) = &self.addressed else {
+            return;
+        };
+        for (id, sound) in &addressed.sounds {
+            sounds.entry(id.clone()).or_insert_with(|| sound.clone());
+        }
+        engine.set_addressed(Some(Arc::clone(&addressed.assets)));
+    }
+
     pub(super) fn legacy_route(
         &self,
         file: &str,
@@ -52,7 +66,7 @@ impl PlayScenes {
                 self.assets.as_ref().map(AsRef::as_ref),
             )
             .map(|(ready, provenance)| {
-                sources = Some(provenance);
+                sources = Some(self.with_addressed(provenance));
                 ready
             })
         });
@@ -88,6 +102,15 @@ impl PlayScenes {
             &self.actions,
             self.assets.as_ref().map(AsRef::as_ref),
         )
+        .map(|(target, sources)| (target, self.with_addressed(sources)))
+    }
+
+    /// `sources` of a scene with those of the prefabs a load can bring.
+    fn with_addressed(&self, mut sources: ProjectSources) -> ProjectSources {
+        for (key, source) in self.addressed.iter().flat_map(|all| &all.sources) {
+            sources.entry(key.clone()).or_insert_with(|| source.clone());
+        }
+        sources
     }
 }
 
@@ -284,10 +307,13 @@ fn install_scene(
     let staged = route
         .target
         .and_then(|target| verify().map(|()| target))
-        .and_then(|target| {
+        .and_then(|mut target| {
             let mut engine =
                 Engine::with_cancellation(execution.limits.clone(), shared.cancel.clone())
                     .map_err(|error| format!("{error:?}"))?;
+            if let Some(scenes) = &execution.play_scenes {
+                scenes.give_addressed(&mut engine, &mut target.sounds);
+            }
             engine.set_play_players(1, shared.players());
             engine.set_commands_enabled(true);
             engine.set_clips(target.clips);

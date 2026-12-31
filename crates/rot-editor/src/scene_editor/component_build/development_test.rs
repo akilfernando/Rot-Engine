@@ -22,7 +22,12 @@ fn small_project(scratch: &Path) -> PathBuf {
     project
 }
 
-fn build(project: &Path, destination: &Path, development: bool, player: &Path) -> ProjectBuild {
+pub(super) fn build(
+    project: &Path,
+    destination: &Path,
+    development: bool,
+    player: &Path,
+) -> ProjectBuild {
     build_project_with(
         project,
         destination,

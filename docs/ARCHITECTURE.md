@@ -49,6 +49,12 @@ The editor's Play and the shipped player run the same runtime.
   player and the network from the run, `behavior_ui/simulate.rs` says which
   kind of run it is, and `scene_editor/apply_play_values.rs` copies running
   values to the scene.
+- **Version control:** `scene_editor/version_control/` runs the user's `git`
+  through one door (`run.rs`), on threads of its own; `repository.rs` refuses
+  a repository whose own settings run programs, `commit.rs` and `discard.rs`
+  write, `staged.rs` works on copies of Git's index, `kept.rs` exchanges
+  files without losing one. The pane is
+  `scene_editor/version_control_pane.rs` and the files named after it.
 - **Prefab Mode:** `scene_editor/component_prefab_stage.rs` parks the host
   session while the draft uses the normal editing tools. Publishing commits the
   asset and its linked instances together. `component_build/placed_prefabs.rs`
@@ -63,6 +69,27 @@ The editor's Play and the shipped player run the same runtime.
 - **Hierarchy folders** (`component_folders.rs`,
   `component_session_folders.rs`) are the scene's own `folders`, not objects.
   `without_folders` takes them out of what runs.
+- **World Parts:** `rot-scene/src/world_part.rs` holds the component and its
+  distance rule. `rot-behavior/src/component_parts.rs` decides from the last
+  committed tick what comes and goes, `world_part_job.rs` makes a part ready
+  on another thread, and the placing tick is fixed beforehand and waits for
+  it. Placing and removing are spawns and destroys in `component_topology.rs`,
+  committed with the scripts' own; when a part fails the tick is committed
+  without it. `part_ledger.rs` knows which part an object came with and what
+  saves hold of it. A part's scene is baked as for `host.load_additive`. The
+  host's `PartAssets` (`part_assets.rs`) reads what only that part uses on the
+  same thread. The runtime takes in the meshes and clips before the placing
+  tick and drops them once unused; `PartFiles` (`rot-app/src/creation/part_files.rs`)
+  reads a build's files and `rot-player/src/player/held_parts.rs` holds the
+  textures and sounds.
+- **Assets by address:** `rot-assets/src/project_addresses.rs` reads the
+  addresses, `rot-editor/src/scene_editor/addressed_assets.rs` finds what each
+  one uses (by the rule in `rot-scene/src/asset_needs.rs`) for a build and for
+  Play, and `rot-app/src/creation/addressed_files.rs` reads a build's
+  `addressed/`. `rot-behavior/src/asset_loads.rs` decides when a
+  script is told and when files go, `component_assets.rs` joins them to the
+  running scene, and `lua_assets.rs` is `host.assets`. See
+  [the decision](decisions/2026-12-30-assets-by-address.md).
 - **Changing and applying prefabs:** `component_prefab_swap.rs` plans Change
   Prefab and `component_prefab_apply.rs` applies a value to a chosen prefab.
   Children an instance added or removed are listed on its link
@@ -91,7 +118,9 @@ The editor's Play and the shipped player run the same runtime.
   simulation after successful runtime updates. Game and the player use its
   shared draw frame, and the selected Scene-view preview uses the same
   simulator. `rot-render/src/particles.rs` submits each system in the
-  transparent pass with depth testing and scene fog.
+  transparent pass with depth testing and scene fog. A system that
+  Simulates on GPU is only counted there (`rot-scene/src/particles/gpu_run.rs`);
+  `rot-render/src/particles_gpu.rs` runs its ticks once for every view.
 - **Sprites:** a sheet cell is the sprite material's texture transform
   (`rot-scene/src/sprite.rs`). `rot-behavior/src/sprite_animation.rs`
   advances Animation and script changes beside particles and publishes a
@@ -148,6 +177,11 @@ The editor's Play and the shipped player run the same runtime.
 - **Navigation:** `rot-behavior/src/navigation.rs` bakes a grid of walkable
   ground from fixed colliders on the first path request and moves Nav
   Agents each tick, after script writes and before the transform commit.
+  `navigation_survey.rs` reads the colliders and bakes again only the cells
+  a change reaches; `navigation_update.rs` does so on a worker, and
+  `navigation_follow.rs` puts the result in place at a tick that depends
+  only on the level. See
+  [the decision](decisions/2026-12-30-ground-that-follows-the-level.md).
   `nav_preview.rs` bakes the same grids from the scene as authored for the
   editor's Walkable Ground outline, on a worker owned by
   `scene_editor/nav_overlay.rs`.

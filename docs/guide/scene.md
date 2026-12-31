@@ -553,8 +553,9 @@ characters drive and walk on it, and [navigation](physics.md) treats it as
 ground. The road is made again when a point, the path or a terrain changes,
 at most once a frame, and is the same in the editor, Play and a built game.
 In Play a script can move the points: the road and its collider follow in
-the same tick, at a cost that grows with its length. Navigation keeps the
-ground it was built from, as with any other moved scenery.
+the same tick, at a cost that grows with its length. The walkable ground
+follows a few ticks later, as with
+[any other moved scenery](physics.md#change-the-level-during-play).
 
 A connected AI app adds one with `scene_components_edit`, `type:
 "path_mesh"`, beside a `path` and a `mesh_renderer`.
@@ -1125,7 +1126,8 @@ The running scene keeps its own sky, lighting, camera and gravity. The
 room's cameras, lights, sounds, colliders and scripts work as in a prefab
 spawned with `host.spawn`. A room is read from its saved file when Play
 starts or the game is built, and its meshes, textures and scripts are packed
-with the scene that refers to it: this is not streaming. A room cannot hold
+with the scene that refers to it: this is not streaming (see
+[Large worlds](#large-worlds-in-parts)). A room cannot hold
 an Application script or Net Sync; Play names the object that has one. A
 room that refers back to a scene that loads it is refused.
 
@@ -1143,6 +1145,55 @@ not by itself take the view from the gameplay camera.
 
 `examples/content/additive-scenes` shows a hub with two rooms; the garden
 has a label and a Timeline that flies a butterfly across it.
+
+## Large worlds in parts
+
+Split a large level into scenes and let each come when the player is near.
+
+1. Save each piece of the level as its own scene.
+2. In the scene that holds the world, add an empty object for each piece and
+   choose **Add Component → World Part**.
+3. Choose the piece in **Scene File**. Set **Center** and **Size** so that the
+   box holds it. The piece stands where the object stands, so with all the
+   objects at 0, 0, 0 every piece keeps its own coordinates.
+4. **Load Distance** is how near to the box the scene comes, **Unload
+   Distance** how far it leaves. Keep some room between them, so that walking
+   along the edge does not bring and remove it again and again. Allow for how
+   fast the player moves: a scene is there one second after it is near.
+5. Leave **Measure From** empty to measure from the active camera, or choose
+   an object, such as the player.
+
+The Scene view draws every part's box with the name of its scene. Select the
+object to see the two distances as rings. **Open Beside** in the Inspector
+shows the part's scene below the active one, to look at or edit; Play uses it
+as it is shown, and it still comes and goes with the distance. It is drawn at
+its own coordinates, so a part whose object was moved or turned is shown
+elsewhere than in Play.
+
+A built game reads the meshes, textures, sounds and animation clips that only
+a part uses when the part comes near, and frees them when it leaves. An
+object that stays when its part leaves keeps its own. What the world, a prefab
+or a scene in a Script property uses too is in memory from the start. The
+part's objects are always in memory, and Play in the editor holds everything.
+
+Play starts with everything near the camera. To start in another part, select
+its object, use **Frame Selected** to move the view to its box, and choose
+**Edit → Play From Scene View**.
+
+The objects of all parts that are in the game, with their components, count
+toward the 100,000 that scripts may spawn. A part that would go over the limit
+is left out and named in the Console.
+
+In a network game, every game brings parts by its own camera. The host does
+not bring the part that another player walks into. Keep the ground that
+synced objects stand on in the scene itself. Split screen counts one camera
+too. See [Networking](networking.md#large-levels).
+
+A part that left starts again as its file when it comes back. To keep what
+the player did there, save those objects with `host.save.objects`: they come
+back as they were saved. See
+[World Parts](../LUA-API.md#world-parts) for that, for objects that stay when
+their part leaves, and for what scripts can rely on.
 
 Sprites, sprite sheets and Tilemaps have their own page: [Make a 2D game](2d.md).
 

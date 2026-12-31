@@ -40,7 +40,10 @@ mod decal_sample_tests;
 #[cfg(test)]
 mod dive_sample_tests;
 #[cfg(test)]
+mod drawbridge_sample_tests;
+#[cfg(test)]
 mod force_volume_sample_tests;
+mod held_parts;
 #[cfg(test)]
 mod hill_road_sample_tests;
 #[cfg(test)]
@@ -57,6 +60,8 @@ mod kept;
 mod kept_music_sample_tests;
 #[cfg(test)]
 mod language_assets_tests;
+#[cfg(test)]
+mod large_world_sample_tests;
 #[cfg(test)]
 mod lens_sample_tests;
 #[cfg(test)]
@@ -92,6 +97,8 @@ mod scene_load;
 mod server_log;
 #[cfg(test)]
 mod shader_value_tests;
+#[cfg(test)]
+mod snow_storm_sample_tests;
 #[cfg(test)]
 mod sprite_sample_tests;
 #[cfg(test)]
@@ -134,6 +141,7 @@ struct StartTarget {
     content: Content,
     sounds: rot_app::audio::Sounds,
     clips: rot_app::creation::LoadedClips,
+    parts: Option<Arc<rot_app::creation::PartFiles>>,
     title: String,
 }
 
@@ -146,8 +154,9 @@ impl StartTarget {
         route: &Destination,
         dt: Duration,
         previous: &rot_app::creation::LoadedClips,
+        addressed: Option<&rot_app::creation::AddressedGame>,
     ) -> Result<Self, String> {
-        Self::load_counting(root, route, dt, previous, &Default::default())
+        Self::load_counting(root, route, dt, previous, addressed, &Default::default())
     }
 
     /// [`Self::load`], adding one to `stages` as each of its
@@ -157,6 +166,7 @@ impl StartTarget {
         route: &Destination,
         dt: Duration,
         previous: &rot_app::creation::LoadedClips,
+        addressed: Option<&rot_app::creation::AddressedGame>,
         stages: &std::sync::atomic::AtomicU8,
     ) -> Result<Self, String> {
         let done = || stages.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -168,17 +178,24 @@ impl StartTarget {
             return Err("Start Transition scenes require the same fixed tick duration.".into());
         }
         done();
-        let meshes = manifest.load_meshes(&resources)?;
+        let parts = manifest.part_files(&resources, runtime_scene.scene())?;
+        let own = parts.as_deref();
+        let meshes = manifest.load_meshes_without(&resources, own)?;
         done();
-        let textures = manifest.load_textures(&resources)?;
+        let textures = manifest.load_textures_without(&resources, own)?;
         let atlases = manifest.load_atlases(&resources, &textures)?;
         done();
-        let sounds = manifest.load_sounds(&resources)?;
+        let sounds = manifest.load_sounds_without(&resources, own)?;
         done();
-        let clips = manifest.load_clips(&resources, previous)?;
+        let clips = manifest.load_clips_without(&resources, previous, own)?;
         done();
-        let prepared = PreparedComponentScene::new(Arc::from(runtime_scene.into_scene()), 0)
-            .map_err(|error| error.to_string())?;
+        let prepared = PreparedComponentScene::with_addressed(
+            Arc::from(runtime_scene.into_scene()),
+            0,
+            addressed.map(|game| game.all()),
+            None,
+        )
+        .map_err(|error| error.to_string())?;
         let content = Content::from_packed_frame(
             prepared.initial_frame().clone(),
             meshes,
@@ -195,6 +212,7 @@ impl StartTarget {
             content,
             sounds,
             clips,
+            parts,
             title: manifest.title,
         })
     }
@@ -219,6 +237,8 @@ pub struct PlayerApp {
     title: String,
     prepared: PreparedComponentScene,
     content: Content,
+    /// What comes and goes with World Parts.
+    parts: held_parts::HeldParts,
     fixed_dt: Duration,
     engine: Option<Engine>,
     runtime: Option<Runtime>,
@@ -357,6 +377,7 @@ impl PlayerApp {
             title,
             prepared,
             content,
+            parts: Default::default(),
             fixed_dt,
             engine: None,
             runtime: None,
@@ -609,8 +630,15 @@ impl PlayerApp {
         host_tick: u64,
     ) -> Result<(), String> {
         if !self.asynchronous_start {
-            let target = StartTarget::load(&root, &route, self.fixed_dt, &self.clips)
-                .map_err(Self::start_error)?;
+            let addressed = self.parts.addressed();
+            let target = StartTarget::load(
+                &root,
+                &route,
+                self.fixed_dt,
+                &self.clips,
+                addressed.as_deref(),
+            )
+            .map_err(Self::start_error)?;
             return self
                 .commit_start_transition(target, host_tick)
                 .map_err(Self::start_error);
@@ -619,10 +647,17 @@ impl PlayerApp {
         let dt = self.fixed_dt;
         // Shares the running scene's decoded clips; no clip data is copied.
         let previous = self.clips.clone();
+        let addressed = self.parts.addressed();
         std::thread::Builder::new()
             .name("rot-start-transition".into())
             .spawn(move || {
-                let _ = send.send(StartTarget::load(&root, &route, dt, &previous));
+                let _ = send.send(StartTarget::load(
+                    &root,
+                    &route,
+                    dt,
+                    &previous,
+                    addressed.as_deref(),
+                ));
             })
             .map_err(|error| Self::start_error(error.to_string()))?;
         self.pending_start = Some(receive);
@@ -680,6 +715,7 @@ impl PlayerApp {
         self.finish_saves();
         let mut candidate =
             Self::with_content(target.title, target.prepared, target.content, self.fixed_dt)?;
+        candidate.hold(target.parts, self.parts.addressed());
         candidate.save_publication = SavePublication::Candidate;
         candidate.save_store.clone_from(&self.save_store);
         // A load the session's host chose keeps the session; any other
@@ -1222,7 +1258,9 @@ impl PlayerApp {
             self.rumble = Some(command);
         }
         emit_script_logs(runtime, self.script_logs_to_stderr);
-        self.content.set_behavior_draw_frame(runtime.draw_frame());
+        if self.parts.show(&mut self.content, runtime)? {
+            self.audio.set_sounds(self.held_sounds());
+        }
         self.validate_save_boundary()?;
         self.collect_scene_request();
         self.live_step_committed();
@@ -1490,7 +1528,12 @@ impl Application for PlayerApp {
             .as_ref()
             .map(rot_app::memory_snapshot::engine_rows)
             .unwrap_or_default();
-        rows.extend(rot_app::memory_snapshot::sound_rows(&self.sounds));
+        rows.extend(rot_app::memory_snapshot::sound_rows(&self.held_sounds()));
+        let run = self.runtime.as_ref();
+        rows.extend(
+            run.into_iter()
+                .flat_map(rot_app::memory_snapshot::address_rows),
+        );
         rows
     }
 
@@ -1615,11 +1658,16 @@ impl Application for PlayerApp {
                 None => session,
             }
         });
+        let meshes = self.starting_meshes();
+        let (durations, beats) = self.sound_facts();
+        let addressed = self.addressed_assets();
         let engine = self.engine.as_mut().expect("initialized engine");
         engine.set_clips(self.clips.clips());
-        engine.set_sound_durations(rot_app::audio::sound_durations(&self.sounds));
-        engine.set_sound_beats(rot_app::audio::sound_beats(&self.sounds));
-        engine.set_collision_meshes(Arc::new(self.content.meshes().clone()));
+        engine.set_sound_durations(durations);
+        engine.set_sound_beats(beats);
+        engine.set_collision_meshes(Arc::new(meshes));
+        engine.set_part_assets(self.parts.reader());
+        engine.set_addressed(addressed);
         let result =
             engine.reset_prepared_component(&self.prepared, self.gamepad_connected, Some(session));
         let mut candidate = self.report(result)?;
@@ -1638,12 +1686,12 @@ impl Application for PlayerApp {
             keys.binding_command(command);
         }
         emit_script_logs(&candidate, self.script_logs_to_stderr);
-        self.content.set_behavior_draw_frame(candidate.draw_frame());
+        self.parts.show(&mut self.content, &candidate)?;
         self.validate_save_boundary()?;
         self.hud_cache.clear();
         self.runtime = Some(candidate);
         self.collect_scene_request();
-        self.audio.reset(self.sounds.clone());
+        self.audio.reset(self.held_sounds());
         self.audio.pause(true);
         if let Some(runtime) = &self.runtime {
             self.audio.set_mixer(
@@ -2159,7 +2207,9 @@ impl Application for PlayerApp {
         if !typed.is_empty() {
             self.commands.note_output(runtime.script_logs());
         }
-        self.content.set_behavior_draw_frame(runtime.draw_frame());
+        if self.parts.show(&mut self.content, runtime)? {
+            self.audio.set_sounds(self.held_sounds());
+        }
         self.validate_save_boundary()?;
         self.diagnostic = None;
         self.consume_scene_request(step.tick)?;

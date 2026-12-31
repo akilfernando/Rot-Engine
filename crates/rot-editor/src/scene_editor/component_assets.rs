@@ -405,6 +405,10 @@ pub(in crate::scene_editor) struct Browser {
     pub(super) label_filter: Option<String>,
     #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
     pub(super) label_draft: LabelDraft,
+    /// The project's addresses, and the one being typed.
+    pub(super) addresses: crate::scene_editor::project_assets::AssetAddresses,
+    #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+    pub(super) address_draft: super::component_asset_address::AddressDraft,
     pub(super) catalog: Option<AssetStateIdentity>,
     folders: Vec<PathBuf>,
     #[cfg(windows)]
@@ -498,6 +502,8 @@ impl Default for Browser {
             label_names: LabelNames::new(),
             label_filter: None,
             label_draft: LabelDraft::default(),
+            addresses: Default::default(),
+            address_draft: Default::default(),
             catalog: None,
             folders: vec![PathBuf::new(), "Assets".into()],
             #[cfg(windows)]

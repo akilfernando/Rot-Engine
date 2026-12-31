@@ -256,7 +256,8 @@ timing depends on the compositor and monitor.
 ### GPU passes
 
 Open **GPU Passes** to see the selected frame's GPU time for each render
-pass, in the order the frame ran them: **Shadows** (every cascade and the
+pass, in the order the frame ran them: **Particles** (moving those that
+Simulate on GPU), **Shadows** (every cascade and the
 local shadow atlas together), **Light Clusters**, **Scene Color** (opaque
 and transparent draws together), **Selection Mask**, **Velocity**,
 **Underwater**, **Light Shafts**, **Temporal AA**, **Ambient Occlusion** (with its blur, and
@@ -275,9 +276,9 @@ queries the tab says GPU timing is not supported on this adapter.
 ### Engine systems
 
 Open **Systems** while Play runs to see where the selected frame's Play
-tick spent its CPU time. **Tick** holds each engine system in the order it
-runs: **Input**, **Timeline**, **Animators** (with root motion),
-**Events**, **Scripts** (the `on_update` calls), **Coroutines**,
+tick spent its CPU time. The tick heading, such as **Tick 1**, holds each
+engine system in the order it runs: **Input**, **Timeline**, **Animators**
+(with root motion), **Events**, **Scripts** (the `on_update` calls), **Coroutines**,
 **Late Update** (the `on_late_update` calls), **AI**,
 **Navigation**, **Net Sync**, **Two Bone IK**, **Transforms** (committing
 the tick's poses), **Physics**, **Particles** and **Audio**. Expand
@@ -297,8 +298,9 @@ system and runs unchanged.
 A game's cost in the editor is not its cost once built. In a Development
 Build, click **Profiler** beside **Stats** in the toolbar. A Profiler panel
 opens over the game with the same chart for the built game's own frames,
-over the last 300 frames: **CPU Work**, **Renderer Prepare**, **GPU Scene**,
-**Process Resident** and **Tracked Assets** as above, plus:
+over the last 300 frames: **CPU Work (ms)**, **Renderer Prepare (ms)**,
+**GPU Scene (ms)**, **Process Resident (MiB)** and **Tracked Assets (MiB)** as
+above, plus:
 
 - **Frame Interval (ms)** is the time from the start of one frame to the
   start of the next, read from the clock. It takes the place of Present
@@ -432,7 +434,7 @@ can run without advancing the Play tick. Callback timing includes the
 dispatch overhead, host calls and any time spent stopped in the debugger.
 A raw Lua coroutine called inside a callback contributes to that callback.
 The Profiler caps detailed callback and owner rows, and accounts for their
-remaining time and calls in **Other Callbacks** and **Other Owners**.
+remaining time and calls in **Other Callbacks** and **Other Objects**.
 
 ### Name a stretch of script time
 
@@ -543,7 +545,7 @@ binding overrides and mixer gains save automatically.
 
 Play in the editor uses `.rot-cache/play-saves/` inside the project. Extra
 players in multiplayer Play keep their saves in memory. They never open
-the exported game's saves. Stop Play and use **Edit → Clear Play Save Data**
+the exported game's saves. Stop Play and use **Edit → Clear Play Save Data…**
 to test a fresh start in the editor. A built game
 stores saves and settings in the player's application data folder. See
 the [Lua save API](../LUA-API.md#save-data).
@@ -579,7 +581,7 @@ after 5 seconds and the game or editor stops waiting after 30.
 ### Update saves from an older release
 
 When an update to your game stores progress differently, raise **Save
-Version** in **Edit → Project Settings → Player** and register a function
+Version** in **Edit → Project Settings… → Player** and register a function
 with `host.save.on_upgrade`. The game calls it with a slot's name and the
 version that wrote it, once, the first time an older slot is read, and
 writes the slot again at the new version. Saves made before you set a
@@ -592,7 +594,7 @@ Version**, add the function and press **Play**.
 
 ### Notice a save changed by hand
 
-**Notice Edited Saves** in **Edit → Project Settings → Player** adds a
+**Notice Edited Saves** in **Edit → Project Settings… → Player** adds a
 check value to each save. A save whose data no longer matches still loads,
 `host.save.edited(slot)` returns true and scripts that define
 `on_save_edited(slot, host)` are called, so the game can, for example, keep
@@ -689,7 +691,9 @@ before building.
    and **Cancel Build**. You can keep editing while Rot builds.
    When the build finishes, choose **Build Details** in the status bar.
    The report includes the destination, file count, total size and five
-   largest files. A **Development Build** is marked in the report.
+   largest files. A line for each asset that came in only for its
+   [address](assets.md#give-an-asset-an-address) gives its size.
+   A **Development Build** is marked in the report.
    Warnings name omitted scenes and missing prefabs inside placed prefabs.
    The game still uses the prefab’s saved objects.
    Use **Page Down** and **Page Up** to read a long report.
@@ -703,7 +707,7 @@ before building.
    or `application` on Linux.
 5. To package and immediately launch it, use **File → Build and Run** and
    a new output folder. It has no default shortcut; assign one under
-   **Help → Keyboard Shortcuts**. Windows builds use the Windows editor
+   **Help → Keyboard Shortcuts…**. Windows builds use the Windows editor
    and the matching `rot-player.exe` beside it.
 
 Leave the destination alone until the build finishes. If something else

@@ -362,6 +362,9 @@ impl PhysicsState {
             };
             for &handle in &slot.colliders {
                 if let Some(collider) = self.world.colliders.get_mut(handle) {
+                    if collider.is_enabled() {
+                        self.nav_version = super::next_nav_version();
+                    }
                     collider.set_enabled(false);
                 }
             }

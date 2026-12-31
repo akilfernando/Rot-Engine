@@ -211,6 +211,7 @@ fn metadata(id: String) -> Metadata {
         retarget_from: Vec::new(),
         humanoid: BTreeMap::new(),
         labels: Vec::new(),
+        address: String::new(),
     }
 }
 

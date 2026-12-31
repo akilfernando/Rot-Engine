@@ -5,7 +5,7 @@
 //! alone, never from the emission or look streams, so a system draws the
 //! same numbers whether it renders billboards or meshes, and a replay, a
 //! Play Check and the Scene view preview tumble alike.
-use super::{Emitter, Particle, Random, MAX_LIVE_PARTICLES};
+use super::{gpu::MAX_GPU_PARTICLES, Emitter, Particle, Random, MAX_LIVE_PARTICLES};
 use glam::{Mat4, Quat, Vec3};
 use rot_scene::particles::{
     DrawMesh, DrawMeshParticle, DrawMeshSystem, DrawParticle, DrawParticleSystem, ParticleFrame,
@@ -228,15 +228,19 @@ pub(super) struct Budget {
     meshes: usize,
     /// A mesh system was refused particles.
     pub(super) full: bool,
+    /// Particles that Simulate on GPU, which count toward a limit of their
+    /// own, and whether a system was refused some.
+    gpu: usize,
+    pub(super) gpu_full: bool,
 }
 
 impl Budget {
     pub(super) fn add(&mut self, emitter: &Emitter) {
-        self.spend(emitter, emitter.particles.len());
+        self.spend(emitter, emitter.live());
     }
 
     pub(super) fn live(&self) -> usize {
-        self.live
+        self.live + self.gpu
     }
 
     pub(super) fn billboards(&self) -> usize {
@@ -245,6 +249,12 @@ impl Budget {
 
     /// How many more particles `emitter` may add when asked for `count`.
     pub(super) fn room(&mut self, emitter: &Emitter, count: u32) -> usize {
+        if emitter.gpu.is_some() {
+            let room = MAX_GPU_PARTICLES.saturating_sub(self.gpu);
+            let own = (emitter.authored.max_particles as usize).saturating_sub(emitter.live());
+            self.gpu_full |= (count as usize).min(own) > room;
+            return room;
+        }
         let room = MAX_LIVE_PARTICLES - self.live;
         if emitter.meshes.is_none() {
             return room;
@@ -256,6 +266,10 @@ impl Budget {
     }
 
     pub(super) fn spend(&mut self, emitter: &Emitter, spawned: usize) {
+        if emitter.gpu.is_some() {
+            self.gpu += spawned;
+            return;
+        }
         self.live += spawned;
         if emitter.meshes.is_some() {
             self.meshes += spawned;
