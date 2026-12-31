@@ -186,6 +186,8 @@ mod material_graph_bench;
 #[cfg(test)]
 mod material_shader_probe;
 #[cfg(test)]
+mod point_shadow_probe;
+#[cfg(test)]
 mod reflection_bench;
 #[cfg(test)]
 mod reflection_probe_tests;
