@@ -151,14 +151,9 @@ impl EditorScriptReportLine {
     }
 }
 
-<<<<<<< HEAD
+/// The limits of an editor script, of its import and build functions, and of
+/// the Lua code of a play test.
 pub(crate) fn limits() -> Limits {
-||||||| 81a32e3e7
-fn limits() -> Limits {
-=======
-/// The limits of an editor script and of the Lua code of a play test.
-pub(crate) fn limits() -> Limits {
->>>>>>> f41963b2682ca7441db12c10e00d8dcbaf283bf5
     Limits {
         binding_instructions: INSTRUCTIONS,
         tick_instructions: INSTRUCTIONS,

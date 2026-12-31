@@ -1525,5 +1525,6 @@ Extensibility,flaw,"An asset_import call without texture_role is first checked a
 Extensibility,flaw,"A file that arrives in the same moment as a changed import script, or during Play, may get the script's previous version",P5B-312,small,open
 Extensibility,flaw,"Cancel during a batch import stops the copying only; an import script already asked about a copied file goes on",P5B-312,small,open
 Extensibility,not verified,"Nobody has used the Project Scripts question, Apply Import Scripts, a refusal in Assets or the Build dialog's question in a window",P5B-312,user,open
+Extensibility,flaw,"--scripts run does not keep new files out when the unreadable script is the only one in the project: they get default settings, with a warning",P5B-312,small,open
 Extensibility,not verified,"No real AI app has imported a file or asked for a build in a project with import and build scripts",P5B-312,user,open
 Build and platforms,not verified,"Nobody has started a real Windows game from a build with files added by build.after; the hosted test uses a stand-in player",P5B-312,small,open
