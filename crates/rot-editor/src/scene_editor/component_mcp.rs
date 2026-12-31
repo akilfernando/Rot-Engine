@@ -1618,7 +1618,7 @@ impl ComponentWorkspace {
         };
         let next = result.map_err(|error| {
             let code = match error {
-                SceneError::NoUndo => "no_undo",
+                SceneError::NoUndo | SceneError::UndoForgotten => "no_undo",
                 SceneError::NoRedo => "no_redo",
                 SceneError::StaleRevision { .. } => "stale_revision",
                 SceneError::ObjectNotFound(_) => "object_not_found",

@@ -273,6 +273,9 @@ Colliders, navigation, foliage and light bakes always use the full ground.
 - Nav Agents plan on a grid of at most 512 cells a side over the whole
   level. On ground 512 metres wide a cell is a metre, so a gap narrower
   than that may count as closed.
+- Undo keeps the last 256 MB of terrain changes in a scene, at least 140
+  steps on the largest terrain. An older terrain step stays listed in
+  Undo History, but Undo stops there and says why.
 - Noise, stamps and erosion are written into the heights. There are no
   layers of edits to change later, only Undo.
 - A stamp picture has 256 grey levels, softened so that they leave no steps.

@@ -8,6 +8,7 @@ mod folders;
 pub use folders::FolderPlace;
 #[path = "component_session_history.rs"]
 mod history_runs;
+pub use history_runs::TERRAIN_HISTORY_BYTES;
 #[path = "component_prefab_apply.rs"]
 mod prefab_apply;
 pub use prefab_apply::PrefabApplyLevel;
@@ -224,6 +225,9 @@ struct HistoryEntry {
     project_file: Option<ProjectFileEdit>,
     /// Set when another open scene holds the other half of this step.
     moved: Option<scene_move::MoveHalf>,
+    /// The bytes of its terrain file were let go to bound memory, so the
+    /// step stays in the list and cannot be undone.
+    forgotten: bool,
 }
 
 /// Who committed a transaction to the scene's shared history.
@@ -3026,8 +3030,10 @@ impl ComponentSession {
                 .collect(),
             project_file: project.map(ProjectFileEdit::inverse),
             moved: None,
+            forgotten: false,
         });
         self.redo.clear();
+        self.bound_terrain_history();
         if marks_scene_dirty {
             self.state = next;
         }
@@ -3189,6 +3195,9 @@ impl ComponentSession {
     ) -> Result<u64, SceneError> {
         self.check_revision(expected)?;
         self.check_move(undo)?;
+        if undo && self.undo.last().is_some_and(|entry| entry.forgotten) {
+            return Err(SceneError::UndoForgotten);
+        }
         self.step_history(undo, publish, publish_project)
     }
 
@@ -3231,6 +3240,7 @@ impl ComponentSession {
                 .collect(),
             project_file: entry.project_file.map(ProjectFileEdit::inverse),
             moved: entry.moved,
+            forgotten: false,
         });
         self.revision = next;
         Ok(next)

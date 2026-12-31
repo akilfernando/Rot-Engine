@@ -117,9 +117,9 @@ pub use project_files::{
 };
 pub use terrain::{
     publish_project_terrain, read_project_image, read_project_terrain, ShapedTerrain, Terrain,
-    TerrainBrush, TerrainBrushMode, TerrainErosion, TerrainJoin, TerrainNoise, TerrainPaintRules,
-    TerrainPicture, TerrainProgress, TerrainShape, TerrainStamp, MAX_TERRAIN_EROSION_PASSES,
-    MAX_TERRAIN_SAMPLES, MAX_TERRAIN_STROKE, TERRAIN_EXTENT,
+    TerrainBrush, TerrainBrushMode, TerrainErosion, TerrainJoin, TerrainNeighbor, TerrainNoise,
+    TerrainPaintRules, TerrainPicture, TerrainProgress, TerrainShape, TerrainSide, TerrainStamp,
+    MAX_TERRAIN_EROSION_PASSES, MAX_TERRAIN_SAMPLES, MAX_TERRAIN_STROKE, TERRAIN_EXTENT,
 };
 pub use terrain_path::{TerrainPath, MAX_TERRAIN_PATH};
 pub use texture::cooked as cooked_texture;

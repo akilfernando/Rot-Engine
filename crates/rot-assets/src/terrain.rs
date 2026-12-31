@@ -31,8 +31,13 @@ pub use shape::{
 
 #[path = "terrain_holes.rs"]
 mod holes;
+#[path = "terrain_join.rs"]
+mod join;
 #[path = "terrain_remesh.rs"]
 mod remesh;
+#[path = "terrain_resample.rs"]
+mod resample;
+pub use join::{TerrainNeighbor, TerrainSide};
 
 /// A grid of heights over a rectangle centred on the origin.
 #[derive(Clone, Debug, PartialEq)]

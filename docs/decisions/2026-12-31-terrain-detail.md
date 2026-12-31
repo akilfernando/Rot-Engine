@@ -47,3 +47,24 @@ the same to the last bit as one made from nothing. The other way the brief
 offers, coarser ground while the brush is held, would show less just where the
 creator looks. The first stamp after picking up the brush still makes the whole
 mesh.
+
+## Undo, resampling and edges
+
+**Undo holds at most 256 MB of terrain files in a scene.** A step shares one
+of its two files with the step before. Past the limit the oldest terrain
+steps lose their files but stay in the list, as other places count its
+entries. Undo stops there with the reason. Taking such steps out without a
+word would have left a gap that nobody could explain.
+
+**A new footprint stretches the ground**, as in Unity, and every place keeps
+its height in units. Finer samples lie on the triangles drawn before, so they
+add no new shape. A Height below the highest ground is refused, not cut off.
+
+**A new neighbor** starts with the slope of the shared edge, which levels out
+over 32 samples, and carries the edge's paint all the way.
+
+**Match Edges takes every neighbor at once.** The change fades over 32
+samples, or half the terrain if that is less. The whole shared edge must line
+up. Two neighbors must agree at a corner, as only the selected terrain
+changes. Close to such a corner two slopes compete: heights and paint meet
+exactly and the light nearly, and matching again may move that ground a little.

@@ -175,7 +175,9 @@ The editor's Play and the shipped player run the same runtime.
   import, packaging and the player. `terrain_shape.rs` beside it holds the
   noise, stamps, erosion and paint rules, in arithmetic that gives the same
   file on every machine. `terrain_remesh.rs` brings a mesh up to its ground
-  after a stamp, for the rows that changed. `rot-scene/src/foliage.rs` stores
+  after a stamp, for the rows that changed. `terrain_resample.rs` gives ground
+  another size or grid, and `terrain_join.rs` carries it on beside an edge
+  or changes edges to meet the terrains beside them. `rot-scene/src/foliage.rs` stores
   immutable local placements. Scene and Play append one prototype row per
   visible group after ordinary meshes and sprites. The renderer expands
   them into instances, and the Inspector and MCP share the terrain stamp
