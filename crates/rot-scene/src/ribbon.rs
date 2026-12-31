@@ -7,7 +7,7 @@ use crate::component_scene::{Component, ComponentScene, ObjectHierarchy};
 use crate::particles::{
     DrawMeshSystem, DrawParticleSystem, DrawTrailPoint, ParticleBlend, ParticleFrame,
 };
-use crate::SceneError;
+use crate::{Curve, CurveEase, Gradient, SceneError};
 use glam::{DMat4, Mat4, Vec3};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -20,6 +20,14 @@ const DEFAULT_POINTS: [[f32; 3]; 2] = [[0.0; 3], [0.0, 0.0, 1.0]];
 pub const MAX_RIBBONS: usize = 256;
 /// Widths, in scene units.
 pub const WIDTH: std::ops::RangeInclusive<f32> = 0.0..=1_000.0;
+/// Values of a width curve, which multiply Start Width.
+pub const WIDTH_CURVE: std::ops::RangeInclusive<f64> = 0.0..=1_000.0;
+/// Points a ribbon is drawn with beyond its own, for its curve and gradient.
+pub const MAX_ADDED_POINTS: usize = 256;
+/// Points added in one bend of a width curve, when they fit.
+const EASE_POINTS: usize = 7;
+/// How far before a Step's jump the width still holds, along the ribbon.
+const STEP_GAP: f64 = 0.001;
 /// Largest coordinate of a line point, either way.
 pub const MAX_COORDINATE: f32 = 1_000_000.0;
 
@@ -43,6 +51,13 @@ pub struct LineRenderer {
     pub start_color: [f32; 4],
     #[serde(skip_serializing_if = "is_white")]
     pub end_color: [f32; 4],
+    /// Multiplies `start_width` along the ribbon, 0 to 1, and replaces
+    /// `end_width`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width_curve: Option<Curve>,
+    /// Colours the ribbon along it, 0 to 1, in place of both colours.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gradient: Option<Gradient>,
     #[serde(skip_serializing_if = "is_alpha")]
     pub blend: ParticleBlend,
 }
@@ -56,6 +71,8 @@ impl Default for LineRenderer {
             end_width: 0.5,
             start_color: WHITE,
             end_color: WHITE,
+            width_curve: None,
+            gradient: None,
             blend: ParticleBlend::Alpha,
         }
     }
@@ -78,6 +95,13 @@ pub struct TrailRenderer {
     pub start_color: [f32; 4],
     #[serde(skip_serializing_if = "is_clear_white")]
     pub end_color: [f32; 4],
+    /// Multiplies `start_width` along the ribbon, 0 to 1, and replaces
+    /// `end_width`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width_curve: Option<Curve>,
+    /// Colours the ribbon along it, 0 to 1, in place of both colours.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gradient: Option<Gradient>,
     #[serde(skip_serializing_if = "is_alpha")]
     pub blend: ParticleBlend,
     /// New points are added while the object moves. Off, the trail shortens
@@ -94,6 +118,8 @@ impl Default for TrailRenderer {
             end_width: 0.0,
             start_color: WHITE,
             end_color: CLEAR_WHITE,
+            width_curve: None,
+            gradient: None,
             blend: ParticleBlend::Alpha,
             emitting: true,
         }
@@ -143,17 +169,150 @@ pub fn valid_point(point: [f32; 3]) -> bool {
         .all(|axis| (-MAX_COORDINATE..=MAX_COORDINATE).contains(axis))
 }
 
-/// Mixes the start and end style at `share` of the way along.
-fn style(
-    [start_width, end_width]: [f32; 2],
-    [start_color, end_color]: [[f32; 4]; 2],
-    share: f32,
-) -> (f32, [f32; 4]) {
-    let width = start_width + (end_width - start_width) * share;
-    let color = std::array::from_fn(|channel| {
-        start_color[channel] + (end_color[channel] - start_color[channel]) * share
-    });
-    (width, color)
+/// A width curve: times along the ribbon, values that multiply Start Width.
+fn valid_width_curve(curve: &Curve) -> bool {
+    curve.validate().is_ok()
+        && curve
+            .keys
+            .iter()
+            .all(|key| (0.0..=1.0).contains(&key.time) && WIDTH_CURVE.contains(&key.value))
+}
+
+/// What both ribbons share: their width and colour along them, 0 to 1.
+struct Style<'a> {
+    widths: [f32; 2],
+    colors: [[f32; 4]; 2],
+    width_curve: Option<&'a Curve>,
+    gradient: Option<&'a Gradient>,
+}
+
+impl Style<'_> {
+    /// The width and colour at `share` of the way along.
+    fn at(&self, share: f32) -> (f32, [f32; 4]) {
+        let [start, end] = self.widths;
+        let width = match self.width_curve {
+            Some(curve) => start * curve.evaluate(f64::from(share)) as f32,
+            None => start + (end - start) * share,
+        };
+        let color = match self.gradient {
+            Some(gradient) => gradient.evaluate(share),
+            None => {
+                let [start, end] = self.colors;
+                std::array::from_fn(|channel| {
+                    start[channel] + (end[channel] - start[channel]) * share
+                })
+            }
+        };
+        (width, color)
+    }
+
+    /// Points this close to the one before are left out: a thousandth of half
+    /// the widest width.
+    fn near(&self) -> f32 {
+        let [start, end] = self.widths;
+        let widest = match self.width_curve {
+            Some(curve) => {
+                let most = curve.keys.iter().fold(0.0, |most, key| key.value.max(most));
+                start * most as f32
+            }
+            None => start.max(end),
+        };
+        (widest * 0.5e-3).max(1e-6)
+    }
+
+    /// The places along the ribbon, between 0 and 1 and rising, where it needs
+    /// a point to show its curve and gradient, however few points it has:
+    ///
+    /// - each key of the width curve and each stop of the gradient;
+    /// - just before a key that a Step leads to, so the width jumps there;
+    /// - up to [`EASE_POINTS`] evenly between two keys with an ease that bends.
+    ///
+    /// At most [`MAX_ADDED_POINTS`]: keys, steps and stops always fit, and a
+    /// curve with many bends gets fewer points for each. None without a curve
+    /// or a gradient.
+    fn cuts(&self) -> Vec<f32> {
+        // Never before the key's own time, where the stretch before it holds.
+        let at = |time: f64| {
+            let near = time as f32;
+            if f64::from(near) < time {
+                near.next_up()
+            } else {
+                near
+            }
+        };
+        let mut cuts = Vec::new();
+        let mut bends = Vec::new();
+        if let Some(curve) = self.width_curve {
+            cuts.extend(curve.keys.iter().map(|key| at(key.time)));
+            for pair in curve.keys.windows(2) {
+                let (from, to) = (pair[0], pair[1]);
+                match from.ease {
+                    CurveEase::Linear => {}
+                    CurveEase::Step => {
+                        let gap = ((to.time - from.time) * 0.5).min(STEP_GAP);
+                        cuts.push((to.time - gap) as f32);
+                    }
+                    CurveEase::EaseIn | CurveEase::EaseOut | CurveEase::Smooth => {
+                        bends.push((from.time, to.time));
+                    }
+                }
+            }
+        }
+        if let Some(gradient) = self.gradient {
+            cuts.extend(gradient.colors.iter().map(|stop| stop.time));
+            cuts.extend(gradient.alphas.iter().map(|stop| stop.time));
+        }
+        if !bends.is_empty() {
+            let each = ((MAX_ADDED_POINTS - cuts.len()) / bends.len()).min(EASE_POINTS);
+            for (from, to) in bends {
+                cuts.extend(
+                    (1..=each)
+                        .map(|step| (from + (to - from) * step as f64 / (each + 1) as f64) as f32),
+                );
+            }
+        }
+        cuts.retain(|cut| *cut > 0.0 && *cut < 1.0);
+        cuts.sort_by(f32::total_cmp);
+        cuts.dedup();
+        cuts
+    }
+
+    /// Styles `points`, which lie at rising `shares` along the ribbon, and adds
+    /// one at each of `cuts` that falls between two of them.
+    fn apply(&self, shares: &[f32], cuts: &[f32], points: &mut Vec<RibbonPoint>) {
+        let styled = |position, share, between| {
+            let (width, color) = self.at(share);
+            RibbonPoint {
+                position,
+                half_width: width * 0.5,
+                fade: 1.0,
+                color,
+                between,
+            }
+        };
+        if cuts.is_empty() {
+            for (point, &share) in points.iter_mut().zip(shares) {
+                *point = styled(point.position, share, 0.0);
+            }
+            return;
+        }
+        let mut detailed = Vec::with_capacity(points.len() + cuts.len());
+        let mut cuts = cuts.iter().copied().peekable();
+        for (index, (point, &share)) in points.iter().zip(shares).enumerate() {
+            if let Some(before) = index.checked_sub(1) {
+                let (from, start) = (points[before].position, shares[before]);
+                while let Some(cut) = cuts.next_if(|cut| *cut < share) {
+                    if cut > start {
+                        let between = (cut - start) / (share - start);
+                        let position = from.lerp(point.position, between);
+                        detailed.push(styled(position, cut, between));
+                    }
+                }
+            }
+            detailed.push(styled(point.position, share, 0.0));
+        }
+        *points = detailed;
+    }
 }
 
 impl LineRenderer {
@@ -179,17 +338,45 @@ impl LineRenderer {
         if !valid_color(&self.end_color) {
             return Err(invalid("end color"));
         }
+        if !self.width_curve.as_ref().is_none_or(valid_width_curve) {
+            return Err(invalid("width curve"));
+        }
+        if let Some(gradient) = &self.gradient {
+            gradient.validate()?;
+        }
         Ok(())
+    }
+
+    fn style(&self) -> Style<'_> {
+        Style {
+            widths: [self.start_width, self.end_width],
+            colors: [self.start_color, self.end_color],
+            width_curve: self.width_curve.as_ref(),
+            gradient: self.gradient.as_ref(),
+        }
+    }
+
+    /// Where the ribbon gets points between its own, for its curve and
+    /// gradient. It changes only with the settings, so callers keep it.
+    pub fn cuts(&self) -> Vec<f32> {
+        self.style().cuts()
     }
 
     /// The ribbon through `points` (the authored ones, or a script's), placed
     /// with the object's world matrix unless the line is in world space. Width
     /// and colour follow the distance along the line. Points closer than a
-    /// thousandth of the width to the one before are skipped.
-    pub fn ribbon(&self, points: &[[f32; 3]], world: Mat4, out: &mut Vec<RibbonPoint>) {
+    /// thousandth of the width to the one before are skipped. `cuts` is
+    /// [`Self::cuts`].
+    pub fn ribbon(
+        &self,
+        points: &[[f32; 3]],
+        world: Mat4,
+        cuts: &[f32],
+        out: &mut Vec<RibbonPoint>,
+    ) {
         out.clear();
-        let widest = self.start_width.max(self.end_width);
-        let near = (widest * 0.5e-3).max(1e-6);
+        let style = self.style();
+        let near = style.near();
         let mut along = Vec::with_capacity(points.len());
         let mut total = 0.0_f32;
         for &point in points {
@@ -209,26 +396,16 @@ impl LineRenderer {
                 total += step;
             }
             along.push(total);
-            out.push(RibbonPoint {
-                position,
-                half_width: 0.0,
-                fade: 1.0,
-                color: WHITE,
-            });
+            out.push(RibbonPoint::at(position));
         }
         if out.len() < 2 || !total.is_finite() || total <= 0.0 {
             out.clear();
             return;
         }
-        for (point, distance) in out.iter_mut().zip(along) {
-            let (width, color) = style(
-                [self.start_width, self.end_width],
-                [self.start_color, self.end_color],
-                distance / total,
-            );
-            point.half_width = width * 0.5;
-            point.color = color;
+        for distance in &mut along {
+            *distance /= total;
         }
+        style.apply(&along, cuts, out);
     }
 }
 
@@ -255,7 +432,28 @@ impl TrailRenderer {
         if !valid_color(&self.end_color) {
             return Err(invalid("end color"));
         }
+        if !self.width_curve.as_ref().is_none_or(valid_width_curve) {
+            return Err(invalid("width curve"));
+        }
+        if let Some(gradient) = &self.gradient {
+            gradient.validate()?;
+        }
         Ok(())
+    }
+
+    fn style(&self) -> Style<'_> {
+        Style {
+            widths: [self.start_width, self.end_width],
+            colors: [self.start_color, self.end_color],
+            width_curve: self.width_curve.as_ref(),
+            gradient: self.gradient.as_ref(),
+        }
+    }
+
+    /// Where the ribbon gets points between its own, for its curve and
+    /// gradient. It changes only with the settings, so callers keep it.
+    pub fn cuts(&self) -> Vec<f32> {
+        self.style().cuts()
     }
 
     /// Seconds between remembered positions: two fewer spaces than points,
@@ -267,12 +465,42 @@ impl TrailRenderer {
     /// The width and colour of a point `age` seconds old: the start style at
     /// the object, the end style at the tail.
     pub fn style_at(&self, age: f64) -> (f32, [f32; 4]) {
-        let share = (age / f64::from(self.time)).clamp(0.0, 1.0) as f32;
-        style(
-            [self.start_width, self.end_width],
-            [self.start_color, self.end_color],
-            share,
-        )
+        self.style().at(self.share(age))
+    }
+
+    /// How far along the trail a point `age` seconds old is, 0 to 1.
+    fn share(&self, age: f64) -> f32 {
+        (age / f64::from(self.time)).clamp(0.0, 1.0) as f32
+    }
+
+    /// The ribbon through where the object was, each place with its age in
+    /// seconds, the newest first. Places closer than a thousandth of the width
+    /// to the one before are skipped. `cuts` is [`Self::cuts`].
+    pub fn ribbon(
+        &self,
+        places: impl IntoIterator<Item = (Vec3, f64)>,
+        cuts: &[f32],
+        out: &mut Vec<RibbonPoint>,
+    ) {
+        out.clear();
+        let style = self.style();
+        let near = style.near();
+        let mut shares = Vec::with_capacity(Self::POINTS + 1);
+        for (position, age) in places {
+            if out
+                .last()
+                .is_some_and(|last| last.position.distance(position) <= near)
+            {
+                continue;
+            }
+            shares.push(self.share(age));
+            out.push(RibbonPoint::at(position));
+        }
+        if out.len() < 2 {
+            out.clear();
+            return;
+        }
+        style.apply(&shares, cuts, out);
     }
 }
 
@@ -284,41 +512,41 @@ pub struct RibbonPoint {
     /// Multiplies the colour's alpha.
     pub fade: f32,
     pub color: [f32; 4],
+    /// 0 for a point of the path. A point added on the straight between two
+    /// has how far along it lies, and does not bend the ribbon at either.
+    pub between: f32,
+}
+
+impl RibbonPoint {
+    /// A white point of the path with no width yet.
+    fn at(position: Vec3) -> Self {
+        Self {
+            position,
+            half_width: 0.0,
+            fade: 1.0,
+            color: WHITE,
+            between: 0.0,
+        }
+    }
 }
 
 /// Appends one ribbon through `points`, two or more, none at the same place
 /// as the one before. Each point's tangent runs along its neighbours and
 /// stays on the side of the one before, so where the path turns back the
 /// ribbon folds over instead of swapping its edges. The first point's width
-/// is negative, so no ribbon before it joins it.
+/// is negative, so no ribbon before it joins it. Points added between two of
+/// the path turn evenly from the one's tangent to the other's.
 pub fn push_ribbon(points: &[RibbonPoint], out: &mut Vec<DrawTrailPoint>) {
     let count = points.len();
     if count < 2 {
         return;
     }
+    let first = out.len();
     let mut last = Vec3::ZERO;
+    // The path's point before this one, and where it is in `points`.
+    let mut before: Option<(usize, Vec3)> = None;
     for (index, point) in points.iter().enumerate() {
         let position = point.position;
-        let along = if index == 0 {
-            points[0].position - points[1].position
-        } else if index == count - 1 {
-            points[index - 1].position - position
-        } else {
-            points[index - 1].position - points[index + 1].position
-        };
-        // Where the path doubles back, the neighbours meet: use the step
-        // towards the head instead.
-        let mut tangent = along
-            .try_normalize()
-            .or_else(|| {
-                let before = points[index.checked_sub(1)?].position;
-                (before - position).try_normalize()
-            })
-            .unwrap_or(last);
-        if tangent.dot(last) < 0.0 {
-            tangent = -tangent;
-        }
-        last = tangent;
         out.push(DrawTrailPoint {
             position: position.to_array(),
             half_width: if index == 0 {
@@ -326,10 +554,41 @@ pub fn push_ribbon(points: &[RibbonPoint], out: &mut Vec<DrawTrailPoint>) {
             } else {
                 point.half_width
             },
-            tangent: tangent.to_array(),
+            tangent: [0.0; 3],
             fade: point.fade,
             color: point.color,
         });
+        if point.between != 0.0 {
+            continue;
+        }
+        let after = points[index + 1..]
+            .iter()
+            .find(|point| point.between == 0.0)
+            .map(|point| point.position);
+        let along = match (before, after) {
+            (Some((_, before)), Some(after)) => before - after,
+            (Some((_, before)), None) => before - position,
+            (None, Some(after)) => position - after,
+            (None, None) => Vec3::ZERO,
+        };
+        // Where the path doubles back, the neighbours meet: use the step
+        // towards the head instead.
+        let mut tangent = along
+            .try_normalize()
+            .or_else(|| (before?.1 - position).try_normalize())
+            .unwrap_or(last);
+        if tangent.dot(last) < 0.0 {
+            tangent = -tangent;
+        }
+        out[first + index].tangent = tangent.to_array();
+        if let Some((start, _)) = before {
+            for added in start + 1..index {
+                let turned = last.lerp(tangent, points[added].between);
+                out[first + added].tangent = turned.normalize_or(tangent).to_array();
+            }
+        }
+        last = tangent;
+        before = Some((index, position));
     }
 }
 
@@ -347,14 +606,14 @@ pub fn push_ribbon_system(
     }
     let start = frame.trail_points.len();
     push_ribbon(points, &mut frame.trail_points);
-    let sum = points
-        .iter()
-        .fold(Vec3::ZERO, |sum, point| sum + point.position);
+    // The middle of the path, whatever points its curve and gradient add.
+    let own = || points.iter().filter(|point| point.between == 0.0);
+    let sum = own().fold(Vec3::ZERO, |sum, point| sum + point.position);
     frame.systems.push(DrawParticleSystem {
         owner_id,
         start: frame.particles.len(),
         count: 0,
-        center: (sum / points.len() as f32).to_array(),
+        center: (sum / own().count() as f32).to_array(),
         texture: None,
         blend,
         looks: None,
@@ -396,7 +655,7 @@ pub fn edit_lines(
                 return Some(frame);
             }
             count += 1;
-            line.ribbon(&line.points, pose, &mut points);
+            line.ribbon(&line.points, pose, &line.cuts(), &mut points);
             push_ribbon_system(
                 &mut frame,
                 Some(object.id.as_str().into()),

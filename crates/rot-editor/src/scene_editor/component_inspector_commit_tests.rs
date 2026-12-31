@@ -3807,6 +3807,7 @@ fn showing_line_and_trail_cards_changes_nothing() {
         start_color: [0.3, 0.85, 1.0, 1.0],
         end_color: [0.6, 0.4, 1.0, 1.0],
         blend: rot_scene::particles::ParticleBlend::Additive,
+        ..Default::default()
     };
     let mut rig = Rig::new(|scene| {
         scene.objects[0].components.push(ComponentInstance {
@@ -3830,6 +3831,9 @@ fn showing_line_and_trail_cards_changes_nothing() {
     assert_eq!(rig.editor.session.history_position(), (0, 0));
     assert_eq!(rig.editor.session.revision(), 0);
 }
+
+#[path = "ribbon_look_tests.rs"]
+mod ribbon_look;
 
 #[path = "component_vehicle_tests.rs"]
 mod vehicle_engine;

@@ -780,7 +780,7 @@ fn ribbon_gpu_probe() {
         ..Default::default()
     };
     let mut points = Vec::new();
-    line.ribbon(&line.points, glam::Mat4::IDENTITY, &mut points);
+    line.ribbon(&line.points, glam::Mat4::IDENTITY, &[], &mut points);
     let mut particles = ParticleFrame::default();
     assert!(push_ribbon_system(
         &mut particles,
@@ -833,6 +833,7 @@ fn ribbon_gpu_probe() {
                 half_width: width * 0.5,
                 fade: 1.0,
                 color,
+                between: 0.0,
             }
         })
         .collect();

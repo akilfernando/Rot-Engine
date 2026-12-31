@@ -609,3 +609,72 @@ fn trails_without_options_draw_as_before() {
         "430e8d21c065631b7f4e144ce2fe4e11ed72dd3450d24b5c168649282760b15a"
     );
 }
+
+/// A curve and a gradient as a scene file gives them.
+fn styled<T: serde::de::DeserializeOwned>(mut fields: serde_json::Value) -> T {
+    fields["width_curve"] = serde_json::json!({"keys": [
+        {"time": 0.0, "value": 1.0, "ease": "smooth"}, {"time": 0.6, "value": 0.2, "ease": "step"},
+        {"time": 1.0, "value": 1.5},
+    ]});
+    fields["gradient"] = serde_json::json!({
+        "colors": [{"time": 0.0, "color": [1.0, 0.0, 0.0]}, {"time": 0.3, "color": [0.0, 1.0, 0.0]}],
+        "alphas": [{"time": 0.4, "alpha": 1.0}, {"time": 0.9, "alpha": 0.0}],
+    });
+    serde_json::from_value(fields).unwrap()
+}
+
+#[test]
+fn a_styled_line_draws_the_same_in_play_as_in_edit_and_keeps_its_point_count() {
+    let line: LineRenderer = styled(serde_json::json!({}));
+    let mut scene = line_scene(line.clone());
+    let edit = rot_scene::ribbon::authored_lines(&scene).unwrap();
+    assert_eq!(edit.trail_points.len(), 2 + line.cuts().len());
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let runtime = engine.reset_component(&scene, 0).unwrap();
+    let play = runtime.draw_frame().particles().unwrap();
+    assert_eq!(play.trail_points, edit.trail_points);
+    assert_eq!(play.systems[0].center, edit.systems[0].center);
+
+    // The script counts and sets its own two or three points only.
+    attach_file_script(
+        &mut scene,
+        "beam",
+        "script",
+        "retarget",
+        "retarget.lua",
+        RETARGET,
+        Default::default(),
+    );
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(ribbon_points(&runtime).len(), 3 + line.cuts().len());
+}
+
+#[test]
+fn a_live_edit_restyles_a_trail_and_keeps_where_it_was() {
+    let mut scene = line_scene(LineRenderer::default());
+    scene.objects[0].components[0].kind = Component::TrailRenderer(TrailRenderer::default());
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    for tick in 0..70_u8 {
+        move_beam(&mut engine, &mut runtime, f32::from(tick));
+        engine.step(&mut runtime).unwrap();
+    }
+    let plain = positions(&runtime);
+    let trail: TrailRenderer = styled(serde_json::json!({}));
+    let mut component = scene.objects[0].components[0].clone();
+    component.kind = Component::TrailRenderer(trail.clone());
+    let patch = LiveComponentPatch {
+        components: vec![("beam".into(), component)],
+        ..Default::default()
+    };
+    assert!(engine.apply_live_patch(&mut runtime, &patch).unwrap());
+    let restyled = ribbon_points(&runtime);
+    assert!(restyled.len() > plain.len(), "points for the curve");
+    for place in &plain {
+        assert!(restyled.iter().any(|point| point.position == *place));
+    }
+    let tail = restyled.last().unwrap();
+    assert_eq!(tail.half_width, 0.375, "the last key at the tail");
+    assert_eq!(tail.color, [0.0, 1.0, 0.0, 0.0]);
+}

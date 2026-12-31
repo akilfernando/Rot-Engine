@@ -170,7 +170,7 @@ fn a_line_follows_its_points_and_mixes_its_style_by_distance() {
     };
     let mut points = Vec::new();
     let world = Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0));
-    line.ribbon(&line.points, world, &mut points);
+    line.ribbon(&line.points, world, &[], &mut points);
     // The repeated point is skipped.
     assert_eq!(points.len(), 3);
     assert_eq!(points[0].position, Vec3::new(10.0, 0.0, 0.0));
@@ -184,7 +184,7 @@ fn a_line_follows_its_points_and_mixes_its_style_by_distance() {
         use_world_space: true,
         ..line.clone()
     };
-    world_space.ribbon(&line.points, world, &mut points);
+    world_space.ribbon(&line.points, world, &[], &mut points);
     assert_eq!(points[0].position, Vec3::ZERO);
 
     let mut drawn = Vec::new();
@@ -195,7 +195,7 @@ fn a_line_follows_its_points_and_mixes_its_style_by_distance() {
     assert_eq!(drawn[2].tangent, [0.0, -1.0, 0.0]);
 
     // All points at one place draw nothing.
-    line.ribbon(&[[2.0; 3]; 4], world, &mut points);
+    line.ribbon(&[[2.0; 3]; 4], world, &[], &mut points);
     assert!(points.is_empty());
 }
 
@@ -203,7 +203,7 @@ fn a_line_follows_its_points_and_mixes_its_style_by_distance() {
 fn a_ribbon_is_a_system_of_its_own_without_particles() {
     let line = LineRenderer::default();
     let mut points = Vec::new();
-    line.ribbon(&line.points, Mat4::IDENTITY, &mut points);
+    line.ribbon(&line.points, Mat4::IDENTITY, &[], &mut points);
     let mut frame = ParticleFrame::default();
     assert!(push_ribbon_system(
         &mut frame,
@@ -370,4 +370,246 @@ fn example_scenes_with_ribbons_save_and_draw_as_recorded() {
             "3095c78e15687b920df66c4253acf8b94f43a1a4d085e22ce3aafe196b62dbd2".to_owned()
         )]
     );
+}
+
+fn curve(keys: &[(f64, f64, CurveEase)]) -> Option<Curve> {
+    Some(Curve {
+        keys: keys
+            .iter()
+            .map(|&(time, value, ease)| crate::CurveKey::new(time, value, ease))
+            .collect(),
+    })
+}
+
+fn placed(line: &LineRenderer) -> Vec<RibbonPoint> {
+    let mut points = Vec::new();
+    line.ribbon(&line.points, Mat4::IDENTITY, &line.cuts(), &mut points);
+    points
+}
+
+#[test]
+fn a_two_point_line_shows_every_key_and_stop() {
+    let line = LineRenderer {
+        points: vec![[0.0; 3], [10.0, 0.0, 0.0]],
+        start_width: 2.0,
+        end_width: 7.0,
+        width_curve: curve(&[
+            (0.0, 0.0, CurveEase::Linear),
+            (0.5, 1.0, CurveEase::Linear),
+            (1.0, 0.25, CurveEase::Linear),
+        ]),
+        gradient: Some(Gradient {
+            colors: [
+                (0.0, [1.0, 0.0, 0.0]),
+                (0.25, [0.0, 1.0, 0.0]),
+                (1.0, [0.0; 3]),
+            ]
+            .map(|(time, color)| crate::ColorStop { time, color })
+            .to_vec(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let points = placed(&line);
+    let seen: Vec<_> = points
+        .iter()
+        .map(|point| (point.position.x, point.half_width, point.color))
+        .collect();
+    let third = 1.0 - (0.5_f32 - 0.25) / 0.75;
+    assert_eq!(
+        seen,
+        [
+            (0.0, 0.0, [1.0, 0.0, 0.0, 1.0]),
+            (2.5, 0.5, [0.0, 1.0, 0.0, 1.0]),
+            (5.0, 1.0, [0.0, third, 0.0, 1.0]),
+            (10.0, 0.25, [0.0, 0.0, 0.0, 1.0]),
+        ]
+    );
+    // Either on its own leaves the other to the start and end values.
+    let widths_only = LineRenderer {
+        gradient: None,
+        end_color: [0.0; 4],
+        ..line.clone()
+    };
+    assert_eq!(placed(&widths_only)[1].color, [0.5; 4]);
+    let colors_only = LineRenderer {
+        width_curve: None,
+        ..line
+    };
+    assert_eq!(placed(&colors_only)[1].half_width, 1.625);
+}
+
+#[test]
+fn a_step_jumps_and_an_ease_bends_between_two_points() {
+    let line = |ease, time| LineRenderer {
+        start_width: 2.0,
+        width_curve: curve(&[(0.0, 1.0, ease), (time, 0.0, CurveEase::Linear)]),
+        ..Default::default()
+    };
+    // 0.7 has no f32 of its own: the jump must not slip to the next point.
+    for time in [0.5, 0.7, 1.0] {
+        let points = placed(&line(CurveEase::Step, time));
+        let jump = points
+            .iter()
+            .position(|point| point.half_width == 0.0)
+            .unwrap();
+        assert!((points[jump].position.z - time as f32).abs() < 1e-6);
+        assert_eq!(points[jump - 1].half_width, 1.0);
+        let gap = points[jump].position.z - points[jump - 1].position.z;
+        assert!(gap > 0.0 && gap < 0.0011, "{gap}");
+    }
+    let points = placed(&line(CurveEase::EaseIn, 1.0));
+    assert_eq!(points.len(), 2 + EASE_POINTS);
+    assert_eq!(points[4].position.z, 0.5);
+    assert_eq!(points[4].half_width, 0.75);
+}
+
+#[test]
+fn added_points_keep_the_corners_and_the_centre() {
+    let plain = LineRenderer {
+        points: vec![[0.0; 3], [4.0, 0.0, 0.0], [4.0, 1.0, 0.0]],
+        start_width: 0.5,
+        end_width: 0.5,
+        ..Default::default()
+    };
+    let detailed = LineRenderer {
+        // Ends just before the corner, which must not turn the ribbon there.
+        gradient: Some(Gradient {
+            colors: [0.0, 0.79, 0.81]
+                .map(|time| crate::ColorStop {
+                    time,
+                    color: [1.0; 3],
+                })
+                .to_vec(),
+            ..Default::default()
+        }),
+        ..plain.clone()
+    };
+    let draw = |line: &LineRenderer| {
+        let mut frame = ParticleFrame::default();
+        push_ribbon_system(&mut frame, None, ParticleBlend::Alpha, &placed(line));
+        frame
+    };
+    let (plain, detailed) = (draw(&plain), draw(&detailed));
+    assert_eq!(detailed.trail_points.len(), 5);
+    assert_eq!(plain.systems[0].center, detailed.systems[0].center);
+    let own = [0, 2, 4].map(|index| detailed.trail_points[index]);
+    assert_eq!(own.as_slice(), plain.trail_points);
+    for point in &detailed.trail_points {
+        let length = Vec3::from_array(point.tangent).length();
+        assert!((length - 1.0).abs() < 1e-5, "{point:?}");
+    }
+}
+
+#[test]
+fn the_most_keys_and_stops_stay_within_the_added_points() {
+    for ease in CurveEase::ALL {
+        let keys: Vec<_> = (0..crate::MAX_CURVE_KEYS)
+            .map(|key| (key as f64 / 63.0, (key % 2) as f64, ease))
+            .collect();
+        let stop = |index: usize, shift: f32| index as f32 / 8.0 + shift;
+        let line = LineRenderer {
+            points: (0..256).map(|x| [x as f32, 0.0, 0.0]).collect(),
+            width_curve: curve(&keys),
+            gradient: Some(Gradient {
+                colors: (0..8)
+                    .map(|index| crate::ColorStop {
+                        time: stop(index, 0.01),
+                        color: [1.0; 3],
+                    })
+                    .collect(),
+                alphas: (0..8)
+                    .map(|index| crate::AlphaStop {
+                        time: stop(index, 0.02),
+                        alpha: 1.0,
+                    })
+                    .collect(),
+            }),
+            ..Default::default()
+        };
+        line.validate("line").unwrap();
+        let cuts = line.cuts();
+        assert!(cuts.len() <= MAX_ADDED_POINTS, "{ease:?}: {}", cuts.len());
+        assert!(cuts.is_sorted());
+        for (time, ..) in &keys[1..63] {
+            assert!(cuts.iter().any(|cut| (f64::from(*cut) - time).abs() < 1e-6));
+        }
+        if ease != CurveEase::Linear {
+            assert!(cuts.len() >= 62 + 63 + 16, "{ease:?}: {}", cuts.len());
+        }
+        assert!(placed(&line).len() <= 256 + MAX_ADDED_POINTS);
+    }
+}
+
+#[test]
+fn a_trail_follows_its_curve_and_gradient_by_age() {
+    let trail = TrailRenderer {
+        time: 2.0,
+        start_width: 1.0,
+        width_curve: curve(&[
+            (0.0, 1.0, CurveEase::Linear),
+            (0.75, 3.0, CurveEase::Linear),
+        ]),
+        gradient: Some(Gradient::between([1.0; 4], [0.0; 4])),
+        ..Default::default()
+    };
+    let mut points = Vec::new();
+    // A second old at its tail: half of the way along.
+    let place = |x: f32, age| (Vec3::new(x, 0.0, 0.0), age);
+    let places = [place(0.0, 0.0), place(4.0, 1.0)];
+    trail.ribbon(places, &trail.cuts(), &mut points);
+    assert_eq!(points.len(), 2, "the key at 1.5 seconds is past the tail");
+    assert_eq!(points[1].color, [0.5; 4]);
+    trail.ribbon([places[0], place(8.0, 2.0)], &trail.cuts(), &mut points);
+    assert_eq!(points.len(), 3);
+    assert_eq!(points[1].position.x, 6.0);
+    assert_eq!(points[1].half_width, 1.5);
+}
+
+#[test]
+fn curves_and_gradients_out_of_range_are_refused_and_kept_ones_save() {
+    let refused = |line: LineRenderer, field: &str| {
+        let error = line.validate("line").unwrap_err().to_string();
+        assert!(error.contains(field), "{error}");
+    };
+    for keys in [
+        &[][..],
+        &[(0.0, -1.0, CurveEase::Linear)],
+        &[(0.0, 1001.0, CurveEase::Linear)],
+        &[(1.5, 1.0, CurveEase::Linear)],
+    ] {
+        let width_curve = curve(keys);
+        refused(
+            LineRenderer {
+                width_curve,
+                ..Default::default()
+            },
+            "width curve",
+        );
+    }
+    let mut gradient = Gradient::default();
+    gradient.colors.truncate(1);
+    refused(
+        LineRenderer {
+            gradient: Some(gradient.clone()),
+            ..Default::default()
+        },
+        "2 to 8 color stops",
+    );
+    let trail = TrailRenderer {
+        gradient: Some(gradient),
+        ..Default::default()
+    };
+    assert!(trail.validate("trail").is_err());
+
+    let wire = json!({
+        "width_curve": {"keys": [{"time": 0.0, "value": 1.0, "ease": "step"}, {"time": 1.0, "value": 0.5}]},
+        "gradient": {"alphas": [{"time": 0.0, "alpha": 1.0}, {"time": 1.0, "alpha": 0.0}]},
+    });
+    let line: LineRenderer = serde_json::from_value(wire.clone()).unwrap();
+    line.validate("line").unwrap();
+    assert_eq!(serde_json::to_value(&line).unwrap(), wire);
+    let trail: TrailRenderer = serde_json::from_value(wire.clone()).unwrap();
+    trail.validate("trail").unwrap();
+    assert_eq!(serde_json::to_value(&trail).unwrap(), wire);
 }

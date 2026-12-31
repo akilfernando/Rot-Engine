@@ -24,6 +24,8 @@ pub(crate) struct RibbonStates {
 #[derive(Clone, Debug)]
 struct Line {
     authored: LineRenderer,
+    /// [`LineRenderer::cuts`] of `authored`.
+    cuts: Vec<f32>,
     /// Points a script set, until the line is edited.
     points: Option<Vec<[f32; 3]>>,
 }
@@ -31,6 +33,8 @@ struct Line {
 #[derive(Clone, Debug)]
 struct Trail {
     authored: TrailRenderer,
+    /// [`TrailRenderer::cuts`] of `authored`.
+    cuts: Vec<f32>,
     /// Whether the trail adds points; a script can change it for Play.
     emitting: bool,
     /// Seconds of Play this trail has seen, advanced by the scene's step.
@@ -44,6 +48,7 @@ impl Trail {
     fn new(authored: &TrailRenderer) -> Self {
         Self {
             authored: authored.clone(),
+            cuts: authored.cuts(),
             emitting: authored.emitting,
             clock: 0.0,
             points: VecDeque::with_capacity(TrailRenderer::POINTS),
@@ -82,51 +87,38 @@ impl Trail {
 
     /// The ribbon from the object (while emitting) back to the tail.
     fn ribbon(&self, head: Vec3, out: &mut Vec<RibbonPoint>) {
-        out.clear();
         let time = f64::from(self.authored.time);
-        let widest = self.authored.start_width.max(self.authored.end_width);
-        let near = (widest * 0.5e-3).max(1e-6);
-        let authored = &self.authored;
-        let keep = |out: &mut Vec<RibbonPoint>, position: Vec3, age: f64| {
-            if out
-                .last()
-                .is_some_and(|last| last.position.distance(position) <= near)
-            {
-                return;
-            }
-            let (width, color) = authored.style_at(age);
-            out.push(RibbonPoint {
-                position,
-                half_width: width * 0.5,
-                fade: 1.0,
-                color,
-            });
-        };
+        let head = (self.emitting && head.is_finite()).then_some((head, 0.0));
         let mut previous = None;
-        if self.emitting && head.is_finite() {
-            keep(out, head, 0.0);
-            previous = Some((head, 0.0));
-        }
-        for &(position, at) in &self.points {
-            let age = (self.clock - at).max(0.0);
-            if age >= time {
-                if let Some((before, before_age)) = previous {
+        let mut ended = false;
+        let places = head
+            .into_iter()
+            .chain(
+                self.points
+                    .iter()
+                    .map(|&(position, at)| (position, (self.clock - at).max(0.0))),
+            )
+            .map_while(|(position, age)| {
+                if ended {
+                    return None;
+                }
+                let before = previous.replace((position, age));
+                if age < time {
+                    return Some((position, age));
+                }
+                // Past the tail, which lies between this place and the last.
+                ended = true;
+                before.map(|(before, before_age)| {
                     let span = age - before_age;
                     let share = if span > 0.0 {
                         ((time - before_age) / span).clamp(0.0, 1.0) as f32
                     } else {
                         0.0
                     };
-                    keep(out, Vec3::lerp(before, position, share), time);
-                }
-                break;
-            }
-            keep(out, position, age);
-            previous = Some((position, age));
-        }
-        if out.len() < 2 {
-            out.clear();
-        }
+                    (Vec3::lerp(before, position, share), time)
+                })
+            });
+        self.authored.ribbon(places, &self.cuts, out);
     }
 }
 
@@ -303,7 +295,8 @@ impl Ribbons {
             let blend = match &ribbon.kind {
                 Kind::Line(line) => {
                     let points = line.points.as_deref().unwrap_or(&line.authored.points);
-                    line.authored.ribbon(points, pose, &mut self.points);
+                    line.authored
+                        .ribbon(points, pose, &line.cuts, &mut self.points);
                     line.authored.blend
                 }
                 Kind::Trail(trail) => {
@@ -346,6 +339,7 @@ impl Sync {
             owner_id,
             kind: Kind::Line(Line {
                 authored: line.clone(),
+                cuts: line.cuts(),
                 points,
             }),
         });
@@ -371,6 +365,7 @@ impl Sync {
                 if previous.authored != *trail {
                     previous.emitting = trail.emitting;
                     previous.authored = trail.clone();
+                    previous.cuts = trail.cuts();
                 }
                 previous
             }

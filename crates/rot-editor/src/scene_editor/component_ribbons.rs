@@ -1,11 +1,14 @@
 //! Line Renderer and Trail Renderer Inspector fields.
 use super::component_field;
 use super::component_particles::{choice, color, number};
+use super::gradient_field::gradient_field;
+use super::script_curve_field::{curve_field_within, CurveLimits};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::component_scene::{Component, ComponentScene};
 use rot_scene::particles::{ParticleBlend, ParticleFrame};
-use rot_scene::ribbon::{LineRenderer, TrailRenderer, MAX_COORDINATE, WIDTH};
+use rot_scene::ribbon::{LineRenderer, TrailRenderer, MAX_COORDINATE, WIDTH, WIDTH_CURVE};
+use rot_scene::{Curve, CurveEase, CurveKey, Gradient};
 
 const BLENDS: [(ParticleBlend, Text); 2] = [
     (ParticleBlend::Alpha, Text::ParticleAlpha),
@@ -28,9 +31,15 @@ pub(in crate::scene_editor) fn line_fields(ui: &mut egui::Ui, line: &mut LineRen
     }
     style(
         ui,
-        [&mut line.start_width, &mut line.end_width],
-        [&mut line.start_color, &mut line.end_color],
-        &mut line.blend,
+        Look {
+            start_width: &mut line.start_width,
+            end_width: &mut line.end_width,
+            width_curve: &mut line.width_curve,
+            start_color: &mut line.start_color,
+            end_color: &mut line.end_color,
+            gradient: &mut line.gradient,
+            blend: &mut line.blend,
+        },
     );
 }
 
@@ -48,9 +57,15 @@ pub(in crate::scene_editor) fn trail_fields(ui: &mut egui::Ui, trail: &mut Trail
     );
     style(
         ui,
-        [&mut trail.start_width, &mut trail.end_width],
-        [&mut trail.start_color, &mut trail.end_color],
-        &mut trail.blend,
+        Look {
+            start_width: &mut trail.start_width,
+            end_width: &mut trail.end_width,
+            width_curve: &mut trail.width_curve,
+            start_color: &mut trail.start_color,
+            end_color: &mut trail.end_color,
+            gradient: &mut trail.gradient,
+            blend: &mut trail.blend,
+        },
     );
     let emitting =
         crate::ui_kit::checkbox_row(ui, &mut trail.emitting, Text::TrailEmitting.plain())
@@ -61,31 +76,119 @@ pub(in crate::scene_editor) fn trail_fields(ui: &mut egui::Ui, trail: &mut Trail
     ui.weak(Text::TrailPlayOnly.plain());
 }
 
-/// Start and end width and colour, and Blend, shared by both components.
-fn style(
-    ui: &mut egui::Ui,
-    [start_width, end_width]: [&mut f32; 2],
-    [start_color, end_color]: [&mut [f32; 4]; 2],
-    blend: &mut ParticleBlend,
-) {
-    for (label, value) in [
-        (Text::RibbonStartWidth, start_width),
-        (Text::RibbonEndWidth, end_width),
-    ] {
-        number(ui, label, value, 0.01, WIDTH, false, "");
+/// What both components share of how the ribbon looks.
+struct Look<'a> {
+    start_width: &'a mut f32,
+    end_width: &'a mut f32,
+    width_curve: &'a mut Option<Curve>,
+    start_color: &'a mut [f32; 4],
+    end_color: &'a mut [f32; 4],
+    gradient: &'a mut Option<Gradient>,
+    blend: &'a mut ParticleBlend,
+}
+
+/// The widths and the curve that replaces End Width, the colours and the
+/// gradient that replaces them, and Blend.
+fn style(ui: &mut egui::Ui, look: Look) {
+    let start = Text::RibbonStartWidth;
+    number(ui, start, look.start_width, 0.01, WIDTH, false, "");
+    ui.add_enabled_ui(look.width_curve.is_none(), |ui| {
+        let end = Text::RibbonEndWidth;
+        number(ui, end, look.end_width, 0.01, WIDTH, false, "");
+    })
+    .response
+    .on_disabled_hover_text(Text::RibbonWidthCurveOverrides.plain());
+    if let Some(on) = switch(
+        ui,
+        look.width_curve.is_some(),
+        Text::RibbonWidthCurve,
+        Text::RibbonWidthCurveTip,
+    ) {
+        *look.width_curve = on.then(|| starting_curve(look.start_width, *look.end_width));
     }
-    for (label, value) in [
-        (Text::RibbonStartColor, start_color),
-        (Text::RibbonEndColor, end_color),
-    ] {
-        // The colour button can round a value it only draws; keep the
-        // stored colour unless the creator changed it.
-        let mut edited = *value;
-        if color(ui, label, &mut edited) {
-            *value = edited.map(|channel| channel.clamp(0.0, 1.0));
+    if let Some(curve) = look.width_curve {
+        let before = curve.clone();
+        curve_field_within(
+            ui,
+            Text::RibbonWidthMultiplier.plain(),
+            curve,
+            CurveLimits {
+                time: (0.0, 1.0),
+                value: WIDTH_CURVE.into_inner(),
+            },
+            Text::RibbonWidthMultiplierTip,
+        );
+        if *curve != before {
+            component_field::note(ui, Text::RibbonWidthCurve);
         }
     }
-    choice(ui, Text::ParticleBlend, blend, false, &BLENDS);
+    ui.add_enabled_ui(look.gradient.is_none(), |ui| {
+        for (label, value) in [
+            (Text::RibbonStartColor, &mut *look.start_color),
+            (Text::RibbonEndColor, &mut *look.end_color),
+        ] {
+            // The colour button can round a value it only draws; keep the
+            // stored colour unless the creator changed it.
+            let mut edited = *value;
+            if color(ui, label, &mut edited) {
+                *value = edited.map(|channel| channel.clamp(0.0, 1.0));
+            }
+        }
+    })
+    .response
+    .on_disabled_hover_text(Text::RibbonGradientOverrides.plain());
+    if let Some(on) = switch(
+        ui,
+        look.gradient.is_some(),
+        Text::RibbonUseGradient,
+        Text::RibbonUseGradientTip,
+    ) {
+        // A new gradient looks as the two colours did.
+        *look.gradient = on.then(|| Gradient::between(*look.start_color, *look.end_color));
+    }
+    if let Some(gradient) = look.gradient {
+        let before = gradient.clone();
+        gradient_field(
+            ui,
+            Text::Gradient.plain(),
+            gradient,
+            Text::RibbonGradientTip,
+        );
+        if *gradient != before {
+            component_field::note(ui, Text::Gradient);
+        }
+    }
+    choice(ui, Text::ParticleBlend, look.blend, false, &BLENDS);
+}
+
+/// A check box row that turns an optional part on or off. Returns the new
+/// state when it changed.
+fn switch(ui: &mut egui::Ui, mut on: bool, label: Text, tip: Text) -> Option<bool> {
+    let row = ui_kit::checkbox_row(ui, &mut on, label.plain()).on_hover_text(tip.plain());
+    #[cfg(test)]
+    component_field::remember_test_field(ui, label, row.id);
+    row.changed().then(|| {
+        component_field::note(ui, label);
+        on
+    })
+}
+
+/// A curve that keeps the look of the two widths. A curve multiplies Start
+/// Width, so one that starts at nothing takes the end width there instead.
+fn starting_curve(start: &mut f32, end: f32) -> Curve {
+    let values = if *start > 0.0 {
+        let most = *WIDTH_CURVE.end();
+        [1.0, (f64::from(end) / f64::from(*start)).min(most)]
+    } else if end > 0.0 {
+        *start = end;
+        [0.0, 1.0]
+    } else {
+        [1.0, 1.0]
+    };
+    let key = |time, value| CurveKey::new(time, value, CurveEase::Linear);
+    Curve {
+        keys: vec![key(0.0, values[0]), key(1.0, values[1])],
+    }
 }
 
 /// One vector row a point, then Add Point and Remove Point, as Unity's list
@@ -221,6 +324,19 @@ pub(in crate::scene_editor) fn with_lines(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_width_curve_keeps_the_look_of_the_two_widths() {
+        for (from, end) in [(0.5, 0.1), (0.0, 0.7), (0.0, 0.0), (2.0, 0.0)] {
+            let mut start = from;
+            let curve = starting_curve(&mut start, end);
+            curve.validate().unwrap();
+            for (time, width) in [(0.0, from), (1.0, end)] {
+                let drawn = start * curve.evaluate(time) as f32;
+                assert!((drawn - width).abs() < 1e-6, "{from} to {end}: {drawn}");
+            }
+        }
+    }
 
     #[test]
     fn a_new_point_continues_the_line() {
