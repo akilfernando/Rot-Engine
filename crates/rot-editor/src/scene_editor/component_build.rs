@@ -1,6 +1,7 @@
 //! Stage a runnable cooked creation and publish a folder or archive atomically.
 #[cfg(target_os = "linux")]
 use super::build_archive;
+use super::component_workspace::editor_scripts::ProjectScripts;
 use super::project_picker::{self, BrowseKind, BrowseResult};
 use crate::{
     editor_theme,
@@ -559,6 +560,8 @@ struct Submitted {
     run: bool,
     /// The project's files with `build` functions, and their text.
     scripts: Vec<(String, String)>,
+    /// Why files in `Editor/` were left out unread.
+    unread: Vec<String>,
 }
 
 /// Retry settings kept while a new Build dialog edits a separate destination.
@@ -1521,9 +1524,11 @@ impl BuildUi {
             _ => None,
         };
         if let Some(run) = answered.or(submit) {
+            let found = self.project_scripts();
             let submitted = Submitted {
                 run,
-                scripts: self.project_build_scripts(),
+                scripts: found.build,
+                unread: found.unread,
             };
             if !submitted.scripts.is_empty() && !self.scripts_allowed && answered.is_none() {
                 let files = submitted
@@ -1690,16 +1695,13 @@ impl BuildUi {
             .capture_request(session, assets, project_request::CapturePurpose::Export)
     }
 
-    /// The open project's files with `build` functions, read now.
-    fn project_build_scripts(&self) -> Vec<(String, String)> {
+    /// The open project's import and build scripts, read now.
+    fn project_scripts(&self) -> ProjectScripts {
         match &self.startup {
             Some(StartupSelection::Ready(Ok(startup))) => {
-                super::component_workspace::editor_scripts::ProjectScripts::read(
-                    startup.observed.project_root(),
-                )
-                .build
+                ProjectScripts::read(startup.observed.project_root())
             }
-            _ => Vec::new(),
+            _ => ProjectScripts::default(),
         }
     }
 
@@ -1743,7 +1745,12 @@ impl BuildUi {
         let mut request = self.capture_project_request(session, assets)?;
         request.prepare_development(self.development, assets);
         let mut warnings = self.warnings(session, &request);
-        let Submitted { run, scripts } = submitted;
+        let Submitted {
+            run,
+            scripts,
+            unread,
+        } = submitted;
+        warnings.extend(unread);
         let log_path = request.log_path();
         let player = project_request::player_beside_editor()?;
         #[cfg(test)]

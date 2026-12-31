@@ -64,6 +64,8 @@ struct Entry {
     /// The text on disk that did not load. `text` and `declaration` are
     /// the last version that did, which keeps working until the file loads.
     broken: Option<String>,
+    /// The import and build functions of the text that did not load.
+    unloaded: Option<permission::Unloaded>,
 }
 
 /// A chosen command, run at the start of the next frame.
@@ -160,12 +162,14 @@ impl EditorScripts {
                 {
                     messages.push(message.clone());
                 }
+                let unloaded = permission::Unloaded::unread(&folder.join(&file), &message);
                 self.entries.push(Entry {
                     file,
                     length,
                     text: String::new(),
                     declaration: Err(message),
                     broken: None,
+                    unloaded: Some(unloaded),
                 });
                 continue;
             }
@@ -176,14 +180,23 @@ impl EditorScripts {
             let text = match std::fs::read_to_string(folder.join(&file)) {
                 Ok(text) => text,
                 Err(error) => {
-                    messages.push(
-                        named(Text::EditorScriptNotLoaded.plain())
-                            .replace("{error}", &error.to_string()),
-                    );
+                    let message = named(Text::EditorScriptNotLoaded.plain())
+                        .replace("{error}", &error.to_string());
+                    messages.push(message.clone());
                     // Half-written text that is not UTF-8 yet: keep using
                     // the last version that loaded.
                     if let Some(index) = working {
                         self.entries.push(previous.swap_remove(index));
+                    } else if error.kind() == std::io::ErrorKind::InvalidData {
+                        let unloaded = permission::Unloaded::unread(&folder.join(&file), &message);
+                        self.entries.push(Entry {
+                            file,
+                            length,
+                            text: String::new(),
+                            declaration: Err(message),
+                            broken: None,
+                            unloaded: Some(unloaded),
+                        });
                     }
                     continue;
                 }
@@ -217,10 +230,14 @@ impl EditorScripts {
                     match (declaration, working) {
                         (Err(_), Some(index)) => {
                             let mut kept = previous.swap_remove(index);
+                            kept.unloaded = Some(permission::Unloaded::read(&text));
                             kept.broken = Some(text);
                             kept
                         }
                         (declaration, _) => Entry {
+                            unloaded: declaration
+                                .is_err()
+                                .then(|| permission::Unloaded::read(&text)),
                             file,
                             length,
                             text,

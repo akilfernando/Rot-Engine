@@ -571,6 +571,8 @@ the ones in the file's `.rotmeta`:
   return. So does an error or a setting the kind does not have. **Assets**
   shows the message with the script, and with the line where Lua knows it.
   The file is tried again when it or an import script changes.
+- An allowed script that does not load, or is over 64 KiB, keeps new files out
+  too if its text assigns `import`. They are imported once you mend it.
 - Only a file's first import asks. Settings you change later stay, and a
   changed script does not touch files that are already imported.
   [Apply it yourself](#apply-import-scripts-again) when you want that.
@@ -654,6 +656,10 @@ If you have not allowed the project's scripts, the **Build** dialog asks.
 **Allow** runs them from then on. **Not Now** builds without them, and the
 finished build has a warning. **Cancel** goes back to the dialog. When an AI
 app requests a build, you answer the same question.
+
+An allowed script that does not load stops the build if its text assigns
+`build`. The finished build names any other file in `Editor/` that was not
+read, such as one over 64 KiB.
 
 **Play** never runs these functions, with one player or several.
 

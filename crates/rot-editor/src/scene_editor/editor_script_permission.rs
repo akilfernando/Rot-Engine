@@ -5,13 +5,12 @@
 //! waits for it: until there is one, those functions do not run.
 //! See `docs/decisions/2026-12-31-import-and-build-scripts.md`.
 use super::super::version_control_pane::{ask_with_tips, names, Answer};
-use super::{ComponentWorkspace, EditorScripts, FOLDER};
+use super::{ComponentWorkspace, EditorScripts, Entry, FOLDER};
 use crate::console::Level;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
-#[cfg(any(target_os = "linux", windows))]
-use rot_behavior::EditorScriptDeclaration;
-#[cfg(any(target_os = "linux", windows))]
+use rot_behavior::EditorScriptHooks;
+use std::io::Read;
 use std::path::Path;
 
 /// The open question.
@@ -86,22 +85,15 @@ impl ProjectScripts {
         let messages = scripts.scan(project, false);
         let mut found = Self::default();
         for entry in &scripts.entries {
-            let (import, build) = match &entry.declaration {
-                Ok(EditorScriptDeclaration { hooks, .. }) => {
-                    (hooks.import, hooks.before_build || hooks.after_build)
-                }
-                Err(_) => (
-                    assigns("import", &entry.text),
-                    assigns("build", &entry.text),
-                ),
-            };
-            let file = || (entry.file.clone(), entry.text.clone());
-            if import {
-                found.import.push(file());
-            }
-            if build {
-                found.build.push(file());
-            }
+            let file = |source: &str| (entry.file.clone(), source.to_owned());
+            found
+                .import
+                .extend(entry.source(|hooks| hooks.import).map(file));
+            found.build.extend(
+                entry
+                    .source(|hooks| hooks.before_build || hooks.after_build)
+                    .map(file),
+            );
         }
         // A file that was read has its text; what is wrong with it is not
         // this project's build's concern.
@@ -109,7 +101,8 @@ impl ProjectScripts {
             .into_iter()
             .filter(|message| {
                 !scripts.entries.iter().any(|entry| {
-                    !entry.text.is_empty() && message.contains(&format!("{FOLDER}/{}", entry.file))
+                    let read = !entry.text.is_empty() || entry.length == 0;
+                    read && message.contains(&format!("{FOLDER}/{}", entry.file))
                 })
             })
             .collect();
@@ -128,29 +121,96 @@ impl ProjectScripts {
     }
 }
 
-/// Whether the text has `name =`, for a file Lua cannot read.
-#[cfg(any(target_os = "linux", windows))]
+/// The import and build functions a file that did not load seems to have,
+/// found in its text. They count: without them its files would be imported,
+/// or its build made, as if the project had no such rule.
+pub(super) struct Unloaded {
+    hooks: EditorScriptHooks,
+    /// What to run for them, which gives the file's error.
+    source: String,
+}
+
+impl Unloaded {
+    /// Most of a file that is looked through when it is too large to load.
+    const MOST: u64 = 1024 * 1024;
+
+    pub(super) fn read(text: &str) -> Self {
+        let build = assigns("build", text);
+        Self {
+            hooks: EditorScriptHooks {
+                import: assigns("import", text),
+                before_build: build,
+                after_build: build,
+            },
+            source: text.to_owned(),
+        }
+    }
+
+    /// A file whose text cannot be used: running it only gives `message`.
+    pub(super) fn unread(path: &Path, message: &str) -> Self {
+        let mut bytes = Vec::new();
+        if let Ok(file) = std::fs::File::open(path) {
+            // What was read before an error is still looked through.
+            let _ = file.take(Self::MOST).read_to_end(&mut bytes);
+        }
+        Self {
+            source: format!("error({message:?}, 0)"),
+            ..Self::read(&String::from_utf8_lossy(&bytes))
+        }
+    }
+}
+
+/// Whether the text gives a table the field `name`: `name =`, `M.name =`,
+/// `["name"] =` or `function M.name(`. For a file Lua cannot read, so it
+/// goes by the text around the name.
 fn assigns(name: &str, text: &str) -> bool {
-    text.match_indices(name).any(|(at, word)| {
-        let before = text[..at].chars().next_back();
-        let after = text[at + word.len()..].trim_start();
-        !before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))
-            && after.starts_with('=')
-            && !after.starts_with("==")
+    let in_word = |c: char| c.is_alphanumeric() || c == '_';
+    text.match_indices(name).any(|(at, _)| {
+        let (mut before, mut after) = (&text[..at], &text[at + name.len()..]);
+        if before.ends_with(in_word) || after.starts_with(in_word) {
+            return false;
+        }
+        let quoted = ['"', '\''].into_iter().find_map(|quote| {
+            let before = before.strip_suffix(quote)?.trim_end().strip_suffix('[')?;
+            let after = after.strip_prefix(quote)?.trim_start().strip_prefix(']')?;
+            Some((before, after))
+        });
+        let field = quoted.is_some() || before.trim_end().ends_with(['.', ':']);
+        (before, after) = quoted.unwrap_or((before, after));
+        let after = after.trim_start();
+        if after.starts_with('=') && !after.starts_with("==") {
+            let word = before.trim_end().rsplit(|c| !in_word(c)).next();
+            return field || !matches!(word, Some("local" | "for"));
+        }
+        // `function M.name(`: the word before the table's name.
+        let owner = before.trim_end_matches(|c| in_word(c) || matches!(c, '.' | ':'));
+        field && after.starts_with('(') && owner.trim_end().ends_with("function")
     })
+}
+
+impl Entry {
+    /// The text to run for the functions `wanted` picks, if it has them.
+    fn source(&self, wanted: impl Fn(&EditorScriptHooks) -> bool) -> Option<&str> {
+        match (&self.declaration, &self.unloaded) {
+            (Ok(declaration), _) if wanted(&declaration.hooks) => Some(&self.text),
+            (_, Some(unloaded)) if wanted(&unloaded.hooks) => Some(&unloaded.source),
+            _ => None,
+        }
+    }
 }
 
 impl EditorScripts {
     /// Each file with import or build functions, and which ones it has.
     pub(super) fn project_scripts(&self) -> Vec<String> {
-        self.listed()
-            .filter(|(_, declaration)| declaration.hooks.any())
-            .map(|(entry, declaration)| {
-                let hooks = declaration.hooks;
+        self.entries
+            .iter()
+            .filter(|entry| entry.source(|hooks| hooks.any()).is_some())
+            .map(|entry| {
+                let has = |wanted: fn(&EditorScriptHooks) -> bool| entry.source(wanted).is_some();
                 let when: Vec<_> = [
-                    (hooks.import, Text::ProjectScriptsImport),
-                    (hooks.before_build, Text::ProjectScriptsBefore),
-                    (hooks.after_build, Text::ProjectScriptsAfter),
+                    (has(|hooks| hooks.import), Text::ProjectScriptsImport),
+                    (has(|hooks| hooks.before_build), Text::ProjectScriptsBefore),
+                    (has(|hooks| hooks.after_build), Text::ProjectScriptsAfter),
                 ]
                 .into_iter()
                 .filter_map(|(declared, text)| declared.then_some(text.plain()))
@@ -160,17 +220,18 @@ impl EditorScripts {
             .collect()
     }
 
-    /// The files in `Editor/` with an `import` function, and their text.
+    /// The files in `Editor/` with an `import` function, and what to run.
     fn import_scripts(&self) -> Vec<(&str, &str)> {
-        self.listed()
-            .filter(|(_, declaration)| declaration.hooks.import)
-            .map(|(entry, _)| (entry.file.as_str(), entry.text.as_str()))
+        self.entries
+            .iter()
+            .filter_map(|entry| Some((entry.file.as_str(), entry.source(|hooks| hooks.import)?)))
             .collect()
     }
 
     fn has_project_scripts(&self) -> bool {
-        self.listed()
-            .any(|(_, declaration)| declaration.hooks.any())
+        self.entries
+            .iter()
+            .any(|entry| entry.source(|hooks| hooks.any()).is_some())
     }
 }
 

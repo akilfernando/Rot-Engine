@@ -609,3 +609,40 @@ fn the_project_scripts_sample_imports_refuses_and_builds() {
     assert_eq!(error.code, "build_script");
     assert!(error.message.contains("Set a Product Version"));
 }
+
+/// Whichever way a file declares its check, one that does not load stops the
+/// build instead of being left out.
+#[test]
+fn a_build_script_that_does_not_load_counts_in_every_style() {
+    let large = format!("return {{ build = {{}} }}{}", "-".repeat(64 * 1024));
+    for text in [
+        "return { name = 'R', build = { before = function( } }",
+        "local M = { name = 'R' }\nM.build = { before = function( }\nreturn M",
+        "local M = { name = 'R' }\nM[\"build\"] = { before = function( }\nreturn M",
+        "local M = { name = 'R' }\nfunction M.build(\nreturn M",
+        large.as_str(),
+    ] {
+        let fixture = Fixture::new();
+        fixture.script("rules.lua", text);
+        let start = &text[..text.len().min(70)];
+        let (built, _) = command_line(&fixture, "asked", None);
+        assert_eq!(built.expect_err(start).code, "scripts_flag_missing");
+        let (built, _) = command_line(&fixture, "run", Some(true));
+        let error = built.expect_err(start);
+        assert_eq!(error.code, "build_script", "{start}");
+        assert!(error.message.contains("Editor/rules.lua"), "{start}");
+        assert!(!fixture.output("run").exists());
+    }
+    // A broken tool that only has such a name, or calls one, is no check.
+    let fixture = Fixture::new();
+    for text in [
+        "local build = 4 return {",
+        "editor.build(1) return {",
+        "if build == 2 then",
+        "rebuild = 1 return {",
+    ] {
+        fixture.script("tool.lua", text);
+        let found = ProjectScripts::read(&fixture.project);
+        assert!(found.files().is_empty(), "{text}");
+    }
+}

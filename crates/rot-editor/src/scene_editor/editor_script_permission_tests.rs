@@ -473,3 +473,126 @@ fn the_build_dialog_asks_before_build_scripts_run() {
     assert_eq!(line, "Editor/stamp.lua:1: no licence");
     assert!(!stopped.exists());
 }
+
+/// The review of P5B-312: an allowed script that has not loaded since the
+/// project was opened must not let new files in with default settings.
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+fn an_allowed_import_script_that_does_not_load_keeps_new_files_out() {
+    use std::time::{Duration, Instant};
+    let large = format!("local M = {{}}\nM.import = 1\n{}", "-".repeat(64 * 1024));
+    let unloadable: [(&str, Vec<u8>); 5] = [
+        (
+            "a syntax error",
+            b"return { name = 'R', import = function( }".to_vec(),
+        ),
+        (
+            "module style",
+            b"local M = {}\nfunction M.import(asset) if end\nreturn M".to_vec(),
+        ),
+        (
+            "a wrong value",
+            b"return { name = 'R', import = 4 }".to_vec(),
+        ),
+        ("over the size limit", large.into_bytes()),
+        (
+            "not UTF-8",
+            b"-- caf\xe9\nreturn { name = 'R', import = function() end }".to_vec(),
+        ),
+    ];
+    let good =
+        r#"return { name = "Good", import = function() return { labels = { "ruled" } } end }"#;
+    for (case, text) in unloadable {
+        let (folder, mut editor) = project(&[("good.lua", good)]);
+        let script = folder.path().join("Editor/rules.lua");
+        std::fs::write(&script, text).unwrap();
+        editor.load_editor_scripts();
+        assert!(
+            editor.editor_scripts.project_scripts().len() == 2,
+            "{case}: the question names both files"
+        );
+        editor.answer_project_scripts(true);
+        let assets = folder.path().join("Assets");
+        std::fs::create_dir_all(&assets).unwrap();
+        std::fs::write(assets.join("new.lua"), "return {}\n").unwrap();
+        let sidecar = assets.join("new.lua.rotmeta");
+        let ctx = egui::Context::default();
+        let limit = Instant::now() + Duration::from_secs(60);
+        let until = |editor: &mut ComponentWorkspace,
+                     done: &dyn Fn(&ComponentWorkspace) -> bool| {
+            while !done(editor) {
+                editor.poll_assets(&ctx);
+                assert!(Instant::now() < limit, "{case}: waiting for the import");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        };
+        let issue = |editor: &ComponentWorkspace| {
+            let issues = &editor.asset_browser.issues;
+            issues
+                .get("Assets/new.lua")
+                .map(|issue| issue.diagnostic.as_deref().unwrap_or_default().to_owned())
+        };
+        until(&mut editor, &|editor| {
+            issue(editor).is_some() || sidecar.exists()
+        });
+        assert!(!sidecar.exists(), "{case}: imported without its script");
+        let message = issue(&editor).unwrap();
+        assert!(message.contains("Editor/rules.lua"), "{case}: {message}");
+
+        // The mended script is asked about the same file.
+        std::fs::write(&script, good).unwrap();
+        editor.load_editor_scripts();
+        until(&mut editor, &|_| sidecar.exists());
+        let kept = std::fs::read_to_string(&sidecar).unwrap();
+        assert!(kept.contains("ruled"), "{case}: {kept}");
+    }
+}
+
+/// A tool that loaded before and gains an `import` that does not load keeps
+/// its command, and its new rule counts from that save on.
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+fn an_import_added_to_a_loaded_tool_counts_before_it_loads() {
+    let (folder, mut editor) =
+        project(&[("tool.lua", "return { name = 'T', run = function() end }")]);
+    assert!(!editor.has_import_scripts());
+    let broken = "return { name = 'T', run = function() end, import = function( }";
+    let script = folder.path().join("Editor/tool.lua");
+    std::fs::write(&script, broken).unwrap();
+    // Read twice: the second time the file is known.
+    for _ in 0..2 {
+        editor.load_editor_scripts();
+        assert_eq!(
+            editor.editor_scripts.import_scripts(),
+            [("tool.lua", broken)]
+        );
+        assert_eq!(editor.editor_scripts.names(), ["T"]);
+    }
+    std::fs::write(&script, "return { name = 'T', run = function() end }").unwrap();
+    editor.load_editor_scripts();
+    assert!(!editor.has_import_scripts());
+}
+
+/// A file nobody could read may hold a check: the finished build names it.
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+fn a_build_from_the_editor_names_scripts_it_could_not_read() {
+    use crate::scene_editor::project_startup::{GameIdentity, Observation};
+    let large = "-".repeat(64 * 1024 + 1);
+    let (folder, mut editor) = project(&[("large.lua", &large)]);
+    Observation::read(folder.path())
+        .unwrap()
+        .set_game_identity(GameIdentity::LegacyName("Unread".into()))
+        .unwrap();
+    let output = tempfile::tempdir().unwrap();
+    let frames = Frames::new();
+    frames.settle(&mut editor);
+    open_build(&mut editor, &output.path().join("built"));
+    submit_build(&frames, &mut editor);
+    let build = finished_build(&frames, &mut editor);
+    assert_eq!(build["state"], "built", "{build}");
+    let expected = Text::EditorScriptTooLarge
+        .plain()
+        .replace("{file}", "Editor/large.lua");
+    assert_eq!(build["warnings"], json!([expected]));
+}

@@ -269,6 +269,7 @@ impl LoadedScript {
             text,
             declaration: Ok(declaration),
             broken: None,
+            unloaded: None,
         });
         Ok(Self {
             editor,

@@ -63,7 +63,15 @@ one somebody may ship. Not Now builds and leaves a warning in the result.
 
 **A build script that does not load stops the build.** So does a returned
 value, as `return false` would look like a check that failed and was ignored.
-A file Lua cannot read counts as a build script when its text assigns `build`.
+A file Lua cannot read counts as a build script when its text assigns `build`:
+`build =`, `M.build =`, `["build"] =` or `function M.build(`. A file that is
+too large or not UTF-8 is looked through in the same way, up to 1 MiB.
+
+**An import script that does not load keeps new files out.** It counts when its
+text assigns `import`, by the same rule. Defaults would stay with the files for
+good, while a file kept out is imported once the script is mended. A broken
+tool that only has an argument called `import` does this too; the message
+names the file to mend.
 
 **`after` only adds.** It cannot replace a file of the build, whatever the
 case of the name. The limits are 256 files, 256 MiB in all, 64 MiB a copied
@@ -73,7 +81,8 @@ file, 1 MiB a text and 6 folders, which is what an archive can hold.
 soon as a file declares `import` or `build`; nothing is written before that is
 checked. The answer kept for the editor is not used: it belongs to a person at
 the screen, and a build server has another home folder. Files that cannot be
-read are named as warnings, as one of them may have held a check.
+read are named as warnings, as one of them may have held a check. A build from
+the editor names them too.
 
 **A misspelled name is an error.** `build` takes `before` and `after` only.
 A check that never ran because it was called `befor` would look like one
