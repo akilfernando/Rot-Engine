@@ -1296,7 +1296,7 @@ Lighting and shadows,left out,An Area Light's real-time shadow is drawn from its
 Lighting and shadows,left out,"Scripts, Visual Script and Timeline cannot change a light's Cookie, a render texture cannot be one, and Point and Area Lights take none",P5B-280,small,open
 Lighting and shadows,left out,A disc draws as sixteen sides and costs twice a rectangle (4.4 ms against 1.9 ms over a full 1080p image on Iris Xe); fewer sides far away would save most of it,P5B-280,small,open
 Lighting and shadows,not verified,"Area Light and Cookie cost was timed in a debug build on one integrated GPU under load, without shadows; no discrete GPU was timed",P5B-280,hardware,open
-Lighting and shadows,flaw,"A Point Light's own shadow darkens open ground by up to a third along the seam between its cube faces, before and after P5B-280; an Area Light steps around it",P5B-280,small,open
+Lighting and shadows,flaw,"A Point Light's own shadow darkens open ground by up to a third along the seam between its cube faces, before and after P5B-280; an Area Light steps around it",P5B-280,small,done
 Lighting and shadows,flaw,"After Bake Lighting some boxes (light-shapes' Wall Near Window and Wall Beside Window) show flat light and a step beside longer walls, with Point Lights too; cause not known",P5B-280,small,open
 "Terrain, foliage, water",not verified,"Nobody has used Shape Terrain or the Noise, Stamp and Erode brushes by hand; tests and driven screenshots only",P5B-288,user,open
 "Terrain, foliage, water",not verified,"Terrain shapes were timed in debug builds only (257 × 257: noise 74 ms, ten erosion passes 9 s, load about 11); time them in release",P5B-288,small,open

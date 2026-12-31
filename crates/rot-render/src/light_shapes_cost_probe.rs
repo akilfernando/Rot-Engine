@@ -47,6 +47,12 @@ fn scene(kind: &str, count: usize, near: bool, cookies: usize) -> ComponentScene
     let range = if near { 3.0 } else { 40.0 };
     let kind = match kind {
         "point" => format!(r#"{{"type":"point","range":{range:?}}}"#),
+        "shadowed point" => {
+            format!(r#"{{"type":"point","range":{range:?},"shadow":{{"enabled":true}}}}"#)
+        }
+        "soft point" => format!(
+            r#"{{"type":"point","range":{range:?},"shadow":{{"enabled":true,"softness":1.0}}}}"#
+        ),
         "spot" => format!(
             r#"{{"type":"spot","range":{range:?},"inner_degrees":60.0,"outer_degrees":75.0}}"#
         ),
@@ -108,6 +114,12 @@ fn light_shape_cost_timing() {
     let cases = [
         ("sun only", scene("point", 0, false, 0)),
         ("8 points, all reach", scene("point", 8, false, 0)),
+        // The atlas has room for the maps of two.
+        (
+            "2 points with shadows",
+            scene("shadowed point", 2, false, 0),
+        ),
+        ("2 points, soft shadows", scene("soft point", 2, false, 0)),
         ("8 rectangles, all reach", scene("rectangle", 8, false, 0)),
         ("8 discs, all reach", scene("disc", 8, false, 0)),
         ("64 points, Range 3 m", scene("point", 64, true, 0)),
