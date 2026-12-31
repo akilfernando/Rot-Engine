@@ -150,7 +150,7 @@ impl AssetStore {
     }
 
     /// The asset ID and source that have each address, by [`address_key`].
-    fn address_owners(&self) -> BTreeMap<String, (String, String)> {
+    pub(super) fn address_owners(&self) -> BTreeMap<String, (String, String)> {
         self.noted_entries()
             .into_iter()
             .filter(|(_, entry)| !entry.address.is_empty())

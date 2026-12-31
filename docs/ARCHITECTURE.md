@@ -481,7 +481,8 @@ only once a person allowed them (`editor_script_permission.rs`).
 **Apply Import Scripts** (`component_asset_scripts.rs`) asks the same scripts
 about imported textures and sounds: `rot-assets/src/project_import_plan.rs`
 turns the answers into edits, and `component_asset_batch.rs` makes them one
-Undo step. See
+Undo step. An app's `asset_import` asks them in `finish_asset_write`, before
+the import is prepared (`rot-assets/src/project_import_request.rs`). See
 [the decision](decisions/2026-12-31-import-and-build-scripts.md).
 
 ### 4.3b Run a hosted agent turn

@@ -44,6 +44,8 @@ mod edits;
 mod first_import;
 #[path = "project_import_plan.rs"]
 mod import_plan;
+#[path = "project_import_request.rs"]
+mod import_request;
 #[path = "project_materials.rs"]
 mod materials;
 #[path = "project_prefabs.rs"]
@@ -109,7 +111,7 @@ impl std::fmt::Display for ProjectFileIssue {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Metadata {
+pub(super) struct Metadata {
     id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mesh_normal_policy: Option<MeshNormalPolicy>,
@@ -150,11 +152,28 @@ struct Metadata {
     address: String,
 }
 
+pub(super) type ModelSettings = (
+    Option<ImportScale>,
+    Vec<LodRatio>,
+    Vec<String>,
+    crate::humanoid::HumanoidMap,
+);
+
 fn is_default_value<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
 
 impl Metadata {
+    /// A model's Import Scale, LODs, retarget sources and humanoid bones.
+    pub(super) fn model_settings(self) -> ModelSettings {
+        (
+            self.import_scale,
+            self.lods,
+            self.retarget_from,
+            self.humanoid,
+        )
+    }
+
     /// Whether this entry holds the same settings as `other`. Labels and the
     /// address change nothing about how a file imports, so guards leave them
     /// out.
@@ -1535,7 +1554,7 @@ impl AssetStore {
     ) -> Result<(), AssetError> {
         let mutation = match importer {
             Importer::Asset(kind) => {
-                let (policy, role) = settings(kind, &metadata)?;
+                settings(kind, &metadata)?;
                 if let Some(record) = self.registry.assets.get(&metadata.id) {
                     let ready = self.infos[&metadata.id].status == AssetStatus::Ready;
                     if record.sound_settings() != metadata.sound_settings() {
@@ -1578,30 +1597,7 @@ impl AssetStore {
                     }
                     AssetMutation::Refresh { id: metadata.id }
                 } else {
-                    let settings = metadata.sound_settings();
-                    match kind {
-                        AssetKind::Mesh => AssetMutation::ImportMesh {
-                            import_scale: metadata.import_scale,
-                            id: metadata.id,
-                            source: source.into(),
-                            normal_policy: policy.expect("mesh policy"),
-                        },
-                        AssetKind::Texture => AssetMutation::ImportTexture {
-                            settings: metadata.texture_settings(),
-                            id: metadata.id,
-                            source: source.into(),
-                            role: role.expect("texture role"),
-                        },
-                        AssetKind::Sound => AssetMutation::ImportSound {
-                            id: metadata.id,
-                            source: source.into(),
-                            settings,
-                        },
-                        AssetKind::Script => AssetMutation::Import {
-                            id: metadata.id,
-                            source: source.into(),
-                        },
-                    }
+                    import_mutation(source, importer, metadata)?
                 }
             }
             Importer::Model => {
@@ -1618,10 +1614,7 @@ impl AssetStore {
                     }
                     AssetMutation::RefreshGlb { id: metadata.id }
                 } else {
-                    AssetMutation::ImportGlb {
-                        id: metadata.id,
-                        source: source.into(),
-                    }
+                    import_mutation(source, importer, metadata)?
                 }
             }
         };
@@ -1719,35 +1712,10 @@ impl AssetStore {
         &self,
         mutation: &AssetMutation,
     ) -> Result<(), AssetError> {
-        let (id, source) = match mutation {
-            AssetMutation::Import { id, source }
-            | AssetMutation::ImportMesh { id, source, .. }
-            | AssetMutation::ImportTexture { id, source, .. }
-            | AssetMutation::ImportSound { id, source, .. }
-            | AssetMutation::ImportGlb { id, source } => (id, source),
-            _ => return Ok(()),
+        let Some((source, importer, requested)) = requested_import(mutation)? else {
+            return Ok(());
         };
-        let importer =
-            Importer::from_path(source).ok_or_else(|| error("Unsupported asset source."))?;
-        let mut requested = importer.metadata(id.clone());
-        if requested.mesh_normal_policy.is_some() {
-            requested.mesh_normal_policy = Some(match mutation {
-                AssetMutation::ImportMesh { normal_policy, .. } => *normal_policy,
-                _ => MeshNormalPolicy::Flat,
-            });
-        }
-        if let AssetMutation::ImportTexture { role, settings, .. } = mutation {
-            requested.texture_role = Some(*role);
-            requested.set_texture_settings(*settings);
-        }
-        if let AssetMutation::ImportMesh { import_scale, .. } = mutation {
-            requested.import_scale = *import_scale;
-        }
-        if let AssetMutation::ImportSound { settings, .. } = mutation {
-            requested.sound_load_type = settings.load_type;
-            requested.sound_encoding = settings.encoding;
-            requested.sound_beat = settings.beat;
-        }
+        let id = &requested.id;
         let path = confined_path(&self.root, source, false)?;
         let sidecar = sidecar_path(&path);
         let mut entries = existing_metadata(&sidecar)?.unwrap_or_default();
@@ -1781,7 +1749,7 @@ impl AssetStore {
                 return Err(error("Import settings differ from the source sidecar."));
             }
         } else {
-            entries.push(requested);
+            entries.push(requested.clone());
         }
         if self
             .verify_sidecar(source, importer, &entries, &BTreeMap::new())?
@@ -1895,6 +1863,82 @@ impl AssetStore {
     pub fn project_snapshot(&self) -> Self {
         self.shallow_snapshot()
     }
+}
+
+/// The source an import request names and the sidecar entry it stands for.
+/// None for a request that imports nothing new.
+fn requested_import(
+    mutation: &AssetMutation,
+) -> Result<Option<(&str, Importer, Metadata)>, AssetError> {
+    let (id, source) = match mutation {
+        AssetMutation::Import { id, source }
+        | AssetMutation::ImportMesh { id, source, .. }
+        | AssetMutation::ImportTexture { id, source, .. }
+        | AssetMutation::ImportSound { id, source, .. }
+        | AssetMutation::ImportGlb { id, source } => (id, source),
+        _ => return Ok(None),
+    };
+    let importer = Importer::from_path(source).ok_or_else(|| error("Unsupported asset source."))?;
+    let mut requested = importer.metadata(id.clone());
+    if requested.mesh_normal_policy.is_some() {
+        requested.mesh_normal_policy = Some(match mutation {
+            AssetMutation::ImportMesh { normal_policy, .. } => *normal_policy,
+            _ => MeshNormalPolicy::Flat,
+        });
+    }
+    if let AssetMutation::ImportTexture { role, settings, .. } = mutation {
+        requested.texture_role = Some(*role);
+        requested.set_texture_settings(*settings);
+    }
+    if let AssetMutation::ImportMesh { import_scale, .. } = mutation {
+        requested.import_scale = *import_scale;
+    }
+    if let AssetMutation::ImportSound { settings, .. } = mutation {
+        requested.sound_load_type = settings.load_type;
+        requested.sound_encoding = settings.encoding;
+        requested.sound_beat = settings.beat;
+    }
+    Ok(Some((source, importer, requested)))
+}
+
+/// The request that imports `source` with a sidecar entry's settings. A
+/// model takes the settings only a sidecar holds from there.
+fn import_mutation(
+    source: &str,
+    importer: Importer,
+    metadata: Metadata,
+) -> Result<AssetMutation, AssetError> {
+    let source = source.to_owned();
+    let Importer::Asset(kind) = importer else {
+        return Ok(AssetMutation::ImportGlb {
+            id: metadata.id,
+            source,
+        });
+    };
+    let (policy, role) = settings(kind, &metadata)?;
+    Ok(match kind {
+        AssetKind::Mesh => AssetMutation::ImportMesh {
+            import_scale: metadata.import_scale,
+            id: metadata.id,
+            source,
+            normal_policy: policy.expect("mesh policy"),
+        },
+        AssetKind::Texture => AssetMutation::ImportTexture {
+            settings: metadata.texture_settings(),
+            id: metadata.id,
+            source,
+            role: role.expect("texture role"),
+        },
+        AssetKind::Sound => AssetMutation::ImportSound {
+            settings: metadata.sound_settings(),
+            id: metadata.id,
+            source,
+        },
+        AssetKind::Script => AssetMutation::Import {
+            id: metadata.id,
+            source,
+        },
+    })
 }
 
 fn existing_asset_id(id: &str) -> AssetError {

@@ -577,6 +577,15 @@ the ones in the file's `.rotmeta`:
   the scene. A script that reaches [its limits](#what-a-run-can-do) runs
   again when an import script changes.
 
+### Files an AI app imports
+
+An app that calls `asset_import` for a file in `Assets/` gets the scripts'
+settings too. A setting the call names wins over the scripts, and the reply
+lists what the scripts set in `script_settings`. A refusal is the call's
+error. `asset_texture_settings` and `asset_refresh` run no script. An app
+can't allow the scripts: until you do, its reply has
+`"import_scripts": "not_allowed"`.
+
 ### Apply import scripts again
 
 To use the scripts on textures and sounds that are already imported,

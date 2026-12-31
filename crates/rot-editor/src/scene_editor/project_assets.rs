@@ -158,8 +158,13 @@ struct ImportEditsJob {
     result: SyncSender<ImportEditsResult>,
 }
 
+/// The settings import scripts gave a new import, by their sidecar names.
+pub(super) type ScriptSettings = serde_json::Map<String, serde_json::Value>;
+
 pub(super) struct PublishedAsset {
     pub(super) outcome: rot_assets::AssetOutcome,
+    /// None when no import script was asked.
+    pub(super) script_settings: Option<ScriptSettings>,
     pub(super) warning: Option<String>,
 }
 
@@ -174,6 +179,7 @@ pub(super) struct AssetWrite {
 struct AssetJob {
     deadline: Instant,
     request: rot_assets::AssetRequest,
+    named: Vec<&'static str>,
     prepared: SyncSender<()>,
     publish: Receiver<()>,
     result: SyncSender<AssetResult>,
@@ -572,9 +578,12 @@ impl ProjectAssets {
         Ok(reply)
     }
 
+    /// `named` are the settings the request itself chose, by their sidecar
+    /// names. Import scripts choose the others of a new import.
     pub(super) fn write_asset(
         &self,
         request: rot_assets::AssetRequest,
+        named: Vec<&'static str>,
         deadline: Instant,
     ) -> Result<AssetWrite, String> {
         let (prepared, ready) = mpsc::sync_channel(1);
@@ -583,6 +592,7 @@ impl ProjectAssets {
         self.submit(Job::AssetWrite(Box::new(AssetJob {
             deadline,
             request,
+            named,
             prepared,
             publish,
             result,
@@ -1247,16 +1257,11 @@ fn run(
                 import_edits = Some((job.result, outcome));
             }
             Ok(Job::AssetWrite(job)) => {
-                let outcome = finish_asset_write(
-                    &mut store,
-                    _context,
-                    active,
-                    &job.prepared,
-                    &job.publish,
-                    job.request,
-                    job.deadline,
-                );
-                asset_write = Some((job.result, outcome));
+                let job = *job;
+                let reply = job.result.clone();
+                let outcome = finish_asset_write(&mut store, _context, active, job, &mut first);
+                first_imports.scanned(&first, _context);
+                asset_write = Some((reply, outcome));
             }
             Err(_) => {}
         }
@@ -1339,7 +1344,7 @@ fn run(
             )
         };
         let write_warning = asset_write.as_ref().and_then(|(_, result)| {
-            let source = match result.as_ref().ok()? {
+            let source = match &result.as_ref().ok()?.0 {
                 rot_assets::AssetOutcome::Asset(info) => &info.source,
                 rot_assets::AssetOutcome::Model(model) => &model.source,
             };
@@ -1574,8 +1579,9 @@ fn run(
             _context.request_repaint();
         }
         if let Some((result, outcome)) = asset_write {
-            let _ = result.try_send(outcome.map(|outcome| PublishedAsset {
+            let _ = result.try_send(outcome.map(|(outcome, script_settings)| PublishedAsset {
                 outcome,
+                script_settings,
                 warning: write_warning,
             }));
             _context.request_repaint();
@@ -1697,14 +1703,27 @@ fn finish_asset_write(
     store: &mut AssetStore,
     context: &Context,
     active: impl Fn() -> bool,
-    ready: &SyncSender<()>,
-    publish: &Receiver<()>,
-    request: rot_assets::AssetRequest,
-    deadline: Instant,
-) -> Result<rot_assets::AssetOutcome, String> {
+    job: AssetJob,
+    first: &mut FirstImports,
+) -> Result<(rot_assets::AssetOutcome, Option<ScriptSettings>), String> {
+    let AssetJob {
+        deadline,
+        mut request,
+        named,
+        prepared: ready,
+        publish,
+        result: _,
+    } = job;
     if !store.matches_identity(request.state_identity()) {
         return Err("Accepted catalog changed during preparation.".into());
     }
+    let is_new = request.is_new_import();
+    let chosen = first
+        .rules()
+        .filter(|_| is_new)
+        .map(|rules| request.choose_settings(&*rules, &named))
+        .transpose()
+        .map_err(|error| error.to_string())?;
     let prepared = request.prepare();
     ready
         .try_send(())
@@ -1723,9 +1742,13 @@ fn finish_asset_write(
             }
         }
     }
-    store
+    let outcome = store
         .publish_project_request(prepared, active)
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.to_string())?;
+    if is_new && chosen.is_none() {
+        first.without_rules += 1;
+    }
+    Ok((outcome, chosen))
 }
 
 #[cfg(target_os = "linux")]
@@ -2853,7 +2876,7 @@ mod tests {
             )
             .unwrap();
         let pending = worker
-            .write_asset(request, Instant::now() + Duration::from_secs(5))
+            .write_asset(request, Vec::new(), Instant::now() + Duration::from_secs(5))
             .unwrap();
         pending
             .prepared

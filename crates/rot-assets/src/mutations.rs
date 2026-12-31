@@ -95,8 +95,10 @@ impl AssetMutation {
 /// Move this value to the asset worker before calling prepare.
 #[derive(Debug)]
 pub struct AssetRequest {
-    store: AssetStore,
-    mutation: AssetMutation,
+    pub(super) store: AssetStore,
+    pub(super) mutation: AssetMutation,
+    /// The sidecar entry import rules chose, written with the import.
+    pub(super) chosen: Option<super::project_files::Metadata>,
     origin: AssetStateIdentity,
 }
 
@@ -106,6 +108,7 @@ pub struct AssetRequest {
 pub struct PreparedAsset {
     store: AssetStore,
     mutation: AssetMutation,
+    chosen: Option<super::project_files::Metadata>,
     origin: AssetStateIdentity,
     preparation: Result<Plan, PreparedFailure>,
 }
@@ -306,6 +309,7 @@ impl AssetStore {
         Ok(AssetRequest {
             store: self.shallow_snapshot(),
             mutation,
+            chosen: None,
             origin: self.identity.clone(),
         })
     }
@@ -524,7 +528,10 @@ impl AssetStore {
 fn revision_conflict(expected: u64, actual: u64) -> AssetError {
     error(format!("asset revision conflict: expected {expected}, current {actual}; inspect and retry explicitly"))
 }
-fn validate_mutation(store: &AssetStore, mutation: &AssetMutation) -> Result<(), AssetError> {
+pub(super) fn validate_mutation(
+    store: &AssetStore,
+    mutation: &AssetMutation,
+) -> Result<(), AssetError> {
     let id = mutation.id();
     match mutation {
         AssetMutation::Import { source, .. }
@@ -715,6 +722,7 @@ impl AssetRequest {
         PreparedAsset {
             store: self.store,
             mutation: self.mutation,
+            chosen: self.chosen,
             origin: self.origin,
             preparation,
         }
@@ -808,12 +816,12 @@ impl AssetRequest {
             }
             AssetMutation::ImportGlb { id, source } => self
                 .store
-                .prepare_model(id, source)
+                .prepare_model(id, source, self.chosen.as_ref())
                 .map(|candidate| Plan::Model(Box::new(candidate)))
                 .map_err(PreparedFailure::plain),
             AssetMutation::RefreshGlb { id } => self
                 .store
-                .prepare_model(id, &self.store.registry.models[id].source)
+                .prepare_model(id, &self.store.registry.models[id].source, None)
                 .map(|candidate| Plan::Model(Box::new(candidate)))
                 .map_err(PreparedFailure::plain),
             AssetMutation::Refresh { id } => {
@@ -1148,6 +1156,7 @@ impl PreparedAsset {
         let Self {
             mut store,
             mutation,
+            chosen,
             origin,
             preparation,
         } = self;
@@ -1161,14 +1170,25 @@ impl PreparedAsset {
                     if validate_sidecar {
                         store.validate_project_import_sidecar(&mutation)?;
                     }
-                    publish_plan(
+                    if !active() {
+                        return Err(error("Project closed during asset preparation."));
+                    }
+                    let written = chosen
+                        .map(|entry| store.write_chosen_import(&mutation, entry))
+                        .transpose()?;
+                    let result = publish_plan(
                         &mut store,
                         &mutation,
                         plan,
                         &mut catalog_published,
                         active,
                         validate_sidecar,
-                    )
+                    );
+                    match written {
+                        Some(written) if result.is_err() && !catalog_published => written.undo(),
+                        _ => {}
+                    }
+                    result
                 })(),
             },
         };

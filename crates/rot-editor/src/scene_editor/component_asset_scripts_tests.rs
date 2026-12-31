@@ -187,3 +187,77 @@ fn cancel_and_a_withdrawn_answer_stop_the_scripts_and_change_nothing() {
         assert_eq!(rig.editor.session.history_label(true), None);
     }
 }
+
+/// Prints, then chooses a role and a filter; refuses one name.
+const APP_RULES: &str = r#"return { name = "Rules", import = function(asset)
+    print("asked about " .. asset.path)
+    if asset.name == "bad" then
+        asset.refuse("bad stays out")
+    end
+    return { texture_role = "normal_linear", texture_filter = "pixel", labels = { "ruled" } }
+end }"#;
+
+#[test]
+fn mcp_import_named_settings_win() {
+    use serde_json::json;
+    let files = [("Assets/a.png", png(1, 4)), ("Assets/bad.png", png(2, 4))];
+    let mut rig = rig(&files, APP_RULES, true);
+    let rough = json!({
+        "asset_id": "rough", "source": "Assets/a.png", "texture_role": "roughness_linear",
+    });
+    let done = asset_call(&mut rig, "asset_import", rough);
+    assert_eq!(done["ok"], true, "{done}");
+    // The reply lists what the script set, without the role the app named.
+    let chosen = json!({"texture_filter": "pixel", "labels": ["ruled"]});
+    assert_eq!(done["result"]["script_settings"], chosen, "{done}");
+    assert_eq!(done["result"]["asset"]["texture_role"], "roughness_linear");
+    rig.poll();
+    let store = rig.editor.assets.as_ref().unwrap();
+    let settings = store.asset_info("rough").unwrap().texture_settings;
+    assert_eq!(settings.filter, rot_assets::TextureFilterMode::Pixel);
+    assert_eq!(rig.editor.asset_browser.labels_of("rough"), ["ruled"]);
+    // The import that was there keeps its settings.
+    assert!(!pixel(&rig, "Assets/a.png"));
+
+    let before = rig.sidecars();
+    let bad = json!({
+        "asset_id": "bad", "source": "Assets/bad.png", "texture_role": "roughness_linear",
+    });
+    let refused = asset_call(&mut rig, "asset_import", bad);
+    assert_eq!(refused["error"]["code"], "asset_error", "{refused}");
+    let message = refused["error"]["message"].as_str().unwrap();
+    assert_eq!(message, "Editor/rules.lua:4: bad stays out");
+    assert_eq!(rig.sidecars(), before);
+
+    // Settings an app changes itself ask no script.
+    rig.poll();
+    let asked = said(&rig, "asked about");
+    let clamp = json!({"asset_id": "rough", "edges": "clamp"});
+    let done = asset_call(&mut rig, "asset_texture_settings", clamp);
+    assert_eq!(done["ok"], true, "{done}");
+    assert!(done["result"].get("script_settings").is_none(), "{done}");
+    rig.poll();
+    assert_eq!(said(&rig, "asked about"), asked);
+}
+
+#[test]
+fn an_app_is_told_when_import_scripts_are_not_allowed() {
+    use serde_json::json;
+    let import = |script: &str| {
+        let mut rig = rig(&[("Assets/a.png", png(1, 4))], script, false);
+        let rough = json!({
+            "asset_id": "rough", "source": "Assets/a.png", "texture_role": "roughness_linear",
+        });
+        let done = asset_call(&mut rig, "asset_import", rough);
+        assert_eq!(done["ok"], true, "{done}");
+        rig.poll();
+        assert_eq!(said(&rig, "asked about"), 0);
+        done["result"].clone()
+    };
+    let off = import(APP_RULES);
+    assert_eq!(off["import_scripts"], "not_allowed", "{off}");
+    // A project without them gets the reply it always had.
+    let none = import("return { name = 'Command', run = function() end }");
+    assert!(none.get("import_scripts").is_none(), "{none}");
+    assert!(none.get("script_settings").is_none(), "{none}");
+}

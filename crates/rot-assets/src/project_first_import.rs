@@ -76,6 +76,11 @@ impl FirstImports {
             .collect()
     }
 
+    /// Who chooses now, for an import the caller makes outside a scan.
+    pub fn rules(&self) -> Option<Arc<dyn ImportRules>> {
+        self.rules.clone()
+    }
+
     pub(super) fn begin_scan(&mut self) {
         self.addresses = None;
     }

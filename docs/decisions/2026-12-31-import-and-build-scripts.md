@@ -44,6 +44,11 @@ imports the files they had refused, with defaults.
 stay as they are, and a refused asset is left alone while the rest change.
 A texture's role stays too, as materials already use the texture as that.
 
+**An app's import asks for every new ID in `Assets/`.** That includes a second
+import of one file, such as its roughness. Files outside `Assets/` ask
+nothing, as a scan does not either. The reply says when the scripts are off;
+only a person can turn them on.
+
 **A script that reaches its limit stops for all files.** Its message goes to
 every new file until an import script changes. Otherwise one endless loop
 would hold up the import of a large folder file by file.
