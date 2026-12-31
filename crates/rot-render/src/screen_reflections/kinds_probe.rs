@@ -17,6 +17,8 @@ use std::collections::BTreeMap;
 /// Where the middle of each thing lies.
 const PLACE: Vec3 = Vec3::new(0.0, 0.0, -3.4);
 const TICK: f32 = 1.0 / 60.0;
+/// The lower level of detail's share of the higher one's reflection.
+const DIM: f32 = 0.9;
 
 const KINDS: [&str; 13] = [
     "plain",
@@ -131,11 +133,11 @@ fn textures() -> BTreeMap<String, Arc<rot_assets::Texture>> {
         ("smooth", solid(Roughness, [13, 13, 13, 255])),
         ("white", solid(BaseColor, [255; 4])),
         ("yellow", solid(BaseColor, [255, 255, 0, 255])),
-        // Half of the texels are holes, at the first mip a quarter metre wide.
+        // Half of the thing is holes, each a metre wide.
         (
             "holes",
-            texture(BaseColor, 8, |index, level| {
-                let width = 8 >> level;
+            texture(BaseColor, 2, |index, level| {
+                let width = 2 >> level;
                 let hole = (index % width + index / width) % 2 == 1;
                 [255, 255, 255, if hole { 0 } else { 255 }]
             }),
@@ -363,11 +365,10 @@ fn exhibit(kind: &str, moved: bool) -> Exhibit {
             });
         }
         "LOD fade" => {
-            // The lower level lies a hand deeper.
+            // The lower level is a little darker, to tell it by.
             let mut low = patch(true);
-            for vertex in &mut low.vertices {
-                vertex.position[1] -= 0.1;
-            }
+            let dim = (DIM * f32::from(u16::MAX)) as u16;
+            low.colors = Some(vec![[dim, dim, dim, u16::MAX]; low.vertices.len()]);
             made.meshes.insert("low".into(), Arc::new(low));
             let level = MeshLodLevel {
                 screen_height: 0.5,
@@ -519,16 +520,20 @@ fn every_kind_of_thing_mirrors_gpu_probe() {
             save(&name, &picture);
             let [all, mirror] = mirrored(&picture, &plain);
             eprintln!("GPU probe: {name}: {mirror} of {all} pixels mirror the wall");
-            // Half way into a fade the level that goes keeps its baked
-            // reflection, and it has about half of the pixels.
-            let share = mirror as f32 / all.max(1) as f32;
-            let right = if fades {
-                (0.3..0.75).contains(&share)
-            } else {
-                share > 0.95
-            };
-            if all < 1000 || !right {
+            if all < 1000 || mirror as f32 <= 0.95 * all as f32 {
                 wrong.push(format!("{name}: {mirror} of {all}"));
+            }
+            if fades {
+                // Both levels show, each on its own pixels.
+                let shows = |share: f32| {
+                    let near = |x, y| (light(&plain, x, y)[1] - share * BAKED).abs() < 0.015;
+                    let all = (0..SIZE[1]).flat_map(|y| (0..SIZE[0]).map(move |x| (x, y)));
+                    all.filter(|(x, y)| near(*x, *y)).count()
+                };
+                let levels = [shows(1.0), shows(DIM)];
+                if levels.iter().any(|count| count * 5 < all) {
+                    wrong.push(format!("{name}: no fade, {levels:?}"));
+                }
             }
             // What moves the vertices did move them.
             if ["vertex offset", "skinned", "blend shape", "wind"].contains(&kind) {
