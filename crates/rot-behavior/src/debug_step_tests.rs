@@ -379,8 +379,8 @@ fn step_out_of_the_outermost_function_continues_and_a_stale_stop_is_refused() {
         let stop = run.stop();
         run.handle().resume(stop.stop, resume).unwrap();
         // The step is over before the stale stop is tried again.
-        while resume == Resume::StepOut && !run.stepped() {
-            thread::yield_now();
+        if resume == Resume::StepOut {
+            assert!(run.next().is_none(), "Step Out paused again");
         }
         assert_eq!(
             run.handle().resume(stop.stop, other),

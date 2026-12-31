@@ -816,12 +816,15 @@ impl Sent {
     ) -> (bool, Tween) {
         // A device that missed the last tick of a move still ends it so.
         let ended = || self.fade.filter(|last| moves(last) && ends_here(&last.1));
+        // The goal is a tick on, or at the end if the move is over sooner.
+        let left = |fade: &EffectFade| fade.seconds - (fade.elapsed - fade.step);
         let step = goal
             .fade
             .filter(|fade| moves(fade))
-            .or_else(ended)
-            .map(|(fade, _)| fade.step)
-            .filter(|step| *step > 0.0);
+            .map(|(fade, _)| (fade.step, left(&fade)))
+            .or_else(|| ended().map(|(fade, _)| (fade.step, fade.step)))
+            .filter(|(step, _)| *step > 0.0)
+            .map(|(step, left)| step.min(left.max(0.0)));
         let duration = step.map_or(VOLUME_TWEEN.duration, Duration::from_secs_f32);
         (
             step.is_some(),
@@ -965,9 +968,12 @@ pub(super) struct Device<B: Backend = OutputStream> {
 }
 
 impl Device<OutputStream> {
-    pub(super) fn open(guard: Option<PlaybackGuard>) -> Result<Self, String> {
+    pub(super) fn open(
+        guard: Option<PlaybackGuard>,
+        mixer: &AudioMixerState,
+    ) -> Result<Self, String> {
         let line = Arc::<Line>::default();
-        Self::new((guard, Arc::clone(&line)), line)
+        Self::new((guard, Arc::clone(&line)), line, mixer)
     }
 
     pub(super) fn failed(&mut self) -> bool {
@@ -976,9 +982,9 @@ impl Device<OutputStream> {
 }
 
 impl Device<super::offline::Offline> {
-    pub(super) fn new_offline(rate: u32) -> Result<Self, String> {
+    pub(super) fn new_offline(rate: u32, mixer: &AudioMixerState) -> Result<Self, String> {
         let line = Arc::<Line>::default();
-        Self::new((Arc::clone(&line), rate), line)
+        Self::new((Arc::clone(&line), rate), line, mixer)
     }
 
     /// Render interleaved stereo into `samples`.
@@ -988,7 +994,8 @@ impl Device<super::offline::Offline> {
 }
 
 impl<B: Backend> Device<B> {
-    fn new(settings: B::Settings, line: Arc<Line>) -> Result<Self, String>
+    /// A device for `mixer`, which [`Device::set_mixer`] then sends.
+    fn new(settings: B::Settings, line: Arc<Line>, mixer: &AudioMixerState) -> Result<Self, String>
     where
         B::Error: ToString,
         B::Settings: Default,
@@ -1001,10 +1008,16 @@ impl<B: Backend> Device<B> {
         let master_reduction = Peak::new();
         let mut main_track_builder = MainTrackBuilder::new().sound_capacity(0);
         // Master's equaliser and compressor come before its volume, as a
-        // bus's do.
-        let master_eq = main_track_builder.add_effect(BusEqBuilder(None));
+        // bus's do. Opened while a snapshot moves them, they start at what is
+        // reached.
+        let start = if mixer.effect_fades.contains_key(MASTER_BUS) {
+            Goal::new(mixer, MASTER_BUS, false)
+        } else {
+            Goal::default()
+        };
+        let master_eq = main_track_builder.add_effect(BusEqBuilder(start.effects.eq));
         let master_compressor = main_track_builder.add_effect(CompressorBuilder {
-            compressor: None,
+            compressor: start.effects.compressor,
             reduction: Arc::clone(&master_reduction),
         });
         main_track_builder.add_effect(BusGainBuilder(Arc::clone(&master.gain)));
@@ -1038,7 +1051,10 @@ impl<B: Backend> Device<B> {
             master_eq,
             master_compressor,
             master_reduction,
-            master_sent: Sent::default(),
+            master_sent: Sent {
+                effects: start.effects,
+                fade: start.fade,
+            },
             monitor: BusMonitor::default(),
             master_heard: false,
             zones: BTreeMap::new(),
@@ -1782,7 +1798,7 @@ mod tests {
     impl Device<RecordingBackend> {
         fn recording() -> Result<Self, String> {
             let line = Arc::<Line>::default();
-            Self::new(Arc::clone(&line), line)
+            Self::new(Arc::clone(&line), line, &AudioMixerState::default())
         }
     }
 

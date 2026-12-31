@@ -769,7 +769,7 @@ impl Output {
             return;
         };
         if self.device.is_none() {
-            let mut device = match Sink::open(self.offline, self.guard.clone()) {
+            let mut device = match Sink::open(self.offline, self.guard.clone(), &self.mixer) {
                 Ok(device) => device,
                 Err(error) => {
                     self.unavailable = true;
@@ -973,7 +973,8 @@ mod audition {
             return Ok(());
         }
         let guard = live.clone();
-        let mut device = Device::open(Some(Arc::new(move || guard.load(Ordering::Acquire))))?;
+        let guard = Arc::new(move || guard.load(Ordering::Acquire));
+        let mut device = Device::open(Some(guard), &Default::default())?;
         if !live.load(Ordering::Acquire) {
             return Ok(());
         }

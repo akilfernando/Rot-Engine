@@ -10,8 +10,9 @@ use rot_scene::audio_mixer::{
 /// One staged change to a bus's effects.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum BusEdit {
-    /// Move every effect to a snapshot's over some seconds.
-    Snapshot(BusEffects, f32),
+    /// Move every effect to a snapshot's over some seconds, counted in ticks
+    /// of the last.
+    Snapshot(BusEffects, f32, f32),
     LowPass(Option<f32>),
     HighPass(Option<f32>),
     Reverb(f32),
@@ -27,7 +28,7 @@ pub(super) enum BusEdit {
 impl BusEdit {
     fn apply(self, effects: &mut BusEffects) {
         match self {
-            Self::Snapshot(snapshot, _) => *effects = snapshot,
+            Self::Snapshot(snapshot, ..) => *effects = snapshot,
             Self::LowPass(cutoff) => effects.low_pass_hz = cutoff,
             Self::HighPass(cutoff) => effects.high_pass_hz = cutoff,
             Self::Reverb(value) => effects.reverb = value,
@@ -64,11 +65,12 @@ impl Moving {
     }
 
     fn edit(&mut self, edit: BusEdit) {
-        if let BusEdit::Snapshot(snapshot, seconds) = edit {
+        if let BusEdit::Snapshot(snapshot, seconds, step) = edit {
             let wet = self.fade.map_or(self.target.filters_wet(), |fade| {
                 fade.filters(&self.target).map(|filter| filter.wet)
             });
-            self.fade = EffectFade::new(self.reached(), wet, &snapshot, seconds);
+            self.fade = EffectFade::new(self.reached(), wet, &snapshot, seconds)
+                .map(|fade| EffectFade { step, ..fade });
             self.target = snapshot;
             return;
         }

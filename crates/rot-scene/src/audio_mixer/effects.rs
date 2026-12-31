@@ -203,7 +203,8 @@ pub struct EffectFade {
     pub wet: [f32; 2],
     pub seconds: f32,
     pub elapsed: f32,
-    /// The length of the last tick counted, 0 before the first.
+    /// The length of the last tick counted, or before the first of the one
+    /// to come.
     pub step: f32,
 }
 

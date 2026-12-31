@@ -67,11 +67,13 @@ impl Sink {
     pub(super) fn open(
         offline: Option<u32>,
         guard: Option<super::PlaybackGuard>,
+        mixer: &rot_scene::audio_mixer::AudioMixerState,
     ) -> Result<Self, String> {
         if let Some(rate) = offline {
-            Device::<Offline>::new_offline(rate).map(|device| Self::Offline(Box::new(device)))
+            Device::<Offline>::new_offline(rate, mixer)
+                .map(|device| Self::Offline(Box::new(device)))
         } else {
-            Device::open(guard).map(|device| Self::Live(Box::new(device)))
+            Device::open(guard, mixer).map(|device| Self::Live(Box::new(device)))
         }
     }
 

@@ -2601,12 +2601,12 @@ fn harbor_bell_sample_steps_crossfades_at_the_boathouse_and_renders_the_same_twi
         boathouse[0]
     );
 
-    // The zone gives SFX its reverb inside the boathouse, and SFX's own, 0,
-    // at the far end of the pier.
+    // The zone gives SFX its reverb inside the boathouse, and does not reach
+    // the far end of the pier.
     let inside = first.zone[ticks(4.5) as usize];
     let start = first.zone[0];
     eprintln!("sfx zone reverb: start {start:?}, inside {inside:?}");
-    assert_eq!(start, Some(0.0));
+    assert_eq!(start, None);
     assert_eq!(inside, Some(0.7));
 }
 

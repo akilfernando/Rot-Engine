@@ -106,7 +106,7 @@ mod tests {
             sample_rate: CLICK_RATE,
             frames: vec![[0.0; 2]; CLICK_RATE as usize * 2].into(),
         }));
-        let mut device = Device::new_offline(CLICK_RATE).unwrap();
+        let mut device = Device::new_offline(CLICK_RATE, &Default::default()).unwrap();
         let mut clicks = ClickTrack::start(&silence, &mut device).unwrap();
         let request = VoiceRequest {
             managed: None,

@@ -1552,9 +1552,8 @@ impl SceneCallback {
         for (id, effects) in snapshot.effects_in(settings) {
             // As with volumes, what was staged before the snapshot is dropped.
             writes.bus_edits.retain(|(staged, _)| staged != id);
-            writes
-                .bus_edits
-                .push((id.to_owned(), BusEdit::Snapshot(effects, seconds as f32)));
+            let edit = BusEdit::Snapshot(effects, seconds as f32, self.unscaled_dt as f32);
+            writes.bus_edits.push((id.to_owned(), edit));
         }
         writes.snapshot = Some(snapshot.name.clone());
         Ok(())

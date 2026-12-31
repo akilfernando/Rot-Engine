@@ -158,7 +158,7 @@ impl Game {
         let runtime = engine
             .reset_component_with_session(&scene, 0, false, session)
             .unwrap();
-        let mut device = Device::new_offline(RATE).unwrap();
+        let mut device = Device::new_offline(RATE, runtime.audio_mixer()).unwrap();
         device.set_mixer(runtime.audio_mixer(), false, false);
         Self {
             engine,
@@ -385,16 +385,86 @@ fn a_reverb_zone_wins_over_a_moving_reverb_and_blends_from_what_is_reached() {
             game.device.frame(Some(&frame), Some(pose));
             let reached = game.runtime.audio_mixer().effects(MUSIC_BUS);
             let played = game.device.buses[MUSIC_BUS].sent.effects;
-            let wanted = reached.reverb + (0.8 - reached.reverb) * share;
-            assert!((played.reverb - wanted).abs() < 1e-5, "{x}: {played:?}");
-            // The zone sets the reverb alone: the filter is on its way to
-            // where the next tick has it.
+            // The zone sets the reverb alone, and only in its reach: the
+            // rest is on its way to where the next tick has it.
             let ahead = Goal::new(game.runtime.audio_mixer(), MUSIC_BUS, true);
+            let wanted = if share > 0.0 {
+                reached.reverb + (0.8 - reached.reverb) * share
+            } else {
+                ahead.effects.reverb
+            };
+            assert!((played.reverb - wanted).abs() < 1e-5, "{x}: {played:?}");
             assert_eq!(played.low_pass_hz, ahead.effects.low_pass_hz);
             seen.push(reached.reverb);
         }
         assert!(seen[30] > 0.1 && seen[30] < 0.3, "{seen:?}");
         assert_eq!(seen[69], 0.4);
+    }
+}
+
+#[test]
+fn a_reverb_zone_out_of_reach_leaves_a_snapshots_reverb_as_it_sounds_without_one() {
+    let render = |x: Option<f32>| {
+        let mut game = Game::new(r#"if f == 5 then h.audio.set_snapshot("Roomy", 0.5) end"#);
+        let zone = |_| ZoneFrame {
+            zone: AudioReverbZone {
+                bus: MUSIC_BUS.into(),
+                reverb: 0.8,
+                ..AudioReverbZone::default()
+            },
+            world: glam::DMat4::IDENTITY,
+        };
+        let frame = Arc::new(AudioFrame {
+            listener: None,
+            emitters: BTreeMap::new(),
+            zones: x.iter().map(zone).collect(),
+        });
+        let pose = AudioPose {
+            position: [x.unwrap_or(100.0), 0.0, 0.0],
+            forward: [0.0, 0.0, -1.0],
+            up: [0.0, 1.0, 0.0],
+        };
+        game.device.frame(Some(&frame), Some(pose));
+        game.play(MUSIC_BUS, 100);
+        bits(&game.ticks(60))
+    };
+    let without = render(None);
+    assert_ne!(render(Some(0.0)), without, "inside, it is heard");
+    assert!(render(Some(100.0)) == without, "100 m away it is heard");
+}
+
+#[test]
+fn a_device_opened_midway_starts_at_the_master_effects_reached() {
+    for snapshot in ["Dull", "Wild"] {
+        let mut game = Game::new(&format!(
+            r#"if f == 1 then h.audio.set_snapshot("{snapshot}", 1) end"#
+        ));
+        // 6 kHz on UI, whose own track has no effects.
+        let sounds = BTreeMap::from([("tone".to_owned(), Arc::new(tone(1, 8)))]);
+        let output = || crate::audio::Output::offline_at(sounds.clone(), RATE);
+        let (mut early, mut late) = (output(), output());
+        let start = |output: &mut crate::audio::Output| {
+            let voice = request("tone", Some(UI_BUS), Route::Flat(None));
+            output.gated(|output| output.play_voice("tone", voice));
+        };
+        start(&mut early);
+        let mut heard = [Vec::new(), Vec::new()];
+        for tick in 0..36 {
+            game.engine.step(&mut game.runtime).unwrap();
+            for (output, heard) in [&mut early, &mut late].into_iter().zip(&mut heard) {
+                output.set_mixer(game.runtime.audio_mixer(), false);
+                if tick == 30 && output.device.is_none() {
+                    start(output);
+                }
+                let samples = output.render(PER_TICK);
+                heard.extend(samples.iter().step_by(2).copied());
+            }
+        }
+        let [early, late] = heard.map(|heard| levels(&heard[30 * PER_TICK..], PER_TICK / 4));
+        eprintln!("{snapshot}: open from the start {early:.3?}, midway {late:.3?}");
+        for (early, late) in early.iter().zip(&late) {
+            assert!((late / early - 1.0).abs() < 0.1, "{snapshot}");
+        }
     }
 }
 
@@ -539,7 +609,8 @@ fn a_move_is_all_heard_by_the_tick_its_clock_ends() {
         ("Thin", MUSIC_BUS, 400),
         ("Dull", UI_BUS, 8),
     ] {
-        for seconds in [0.02, 0.1, 0.25] {
+        // The first two are over within a tick.
+        for seconds in [0.005, 0.01, 0.02, 0.1, 0.25] {
             let mut game = Game::new(&format!(
                 r#"if f == 11 then h.audio.set_snapshot("{snapshot}", {seconds}) end
                    if f == 71 then h.audio.set_snapshot("Clear", {seconds}) end"#
