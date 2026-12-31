@@ -27,15 +27,17 @@ pub(super) enum BuildStage {
     Preparing,
     CookingScenes,
     CopyingPlayer,
+    RunningScripts,
     CompressingArchive,
     Finishing,
 }
 
 impl BuildStage {
-    pub(super) const ALL: [Self; 5] = [
+    pub(super) const ALL: [Self; 6] = [
         Self::Preparing,
         Self::CookingScenes,
         Self::CopyingPlayer,
+        Self::RunningScripts,
         Self::CompressingArchive,
         Self::Finishing,
     ];
@@ -52,6 +54,7 @@ impl BuildStage {
             Self::Preparing => Text::Building,
             Self::CookingScenes => Text::BuildCookingScenes,
             Self::CopyingPlayer => Text::BuildCopyingPlayer,
+            Self::RunningScripts => Text::BuildRunningScripts,
             Self::CompressingArchive => Text::BuildCompressingArchive,
             Self::Finishing => Text::BuildFinishing,
         }
@@ -642,6 +645,7 @@ mod tests {
                 Text::Building,
                 Text::BuildCookingScenes,
                 Text::BuildCopyingPlayer,
+                Text::BuildRunningScripts,
                 Text::BuildCompressingArchive,
                 Text::BuildFinishing,
             ]

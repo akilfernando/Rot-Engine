@@ -9,6 +9,7 @@ use super::{ComponentWorkspace, EditorScripts, FOLDER};
 use crate::console::Level;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
+use std::path::Path;
 
 /// The open question.
 pub(super) struct Question {
@@ -17,6 +18,73 @@ pub(super) struct Question {
     focus: u8,
     #[cfg(test)]
     pub(super) drawn: Vec<(String, egui::Id)>,
+}
+
+impl Question {
+    fn new() -> Self {
+        Self {
+            focus: 2,
+            #[cfg(test)]
+            drawn: Vec::new(),
+        }
+    }
+
+    fn show(
+        &mut self,
+        ctx: &egui::Context,
+        id: &str,
+        labels: [Text; 3],
+        files: &[String],
+        note: Option<Text>,
+    ) -> Option<Answer> {
+        let shown = ask(ctx, id, labels, self.focus > 0, |ui| {
+            ui_kit::dialog_heading(ui, Text::ProjectScriptsTitle.plain());
+            ui.label(Text::ProjectScriptsBody.plain());
+            names(ui, "project_scripts_files", files);
+            ui.label(Text::ProjectScriptsEffect.plain());
+            if let Some(note) = note {
+                ui.label(note.plain());
+            }
+            ui.weak(Text::ProjectScriptsLasts.plain());
+        });
+        self.focus = self.focus.saturating_sub(1);
+        #[cfg(test)]
+        {
+            self.drawn = shown.drawn;
+        }
+        shown.answer
+    }
+}
+
+/// The files in a project's `Editor/` with a `build` function and their
+/// text, in name order, as they are on disk. A file that does not load but
+/// assigns `build` counts: running it fails the build with its error, where
+/// leaving it out would pass for a check that found nothing.
+#[cfg(any(target_os = "linux", windows))]
+pub(in crate::scene_editor) fn build_scripts(project: &Path) -> Vec<(String, String)> {
+    let mut scripts = EditorScripts::default();
+    // The Console has these messages from the editor's own scan.
+    let _ = scripts.scan(project, false);
+    scripts
+        .entries
+        .into_iter()
+        .filter(|entry| match &entry.declaration {
+            Ok(declaration) => declaration.hooks.before_build || declaration.hooks.after_build,
+            Err(_) => assigns_build(&entry.text),
+        })
+        .map(|entry| (entry.file, entry.text))
+        .collect()
+}
+
+/// Whether the text has `build =`, for a file Lua cannot read.
+fn assigns_build(text: &str) -> bool {
+    text.match_indices("build").any(|(at, word)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + word.len()..].trim_start();
+        !before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))
+            && after.starts_with('=')
+            && !after.starts_with("==")
+    })
 }
 
 impl EditorScripts {
@@ -127,11 +195,7 @@ impl ComponentWorkspace {
         {
             return;
         }
-        self.editor_scripts.question = Some(Question {
-            focus: 2,
-            #[cfg(test)]
-            drawn: Vec::new(),
-        });
+        self.editor_scripts.question = Some(Question::new());
     }
 
     pub(in crate::scene_editor) fn show_project_scripts_question(&mut self, ctx: &egui::Context) {
@@ -144,28 +208,62 @@ impl ComponentWorkspace {
             Text::ProjectScriptsAllow,
             Text::ProjectScriptsAllow,
         ];
-        let shown = ask(
-            ctx,
-            "project_scripts_question",
-            labels,
-            question.focus > 0,
-            |ui| {
-                ui_kit::dialog_heading(ui, Text::ProjectScriptsTitle.plain());
-                ui.label(Text::ProjectScriptsBody.plain());
-                names(ui, "project_scripts_files", &files);
-                ui.label(Text::ProjectScriptsEffect.plain());
-                ui.weak(Text::ProjectScriptsLasts.plain());
-            },
-        );
-        question.focus = question.focus.saturating_sub(1);
-        #[cfg(test)]
-        {
-            question.drawn = shown.drawn;
-        }
-        match shown.answer {
+        match question.show(ctx, "project_scripts_question", labels, &files, None) {
             None => self.editor_scripts.question = Some(question),
             Some(answer) => self.answer_project_scripts(answer == Answer::Primary),
         }
+    }
+
+    /// The Build dialog's question, drawn in its place: a build was asked
+    /// for whose scripts nobody has allowed. Allow and Not Now build; Cancel
+    /// goes back to the dialog.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(in crate::scene_editor) fn show_build_scripts_question(&mut self, ctx: &egui::Context) {
+        let answer = self.project_scripts_answer();
+        self.build.allow_scripts(answer == Some(true));
+        let Some(asked) = self.build.scripts_question() else {
+            self.editor_scripts.build_question = None;
+            return;
+        };
+        // Allow covers imports too, so the question names every such file.
+        let mut files = self.editor_scripts.project_scripts();
+        for file in asked.iter().map(|file| format!("{FOLDER}/{file}")) {
+            if !files.iter().any(|named| named.starts_with(&file)) {
+                files.push(file);
+            }
+        }
+        let question = self
+            .editor_scripts
+            .build_question
+            .get_or_insert_with(Question::new);
+        let labels = [
+            Text::ComponentCancel,
+            Text::NotNow,
+            Text::ProjectScriptsAllow,
+        ];
+        let answered = question.show(
+            ctx,
+            "build_scripts_question",
+            labels,
+            &files,
+            Some(Text::BuildScriptsNotNow),
+        );
+        let Some(chosen) = answered else {
+            return;
+        };
+        self.editor_scripts.build_question = None;
+        let build = match chosen {
+            Answer::Close => None,
+            Answer::Second => Some(false),
+            Answer::Primary => Some(true),
+        };
+        if let Some(allowed) = build {
+            if answer != Some(allowed) {
+                self.answer_project_scripts(allowed);
+            }
+        }
+        self.build.answer_scripts_question(build);
+        ctx.request_repaint();
     }
 
     /// The person answered. One that cannot be saved holds for this session.

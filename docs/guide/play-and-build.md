@@ -700,6 +700,8 @@ before building.
    A **Development Build** is marked in the report.
    Warnings name omitted scenes and missing prefabs inside placed prefabs.
    The game still uses the prefab’s saved objects.
+   A project's own scripts can
+   [check a build and add files to it](editor-scripts.md#check-a-build-and-add-files).
    Use **Page Down** and **Page Up** to read a long report.
    Choose **Open Build Folder** or **Show Archive** to find the output.
    **Escape** or **Close** returns to the editor. Reopen the report from

@@ -63,7 +63,8 @@ script as **Tools: \<name>**, with **…** at the end if the script has
 `arguments`.
 
 Scripts in `Editor/` are not part of your game. A build includes only the
-scripts under `Assets/`.
+scripts under `Assets/`. A script can still
+[check a build or add files to it](#check-a-build-and-add-files).
 
 ## Give a command a shortcut
 
@@ -599,6 +600,60 @@ it is, and the Console names it. A texture keeps its role
 (`texture_role`), which only the first import sets. Models, meshes and
 scripts are left out.
 
+## Check a build and add files
+
+A file in `Editor/` can run before and after each build you start with
+**File → Build…**, like `IPreprocessBuildWithReport` and
+`IPostprocessBuildWithReport` in Unity. Declare one function or both:
+
+```lua
+return {
+    name = "Release",
+    build = {
+        before = function(build)
+            if not build.development and not build.version then
+                build.stop("Set a Product Version first.")
+            end
+        end,
+        after = function(build)
+            build.write_file("version.txt", (build.version or "dev") .. " " .. build.date)
+            build.copy_file("Legal/LICENCE.txt", "licence.txt")
+        end,
+    },
+}
+```
+
+| `build` | Example |
+| --- | --- |
+| `configuration` | `Default`, or the build configuration's name |
+| `development` | `true` for a **Development Build** |
+| `format` | `folder` or `archive` |
+| `scenes` | `{ "title.scene.json", "cave.scene.json" }`, the first one first |
+| `version` | The **Product Version**, or `nil` without one |
+| `date`, `time` | `2026-12-31` and `18:05:09`, when the build started, in UTC |
+
+- `build.stop(message)` stops the build. So do an error, a limit and
+  **Cancel Build**. Nothing is published then, and **Error Details** shows
+  the message with the script and its line.
+- `build.write_file(path, text)` and `build.copy_file(project_path, path)`
+  are for `after` only. `path` is in the build folder, and `project_path` is
+  in the project. Folders are made as needed.
+- A script can't replace or rename a file of the build, or add one whose
+  name differs from another only by case. Paths can't use `..`, hidden or
+  linked files, or names Windows reserves.
+- The scripts of one build add at most 256 files and 256 MiB. A text is at
+  most 1 MiB, a copied file 64 MiB, and a path 6 folders deep.
+- Files run in name order. `print` goes to the Console. There is no `editor`
+  table: a build script can't change the scene or the project.
+
+If you have not allowed the project's scripts, the **Build** dialog asks.
+**Allow** runs them from then on. **Not Now** builds without them, and the
+finished build has a warning. **Cancel** goes back to the dialog. When an AI
+app requests a build, you answer the same question.
+
+**Play** never runs these functions, with one player or several. A build from
+the command line does not run them yet.
+
 ## Run a script from the command line
 
 For a nightly job, a terminal or CI, run one script on a saved scene with
@@ -657,9 +712,9 @@ missing `.rotmeta` files for new assets and leaves small hidden lock files.
 
 Only your own command calls `run`. Opening, building, testing or importing
 a project does not, a build configuration can't name a script, and AI apps
-have no tool for it. The one part that runs by itself is
-[`import`](#choose-settings-for-new-files), in the editor and once you allow
-it.
+have no tool for it. Two parts run by themselves, in the editor and once you
+allow them: [`import`](#choose-settings-for-new-files) for a new file and
+[`build`](#check-a-build-and-add-files) for a build.
 
 This script tidies the project, then builds two configurations in turn (see
 [Several builds of one project](play-and-build.md#package-the-game-on-linux-or-windows)).

@@ -371,7 +371,9 @@ impl From<BuildFailure> for ProjectBuildError {
             | BuildFailureKind::DestinationInAssets
             | BuildFailureKind::ParentUnavailable => EXIT_DESTINATION,
             BuildFailureKind::PlayerUnavailable => EXIT_PLAYER,
-            BuildFailureKind::BuildFailed | BuildFailureKind::LaunchFailed => EXIT_FAILED,
+            BuildFailureKind::ScriptStopped
+            | BuildFailureKind::BuildFailed
+            | BuildFailureKind::LaunchFailed => EXIT_FAILED,
         };
         Self {
             code,

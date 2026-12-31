@@ -6321,6 +6321,13 @@ impl ComponentWorkspace {
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn poll_build(&mut self) {
         self.build.poll();
+        for line in self.build.take_script_lines() {
+            self.console.push(
+                crate::console::Level::Info,
+                Text::EditorScriptSource.plain(),
+                line,
+            );
+        }
         #[cfg(any(target_os = "linux", windows))]
         self.poll_build_review();
     }
@@ -7299,6 +7306,8 @@ impl ComponentWorkspace {
         #[cfg(any(target_os = "linux", windows))]
         {
             let draft_dirty = self.inspector_scrub.is_some();
+            // Before the dialog, so the key that submits it answers nothing.
+            self.show_build_scripts_question(&ctx);
             self.build.show(
                 &ctx,
                 &self.session,

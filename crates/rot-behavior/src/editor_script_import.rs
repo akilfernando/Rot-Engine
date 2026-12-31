@@ -72,21 +72,9 @@ pub fn run_import_script(
         environment.raw_set(
             "print",
             scope.create_function(|_, values: MultiValue| {
-                let count = lines.get() + 1;
-                lines.set(count);
-                if count > MAX_PRINT_LINES + 1 {
-                    return Ok(());
+                if let Some(line) = printed(&lines, &values)? {
+                    (print.borrow_mut())(line);
                 }
-                let line = if count > MAX_PRINT_LINES {
-                    format!("Further output dropped after {MAX_PRINT_LINES} lines.")
-                } else {
-                    values
-                        .iter()
-                        .map(Value::to_string)
-                        .collect::<mlua::Result<Vec<_>>>()?
-                        .join("\t")
-                };
-                (print.borrow_mut())(truncate(line, MAX_PRINT_BYTES));
                 Ok(())
             })?,
         )?;
@@ -108,21 +96,11 @@ pub fn run_import_script(
         table.raw_set(
             "refuse",
             scope.create_function(|lua, message: Value| -> mlua::Result<()> {
-                let Value::String(message) = message else {
-                    return Err(mlua::Error::runtime(
+                let message = called_with(lua, chunk, message).ok_or_else(|| {
+                    mlua::Error::runtime(
                         "asset.refuse needs a message, such as asset.refuse(\"use a .png\")",
-                    ));
-                };
-                let message = truncate(message.to_string_lossy(), MAX_MESSAGE_BYTES);
-                // The line that called it; a pcall has no line of its own.
-                let line = (1..4).find_map(|level| {
-                    lua.inspect_stack(level, |frame| frame.current_line())
-                        .flatten()
-                });
-                let message = match line {
-                    Some(line) => format!("{chunk}:{line}: {message}"),
-                    None => format!("{chunk}: {message}"),
-                };
+                    )
+                })?;
                 // Kept here too: a pcall in the script does not undo it.
                 refusal.borrow_mut().get_or_insert(message);
                 Err(mlua::Error::runtime("the file was refused"))
@@ -160,8 +138,51 @@ fn wrong_result() -> mlua::Error {
     )
 }
 
+/// The line one `print` call keeps, or None past the most lines. `lines`
+/// counts the calls of one run.
+pub(crate) fn printed(lines: &Cell<usize>, values: &MultiValue) -> mlua::Result<Option<String>> {
+    let count = lines.get() + 1;
+    lines.set(count);
+    if count > MAX_PRINT_LINES + 1 {
+        return Ok(None);
+    }
+    let line = if count > MAX_PRINT_LINES {
+        format!("Further output dropped after {MAX_PRINT_LINES} lines.")
+    } else {
+        values
+            .iter()
+            .map(Value::to_string)
+            .collect::<mlua::Result<Vec<_>>>()?
+            .join("\t")
+    };
+    Ok(Some(truncate(line, MAX_PRINT_BYTES)))
+}
+
+/// The message a script passed to `refuse` or `stop`, after its file and the
+/// line that called it. None when it is not text.
+pub(crate) fn called_with(lua: &mlua::Lua, chunk: &str, message: Value) -> Option<String> {
+    let Value::String(message) = message else {
+        return None;
+    };
+    let message = truncate(message.to_string_lossy(), MAX_MESSAGE_BYTES);
+    Some(at_line(lua, chunk, &message))
+}
+
+/// `message` after the script's file and the line that made this call.
+pub(crate) fn at_line(lua: &mlua::Lua, chunk: &str, message: &str) -> String {
+    // A pcall has no line of its own.
+    let line = (1..4).find_map(|level| {
+        lua.inspect_stack(level, |frame| frame.current_line())
+            .flatten()
+    });
+    match line {
+        Some(line) => format!("{chunk}:{line}: {message}"),
+        None => format!("{chunk}: {message}"),
+    }
+}
+
 /// The message with the script named as the creator sees it.
-fn plain(message: &str) -> String {
+pub(crate) fn plain(message: &str) -> String {
     short(message).replace("rot/Editor/", "Editor/")
 }
 

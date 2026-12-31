@@ -348,3 +348,128 @@ fn opening_a_project_runs_no_hook_before_allow() {
     assert!(!import(&mut editor, "fourth.lua").contains("ruled"));
     assert_eq!(said(&editor, "ran for"), 1);
 }
+
+/// A project ready to build, with the Build dialog open on `destination`.
+#[cfg(any(target_os = "linux", windows))]
+fn open_build(editor: &mut ComponentWorkspace, destination: &std::path::Path) {
+    use crate::scene_editor::component_workspace::Action;
+    let folder = destination.parent().unwrap();
+    let player = folder.join("player");
+    std::fs::write(&player, b"fixture player").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&player, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    editor.open_build(Action::Export);
+    editor
+        .build_ui_for_test()
+        .build_to_for_test(destination, &player);
+}
+
+/// Submit the dialog, as Enter in the destination field does.
+#[cfg(any(target_os = "linux", windows))]
+fn submit_build(frames: &Frames, editor: &mut ComponentWorkspace) {
+    frames.settle(editor);
+    frames.press(editor, egui::Key::Enter);
+    frames.settle(editor);
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn finished_build(frames: &Frames, editor: &mut ComponentWorkspace) -> serde_json::Value {
+    loop {
+        editor.poll_build();
+        let build = editor.build_ui_for_test().inspect();
+        match build["state"].as_str().unwrap() {
+            "building" | "preparing" => frames.frame(editor, vec![]),
+            _ => return build,
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+fn the_build_dialog_asks_before_build_scripts_run() {
+    use crate::scene_editor::project_startup::{GameIdentity, Observation};
+    let (folder, mut editor) = project(&[(
+        "stamp.lua",
+        r#"return { name = "Stamp", build = {
+            before = function(build) print("before " .. build.configuration) end,
+            after = function(build) build.write_file("stamp.txt", build.format) end } }"#,
+    )]);
+    Observation::read(folder.path())
+        .unwrap()
+        .set_game_identity(GameIdentity::LegacyName("Stamp".into()))
+        .unwrap();
+    let output = tempfile::tempdir().unwrap();
+    let frames = Frames::new();
+    frames.settle(&mut editor);
+    frames.press(&mut editor, egui::Key::Escape);
+    assert_eq!(editor.project_scripts_answer(), Some(false));
+
+    // Cancel goes back to the dialog and builds nothing.
+    let without = output.path().join("without");
+    open_build(&mut editor, &without);
+    submit_build(&frames, &mut editor);
+    let asked = |editor: &mut ComponentWorkspace| {
+        editor
+            .build_ui_for_test()
+            .scripts_question()
+            .map(<[String]>::to_vec)
+    };
+    assert_eq!(asked(&mut editor), Some(vec!["stamp.lua".to_owned()]));
+    frames.press(&mut editor, egui::Key::Escape);
+    frames.settle(&mut editor);
+    assert_eq!(asked(&mut editor), None);
+    assert!(editor.build_ui_for_test().is_open());
+    assert_eq!(editor.build_ui_for_test().inspect()["state"], "idle");
+
+    // Not Now builds without the scripts and says so.
+    submit_build(&frames, &mut editor);
+    frames.press(&mut editor, egui::Key::Tab);
+    frames.press(&mut editor, egui::Key::Enter);
+    frames.settle(&mut editor);
+    let build = finished_build(&frames, &mut editor);
+    assert_eq!(build["state"], "built", "{build}");
+    assert_eq!(build["warnings"], json!([Text::BuildScriptsOff.plain()]));
+    assert!(without.join("LICENSE-MIT").is_file());
+    assert!(!without.join("stamp.txt").exists());
+    assert_eq!(editor.project_scripts_answer(), Some(false));
+
+    // Allow runs them, and is the answer for the project.
+    let with = output.path().join("with");
+    open_build(&mut editor, &with);
+    submit_build(&frames, &mut editor);
+    frames.press(&mut editor, egui::Key::Tab);
+    frames.press(&mut editor, egui::Key::Tab);
+    frames.press(&mut editor, egui::Key::Enter);
+    frames.settle(&mut editor);
+    let build = finished_build(&frames, &mut editor);
+    assert_eq!(build["state"], "built", "{build}");
+    assert_eq!(build["warnings"], serde_json::Value::Null);
+    assert_eq!(std::fs::read(with.join("stamp.txt")).unwrap(), b"folder");
+    assert_eq!(saved_answer(&editor), Some(true));
+    assert!(editor
+        .console
+        .entries()
+        .any(|entry| entry.text == "Editor/stamp.lua: before Default"));
+
+    // Allowed once, a build starts at once; the script's message is shown.
+    let script = folder.path().join("Editor/stamp.lua");
+    std::fs::write(
+        script,
+        r#"return { name = "Stamp", build = { before = function(build) build.stop("no licence") end } }"#,
+    )
+    .unwrap();
+    let stopped = output.path().join("stopped");
+    open_build(&mut editor, &stopped);
+    submit_build(&frames, &mut editor);
+    assert_eq!(asked(&mut editor), None);
+    let build = finished_build(&frames, &mut editor);
+    assert_eq!(build["state"], "failed", "{build}");
+    assert_eq!(build["failure"]["code"], "build_script");
+    assert_eq!(build["failure"]["detail"], "Editor/stamp.lua:1: no licence");
+    let (_, line) = editor.build_ui_for_test().status().unwrap();
+    assert_eq!(line, "Editor/stamp.lua:1: no licence");
+    assert!(!stopped.exists());
+}

@@ -41,6 +41,7 @@ pub(super) mod play_players;
 mod project_request;
 mod publish;
 mod requested;
+mod scripts;
 use cook::{SceneDependencies, COOKED_SCENE_NAME};
 use host_build::APPLICATION;
 pub(super) use host_build::PLAYER;
@@ -171,6 +172,8 @@ enum BuildFailureKind {
     PlayerUnavailable,
     SceneUnavailable,
     AssetUnavailable,
+    /// A build script stopped the build or failed.
+    ScriptStopped,
     BuildFailed,
     LaunchFailed,
 }
@@ -212,6 +215,11 @@ impl BuildFailureKind {
                 "asset_unavailable",
                 Text::BuildAssetUnavailable,
                 Text::BuildFixAsset,
+            ),
+            Self::ScriptStopped => (
+                "build_script",
+                Text::BuildScriptStopped,
+                Text::BuildScriptRecovery,
             ),
             Self::BuildFailed => ("build_failed", Text::BuildFailed, Text::BuildCheckDetails),
             Self::LaunchFailed => (
@@ -321,6 +329,8 @@ struct BuildRequest {
     addressed: Option<addressed::AddressedBuild>,
     /// The same for the scripts of a scene as the build tries it out.
     loads: Option<Arc<rot_behavior::addressed::Addressed>>,
+    /// The project's `build` functions, when a person allowed them.
+    scripts: Option<scripts::BuildScripts>,
 }
 
 impl BuildRequest {
@@ -449,6 +459,7 @@ impl BuildRequest {
             atlases,
             addressed: None,
             loads: None,
+            scripts: None,
             project_root,
             project_owner,
             source,
@@ -533,6 +544,20 @@ pub(super) struct BuildUi {
     failure_hidden: bool,
     retained_failure: Option<FailedBuildDialog>,
     details_open: bool,
+    /// Whether a person allowed the open project's scripts.
+    scripts_allowed: bool,
+    asking: scripts::Asking,
+    script_log: scripts::ScriptLog,
+    /// A test build has no player beside it.
+    #[cfg(test)]
+    test_player: Option<PathBuf>,
+}
+
+/// What a submitted dialog starts.
+struct Submitted {
+    run: bool,
+    /// The project's files with `build` functions, and their text.
+    scripts: Vec<(String, String)>,
 }
 
 /// Retry settings kept while a new Build dialog edits a separate destination.
@@ -667,6 +692,7 @@ impl BuildUi {
             }
         }
         self.requested.failed_card = false;
+        self.asking = scripts::Asking::No;
         self.prefer_run = false;
         self.result_report = ResultReport::Closed;
         let id = startup
@@ -840,6 +866,9 @@ impl BuildUi {
         }
         Some(match self.outcome.as_ref()? {
             BuildOutcome::Cancelled => (Level::Info, Text::BuildCancelled.plain()),
+            BuildOutcome::Failed(failure) if failure.kind == BuildFailureKind::ScriptStopped => {
+                (Level::Error, failure.diagnostic.as_str())
+            }
             BuildOutcome::Failed(failure) => (Level::Error, failure.kind.feedback().1.plain()),
             BuildOutcome::Built => (Level::Info, self.finished_line.as_str()),
             BuildOutcome::Launched => (Level::Info, Text::BuildLaunched.plain()),
@@ -885,7 +914,13 @@ impl BuildUi {
         };
         let failure = failure.map(|failure| {
             let (code, message, recovery) = failure.kind.feedback();
-            json!({"code":code, "message":message.plain(), "recovery":recovery.plain()})
+            let mut described =
+                json!({"code":code, "message":message.plain(), "recovery":recovery.plain()});
+            // The project's own message, without which nothing can be fixed.
+            if failure.kind == BuildFailureKind::ScriptStopped {
+                described["detail"] = failure.diagnostic.as_str().into();
+            }
+            described
         });
         #[cfg(target_os = "linux")]
         let archive_bytes = self
@@ -1013,6 +1048,12 @@ impl BuildUi {
         };
         self.show_failure = matches!(&outcome, BuildOutcome::Failed(_));
         self.failure_hidden = self.show_failure;
+        if matches!(&outcome, BuildOutcome::Failed(failure)
+            if failure.kind == BuildFailureKind::ScriptStopped)
+        {
+            // The script's message says what to do.
+            self.details_open = true;
+        }
         self.focus = false;
         if !self.show_failure {
             self.path = None;
@@ -1100,6 +1141,11 @@ impl BuildUi {
         assets_loading: bool,
     ) {
         if !self.is_open() {
+            self.asking = scripts::Asking::No;
+            return;
+        }
+        // The question stands in for the dialog, which keeps what it holds.
+        if self.scripts_question().is_some() {
             return;
         }
         let Some(mut path) = self.path.take() else {
@@ -1466,17 +1512,37 @@ impl BuildUi {
             return;
         }
         self.path = Some(path);
-        if let Some(run) = submit {
-            let path = self.path.as_deref().expect("open build dialog").trim();
-            let worker =
-                match self.start(ctx, session, assets, PathBuf::from(path), run, draft_dirty) {
-                    Err(PublishError::Cancelled) => {
-                        self.cancel_unstarted_requested_build(None);
-                        return;
-                    }
-                    Err(PublishError::Failed(failure)) => Err(failure),
-                    Ok(worker) => Ok(worker),
-                };
+        let answered = match self.asking {
+            scripts::Asking::Answered { run } if !assets_loading => {
+                self.asking = scripts::Asking::No;
+                Some(run)
+            }
+            _ => None,
+        };
+        if let Some(run) = answered.or(submit) {
+            let submitted = Submitted {
+                run,
+                scripts: self.project_build_scripts(),
+            };
+            if !submitted.scripts.is_empty() && !self.scripts_allowed && answered.is_none() {
+                let files = submitted
+                    .scripts
+                    .into_iter()
+                    .map(|(file, _)| file)
+                    .collect();
+                self.asking = scripts::Asking::Question { run, files };
+                ctx.request_repaint();
+                return;
+            }
+            let path = PathBuf::from(self.path.as_deref().expect("open build dialog").trim());
+            let worker = match self.start(ctx, session, assets, path, submitted, draft_dirty) {
+                Err(PublishError::Cancelled) => {
+                    self.cancel_unstarted_requested_build(None);
+                    return;
+                }
+                Err(PublishError::Failed(failure)) => Err(failure),
+                Ok(worker) => Ok(worker),
+            };
             self.details_open = false;
             self.show_failure = false;
             self.retained_failure = None;
@@ -1513,6 +1579,7 @@ impl BuildUi {
     }
 
     fn close_card(&mut self) {
+        self.asking = scripts::Asking::No;
         self.path = None;
         self.reset_browse();
         self.startup = None;
@@ -1532,6 +1599,14 @@ impl BuildUi {
             self.show_failure = true;
             self.failure_hidden = true;
         }
+    }
+
+    /// Point the open dialog at `destination`, with `player` to package.
+    #[cfg(test)]
+    pub(in crate::scene_editor) fn build_to_for_test(&mut self, destination: &Path, player: &Path) {
+        assert!(self.is_open());
+        self.path = Some(destination.to_str().unwrap().to_owned());
+        self.test_player = Some(player.to_owned());
     }
 
     #[cfg(test)]
@@ -1614,6 +1689,30 @@ impl BuildUi {
             .capture_request(session, assets, project_request::CapturePurpose::Export)
     }
 
+    /// The open project's files with `build` functions, read now.
+    fn project_build_scripts(&self) -> Vec<(String, String)> {
+        match &self.startup {
+            Some(StartupSelection::Ready(Ok(startup))) => {
+                super::component_workspace::editor_scripts::build_scripts(
+                    startup.observed.project_root(),
+                )
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The configuration's name, as build scripts read it.
+    fn configuration_name(&self) -> &str {
+        match &self.startup {
+            Some(StartupSelection::Ready(Ok(startup))) => startup.observed.configuration(),
+            _ => None,
+        }
+        .map_or(
+            super::project_startup::configurations::DEFAULT_CONFIGURATION,
+            |one| one.name(),
+        )
+    }
+
     /// What a build of `request` from `session` will report beside its
     /// result: the project scenes it leaves out, then missing prefabs.
     fn warnings(&self, session: &ComponentSession, request: &BuildRequest) -> Vec<String> {
@@ -1636,16 +1735,33 @@ impl BuildUi {
         session: &ComponentSession,
         assets: Option<&AssetStore>,
         destination: PathBuf,
-        run: bool,
+        submitted: Submitted,
         draft_dirty: bool,
     ) -> Result<BuildWorker, PublishError> {
         let mut request = self.capture_project_request(session, assets)?;
         request.prepare_development(self.development, assets);
-        let warnings = self.warnings(session, &request);
+        let mut warnings = self.warnings(session, &request);
+        let Submitted { run, scripts } = submitted;
         let log_path = request.log_path();
         let player = project_request::player_beside_editor()?;
+        #[cfg(test)]
+        let player = self.test_player.clone().unwrap_or(player);
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = cancel.clone();
+        if !scripts.is_empty() {
+            if self.scripts_allowed {
+                request.scripts = Some(scripts::BuildScripts::new(
+                    scripts,
+                    self.configuration_name(),
+                    self.format,
+                    &request,
+                    cancel.clone(),
+                    self.script_log.clone(),
+                ));
+            } else {
+                warnings.push(Text::BuildScriptsOff.plain().to_owned());
+            }
+        }
         let stage = Arc::new(AtomicU8::new(BuildStage::Preparing as u8));
         let worker_stage = stage.clone();
         let format = self.format;
@@ -4010,6 +4126,9 @@ mod cook_test;
 #[cfg(test)]
 #[path = "component_build/play_players_test.rs"]
 pub(super) mod play_players_test;
+#[cfg(test)]
+#[path = "component_build/scripts_test.rs"]
+mod scripts_test;
 
 #[cfg(test)]
 #[path = "component_build/addressed_play_test.rs"]

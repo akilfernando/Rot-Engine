@@ -44,6 +44,9 @@ mod reload;
 #[path = "editor_script_shortcuts.rs"]
 mod shortcuts;
 
+pub(in crate::scene_editor) use files::{plain_names, shown as shown_path};
+pub(in crate::scene_editor) use permission::build_scripts;
+
 const FOLDER: &str = "Editor";
 const MAX_FILES: usize = 64;
 const MAX_FILE_BYTES: u64 = 64 * 1024;
@@ -115,6 +118,8 @@ pub(in crate::scene_editor) struct EditorScripts {
     drawings: canvas::Drawings,
     /// The question whether import and build scripts may run, while open.
     question: Option<permission::Question>,
+    /// The same question from the Build dialog.
+    build_question: Option<permission::Question>,
 }
 
 impl EditorScripts {

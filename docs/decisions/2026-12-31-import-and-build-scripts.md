@@ -57,6 +57,18 @@ would hold up the import of a large folder file by file.
 moment as a changed script may still get the last version, as may one that
 arrives during Play, when scripts do not reload.
 
+**The Build dialog asks at every build until the scripts are allowed.** That
+includes after an earlier Not Now, as a build without its check or licence is
+one somebody may ship. Not Now builds and leaves a warning in the result.
+
+**A build script that does not load stops the build.** So does a returned
+value, as `return false` would look like a check that failed and was ignored.
+A file Lua cannot read counts as a build script when its text assigns `build`.
+
+**`after` only adds.** It cannot replace a file of the build, whatever the
+case of the name. The limits are 256 files, 256 MiB in all, 64 MiB a copied
+file, 1 MiB a text and 6 folders, which is what an archive can hold.
+
 **A misspelled name is an error.** `build` takes `before` and `after` only.
 A check that never ran because it was called `befor` would look like one
 that passed.
