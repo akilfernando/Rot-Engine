@@ -2658,6 +2658,8 @@ editor_text! {
     RibbonWidthMultiplier => "Width Multiplier",
     RibbonWidthMultiplierTip => "Multiplies Start Width from the start (time 0) to the end (time 1).",
     RibbonWidthCurveOverrides => "Width Curve is on, so the curve sets the end width.",
+    RibbonWidthCurveNoStart => "Start Width is 0, so nothing shows. Raise it to use the curve.",
+    RibbonWidthCurveCapped => "End Width is over 1000 times Start Width, the most a curve reaches.",
     RibbonUseGradient => "Use Gradient",
     RibbonUseGradientTip => "Color the ribbon along its length with a gradient.",
     RibbonGradientTip => "Click to edit the colors from the start to the end of the ribbon.",

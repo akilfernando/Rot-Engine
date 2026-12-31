@@ -23,8 +23,10 @@ Chosen by the agent for P5B-311 on 2026-12-31; the user can change any of it.
 - **What stays.** Added points do not bend the ribbon at its corners, move the
   point it is sorted by, or count in a script's `point_count`.
 - **Switching on.** A new curve or gradient starts from the two widths or
-  colours, so the ribbon looks the same. A curve multiplies Start Width, so a
-  ribbon that starts at width 0 takes End Width there and a curve from 0 to 1.
+  colours, so the ribbon looks the same.
+- **Widths stay.** Switching the curve on or off never writes Start Width or End
+  Width. A curve multiplies Start Width, so it cannot follow widths that start
+  at 0 or grow more than 1000 times. The Inspector then says why.
 
 # A ribbon's texture
 
@@ -47,6 +49,10 @@ Chosen by the agent for P5B-311 on 2026-12-31; the user can change any of it.
 - **Loop.** The way back from the last point to the first is part of the
   length, so widths, colours, a curve and a gradient run over it and meet at
   the first point. Give both ends the same look for a loop without a step.
+- **Corners of a loop.** Each lies halfway between the way in and the way out,
+  so a loop never folds over, its edges keep their sides and its texture meets
+  itself unmirrored. An open line still folds where it turns back sharply, as
+  before.
 - **Copies in a loop.** A tiled texture shows a whole number of copies, the
   nearest to Tile Length, so that it meets itself. A line of two places, or one
   that only goes there and back, stays open.
@@ -63,6 +69,7 @@ Chosen by the agent for P5B-311 on 2026-12-31; the user can change any of it.
   the rest of Play and an edit to the component resets them. The brief says
   "saved as `emitting` is", and `host.save.objects` does not hold `emitting`,
   so it does not hold these either. A script sets them again in `on_load`.
-- **Width.** The scale also applies to round ends, which stay round.
+- **Width.** The scale also applies to round ends, which stay round, and leaves
+  out no points, however large it is.
 - **Offset.** It adds to Scroll and goes the same way. A stretched texture
   repeats while it is moved.

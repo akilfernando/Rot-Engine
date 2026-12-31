@@ -852,20 +852,82 @@ fn a_loop_of_too_few_places_stays_open() {
     assert_eq!(placed(&line(&[a, b, c])).len(), 4);
 }
 
+/// Loops with sharp corners: one that folds, an even triangle, one that is not
+/// flat, and one that turns straight back.
+fn sharp_loops() -> [LineRenderer; 4] {
+    [
+        vec![[0.0; 3], [4.0, 0.0, 0.0], [0.0, 0.5, 0.0]],
+        vec![[0.0; 3], [2.0, 0.0, 0.0], [1.0, 3.0_f32.sqrt(), 0.0]],
+        vec![[0.0; 3], [3.0, 1.0, 0.0], [0.5, 0.0, 2.0], [2.0, -1.0, 1.0]],
+        vec![[0.0; 3], [4.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 1.0, 0.0]],
+    ]
+    .map(|points| LineRenderer { points, ..square() })
+}
+
+/// A texture lies across a ribbon from the one edge to the other, so an edge
+/// that changed sides on the way round would mirror it.
 #[test]
-fn a_loop_that_folds_keeps_its_edges_through_the_seam() {
-    // Out and sharply back twice, so its edges turn over on the way.
-    let line = LineRenderer {
-        points: vec![[0.0; 3], [4.0, 0.0, 0.0], [0.0, 0.5, 0.0]],
-        ..square()
-    };
-    let drawn = frame_of(&line).trail_points;
-    for pair in drawn.windows(2) {
-        let [a, b] = [0, 1].map(|index| Vec3::from_array(pair[index].tangent));
-        assert!(a.dot(b) >= 0.0, "{drawn:?}");
+fn a_loop_with_sharp_corners_keeps_each_edge_on_its_side() {
+    for line in sharp_loops() {
+        let detailed = LineRenderer {
+            gradient: Some(Gradient {
+                colors: [0.0, 0.1, 0.45, 0.8, 1.0]
+                    .map(|time| crate::ColorStop {
+                        time,
+                        color: [1.0; 3],
+                    })
+                    .to_vec(),
+                ..Default::default()
+            }),
+            ..line.clone()
+        };
+        for line in [line, detailed] {
+            let drawn = frame_of(&line).trail_points;
+            for pair in drawn.windows(2) {
+                let [from, to] = [pair[0], pair[1]].map(|point| Vec3::from_array(point.position));
+                let back = (from - to).normalize();
+                for point in pair {
+                    let tangent = Vec3::from_array(point.tangent);
+                    assert!((tangent.length() - 1.0).abs() < 1e-5, "{drawn:?}");
+                    assert!(tangent.dot(back) > -1e-3, "{point:?} of {drawn:?}");
+                }
+            }
+            assert_eq!(drawn[0].tangent, drawn.last().unwrap().tangent);
+        }
     }
-    let [first, last] = [drawn[0], drawn[3]].map(|point| Vec3::from_array(point.tangent));
-    assert!(first == last || first == -last, "one line at the seam");
+}
+
+#[test]
+fn a_scripts_width_scale_leaves_out_no_points() {
+    let change = RibbonChange {
+        width_scale: 1_000.0,
+        ..Default::default()
+    };
+    let line = LineRenderer {
+        points: vec![[0.0; 3], [0.25, 0.0, 0.0]],
+        start_width: 1.0,
+        end_width: 1.0,
+        ..Default::default()
+    };
+    let mut points = Vec::new();
+    line.ribbon_with(&line.points, Mat4::IDENTITY, &[], &change, &mut points);
+    let widths = |points: &[RibbonPoint]| -> Vec<f32> {
+        points.iter().map(|point| point.half_width).collect()
+    };
+    assert_eq!(widths(&points), [500.0; 2]);
+
+    let trail = TrailRenderer {
+        start_width: 1.0,
+        end_width: 1.0,
+        ..Default::default()
+    };
+    let places = [0.25, 0.0].map(|x| TrailPlace {
+        position: Vec3::new(x, 0.0, 0.0),
+        age: 0.0,
+        travelled: f64::from(x),
+    });
+    trail.ribbon_with(places, &[], &change, &mut points);
+    assert_eq!(widths(&points), [500.0; 2]);
 }
 
 #[test]

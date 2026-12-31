@@ -1502,5 +1502,6 @@ Assets and import,left out,"The files of a World Part inside an addressed prefab
 Particles and effects,left out,"host.save.objects holds no script changes to Line and Trail Renderers: points, emitting, width scale, color and texture offset",P5B-311,small,open
 Particles and effects,left out,"Line and Trail Renderer corner vertices, HDR colours, lighting and material shaders, and ribbons that lie flat",P5B-311,package,open
 Particles and effects,left out,"Particle trails have no texture, width curve or gradient; Line and Trail Renderers do",P5B-311,small,open
-Particles and effects,not verified,"256 lines of 256 points with every option were not timed in a release build; run full_ribbons_timing in rot-behavior",P5B-311,small,open
-Particles and effects,not verified,"Ribbon textures, loops and round ends were not seen in pixels; run ribbon_picture_gpu_probe and ribbon_shape_gpu_probe",P5B-311,small,open
+Particles and effects,not verified,"Ribbons were not timed in release: run full_ribbons_timing, and plain_ribbons_timing here and pasted into 4666d0963, in rot-behavior",P5B-311,small,open
+Particles and effects,not verified,"Not run on a graphics card: ribbon_loop_picture_gpu_probe, plain_ribbon_shader_gpu_probe, and ribbon_picture_gpu_probe with its new texture",P5B-311,small,open
+Particles and effects,left out,"An open Line Renderer whose corners in a row turn more than 90 degrees the same way crosses its own edges, as before; loops do not",P5B-311,small,open

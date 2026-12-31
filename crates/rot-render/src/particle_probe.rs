@@ -870,7 +870,11 @@ fn ribbon_picture_gpu_probe() {
     let background = [0, 137, 0];
     // Red then blue along, with a clear lower half.
     let (red, blue, clear) = ([255, 0, 0, 255], [0, 0, 255, 255], [0; 4]);
-    let texture = base_color(2, 2, vec![[red, blue, clear, clear].concat()]);
+    let texture = base_color(
+        2,
+        2,
+        vec![[red, blue, clear, clear].concat(), vec![128, 0, 128, 128]],
+    );
     let textures = BTreeMap::from([("bands".to_owned(), texture)]);
     let line = LineRenderer {
         points: vec![[-1.6, 0.0, 0.0], [1.6, 0.0, 0.0]],
@@ -1009,4 +1013,105 @@ fn ribbon_shape_gpu_probe() {
         harness.pixel(&flat, 0.0, 0.3),
         harness.pixel(&round, 0.0, 0.3)
     );
+}
+
+#[test]
+#[ignore = "offscreen Vulkan readback of a texture around a loop with sharp corners"]
+fn ribbon_loop_picture_gpu_probe() {
+    use rot_scene::ribbon::{push_ribbon_system, LineRenderer};
+    let harness = Harness::new([256, 192], 1);
+    // Red above blue: a ribbon that turned over would swap them.
+    let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+    let mips = vec![[red, red, blue, blue].concat(), vec![128, 0, 128, 255]];
+    let textures = BTreeMap::from([("halves".to_owned(), base_color(2, 2, mips))]);
+    // An even triangle, drawn against the clock, so its left is inside.
+    let corners = [90.0_f32, 210.0, 330.0].map(|turn| {
+        let (y, x) = turn.to_radians().sin_cos();
+        glam::Vec3::new(x, y, 0.0) * 1.1
+    });
+    let line = LineRenderer {
+        points: corners.map(|corner| corner.to_array()).to_vec(),
+        looped: true,
+        start_width: 0.8,
+        end_width: 0.8,
+        texture: Some("halves".into()),
+        ..Default::default()
+    };
+    let mut points = Vec::new();
+    line.ribbon(&line.points, glam::Mat4::IDENTITY, &[], &mut points);
+    let picture = line.picture().unwrap();
+    let mut frame = ParticleFrame::default();
+    assert!(push_ribbon_system(
+        &mut frame,
+        None,
+        ParticleBlend::Alpha,
+        Some((&picture, 0.0)),
+        &points
+    ));
+    let mut scene = SceneDrawFrame::new(plain_scene(), None);
+    scene.set_particles(Some(Arc::new(frame)));
+    let image = harness.draw(&scene, &textures, true);
+    for side in 0..3 {
+        let (from, to) = (corners[side], corners[(side + 1) % 3]);
+        let along = (to - from).normalize();
+        // A quarter turn left of the way it goes. The sides are 0.4 wide.
+        let left = glam::Vec3::new(-along.y, along.x, 0.0) * 0.15;
+        for share in [0.2, 0.5, 0.8] {
+            let middle = from.lerp(to, share);
+            let [inside, outside] =
+                [middle + left, middle - left].map(|place| harness.pixel(&image, place.x, place.y));
+            eprintln!("side {side} at {share}: inside {inside:?} outside {outside:?}");
+            assert!(inside[0] > 200 && inside[2] < 40, "{inside:?}");
+            assert!(outside[2] > 200 && outside[0] < 40, "{outside:?}");
+        }
+    }
+}
+
+/// Ribbons without options drawn with today's shader and with the one from
+/// before ribbon textures, both on this card, so it holds on any.
+#[test]
+#[ignore = "offscreen Vulkan readback of plain ribbons against the shader before P5B-311"]
+fn plain_ribbon_shader_gpu_probe() {
+    use rot_scene::ribbon::{push_ribbon_system, LineRenderer};
+    const BEFORE: &str = include_str!("particle_probe/particles_before_p5b_311.wgsl");
+    let scene = |blend: ParticleBlend| {
+        // Billboards, then a bent ribbon that narrows and fades.
+        let mut frame = Arc::into_inner(comparison_particles(0.0, false)).unwrap();
+        let line = LineRenderer {
+            points: vec![[-1.5, -0.8, 0.0], [0.0, 0.8, 0.5], [1.5, -0.8, 0.0]],
+            start_width: 0.5,
+            end_width: 0.1,
+            start_color: [1.0, 0.3, 0.0, 1.0],
+            end_color: [0.0, 0.3, 1.0, 0.2],
+            ..Default::default()
+        };
+        let mut points = Vec::new();
+        line.ribbon(&line.points, glam::Mat4::IDENTITY, &[], &mut points);
+        assert!(push_ribbon_system(&mut frame, None, blend, None, &points));
+        let mut scene = SceneDrawFrame::new(plain_scene(), None);
+        scene.set_particles(Some(Arc::new(frame)));
+        scene
+    };
+    let draw = |shader: Option<&str>| {
+        let harness = Harness::new([256, 192], 1);
+        // The first draw makes the pipelines, which the shader then replaces.
+        harness.draw(&scene(ParticleBlend::Alpha), &BTreeMap::new(), true);
+        if let Some(shader) = shader {
+            let mut renderer = harness.render.renderer.write();
+            let resources: &mut Resources = renderer.callback_resources.get_mut().unwrap();
+            let particles = resources.shared.particle_pipelines.as_mut();
+            particles
+                .expect("particles were drawn")
+                .replace_shader(&harness.render.device, shader);
+        }
+        [ParticleBlend::Alpha, ParticleBlend::Additive]
+            .map(|blend| harness.draw(&scene(blend), &BTreeMap::new(), true))
+    };
+    let now = draw(None);
+    assert!(now[0] != now[1], "both blends are drawn");
+    assert!(now == draw(Some(BEFORE)), "plain ribbons changed");
+    // The comparison sees a ribbon that is drawn otherwise.
+    let narrower = BEFORE.replace("abs(point.w)", "0.5 * abs(point.w)");
+    assert_ne!(narrower, BEFORE);
+    assert!(now != draw(Some(&narrower)));
 }

@@ -684,6 +684,37 @@ fn alongs(runtime: &Runtime) -> Vec<f32> {
     frame.map_or_else(Vec::new, |frame| frame.trail_alongs.clone())
 }
 
+#[test]
+fn a_texture_added_in_play_lies_along_the_trail_that_is_there() {
+    let mut trail = TrailRenderer {
+        texture_mode: TextureMode::Tile,
+        tile_length: 0.7,
+        ..half_trail()
+    };
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let scene = trail_scene(trail.clone(), &run(100, ""));
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    steps(&mut engine, &mut runtime, 10);
+    assert!(alongs(&runtime).is_empty());
+    trail.texture = Some("rope".into());
+    let mut component = scene.objects[0].components[0].clone();
+    component.kind = Component::TrailRenderer(trail);
+    let patch = LiveComponentPatch {
+        components: vec![("runner".into(), component)],
+        ..Default::default()
+    };
+    assert!(engine.apply_live_patch(&mut runtime, &patch).unwrap());
+    for _ in 0..3 {
+        let (points, alongs) = (ribbon_points(&runtime), alongs(&runtime));
+        assert!(points.len() == alongs.len() && points.len() > 5);
+        let copies = |at: usize| points[at].position[0] / 0.7 + alongs[at];
+        for at in 1..points.len() {
+            assert!((copies(at) - copies(0)).abs() < 1e-3, "{alongs:?}");
+        }
+        steps(&mut engine, &mut runtime, 5);
+    }
+}
+
 /// How far `value` is from the nearest whole number.
 fn off_whole(value: f32) -> f32 {
     (value - value.round()).abs()
@@ -1074,5 +1105,52 @@ fn full_ribbons_timing() {
         let points = ribbon_points(&runtime).len();
         assert!(points >= 256 * 256);
         println!("{name}: {points} points, median tick {:?}", times[30]);
+    }
+}
+
+/// Ribbons without options, as they were before P5B-311: 256 lines of 256
+/// points and 256 trails of 64. It uses nothing newer, so it can be pasted into
+/// the revision before the package and timed there.
+#[test]
+#[ignore = "benchmark: 256 plain lines, then 256 plain trails; run in a release build"]
+fn plain_ribbons_timing() {
+    let line = Component::LineRenderer(LineRenderer {
+        points: (0..256)
+            .map(|at| {
+                let turn = at as f32 * 0.1;
+                [turn.cos() * 4.0, at as f32 * 0.01, turn.sin() * 4.0]
+            })
+            .collect(),
+        ..Default::default()
+    });
+    let trail = Component::TrailRenderer(TrailRenderer::default());
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    for (name, kind, most) in [("lines", line, 256), ("trails", trail, 64)] {
+        let mut scene = trail_scene(TrailRenderer::default(), &run(1_000_000, ""));
+        scene.objects[0]
+            .components
+            .retain(|part| part.id != "trail");
+        for index in 0..rot_scene::ribbon::MAX_RIBBONS {
+            let mut object = simple_object(&format!("ribbon-{index:03}"), Some("runner"));
+            object.components.push(ComponentInstance {
+                id: format!("part-{index:03}"),
+                enabled: true,
+                kind: kind.clone(),
+            });
+            scene.objects.push(object);
+        }
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        steps(&mut engine, &mut runtime, 130);
+        let mut times: Vec<_> = (0..120)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                engine.step(&mut runtime).unwrap();
+                start.elapsed()
+            })
+            .collect();
+        times.sort_unstable();
+        let points = ribbon_points(&runtime).len();
+        assert!(points > 256 * most / 2, "{name}: {points}");
+        println!("{name}: {points} points, median tick {:?}", times[60]);
     }
 }

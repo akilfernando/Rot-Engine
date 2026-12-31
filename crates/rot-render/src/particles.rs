@@ -339,6 +339,16 @@ impl ParticleGpuShared {
         }
     }
 
+    /// Draws from now on with `source`, which has the same bindings.
+    #[cfg(test)]
+    pub(super) fn replace_shader(&mut self, device: &wgpu::Device, source: &str) {
+        self.shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Particle billboard under test"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        self.pipelines.clear();
+    }
+
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,

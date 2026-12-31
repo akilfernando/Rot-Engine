@@ -248,7 +248,8 @@ These settings are on both components, unless a line or a trail is named:
 
 - **Width Curve** shapes the width from the start (time 0) to the end
   (time 1). Its values multiply **Start Width**, and it replaces **End
-  Width**.
+  Width**. Give the ribbon a **Start Width** above 0 for it to show. Turn it
+  off to go back to the two widths.
 - **Use Gradient** replaces the two colors with a gradient of 2 to 8 color
   stops and 2 to 8 alpha stops. Click the bar to edit it.
 - **Texture** shows a Base Color texture along the ribbon, with the

@@ -151,7 +151,7 @@ fn style(ui: &mut egui::Ui, look: Look, assets: Option<&AssetStore>) {
         Text::RibbonWidthCurve,
         Text::RibbonWidthCurveTip,
     ) {
-        *look.width_curve = on.then(|| starting_curve(look.start_width, *look.end_width));
+        *look.width_curve = on.then(|| starting_curve(*look.start_width, *look.end_width));
     }
     if let Some(curve) = look.width_curve {
         let before = curve.clone();
@@ -167,6 +167,9 @@ fn style(ui: &mut egui::Ui, look: Look, assets: Option<&AssetStore>) {
         );
         if *curve != before {
             component_field::note(ui, Text::RibbonWidthCurve);
+        }
+        if let Some(problem) = curve_problem(*look.start_width, *look.end_width, curve) {
+            component_field::warn(ui, problem);
         }
     }
     ui.add_enabled_ui(look.gradient.is_none(), |ui| {
@@ -257,14 +260,14 @@ fn switch(ui: &mut egui::Ui, mut on: bool, label: Text, tip: Text) -> Option<boo
     })
 }
 
-/// A curve that keeps the look of the two widths. A curve multiplies Start
-/// Width, so one that starts at nothing takes the end width there instead.
-fn starting_curve(start: &mut f32, end: f32) -> Curve {
-    let values = if *start > 0.0 {
+/// A curve that keeps the look of the two widths, as far as one that
+/// multiplies Start Width can. [`curve_problem`] says where it cannot.
+fn starting_curve(start: f32, end: f32) -> Curve {
+    let values = if start > 0.0 {
         let most = *WIDTH_CURVE.end();
-        [1.0, (f64::from(end) / f64::from(*start)).min(most)]
+        [1.0, (f64::from(end) / f64::from(start)).min(most)]
     } else if end > 0.0 {
-        *start = end;
+        // It widens as the widths do, once there is a Start Width.
         [0.0, 1.0]
     } else {
         [1.0, 1.0]
@@ -272,6 +275,18 @@ fn starting_curve(start: &mut f32, end: f32) -> Curve {
     let key = |time, value| CurveKey::new(time, value, CurveEase::Linear);
     Curve {
         keys: vec![key(0.0, values[0]), key(1.0, values[1])],
+    }
+}
+
+/// Why the curve cannot show the ribbon as its widths would.
+fn curve_problem(start: f32, end: f32, curve: &Curve) -> Option<Text> {
+    let most = *WIDTH_CURVE.end();
+    if start <= 0.0 {
+        Some(Text::RibbonWidthCurveNoStart)
+    } else if f64::from(end) > f64::from(start) * most && curve.evaluate(1.0) >= most {
+        Some(Text::RibbonWidthCurveCapped)
+    } else {
+        None
     }
 }
 
@@ -411,14 +426,20 @@ mod tests {
 
     #[test]
     fn a_new_width_curve_keeps_the_look_of_the_two_widths() {
-        for (from, end) in [(0.5, 0.1), (0.0, 0.7), (0.0, 0.0), (2.0, 0.0)] {
-            let mut start = from;
-            let curve = starting_curve(&mut start, end);
+        for (start, end) in [(0.5, 0.1), (0.001, 1.0), (2.0, 0.0)] {
+            let curve = starting_curve(start, end);
             curve.validate().unwrap();
-            for (time, width) in [(0.0, from), (1.0, end)] {
+            assert_eq!(curve_problem(start, end, &curve), None);
+            for (time, width) in [(0.0, start), (1.0, end)] {
                 let drawn = start * curve.evaluate(time) as f32;
-                assert!((drawn - width).abs() < 1e-6, "{from} to {end}: {drawn}");
+                assert!((drawn - width).abs() < 1e-6, "{start} to {end}: {drawn}");
             }
+        }
+        // Where a curve cannot, its shape is still one that is saved.
+        for (start, end) in [(0.0, 0.7), (0.0, 0.0), (0.001, 10.0)] {
+            let curve = starting_curve(start, end);
+            curve.validate().unwrap();
+            assert!(curve_problem(start, end, &curve).is_some());
         }
     }
 

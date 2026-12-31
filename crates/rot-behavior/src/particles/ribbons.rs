@@ -125,7 +125,11 @@ impl Trail {
     }
 
     /// How far the object has travelled at `position`, since the trail began.
+    /// Only a texture lies by it, so a trail without one does not measure.
     fn travelled_to(&self, position: Vec3) -> f64 {
+        if self.picture.is_none() {
+            return 0.0;
+        }
         let travelled = self.points.front().map_or(0.0, |place| {
             place.travelled + f64::from(place.position.distance(position))
         });
@@ -134,6 +138,16 @@ impl Trail {
             travelled
         } else {
             0.0
+        }
+    }
+
+    /// Measures the way along the places kept so far, for a texture that an
+    /// edit adds in Play.
+    fn measure(&mut self) {
+        let places = std::mem::take(&mut self.points);
+        for place in places.into_iter().rev() {
+            let travelled = self.travelled_to(place.position);
+            self.points.push_front(Place { travelled, ..place });
         }
     }
 
@@ -476,7 +490,11 @@ impl Sync {
                     previous.emitting = trail.emitting;
                     previous.authored = trail.clone();
                     previous.cuts = trail.cuts();
+                    let measured = previous.picture.is_some();
                     previous.picture = trail.picture();
+                    if !measured && previous.picture.is_some() {
+                        previous.measure();
+                    }
                 }
                 (previous, change)
             }

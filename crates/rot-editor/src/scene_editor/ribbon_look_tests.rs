@@ -110,6 +110,56 @@ fn width_curve_and_gradient_are_one_undo_step_each_and_save() {
     }
 }
 
+/// Widths a curve cannot multiply Start Width to stay as saved, and the
+/// Inspector says so.
+#[test]
+fn a_width_curve_never_changes_the_saved_widths() {
+    let says = |rig: &mut Rig, text: Text| {
+        rig.frame(vec![]).iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Text(shown)
+                if shown.galley.job.text.contains(text.plain()))
+        })
+    };
+    let (none, over) = (Text::RibbonWidthCurveNoStart, Text::RibbonWidthCurveCapped);
+    for (start_width, end_width, ends, note) in [
+        (0.0, 1.0, [0.0, 1.0], Some(none)),
+        (0.0, 0.0, [1.0, 1.0], Some(none)),
+        (0.001, 10.0, [1.0, 1_000.0], Some(over)),
+        (0.5, 0.25, [1.0, 0.5], None),
+    ] {
+        let line = Component::LineRenderer(LineRenderer {
+            start_width,
+            end_width,
+            ..Default::default()
+        });
+        let trail = Component::TrailRenderer(TrailRenderer {
+            start_width,
+            end_width,
+            ..Default::default()
+        });
+        for ribbon in [line, trail] {
+            let mut rig = Rig::new(|scene| {
+                scene.objects[0].components.push(ComponentInstance {
+                    id: "ribbon".into(),
+                    enabled: true,
+                    kind: ribbon.clone(),
+                });
+            });
+            press(&mut rig, Text::RibbonWidthCurve);
+            assert_eq!(look(&rig), (start_width, Some(ends), None));
+            for text in [none, over] {
+                assert_eq!(says(&mut rig, text), note == Some(text), "{start_width}");
+            }
+            press(&mut rig, Text::RibbonWidthCurve);
+            assert_eq!(kind(&rig), ribbon, "both widths are as they were");
+            assert!(!says(&mut rig, none) && !says(&mut rig, over));
+            assert!(rig.editor.save());
+            let reopened = ComponentSession::open(&rig.editor.path).unwrap();
+            assert_eq!(reopened.scene().objects[0].components[0].kind, ribbon);
+        }
+    }
+}
+
 /// Clicks the last text drawn that says `label`: a list is over the rest.
 fn click(rig: &mut Rig, label: &str) {
     let shapes = rig.frame(vec![]);

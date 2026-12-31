@@ -1,8 +1,8 @@
 //! Line Renderer and Trail Renderer: camera-facing ribbons drawn with the
 //! particle trail pipeline. A Line Renderer runs through authored points; a
 //! Trail Renderer follows where its object has been. Both become
-//! [`DrawTrailPoint`]s through [`push_ribbon`], the same tangent and fold
-//! rule particle trails use.
+//! [`DrawTrailPoint`]s through [`push_ribbon_system`], with the tangent and fold
+//! rule of [`push_path`], which particle trails use.
 use crate::component_scene::{Component, ComponentScene, ObjectHierarchy};
 use crate::particles::{
     DrawMeshSystem, DrawParticleSystem, DrawTrailPoint, ParticleBlend, ParticleFrame, TrailPicture,
@@ -527,7 +527,8 @@ impl LineRenderer {
     ) {
         out.clear();
         let style = self.style(change.width_scale);
-        let near = style.near();
+        // By the authored widths: a script's scale leaves out no points.
+        let near = self.style(1.0).near();
         let mut along = Vec::with_capacity(points.len());
         let mut total = 0.0_f32;
         for &point in points {
@@ -547,7 +548,7 @@ impl LineRenderer {
                 total += step;
             }
             along.push(total);
-            out.push(RibbonPoint::at(position, total / self.tile_length));
+            out.push(RibbonPoint::at(position, 0.0));
         }
         let closed = self.looped && {
             // A last point at the first is the same place twice.
@@ -568,19 +569,22 @@ impl LineRenderer {
             out.clear();
             return;
         }
+        let stretch = self.texture_mode == TextureMode::Stretch;
+        if self.texture.is_some() {
+            // The length of one copy.
+            let copy = if stretch {
+                total
+            } else if closed {
+                total / (total / self.tile_length).round().max(1.0)
+            } else {
+                self.tile_length
+            };
+            for (point, distance) in out.iter_mut().zip(&along) {
+                point.along = distance / copy;
+            }
+        }
         for distance in &mut along {
             *distance /= total;
-        }
-        let stretch = self.texture_mode == TextureMode::Stretch;
-        if stretch || closed {
-            let copies = if stretch {
-                1.0
-            } else {
-                (total / self.tile_length).round().max(1.0)
-            };
-            for (point, share) in out.iter_mut().zip(&along) {
-                point.along = *share * copies;
-            }
         }
         style.apply(&along, cuts, out);
         if self.end_cap == EndCap::Round && !closed {
@@ -694,8 +698,12 @@ impl TrailRenderer {
     ) {
         out.clear();
         let style = self.style(change.width_scale);
-        let near = style.near();
-        let mut shares = Vec::with_capacity(Self::POINTS + 1);
+        // By the authored widths: a script's scale leaves out no points.
+        let near = self.style(1.0).near();
+        // Only a ribbon with points between its own needs the shares again, and
+        // only one with a texture needs to know how far it went.
+        let mut shares = Vec::new();
+        let textured = self.texture.is_some();
         // How far the object had travelled at the first place and the last.
         let mut first = 0.0;
         let mut travelled = 0.0;
@@ -707,13 +715,23 @@ impl TrailRenderer {
             {
                 continue;
             }
-            if out.is_empty() {
-                first = place.travelled;
+            if textured {
+                if out.is_empty() {
+                    first = place.travelled;
+                }
+                travelled = place.travelled;
             }
-            travelled = place.travelled;
-            shares.push(self.share(place.age));
-            // The distance from the head; the texture is laid out below.
-            out.push(RibbonPoint::at(position, (first - travelled) as f32));
+            let share = self.share(place.age);
+            if !cuts.is_empty() {
+                shares.push(share);
+            }
+            let (width, color) = style.at(share);
+            out.push(RibbonPoint {
+                half_width: width * 0.5,
+                color,
+                // The distance from the head; the texture is laid out below.
+                ..RibbonPoint::at(position, (first - travelled) as f32)
+            });
         }
         if out.len() < 2 {
             out.clear();
@@ -729,10 +747,14 @@ impl TrailRenderer {
             }
         };
         let length = if length > 0.0 { length } else { 1.0 };
-        for point in out.iter_mut() {
-            point.along = start + point.along / length;
+        if textured {
+            for point in out.iter_mut() {
+                point.along = start + point.along / length;
+            }
         }
-        style.apply(&shares, cuts, out);
+        if !cuts.is_empty() {
+            style.apply(&shares, cuts, out);
+        }
         if self.end_cap == EndCap::Round {
             round_ends(length, self.texture_mode == TextureMode::Stretch, out);
         }
@@ -852,14 +874,82 @@ impl RibbonPoint {
     }
 }
 
-/// Appends one ribbon through `points`, two or more, none at the same place
-/// as the one before. Each point's tangent runs along its neighbours and
-/// stays on the side of the one before, so where the path turns back the
-/// ribbon folds over instead of swapping its edges. The first point's width
-/// is negative, so no ribbon before it joins it. Points added between two of
-/// the path turn evenly from the one's tangent to the other's. Both ends of a
-/// loop lie along the last stretch and the first, as one corner.
-pub fn push_ribbon(points: &[RibbonPoint], out: &mut Vec<DrawTrailPoint>) {
+/// Appends one ribbon through `points`, two or more, all of the path and none
+/// at the same place as the one before. Each point's tangent runs along its
+/// neighbours and stays on the side of the one before, so where the path turns
+/// back the ribbon folds over instead of swapping its edges. The first point's
+/// width is negative, so no ribbon before it joins it. Particle trails and
+/// ribbons without options are drawn with this one.
+pub fn push_path(points: &[RibbonPoint], out: &mut Vec<DrawTrailPoint>) {
+    let count = points.len();
+    if count < 2 {
+        return;
+    }
+    let mut last = Vec3::ZERO;
+    for (index, point) in points.iter().enumerate() {
+        let before = index.checked_sub(1).map(|before| points[before].position);
+        let after = points.get(index + 1).map(|after| after.position);
+        last = path_tangent(before, point.position, after, last);
+        out.push(drawn(point, index == 0, last));
+    }
+}
+
+fn drawn(point: &RibbonPoint, first: bool, tangent: Vec3) -> DrawTrailPoint {
+    DrawTrailPoint {
+        position: point.position.to_array(),
+        half_width: if first {
+            -point.half_width
+        } else {
+            point.half_width
+        },
+        tangent: tangent.to_array(),
+        fade: point.fade,
+        color: point.color,
+    }
+}
+
+/// Along the neighbours, on the side of `last`, the tangent before.
+fn path_tangent(before: Option<Vec3>, position: Vec3, after: Option<Vec3>, last: Vec3) -> Vec3 {
+    let along = match (before, after) {
+        (Some(before), Some(after)) => before - after,
+        (Some(before), None) => before - position,
+        (None, Some(after)) => position - after,
+        (None, None) => Vec3::ZERO,
+    };
+    // Where the path doubles back, the neighbours meet: use the step towards
+    // the head instead.
+    let tangent = along
+        .try_normalize()
+        .or_else(|| (before? - position).try_normalize())
+        .unwrap_or(last);
+    if tangent.dot(last) < 0.0 {
+        -tangent
+    } else {
+        tangent
+    }
+}
+
+/// Halfway between the ways in and out of a loop's corner. It never points
+/// against either, however sharp the corner, so each edge stays on its side
+/// all the way round and a texture meets itself at the seam.
+fn loop_tangent(before: Vec3, position: Vec3, after: Vec3, points: &[RibbonPoint]) -> Vec3 {
+    let into = (before - position).normalize_or(Vec3::X);
+    let halfway = into + (position - after).normalize_or_zero();
+    if halfway.length_squared() > 1e-8 {
+        return halfway.normalize();
+    }
+    // Straight back: across the path, in the plane the loop lies in.
+    let area = points.windows(2).fold(Vec3::ZERO, |area, pair| {
+        area + (pair[0].position - position).cross(pair[1].position - position)
+    });
+    let across = area.cross(into).try_normalize();
+    across.unwrap_or_else(|| into.any_orthonormal_vector())
+}
+
+/// [`push_path`] for a ribbon with points that are not of the path, or a loop.
+/// Points added between two of the path turn evenly from the one's tangent to
+/// the other's. Both ends of a loop lie as one corner.
+fn push_ribbon(points: &[RibbonPoint], out: &mut Vec<DrawTrailPoint>) {
     let count = points.len();
     if count < 2 {
         return;
@@ -879,49 +969,21 @@ pub fn push_ribbon(points: &[RibbonPoint], out: &mut Vec<DrawTrailPoint>) {
     let start = points.iter().position(RibbonPoint::of_path).unwrap_or(0);
     for (index, point) in points.iter().enumerate() {
         let position = point.position;
-        out.push(DrawTrailPoint {
-            position: position.to_array(),
-            half_width: if index == 0 {
-                -point.half_width
-            } else {
-                point.half_width
-            },
-            tangent: [0.0; 3],
-            fade: point.fade,
-            color: point.color,
-        });
+        out.push(drawn(point, index == 0, Vec3::ZERO));
         if !point.of_path() {
             continue;
-        }
-        if seam && index == count - 1 {
-            // Turned as the start is, or that turned over after a fold.
-            let mut tangent = Vec3::from_array(out[first].tangent);
-            if tangent.dot(last) < 0.0 {
-                tangent = -tangent;
-            }
-            turn(&mut out[first..], points, before, index, last, tangent);
-            return;
         }
         let after = points[index + 1..]
             .iter()
             .find(|point| point.of_path())
             .map(|point| point.position);
         let back = before.map(|(_, position)| position).or(round);
-        let along = match (back, after) {
-            (Some(before), Some(after)) => before - after,
-            (Some(before), None) => before - position,
-            (None, Some(after)) => position - after,
-            (None, None) => Vec3::ZERO,
+        let tangent = match (back, after) {
+            (Some(back), Some(after)) if seam => loop_tangent(back, position, after, points),
+            // A loop ends as it starts.
+            _ if seam => Vec3::from_array(out[first].tangent),
+            _ => path_tangent(back, position, after, last),
         };
-        // Where the path doubles back, the neighbours meet: use the step
-        // towards the head instead.
-        let mut tangent = along
-            .try_normalize()
-            .or_else(|| (back? - position).try_normalize())
-            .unwrap_or(last);
-        if tangent.dot(last) < 0.0 {
-            tangent = -tangent;
-        }
         turn(&mut out[first..], points, before, index, last, tangent);
         last = tangent;
         before = Some((index, position));
@@ -972,7 +1034,12 @@ pub fn push_ribbon_system(
         return false;
     }
     let start = frame.trail_points.len();
-    push_ribbon(points, &mut frame.trail_points);
+    let plain = points.iter().all(|point| point.part == RibbonPart::Path);
+    if plain {
+        push_path(points, &mut frame.trail_points);
+    } else {
+        push_ribbon(points, &mut frame.trail_points);
+    }
     let trail_picture = picture.map(|(picture, scrolled)| {
         let first = frame.trail_alongs.len();
         let moved = (-scrolled).rem_euclid(1.0) as f32;
@@ -984,16 +1051,25 @@ pub fn push_ribbon_system(
             repeats: picture.repeats || moved != 0.0,
         }
     });
-    // The middle of the path, whatever points are added to it. The end of a
-    // loop is its start again.
-    let once = points.len() - usize::from(points[0].part == RibbonPart::Seam);
-    let own = || points[..once].iter().filter(|point| point.of_path());
-    let sum = own().fold(Vec3::ZERO, |sum, point| sum + point.position);
+    let middle = |points: &mut dyn Iterator<Item = &RibbonPoint>| {
+        let (sum, count) = points.fold((Vec3::ZERO, 0), |(sum, count), point| {
+            (sum + point.position, count + 1)
+        });
+        sum / count as f32
+    };
+    let center = if plain {
+        middle(&mut points.iter())
+    } else {
+        // The middle of the path, whatever points are added to it. The end of
+        // a loop is its start again.
+        let once = points.len() - usize::from(points[0].part == RibbonPart::Seam);
+        middle(&mut points[..once].iter().filter(|point| point.of_path()))
+    };
     frame.systems.push(DrawParticleSystem {
         owner_id,
         start: frame.particles.len(),
         count: 0,
-        center: (sum / own().count() as f32).to_array(),
+        center: center.to_array(),
         texture: picture.map(|(picture, _)| Arc::clone(&picture.texture)),
         blend,
         looks: None,
