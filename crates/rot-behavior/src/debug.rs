@@ -232,6 +232,8 @@ struct State {
     stop: Option<Arc<StopSnapshot>>,
     resume: Option<Resume>,
     disconnected: bool,
+    /// The client let go: nothing stops any more and the script runs on.
+    detached: bool,
 }
 /// Where each generated script's actions start, by the hash of its text.
 type ActionStops = HashMap<String, Vec<u32>>;
@@ -248,7 +250,7 @@ impl Shared {
     }
 }
 /// The client may inspect/resume from another thread while Lua is paused in its hook.
-/// Dropping the sole handle disconnects and cancels, so an abandoned pause cannot strand Lua.
+/// Dropping the sole handle disconnects and, unless it detached first, cancels, so an abandoned pause cannot strand Lua.
 pub struct DebugHandle {
     shared: Arc<Shared>,
 }
@@ -258,7 +260,7 @@ impl DebugHandle {
     }
     pub fn resume(&self, stop: StopId, action: Resume) -> Result<(), DebugError> {
         let mut state = self.shared.lock();
-        if state.disconnected {
+        if state.disconnected || state.detached {
             return Err(DebugError::Disconnected);
         }
         if state.stop.as_ref().map(|s| s.stop) != Some(stop) {
@@ -272,7 +274,7 @@ impl DebugHandle {
     pub fn set_breakpoints(&self, points: Vec<Breakpoint>) -> Result<(), DebugError> {
         validate_breakpoints(&points)?;
         let mut state = self.shared.lock();
-        if state.disconnected {
+        if state.disconnected || state.detached {
             return Err(DebugError::Disconnected);
         }
         state.breakpoints = points;
@@ -287,6 +289,17 @@ impl DebugHandle {
             .into_iter()
             .map(|source| (source.source_hash, source.stops));
         Arc::make_mut(&mut self.shared.lock().actions).extend(sources);
+    }
+    /// Let the script go on for good, from a stop too. No breakpoint or step
+    /// stops it again, and dropping this handle no longer cancels it. The
+    /// owner still removes the session with `Engine::set_debugger(None)`.
+    pub fn detach(&self) {
+        let mut state = self.shared.lock();
+        state.detached = true;
+        state.breakpoints.clear();
+        state.stop = None;
+        state.resume = None;
+        self.shared.wake.notify_all();
     }
     pub fn cancel(&self) {
         self.shared.local_cancel.store(true, Ordering::SeqCst);
@@ -306,8 +319,10 @@ impl DebugHandle {
 }
 impl Drop for DebugHandle {
     fn drop(&mut self) {
-        self.shared.local_cancel.store(true, Ordering::SeqCst);
         let mut state = self.shared.lock();
+        if !state.detached {
+            self.shared.local_cancel.store(true, Ordering::SeqCst);
+        }
         state.disconnected = true;
         state.stop = None;
         self.shared.wake.notify_all();
@@ -524,6 +539,7 @@ impl DebugSession {
                 stop: None,
                 resume: None,
                 disconnected: false,
+                detached: false,
             }),
             wake: Condvar::new(),
             cancel,
@@ -660,7 +676,7 @@ impl DebugSession {
         self.shared.local_cancel.load(Ordering::SeqCst) || self.shared.cancel.load(Ordering::SeqCst)
     }
     pub(crate) fn take_pause_requested(&mut self) -> bool {
-        std::mem::take(&mut self.pause_requested)
+        std::mem::take(&mut self.pause_requested) && !self.shared.lock().detached
     }
     pub(crate) fn hook(&mut self, lua: &Lua, debug: &Debug) -> mlua::Result<()> {
         if self.context.is_none() && self.called.is_empty() {
@@ -881,8 +897,13 @@ impl DebugSession {
             repeats,
         });
         let mut state = self.shared.lock();
-        if state.disconnected || self.cancelled() {
+        if self.cancelled() || (state.disconnected && !state.detached) {
             return Err(mlua::Error::runtime("behavior cancelled while debugging"));
+        }
+        if state.detached {
+            drop(state);
+            self.step = None;
+            return Ok(());
         }
         state.stop = Some(snapshot);
         state.resume = None;
@@ -892,9 +913,14 @@ impl DebugSession {
         }
         let mut state = self.shared.lock();
         loop {
-            if state.disconnected || self.cancelled() {
+            if self.cancelled() || (state.disconnected && !state.detached) {
                 state.stop = None;
                 return Err(mlua::Error::runtime("behavior cancelled while debugging"));
+            }
+            if state.detached {
+                drop(state);
+                self.step = None;
+                return Ok(());
             }
             if let Some(action) = state.resume.take() {
                 drop(state);
