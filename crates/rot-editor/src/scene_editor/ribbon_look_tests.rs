@@ -109,3 +109,131 @@ fn width_curve_and_gradient_are_one_undo_step_each_and_save() {
         assert_eq!(kind(&rig), ribbon);
     }
 }
+
+/// Clicks the last text drawn that says `label`: a list is over the rest.
+fn click(rig: &mut Rig, label: &str) {
+    let shapes = rig.frame(vec![]);
+    let at = shapes.iter().rev().find_map(|shape| match &shape.shape {
+        egui::Shape::Text(text) if text.galley.job.text == label => {
+            Some(text.galley.rect.translate(text.pos.to_vec2()).center())
+        }
+        _ => None,
+    });
+    let pos = at.unwrap_or_else(|| panic!("no {label}"));
+    for pressed in [true, false] {
+        rig.frame(vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]);
+    }
+    rig.frame(vec![]);
+    rig.frame(vec![]);
+}
+
+#[test]
+fn texture_settings_show_with_a_texture_and_are_one_undo_step_each() {
+    let texture = Some("rope".to_owned());
+    let line = Component::LineRenderer(LineRenderer {
+        texture: texture.clone(),
+        ..Default::default()
+    });
+    let trail = Component::TrailRenderer(TrailRenderer {
+        texture,
+        ..Default::default()
+    });
+    for ribbon in [line, trail] {
+        let mut rig = Rig::new(|scene| {
+            scene.objects[0].components.push(ComponentInstance {
+                id: "ribbon".into(),
+                enabled: true,
+                kind: ribbon.clone(),
+            });
+        });
+        let settings = |rig: &Rig| {
+            let shown = match kind(rig) {
+                Component::LineRenderer(line) => serde_json::to_value(line),
+                Component::TrailRenderer(trail) => serde_json::to_value(trail),
+                other => panic!("{other:?}"),
+            };
+            let shown = shown.unwrap();
+            ["texture", "texture_mode", "tile_length", "scroll"].map(|key| shown[key].clone())
+        };
+        let shown = |rig: &Rig, field| component_field::test_field(&rig.ctx, field).is_some();
+        let none = serde_json::Value::Null;
+        let mut history = vec![rig.editor.session.scene().clone()];
+        assert!(!shown(&rig, Text::RibbonTileLength), "only for Tile");
+
+        click(&mut rig, Text::RibbonStretch.plain());
+        click(&mut rig, Text::RibbonTile.plain());
+        assert_eq!(rig.editor.session.history_position(), (1, 1));
+        let label = rig.editor.session.history_label(true);
+        assert_eq!(label, Some(Text::RibbonTextureMode.plain()));
+        history.push(rig.editor.session.scene().clone());
+        for (count, (field, value)) in [(Text::RibbonTileLength, "0.5"), (Text::RibbonScroll, "-2")]
+            .into_iter()
+            .enumerate()
+        {
+            rig.type_in(field, value);
+            rig.key(egui::Key::Enter);
+            rig.frame(vec![]);
+            let position = rig.editor.session.history_position();
+            assert_eq!(position, (count + 2, count + 2));
+            history.push(rig.editor.session.scene().clone());
+        }
+        let set: [serde_json::Value; 4] = ["rope".into(), "tile".into(), 0.5.into(), (-2.0).into()];
+        assert_eq!(settings(&rig), set);
+        let saved = rig.editor.session.scene().clone();
+        assert!(rig.editor.save());
+        let reopened = ComponentSession::open(&rig.editor.path).unwrap();
+        assert_eq!(reopened.scene(), &saved);
+
+        // Without its texture the settings wait, out of sight.
+        click(&mut rig, "rope");
+        click(&mut rig, Text::UiNoTexture.plain());
+        assert_eq!(rig.editor.session.history_position(), (4, 4));
+        assert_eq!(settings(&rig)[0], none);
+        assert_eq!(settings(&rig)[2], 0.5);
+        rig.frame(vec![]);
+        while let Some(expected) = history.pop() {
+            rig.editor.command(Action::Undo);
+            assert_eq!(rig.editor.session.scene(), &expected);
+        }
+        assert_eq!(kind(&rig), ribbon);
+    }
+}
+
+#[test]
+fn a_ribbons_texture_is_listed_among_its_uses() {
+    let mut rig = Rig::new(|scene| {
+        let texture = Some("rope".to_owned());
+        let line = LineRenderer {
+            texture: texture.clone(),
+            ..Default::default()
+        };
+        let trail = TrailRenderer {
+            texture,
+            ..Default::default()
+        };
+        let kinds = [
+            Component::LineRenderer(line),
+            Component::TrailRenderer(trail),
+        ];
+        for (id, kind) in ["line", "trail"].into_iter().zip(kinds) {
+            scene.objects[0].components.push(ComponentInstance {
+                id: id.into(),
+                enabled: true,
+                kind,
+            });
+        }
+    });
+    let asked = serde_json::json!({"usage_asset_id": "rope"});
+    let answer = rig.editor.ai_command("scene", "asset_inspect", &asked);
+    let uses = answer["result"]["uses"].as_array().expect("uses");
+    let slots: Vec<_> = uses.iter().map(|one| one["slot"].clone()).collect();
+    assert_eq!(slots, ["line_renderer", "trail_renderer"], "{answer}");
+}

@@ -209,6 +209,7 @@ fn a_ribbon_is_a_system_of_its_own_without_particles() {
         &mut frame,
         Some("beam".into()),
         ParticleBlend::Additive,
+        None,
         &points
     ));
     assert!(frame.particles.is_empty());
@@ -221,6 +222,7 @@ fn a_ribbon_is_a_system_of_its_own_without_particles() {
         &mut frame,
         None,
         ParticleBlend::Alpha,
+        None,
         &points[..1]
     ));
     assert_eq!(frame.systems.len(), 1);
@@ -487,7 +489,7 @@ fn added_points_keep_the_corners_and_the_centre() {
     };
     let draw = |line: &LineRenderer| {
         let mut frame = ParticleFrame::default();
-        push_ribbon_system(&mut frame, None, ParticleBlend::Alpha, &placed(line));
+        push_ribbon_system(&mut frame, None, ParticleBlend::Alpha, None, &placed(line));
         frame
     };
     let (plain, detailed) = (draw(&plain), draw(&detailed));
@@ -555,7 +557,11 @@ fn a_trail_follows_its_curve_and_gradient_by_age() {
     };
     let mut points = Vec::new();
     // A second old at its tail: half of the way along.
-    let place = |x: f32, age| (Vec3::new(x, 0.0, 0.0), age);
+    let place = |x: f32, age| TrailPlace {
+        position: Vec3::new(x, 0.0, 0.0),
+        age,
+        travelled: 0.0,
+    };
     let places = [place(0.0, 0.0), place(4.0, 1.0)];
     trail.ribbon(places, &trail.cuts(), &mut points);
     assert_eq!(points.len(), 2, "the key at 1.5 seconds is past the tail");
@@ -612,4 +618,154 @@ fn curves_and_gradients_out_of_range_are_refused_and_kept_ones_save() {
     let trail: TrailRenderer = serde_json::from_value(wire.clone()).unwrap();
     trail.validate("trail").unwrap();
     assert_eq!(serde_json::to_value(&trail).unwrap(), wire);
+}
+
+fn alongs(points: &[RibbonPoint]) -> Vec<f32> {
+    points.iter().map(|point| point.along).collect()
+}
+
+fn tiled() -> LineRenderer {
+    LineRenderer {
+        points: vec![[0.0; 3], [1.0, 0.0, 0.0], [1.0, 4.0, 0.0], [3.0, 4.0, 0.0]],
+        texture: Some("rope".into()),
+        texture_mode: TextureMode::Tile,
+        tile_length: 2.0,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_texture_lies_by_distance_over_uneven_points() {
+    let tile = tiled();
+    assert_eq!(alongs(&placed(&tile)), [0.0, 0.5, 2.5, 3.5]);
+    let stretch = LineRenderer {
+        texture_mode: TextureMode::Stretch,
+        ..tile.clone()
+    };
+    assert_eq!(alongs(&placed(&stretch)), [0.0, 1.0 / 7.0, 5.0 / 7.0, 1.0]);
+    // Points added for a gradient lie on the same texture.
+    let detailed = LineRenderer {
+        gradient: Some(Gradient {
+            colors: [0.0, 3.0 / 7.0, 1.0]
+                .map(|time| crate::ColorStop {
+                    time,
+                    color: [1.0; 3],
+                })
+                .to_vec(),
+            ..Default::default()
+        }),
+        ..tile
+    };
+    let points = placed(&detailed);
+    assert_eq!(points.len(), 5);
+    assert!((points[2].along - 1.5).abs() < 1e-5, "{points:?}");
+}
+
+#[test]
+fn a_trail_lays_its_texture_from_where_it_began() {
+    let mut trail = TrailRenderer {
+        texture: Some("rope".into()),
+        texture_mode: TextureMode::Tile,
+        tile_length: 2.0,
+        ..Default::default()
+    };
+    let place = |travelled: f64| TrailPlace {
+        position: Vec3::new(travelled as f32, 0.0, 0.0),
+        age: 0.0,
+        travelled,
+    };
+    let mut points = Vec::new();
+    trail.ribbon([7.0, 6.0, 3.0].map(place), &[], &mut points);
+    // 3.5 copies from the start: half of one is left at the head.
+    assert_eq!(alongs(&points), [0.5, 1.0, 2.5]);
+    trail.texture_mode = TextureMode::Stretch;
+    trail.ribbon([7.0, 6.0, 3.0].map(place), &[], &mut points);
+    assert_eq!(alongs(&points), [0.0, 0.25, 1.0]);
+}
+
+#[test]
+fn only_a_textured_ribbon_carries_where_its_texture_is() {
+    let line = tiled();
+    let points = placed(&line);
+    let mut frame = ParticleFrame::default();
+    let blend = ParticleBlend::Alpha;
+    assert!(push_ribbon_system(&mut frame, None, blend, None, &points));
+    assert!(frame.trail_alongs.is_empty());
+    assert_eq!(frame.systems[0].trail_picture, None);
+    let picture = line.picture().unwrap();
+    // A quarter on: what was at the start is now a quarter along.
+    let shown = Some((&picture, 0.25));
+    assert!(push_ribbon_system(&mut frame, None, blend, shown, &points));
+    assert_eq!(frame.trail_alongs, [0.75, 1.25, 3.25, 4.25]);
+    let system = &frame.systems[1];
+    assert_eq!(system.texture.as_deref(), Some("rope"));
+    let expected = TrailPicture {
+        first: 0,
+        repeats: true,
+    };
+    assert_eq!(system.trail_picture, Some(expected));
+
+    // Merged behind another frame, it still finds its own.
+    let frame = Arc::new(frame);
+    let both = merged(&frame, &frame);
+    assert_eq!(both.trail_alongs.len(), 8);
+    assert_eq!(both.systems[1].trail_picture, Some(expected));
+    assert_eq!(both.systems[3].trail_picture.unwrap().first, 4);
+
+    // Once over the length and still, it ends where the ribbon does.
+    let still = LineRenderer {
+        texture_mode: TextureMode::Stretch,
+        ..line
+    };
+    assert!(!still.picture().unwrap().repeats);
+    let moving = LineRenderer {
+        scroll: -0.5,
+        ..still
+    };
+    assert!(moving.picture().unwrap().repeats);
+}
+
+#[test]
+fn texture_settings_are_checked_and_saved() {
+    let refused = |change: fn(&mut LineRenderer, &mut TrailRenderer), field: &str| {
+        let (mut line, mut trail) = (LineRenderer::default(), TrailRenderer::default());
+        change(&mut line, &mut trail);
+        for kind in [
+            Component::LineRenderer(line),
+            Component::TrailRenderer(trail),
+        ] {
+            let scene = scene_with(vec![instance("ribbon", kind)]);
+            let error = scene.validate().unwrap_err().to_string();
+            assert!(error.contains(field), "{error}");
+        }
+    };
+    for length in [0.0, -1.0, f32::NAN, 1e6] {
+        let mut line = tiled();
+        line.tile_length = length;
+        let error = line.validate("line").unwrap_err().to_string();
+        assert!(error.contains("tile length"), "{error}");
+    }
+    refused(
+        |line, trail| (line.tile_length, trail.tile_length) = (0.0, 0.0),
+        "tile length",
+    );
+    refused(
+        |line, trail| (line.scroll, trail.scroll) = (f32::INFINITY, 1e4),
+        "scroll",
+    );
+    refused(
+        |line, trail| (line.texture, trail.texture) = (Some("".into()), Some("".into())),
+        "id",
+    );
+    let line = LineRenderer {
+        scroll: -2.0,
+        ..tiled()
+    };
+    let saved = serde_json::to_value(&line).unwrap();
+    assert_eq!(saved["texture"], "rope");
+    assert_eq!(saved["texture_mode"], "tile");
+    assert_eq!(saved["tile_length"], 2.0);
+    assert_eq!(saved["scroll"], -2.0);
+    let read: LineRenderer = serde_json::from_value(saved).unwrap();
+    assert_eq!(read, line);
 }

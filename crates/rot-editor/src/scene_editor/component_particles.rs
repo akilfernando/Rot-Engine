@@ -1018,7 +1018,7 @@ fn size_over_lifetime(
 
 /// Shows `hint` when the pointer rests anywhere on the rows `add` draws.
 /// `add` with `hint` as the tip of its row label and of the whole row.
-fn hinted<R>(ui: &mut egui::Ui, hint: Text, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+pub(super) fn hinted<R>(ui: &mut egui::Ui, hint: Text, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let shown = ui.scope(|ui| ui_kit::with_row_tip(ui, Some(hint.plain()), add));
     shown.response.on_hover_text(hint.plain());
     shown.inner

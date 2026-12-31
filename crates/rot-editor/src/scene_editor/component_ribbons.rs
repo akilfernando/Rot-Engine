@@ -1,13 +1,18 @@
 //! Line Renderer and Trail Renderer Inspector fields.
 use super::component_field;
-use super::component_particles::{choice, color, number};
+use super::component_game_ui::texture_row;
+use super::component_particles::{choice, color, hinted, number};
 use super::gradient_field::gradient_field;
 use super::script_curve_field::{curve_field_within, CurveLimits};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
+use rot_assets::AssetStore;
 use rot_scene::component_scene::{Component, ComponentScene};
 use rot_scene::particles::{ParticleBlend, ParticleFrame};
-use rot_scene::ribbon::{LineRenderer, TrailRenderer, MAX_COORDINATE, WIDTH, WIDTH_CURVE};
+use rot_scene::ribbon::{
+    LineRenderer, TextureMode, TrailRenderer, MAX_COORDINATE, SCROLL, TILE_LENGTH, WIDTH,
+    WIDTH_CURVE,
+};
 use rot_scene::{Curve, CurveEase, CurveKey, Gradient};
 
 const BLENDS: [(ParticleBlend, Text); 2] = [
@@ -15,8 +20,17 @@ const BLENDS: [(ParticleBlend, Text); 2] = [
     (ParticleBlend::Additive, Text::ParticleAdditive),
 ];
 
+const MODES: [(TextureMode, Text); 2] = [
+    (TextureMode::Stretch, Text::RibbonStretch),
+    (TextureMode::Tile, Text::RibbonTile),
+];
+
 /// Points, Use World Space, the widths and colours at each end, and Blend.
-pub(in crate::scene_editor) fn line_fields(ui: &mut egui::Ui, line: &mut LineRenderer) {
+pub(in crate::scene_editor) fn line_fields(
+    ui: &mut egui::Ui,
+    line: &mut LineRenderer,
+    assets: Option<&AssetStore>,
+) {
     ui_kit::section(ui, Text::LinePoints.plain(), true, |ui| {
         points(ui, &mut line.points);
     });
@@ -38,14 +52,23 @@ pub(in crate::scene_editor) fn line_fields(ui: &mut egui::Ui, line: &mut LineRen
             start_color: &mut line.start_color,
             end_color: &mut line.end_color,
             gradient: &mut line.gradient,
+            texture: &mut line.texture,
+            texture_mode: &mut line.texture_mode,
+            tile_length: &mut line.tile_length,
+            scroll: &mut line.scroll,
             blend: &mut line.blend,
         },
+        assets,
     );
 }
 
 /// Time, the widths and colours at the object and the tail, Blend and
 /// Emitting.
-pub(in crate::scene_editor) fn trail_fields(ui: &mut egui::Ui, trail: &mut TrailRenderer) {
+pub(in crate::scene_editor) fn trail_fields(
+    ui: &mut egui::Ui,
+    trail: &mut TrailRenderer,
+    assets: Option<&AssetStore>,
+) {
     number(
         ui,
         Text::TrailTime,
@@ -64,8 +87,13 @@ pub(in crate::scene_editor) fn trail_fields(ui: &mut egui::Ui, trail: &mut Trail
             start_color: &mut trail.start_color,
             end_color: &mut trail.end_color,
             gradient: &mut trail.gradient,
+            texture: &mut trail.texture,
+            texture_mode: &mut trail.texture_mode,
+            tile_length: &mut trail.tile_length,
+            scroll: &mut trail.scroll,
             blend: &mut trail.blend,
         },
+        assets,
     );
     let emitting =
         crate::ui_kit::checkbox_row(ui, &mut trail.emitting, Text::TrailEmitting.plain())
@@ -84,12 +112,16 @@ struct Look<'a> {
     start_color: &'a mut [f32; 4],
     end_color: &'a mut [f32; 4],
     gradient: &'a mut Option<Gradient>,
+    texture: &'a mut Option<String>,
+    texture_mode: &'a mut TextureMode,
+    tile_length: &'a mut f32,
+    scroll: &'a mut f32,
     blend: &'a mut ParticleBlend,
 }
 
 /// The widths and the curve that replaces End Width, the colours and the
-/// gradient that replaces them, and Blend.
-fn style(ui: &mut egui::Ui, look: Look) {
+/// gradient that replaces them, the texture with how it lies, and Blend.
+fn style(ui: &mut egui::Ui, look: Look, assets: Option<&AssetStore>) {
     let start = Text::RibbonStartWidth;
     number(ui, start, look.start_width, 0.01, WIDTH, false, "");
     ui.add_enabled_ui(look.width_curve.is_none(), |ui| {
@@ -157,6 +189,36 @@ fn style(ui: &mut egui::Ui, look: Look) {
         if *gradient != before {
             component_field::note(ui, Text::Gradient);
         }
+    }
+    let words = (Text::UiTexture, Text::RibbonTextureTip);
+    texture_row(ui, look.texture, assets, false, words);
+    if look.texture.is_some() {
+        hinted(ui, Text::RibbonTextureModeTip, |ui| {
+            choice(
+                ui,
+                Text::RibbonTextureMode,
+                look.texture_mode,
+                false,
+                &MODES,
+            )
+        });
+        if *look.texture_mode == TextureMode::Tile {
+            hinted(ui, Text::RibbonTileLengthTip, |ui| {
+                let label = Text::RibbonTileLength;
+                number(ui, label, look.tile_length, 0.01, TILE_LENGTH, false, "")
+            });
+        }
+        hinted(ui, Text::RibbonScrollTip, |ui| {
+            number(
+                ui,
+                Text::RibbonScroll,
+                look.scroll,
+                0.01,
+                SCROLL,
+                false,
+                " /s",
+            )
+        });
     }
     choice(ui, Text::ParticleBlend, look.blend, false, &BLENDS);
 }

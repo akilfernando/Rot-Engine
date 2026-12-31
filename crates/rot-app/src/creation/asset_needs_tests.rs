@@ -54,6 +54,8 @@ fn the_files_of_an_object_are_those_a_build_packs() {
         serde_json::json!({"type": "ui_image", "texture": "g"}),
         serde_json::json!({"type": "reflection_probe", "panorama": "h"}),
         serde_json::json!({"type": "lens_flare", "elements": [{"texture": "i"}]}),
+        serde_json::json!({"type": "line_renderer", "texture": "j"}),
+        serde_json::json!({"type": "trail_renderer", "texture": "k"}),
     ]
     .into_iter()
     .enumerate()
@@ -64,5 +66,5 @@ fn the_files_of_an_object_are_those_a_build_packs() {
     })
     .collect();
     assert_agree(&all, "every component");
-    assert_eq!(files_of_scene(&all).ids().count(), 9);
+    assert_eq!(files_of_scene(&all).ids().count(), 11);
 }

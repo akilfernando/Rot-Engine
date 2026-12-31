@@ -758,6 +758,7 @@ impl Emitter {
                 looks,
                 sheet,
                 trail,
+                trail_picture: None,
             });
         } else {
             frame.trail_points.truncate(trail_start);
@@ -1319,6 +1320,7 @@ fn spare_frame<'a>(
         systems,
         looks,
         trail_points,
+        trail_alongs,
         meshes,
         mesh_systems,
         gpu,
@@ -1327,6 +1329,7 @@ fn spare_frame<'a>(
     systems.clear();
     looks.clear();
     trail_points.clear();
+    trail_alongs.clear();
     meshes.clear();
     mesh_systems.clear();
     gpu.clear();

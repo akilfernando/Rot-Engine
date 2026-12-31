@@ -148,6 +148,83 @@ fn a_load_by_address_does_the_same_in_editor_play_and_in_a_build() {
     assert_eq!((at(110), stands(110)), (ogre(LoadedState::InUse), true));
 }
 
+/// A picture that only the trail of an addressed prefab shows.
+#[test]
+fn a_trails_texture_comes_and_goes_with_its_addressed_prefab() {
+    const LAUNCH: &str = r#"local comet
+        return { on_update = function(_, _, _, host)
+            if host.frame() == 1 then
+                host.assets.load("comet", function(asset)
+                    comet = host.spawn(asset.prefab, {
+                        translation = { 0, 0, 0 }, rotation = { 0, 0, 0 }, scale = { 1, 1, 1 },
+                    })
+                    asset:release()
+                end)
+            end
+            if host.frame() == 40 then host.destroy(comet) end
+        end }"#;
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().join("Comets");
+    ogre_project(&root);
+    let assets = root.join("Assets");
+    fs::write(assets.join("Launch.lua"), LAUNCH).unwrap();
+    fs::write(assets.join("Launch.lua.rotmeta"), r#"{"id":"launch"}"#).unwrap();
+    let file = fs::File::create(assets.join("Tail.png")).unwrap();
+    let mut encoder = png::Encoder::new(file, 1, 1);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&[250, 200, 90]).unwrap();
+    writer.finish().unwrap();
+    let texture = {
+        let (store, _) = AssetStore::open_project(&root).unwrap();
+        let mut infos = store.infos();
+        let tail = infos.find(|info| info.source == "Assets/Tail.png");
+        tail.unwrap().id.clone()
+    };
+    let trail = rot_scene::ribbon::TrailRenderer {
+        texture: Some(texture.clone()),
+        ..Default::default()
+    };
+    let trail = rot_scene::component_scene::ComponentInstance {
+        id: "comet-trail".into(),
+        enabled: true,
+        kind: Component::TrailRenderer(trail),
+    };
+    let mut comet = empty("comet");
+    comet.objects.push(object("comet", "Comet", vec![trail]));
+    let comet = rot_scene::component_scene::PrefabSource::from_selection(&comet, "comet");
+    let bytes = comet.unwrap().bytes().unwrap();
+    let source = "Assets/Comet.prefab";
+    rot_assets::publish_project_prefab(&root, source, "comet", None, Some(&bytes)).unwrap();
+    set_address(&root, "Comet.prefab", "comet");
+    let mut stage = empty("stage");
+    let launch = script("launch", "launch", BTreeMap::new());
+    stage.objects.push(object("launch", "Launch", vec![launch]));
+    fs::remove_file(root.join("scene.json")).unwrap();
+    stage.save_new(root.join("scene.json")).unwrap();
+
+    // The build has the picture, and only the comet's load brings it.
+    let folder = build(&root);
+    let resources = rot_app::ResourceRoot::new(&folder).unwrap();
+    let manifest = CreationManifest::load(&resources).unwrap();
+    let game = AddressedGame::load(&resources).unwrap().unwrap();
+    assert!(game.textures().contains(&texture));
+    let scene = manifest.load_runtime_scene(&resources).unwrap();
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    engine.set_addressed(Some(game.for_scene(AssetFiles::default())));
+    let mut run = engine.reset_component(&scene.into_scene(), 0).unwrap();
+    let mut held = Vec::new();
+    for _ in 0..70 {
+        engine.step(&mut run).unwrap();
+        let mut content = run.loaded_content();
+        held.push(content.any(|content| content.files.textures.contains(&texture)));
+    }
+    assert!(!held[0], "not before its load");
+    assert!(held[38], "while the comet is there");
+    assert!(!held[69], "gone with the comet");
+}
+
 /// A Play Check runs with the addressed assets, and a changed one makes it
 /// out of date though no scene names it.
 #[test]

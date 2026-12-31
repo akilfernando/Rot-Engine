@@ -390,7 +390,11 @@ Draws a camera-facing ribbon through a list of points: a beam, a rope or a path.
 | End Color | `end_color` | RGBA | Colour at the last point; channels 0..1. | `[1.0,1.0,1.0,1.0]` |
 | Width Curve, Width Multiplier, Preset, Key Time, Key Value, Ease | `width_curve` | object or null | {keys:[{time,value,ease}]}: 1..64 keys as particle_system size_curve, times 0..1 from the first point to the last, values 0..1000 that multiply start_width. Replaces end_width. null or omitted is off. | None |
 | Use Gradient, Gradient, Add Color Stop, Add Alpha Stop, Location, Color, Alpha | `gradient` | object or null | {colors:[{time,color:[r,g,b]}],alphas:[{time,alpha}]}: 2..8 of each, strictly increasing times 0..1 from the first point to the last, channels 0..1; colors omitted is white, alphas omitted is opaque. Replaces start_color and end_color. null or omitted is off. | None |
-| Blend, Alpha, Additive | `blend` | enum | alpha or additive, as particle_system. Untextured; drawn with blended surfaces, at most 256 lines and trails a scene. | `"alpha"` |
+| Texture | `texture` | ID or null | Base Color texture asset ID shown along the ribbon, its height across it. The colours or the gradient multiply it, and its alpha replaces the soft edges. null is plain colour. | None |
+| Texture Mode, Stretch, Tile (when a texture is chosen) | `texture_mode` | enum | stretch shows the texture once from the first point to the last; tile repeats it every tile_length. | `"stretch"` |
+| Tile Length (when a texture is chosen and Texture Mode is Tile) | `tile_length` | number | 0.001..10000 scene units one copy covers, for tile. | `1.0` |
+| Scroll (when a texture is chosen) | `scroll` | number | -1000..1000 lengths of the texture a second it moves from the first point towards the last, on game time in Play. | `0.0` |
+| Blend, Alpha, Additive | `blend` | enum | alpha or additive, as particle_system. Drawn with blended surfaces, at most 256 lines and trails a scene. | `"alpha"` |
 
 ## Look At
 
@@ -778,6 +782,10 @@ Leaves a ribbon behind a moving object that fades and narrows over its Time. Ins
 | End Color | `end_color` | RGBA | Colour at the tail; channels 0..1. Alpha 0 fades the trail out. | `[1.0,1.0,1.0,0.0]` |
 | Width Curve, Width Multiplier, Preset, Key Time, Key Value, Ease | `width_curve` | object or null | {keys:[{time,value,ease}]}: 1..64 keys as particle_system size_curve, times 0..1 from the object to the tail, values 0..1000 that multiply start_width. Replaces end_width. null or omitted is off. | None |
 | Use Gradient, Gradient, Add Color Stop, Add Alpha Stop, Location, Color, Alpha | `gradient` | object or null | {colors:[{time,color:[r,g,b]}],alphas:[{time,alpha}]}: 2..8 of each, strictly increasing times 0..1 from the object to the tail, channels 0..1; colors omitted is white, alphas omitted is opaque. Replaces start_color and end_color. null or omitted is off. | None |
+| Texture | `texture` | ID or null | Base Color texture asset ID shown along the ribbon, its height across it. The colours or the gradient multiply it, and its alpha replaces the soft edges. null is plain colour. | None |
+| Texture Mode, Stretch, Tile (when a texture is chosen) | `texture_mode` | enum | stretch shows the texture once from the object to the tail; tile repeats it every tile_length. | `"stretch"` |
+| Tile Length (when a texture is chosen and Texture Mode is Tile) | `tile_length` | number | 0.001..10000 scene units one copy covers, for tile. | `1.0` |
+| Scroll (when a texture is chosen) | `scroll` | number | -1000..1000 lengths of the texture a second it moves from the object towards the tail, on game time in Play. | `0.0` |
 | Blend, Alpha, Additive | `blend` | enum | alpha or additive, as particle_system. | `"alpha"` |
 | Emitting | `emitting` | boolean | Add new points while the object moves. Lua TrailRenderer:set_emitting changes it in Play and clear() empties the trail. | `true` |
 

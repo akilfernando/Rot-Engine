@@ -516,6 +516,12 @@ impl DrawDependencies {
                 Component::ParticleSystem(system) => {
                     system.texture.as_ref().map(|id| (id, "Particle System"))
                 }
+                Component::LineRenderer(line) => {
+                    line.texture.as_ref().map(|id| (id, "Line Renderer"))
+                }
+                Component::TrailRenderer(trail) => {
+                    trail.texture.as_ref().map(|id| (id, "Trail Renderer"))
+                }
                 Component::SpriteRenderer(sprite) => {
                     sprite.texture.as_ref().map(|id| (id, "Sprite Renderer"))
                 }

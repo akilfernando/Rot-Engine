@@ -29,6 +29,8 @@ enum Slot {
     CoatRoughness,
     UiImage,
     ParticleTexture,
+    LineTexture,
+    TrailTexture,
     Sprite,
     Tilemap,
     Decal,
@@ -53,6 +55,8 @@ impl Slot {
             Self::CoatRoughness => "coat_roughness",
             Self::UiImage => "ui_image",
             Self::ParticleTexture => "particle_system",
+            Self::LineTexture => "line_renderer",
+            Self::TrailTexture => "trail_renderer",
             Self::Sprite => "sprite_renderer",
             Self::Tilemap => "tilemap",
             Self::Decal => "decal",
@@ -76,6 +80,8 @@ impl Slot {
             Self::CoatRoughness => Text::MaterialCoatRoughnessMap.plain(),
             Self::UiImage => Text::UiImage.plain(),
             Self::ParticleTexture => Text::ParticleSystem.plain(),
+            Self::LineTexture => Text::LineRenderer.plain(),
+            Self::TrailTexture => Text::TrailRenderer.plain(),
             Self::Sprite => Text::SpriteRenderer.plain(),
             Self::Tilemap => Text::Tilemap.plain(),
             Self::Decal => Text::Decal.plain(),
@@ -255,6 +261,14 @@ impl TextureUses {
                         if system.texture.as_deref() == Some(asset_id) =>
                     {
                         Slot::ParticleTexture
+                    }
+                    Component::LineRenderer(line) if line.texture.as_deref() == Some(asset_id) => {
+                        Slot::LineTexture
+                    }
+                    Component::TrailRenderer(trail)
+                        if trail.texture.as_deref() == Some(asset_id) =>
+                    {
+                        Slot::TrailTexture
                     }
                     Component::SpriteRenderer(sprite)
                         if sprite.texture.as_deref() == Some(asset_id) =>

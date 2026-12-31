@@ -81,15 +81,14 @@ struct TrailVertex {
     @location(2) color: vec4<f32>,
 };
 
-@vertex
-fn vs_trail(
-    @builtin(vertex_index) vertex: u32,
-    @location(0) a_point: vec4<f32>,
-    @location(1) a_tangent: vec4<f32>,
-    @location(2) a_color: vec4<f32>,
-    @location(3) b_point: vec4<f32>,
-    @location(4) b_tangent: vec4<f32>,
-    @location(5) b_color: vec4<f32>,
+fn trail_corner(
+    vertex: u32,
+    a_point: vec4<f32>,
+    a_tangent: vec4<f32>,
+    a_color: vec4<f32>,
+    b_point: vec4<f32>,
+    b_tangent: vec4<f32>,
+    b_color: vec4<f32>,
 ) -> TrailVertex {
     // A negative width on the second point starts another trail: nothing
     // joins the two, so the segment collapses to a point outside the view.
@@ -116,6 +115,52 @@ fn vs_trail(
         side,
         world,
         vec4<f32>(color.rgb, color.a * tangent.w),
+    );
+}
+
+@vertex
+fn vs_trail(
+    @builtin(vertex_index) vertex: u32,
+    @location(0) a_point: vec4<f32>,
+    @location(1) a_tangent: vec4<f32>,
+    @location(2) a_color: vec4<f32>,
+    @location(3) b_point: vec4<f32>,
+    @location(4) b_tangent: vec4<f32>,
+    @location(5) b_color: vec4<f32>,
+) -> TrailVertex {
+    return trail_corner(vertex, a_point, a_tangent, a_color, b_point, b_tangent, b_color);
+}
+
+// A ribbon that shows a picture: the same, with where the picture is.
+struct PictureVertex {
+    @builtin(position) position: vec4<f32>,
+    @location(0) across: f32,
+    @location(1) world: vec3<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) along: f32,
+};
+
+@vertex
+fn vs_trail_picture(
+    @builtin(vertex_index) vertex: u32,
+    @location(0) a_point: vec4<f32>,
+    @location(1) a_tangent: vec4<f32>,
+    @location(2) a_color: vec4<f32>,
+    @location(3) b_point: vec4<f32>,
+    @location(4) b_tangent: vec4<f32>,
+    @location(5) b_color: vec4<f32>,
+    @location(6) a_along: f32,
+    @location(7) b_along: f32,
+) -> PictureVertex {
+    let corner = trail_corner(vertex, a_point, a_tangent, a_color, b_point, b_tangent, b_color);
+    // The corners that `trail_corner` puts at b.
+    let at_b = vertex == 2u || vertex >= 4u;
+    return PictureVertex(
+        corner.position,
+        corner.across,
+        corner.world,
+        corner.color,
+        select(a_along, b_along, at_b),
     );
 }
 
@@ -216,6 +261,39 @@ fn fs_trail(in: TrailVertex) -> @location(0) vec4<f32> {
     let edge = 1.0 - smoothstep(0.6, 1.0, abs(in.across));
     let depth = -dot(camera.view_z, vec4<f32>(in.world, 1.0));
     return vec4<f32>(apply_fog(in.color.rgb, in.world, depth), in.color.a * edge);
+}
+
+// The picture along a ribbon. Its height lies across, its top on the left of
+// a path seen from the camera, and its alpha shapes the edges. Filtering never
+// reaches from one edge to the other, as on a sheet.
+fn picture(in: PictureVertex, along: f32) -> vec4<f32> {
+    let across = 0.5 - in.across * 0.5;
+    let size = vec2<f32>(textureDimensions(base_color_texture, 0));
+    // From the unbroken length, so the level does not jump between copies.
+    let texels = vec2<f32>(in.along, across) * size;
+    let footprint = max(length(dpdx(texels)), length(dpdy(texels)));
+    let deepest = f32(textureNumLevels(base_color_texture) - 1u);
+    let level = clamp(log2(max(footprint, 1e-6)), 0.0, deepest);
+    let inset = min(0.5 * exp2(ceil(level)) / size.y, 0.5);
+    let base = textureSampleLevel(
+        base_color_texture,
+        base_color_sampler,
+        vec2<f32>(along, clamp(across, inset, 1.0 - inset)),
+        level,
+    );
+    return shade(Billboard(in.position, vec2<f32>(0.0), in.world, in.color), base);
+}
+
+// Once over the ribbon, with a sampler that ends where the picture does.
+@fragment
+fn fs_trail_picture(in: PictureVertex) -> @location(0) vec4<f32> {
+    return picture(in, in.along);
+}
+
+// Again and again, also where the texture's own Edges are Clamp.
+@fragment
+fn fs_trail_tiled(in: PictureVertex) -> @location(0) vec4<f32> {
+    return picture(in, fract(in.along));
 }
 
 @fragment

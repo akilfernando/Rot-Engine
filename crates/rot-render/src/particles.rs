@@ -28,6 +28,9 @@ pub(super) struct Draw {
     sheet: bool,
     /// This system's trail points, two or more, drawn before its billboards.
     trail: Option<Range<u32>>,
+    /// `trail` shows `texture`: where its points start among
+    /// [`ParticleFrame::trail_alongs`], and whether the texture repeats.
+    picture: Option<(u32, bool)>,
     /// The system Simulates on GPU, and its billboards are on the card. A
     /// view that is not drawn again keeps its draws, but not the billboards.
     simulated: Option<Weak<GpuRun>>,
@@ -44,7 +47,14 @@ enum Kind {
     Sheet,
     /// Trail ribbons, one segment between each two points.
     Trail,
+    /// [`Self::Trail`] with a texture that ends with the ribbon.
+    Picture,
+    /// [`Self::Trail`] with a texture that repeats.
+    Tiled,
 }
+
+const LINEAR_REPEAT: u8 = 1;
+const LINEAR_CLAMP: u8 = 3;
 
 pub(super) fn draws(
     frame: Option<&ParticleFrame>,
@@ -88,7 +98,18 @@ pub(super) fn draws(
                 return None;
             }
             let range = u32::try_from(system.start).ok()?..u32::try_from(end).ok()?;
-            let (texture, key) = shown_texture(system.texture.as_deref(), textures);
+            let picture = system.trail_picture.and_then(|picture| {
+                let end = picture.first.checked_add(system.trail.as_ref()?.len())?;
+                let first = u32::try_from(picture.first).ok()?;
+                (end <= frame.trail_alongs.len()).then_some((first, picture.repeats))
+            });
+            let sampling = match picture {
+                Some((_, true)) => LINEAR_REPEAT,
+                _ => LINEAR_CLAMP,
+            };
+            let (texture, key) = shown_texture(system.texture.as_deref(), textures, sampling);
+            // Without its texture a ribbon is plain.
+            let picture = picture.filter(|_| texture.is_some());
             Some(Draw {
                 depth: depth(Vec3::from_array(system.center)),
                 range,
@@ -98,6 +119,7 @@ pub(super) fn draws(
                 looks,
                 sheet: system.sheet && looks.is_some(),
                 trail,
+                picture,
                 simulated: None,
             })
         })
@@ -106,7 +128,8 @@ pub(super) fn draws(
         if system.owner_id.as_deref().is_some_and(&skip_owner) || system.held() == 0 {
             return None;
         }
-        let (texture, key) = shown_texture(system.texture.as_deref(), textures);
+        let id = system.texture.as_deref();
+        let (texture, key) = shown_texture(id, textures, LINEAR_CLAMP);
         Some(Draw {
             depth: depth(Vec3::from_array(system.center)),
             range: 0..system.held(),
@@ -116,6 +139,7 @@ pub(super) fn draws(
             looks: shows_looks(&system.settings).then_some(0),
             sheet: system.settings.sheet_frames() > 1,
             trail: None,
+            picture: None,
             simulated: Some(Arc::downgrade(&system.run)),
         })
     }));
@@ -128,6 +152,7 @@ pub(super) fn draws(
 fn shown_texture(
     id: Option<&str>,
     textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+    sampling: u8,
 ) -> (Option<Arc<rot_assets::Texture>>, BindingKey) {
     let texture = id
         .and_then(|id| textures.get(id))
@@ -136,7 +161,7 @@ fn shown_texture(
     super::qualify_asset_id(&mut key, texture);
     let key = BindingKey {
         texture: key,
-        sampling: 3, // Linear filtering and clamp addressing.
+        sampling,
         ..Default::default()
     };
     (texture.cloned(), key)
@@ -168,9 +193,17 @@ impl Draw {
             + usize::from(self.texture.is_some())
     }
 
-    /// This system's trail ribbons share its blend and nothing else.
+    fn trail_kind(&self) -> Kind {
+        match self.picture {
+            None => Kind::Trail,
+            Some((_, false)) => Kind::Picture,
+            Some((_, true)) => Kind::Tiled,
+        }
+    }
+
+    /// A particle system's trail ribbons share its blend and nothing else.
     fn trail_variant(&self) -> usize {
-        Kind::Trail as usize * 4 + usize::from(self.blend == ParticleBlend::Additive) * 2
+        self.trail_kind() as usize * 4 + usize::from(self.blend == ParticleBlend::Additive) * 2
     }
 
     /// Instances drawn: one quad per particle.
@@ -266,6 +299,8 @@ pub(super) struct ParticleGpu {
     /// Created on the first frame with trails.
     trails: Option<wgpu::Buffer>,
     trail_staging: Vec<TrailPoint>,
+    /// Created on the first frame with a textured ribbon.
+    alongs: Option<wgpu::Buffer>,
     uploaded: Weak<ParticleFrame>,
 }
 
@@ -335,7 +370,7 @@ impl ParticleGpuShared {
                             &self.layouts[usize::from(samples > 1)],
                             &self.shader,
                             draw.blend,
-                            (Kind::Trail, false),
+                            (draw.trail_kind(), draw.picture.is_some()),
                             target,
                         )
                     });
@@ -369,6 +404,7 @@ impl ParticleGpu {
             look_staging: Vec::new(),
             trails: None,
             trail_staging: Vec::new(),
+            alongs: None,
             uploaded: Weak::new(),
         }
     }
@@ -438,6 +474,18 @@ impl ParticleGpu {
                     }));
                 queue.write_buffer(trails, 0, bytemuck::cast_slice(&self.trail_staging));
             }
+            if !frame.trail_alongs.is_empty() {
+                // Never more than the trail points, whose size was checked.
+                let bytes = size_of_val(frame.trail_alongs.as_slice()) as u64;
+                let alongs = match &mut self.alongs {
+                    Some(buffer) if buffer.size() >= bytes => buffer,
+                    slot => slot.insert(trail_buffer(
+                        device,
+                        bytes.next_power_of_two().min(max_bytes),
+                    )),
+                };
+                queue.write_buffer(alongs, 0, bytemuck::cast_slice(&frame.trail_alongs));
+            }
             self.uploaded = Arc::downgrade(frame);
         }
 
@@ -466,6 +514,12 @@ impl ParticleGpu {
             pass.set_pipeline(&shared.pipelines[&(format, samples, draw.trail_variant())]);
             pass.set_vertex_buffer(0, trails.slice(first..));
             pass.set_vertex_buffer(1, trails.slice(first + stride..));
+            if let (Some((first, _)), Some(alongs)) = (draw.picture, &self.alongs) {
+                let stride = size_of::<f32>() as u64;
+                let first = u64::from(first) * stride;
+                pass.set_vertex_buffer(2, alongs.slice(first..));
+                pass.set_vertex_buffer(3, alongs.slice(first + stride..));
+            }
             pass.draw(0..6, 0..draw.trail_segments());
         }
         if draw.instances() == 0 {
@@ -545,7 +599,20 @@ fn pipeline(
     };
     let first_point = wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4];
     let second_point = wgpu::vertex_attr_array![3=>Float32x4,4=>Float32x4,5=>Float32x4];
+    let along = |attributes| wgpu::VertexBufferLayout {
+        array_stride: size_of::<f32>() as u64,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes,
+    };
+    let first_along = wgpu::vertex_attr_array![6=>Float32];
+    let second_along = wgpu::vertex_attr_array![7=>Float32];
     let segment = [Some(trail(&first_point)), Some(trail(&second_point))];
+    let pictured = [
+        Some(trail(&first_point)),
+        Some(trail(&second_point)),
+        Some(along(&first_along)),
+        Some(along(&second_along)),
+    ];
     let plain = [Some(particle.clone())];
     let looked = [Some(particle), Some(look)];
     let (vertex, buffers, fragment): (_, &[Option<wgpu::VertexBufferLayout>], _) = match kind {
@@ -561,6 +628,8 @@ fn pipeline(
         ),
         Kind::Sheet => ("vs_look", &looked, "fs_sheet"),
         Kind::Trail => ("vs_trail", &segment, "fs_trail"),
+        Kind::Picture => ("vs_trail_picture", &pictured, "fs_trail_picture"),
+        Kind::Tiled => ("vs_trail_picture", &pictured, "fs_trail_tiled"),
     };
     let blend = match blend {
         ParticleBlend::Alpha => wgpu::BlendState::ALPHA_BLENDING,
@@ -707,6 +776,62 @@ mod tests {
         assert_eq!(ribbon.calls(), 1);
         assert_eq!(ribbon.trail_segments(), 2);
         assert_eq!(ribbon.triangles(), 4);
+    }
+
+    #[test]
+    fn a_ribbons_texture_picks_its_pipeline_and_a_plain_one_keeps_its_own() {
+        use rot_scene::particles::TrailPicture;
+        let texture = Arc::new(rot_assets::Texture {
+            sampling: Default::default(),
+            role: rot_assets::TextureRole::BaseColor,
+            format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
+            width: 1,
+            height: 1,
+            mips: vec![rot_assets::TextureMip {
+                width: 1,
+                height: 1,
+                bytes: vec![255; 4],
+            }],
+        });
+        let textures = BTreeMap::from([("rope".to_owned(), texture)]);
+        let drawn = |id: &str, alongs: usize, repeats: Option<bool>| {
+            let frame = ParticleFrame {
+                trail_points: vec![Default::default(); 3],
+                trail_alongs: vec![0.0; alongs],
+                systems: vec![DrawParticleSystem {
+                    texture: Some(id.into()),
+                    trail: Some(0..3),
+                    trail_picture: repeats.map(|repeats| TrailPicture { first: 1, repeats }),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            let draw = draws(Some(&frame), &textures, |_| false, |_| 0.0).remove(0);
+            (draw.trail_variant(), draw.picture)
+        };
+        let plain = drawn("rope", 0, None);
+        assert_eq!(plain, (Kind::Trail as usize * 4, None));
+        let once = drawn("rope", 4, Some(false));
+        assert_eq!(once, (Kind::Picture as usize * 4, Some((1, false))));
+        let tiled = drawn("rope", 4, Some(true));
+        assert_eq!(tiled, (Kind::Tiled as usize * 4, Some((1, true))));
+        // Not loaded, or too short: the plain ribbon rather than none.
+        assert_eq!(drawn("gone", 4, Some(true)), plain);
+        assert_eq!(drawn("rope", 3, Some(true)), plain);
+    }
+
+    #[test]
+    fn the_particle_shader_is_valid() {
+        use wgpu::naga;
+        let source = include_str!("particles.wgsl");
+        let module = naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|error| panic!("{}", error.emit_to_string(source)));
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .expect("the particle shader validates");
     }
 
     #[test]

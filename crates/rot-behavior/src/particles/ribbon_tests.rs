@@ -4,7 +4,7 @@ use crate::{Engine, Limits, LiveComponentPatch, Runtime, ScriptLogLevel};
 use rot_scene::{
     component_scene::{Component, ComponentInstance, ComponentScene},
     particles::DrawTrailPoint,
-    ribbon::{LineRenderer, TrailRenderer},
+    ribbon::{LineRenderer, TextureMode, TrailRenderer},
     Transform,
 };
 use std::sync::Arc;
@@ -677,4 +677,122 @@ fn a_live_edit_restyles_a_trail_and_keeps_where_it_was() {
     let tail = restyled.last().unwrap();
     assert_eq!(tail.half_width, 0.375, "the last key at the tail");
     assert_eq!(tail.color, [0.0, 1.0, 0.0, 0.0]);
+}
+
+fn alongs(runtime: &Runtime) -> Vec<f32> {
+    let frame = runtime.draw_frame().particles();
+    frame.map_or_else(Vec::new, |frame| frame.trail_alongs.clone())
+}
+
+/// How far `value` is from the nearest whole number.
+fn off_whole(value: f32) -> f32 {
+    (value - value.round()).abs()
+}
+
+#[test]
+fn a_tiled_trail_stays_with_the_ground_while_its_tail_goes() {
+    let trail = TrailRenderer {
+        time: 0.5,
+        texture: Some("rope".into()),
+        texture_mode: TextureMode::Tile,
+        tile_length: 0.7,
+        ..Default::default()
+    };
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    // It moves for 100 ticks, then stands while the rest runs out.
+    let scene = trail_scene(trail, &run(100, ""));
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let mut tails = Vec::new();
+    for tick in 1..=125 {
+        engine.step(&mut runtime).unwrap();
+        let (points, alongs) = (ribbon_points(&runtime), alongs(&runtime));
+        assert_eq!(points.len(), alongs.len());
+        assert!(points.len() >= 2, "tick {tick}");
+        for (point, along) in points.iter().zip(&alongs) {
+            // The trail began at 0, and a copy starts every 0.7 from there.
+            let copies = point.position[0] / 0.7 + along;
+            assert!(off_whole(copies) < 1e-3, "tick {tick}: {point:?} {along}");
+        }
+        tails.push(points.last().unwrap().position[0]);
+    }
+    assert!(tails[124] > 8.0, "the tail went: {}", tails[124]);
+}
+
+#[test]
+fn a_texture_scrolls_on_game_time_and_keeps_its_place_across_an_edit() {
+    let line = LineRenderer {
+        texture: Some("rope".into()),
+        scroll: 0.5,
+        ..Default::default()
+    };
+    let mut scene = line_scene(line.clone());
+    attach_file_script(
+        &mut scene,
+        "beam",
+        "script",
+        "slow",
+        "slow.lua",
+        "return { on_update = function(_, _, _, host)\n\
+         if host.frame() == 20 then host.set_time_scale(0) end\nend }",
+        Default::default(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(alongs(&runtime), [0.0, 1.0]);
+    steps(&mut engine, &mut runtime, 10);
+    let dt = Limits::default().fixed_dt as f32;
+    let expected = 1.0 - 10.0 * dt * 0.5;
+    let moved = alongs(&runtime);
+    assert!((moved[0] - expected).abs() < 1e-5, "{moved:?}");
+    assert!((moved[1] - moved[0] - 1.0).abs() < 1e-5, "{moved:?}");
+    // Paused, there are no ticks; drawing again moves nothing.
+    move_beam(&mut engine, &mut runtime, 3.0);
+    assert_eq!(alongs(&runtime), moved);
+
+    // A new speed goes on from here.
+    let mut component = scene.objects[0].components[0].clone();
+    component.kind = Component::LineRenderer(LineRenderer {
+        scroll: -1.0,
+        ..line
+    });
+    let patch = LiveComponentPatch {
+        components: vec![("beam".into(), component)],
+        ..Default::default()
+    };
+    assert!(engine.apply_live_patch(&mut runtime, &patch).unwrap());
+    assert_eq!(alongs(&runtime), moved);
+    steps(&mut engine, &mut runtime, 1);
+    let back = alongs(&runtime);
+    assert!((back[0] - moved[0] - dt).abs() < 1e-5, "{back:?}");
+
+    // At Time Scale 0 ticks go on and the texture stands.
+    steps(&mut engine, &mut runtime, 20);
+    assert_eq!(runtime.time_scale(), 0.0);
+    let still = alongs(&runtime);
+    steps(&mut engine, &mut runtime, 20);
+    assert_eq!(alongs(&runtime), still);
+}
+
+#[test]
+fn a_textured_line_starts_play_as_it_shows_in_edit() {
+    let line = LineRenderer {
+        points: vec![[0.0; 3], [1.0, 0.0, 0.0], [1.0, 3.0, 0.0]],
+        texture: Some("rope".into()),
+        texture_mode: TextureMode::Tile,
+        tile_length: 0.3,
+        ..Default::default()
+    };
+    let scene = line_scene(line);
+    let edit = rot_scene::ribbon::authored_lines(&scene).unwrap();
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let runtime = engine.reset_component(&scene, 0).unwrap();
+    let play = runtime.draw_frame().particles().unwrap();
+    assert_eq!(play.trail_alongs, edit.trail_alongs);
+    assert_eq!(play.systems[0].texture, edit.systems[0].texture);
+    assert_eq!(play.systems[0].trail_picture, edit.systems[0].trail_picture);
+    // Untextured, nothing is added.
+    let runtime = engine
+        .reset_component(&line_scene(LineRenderer::default()), 0)
+        .unwrap();
+    assert!(alongs(&runtime).is_empty());
 }

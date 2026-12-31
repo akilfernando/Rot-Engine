@@ -780,7 +780,11 @@ pub fn catalog() -> Value {
         "end_color": optional("RGBA", line.end_color, "Colour at the last point; channels 0..1."),
         "width_curve": optional("object or null", line.width_curve, "{keys:[{time,value,ease}]}: 1..64 keys as particle_system size_curve, times 0..1 from the first point to the last, values 0..1000 that multiply start_width. Replaces end_width. null or omitted is off."),
         "gradient": optional("object or null", line.gradient, "{colors:[{time,color:[r,g,b]}],alphas:[{time,alpha}]}: 2..8 of each, strictly increasing times 0..1 from the first point to the last, channels 0..1; colors omitted is white, alphas omitted is opaque. Replaces start_color and end_color. null or omitted is off."),
-        "blend": optional("enum", line.blend, "alpha or additive, as particle_system. Untextured; drawn with blended surfaces, at most 256 lines and trails a scene.")
+        "texture": optional("ID or null", line.texture, "Base Color texture asset ID shown along the ribbon, its height across it. The colours or the gradient multiply it, and its alpha replaces the soft edges. null is plain colour."),
+        "texture_mode": optional("enum", line.texture_mode, "stretch shows the texture once from the first point to the last; tile repeats it every tile_length."),
+        "tile_length": optional("number", line.tile_length, "0.001..10000 scene units one copy covers, for tile."),
+        "scroll": optional("number", line.scroll, "-1000..1000 lengths of the texture a second it moves from the first point towards the last, on game time in Play."),
+        "blend": optional("enum", line.blend, "alpha or additive, as particle_system. Drawn with blended surfaces, at most 256 lines and trails a scene.")
     });
     let trail = crate::ribbon::TrailRenderer::default();
     catalog["trail_renderer"] = json!({
@@ -791,6 +795,10 @@ pub fn catalog() -> Value {
         "end_color": optional("RGBA", trail.end_color, "Colour at the tail; channels 0..1. Alpha 0 fades the trail out."),
         "width_curve": optional("object or null", trail.width_curve, "{keys:[{time,value,ease}]}: 1..64 keys as particle_system size_curve, times 0..1 from the object to the tail, values 0..1000 that multiply start_width. Replaces end_width. null or omitted is off."),
         "gradient": optional("object or null", trail.gradient, "{colors:[{time,color:[r,g,b]}],alphas:[{time,alpha}]}: 2..8 of each, strictly increasing times 0..1 from the object to the tail, channels 0..1; colors omitted is white, alphas omitted is opaque. Replaces start_color and end_color. null or omitted is off."),
+        "texture": optional("ID or null", trail.texture, "Base Color texture asset ID shown along the ribbon, its height across it. The colours or the gradient multiply it, and its alpha replaces the soft edges. null is plain colour."),
+        "texture_mode": optional("enum", trail.texture_mode, "stretch shows the texture once from the object to the tail; tile repeats it every tile_length."),
+        "tile_length": optional("number", trail.tile_length, "0.001..10000 scene units one copy covers, for tile."),
+        "scroll": optional("number", trail.scroll, "-1000..1000 lengths of the texture a second it moves from the object towards the tail, on game time in Play."),
         "blend": optional("enum", trail.blend, "alpha or additive, as particle_system."),
         "emitting": optional("boolean", trail.emitting, "Add new points while the object moves. Lua TrailRenderer:set_emitting changes it in Play and clear() empties the trail.")
     });
@@ -1332,6 +1340,10 @@ mod tests {
                 end_color: [0.0, 0.0, 1.0, 0.5],
                 width_curve: Some(crate::CurvePreset::EaseOut.curve()),
                 gradient: Some(crate::Gradient::between([0.5; 4], [0.25; 4])),
+                texture: Some("arrow".into()),
+                texture_mode: crate::ribbon::TextureMode::Tile,
+                tile_length: 2.0,
+                scroll: 0.5,
                 blend: crate::particles::ParticleBlend::Additive,
             }),
             Component::TrailRenderer(crate::ribbon::TrailRenderer {
@@ -1342,6 +1354,10 @@ mod tests {
                 end_color: [1.0, 0.0, 0.0, 0.25],
                 width_curve: Some(crate::CurvePreset::EaseOut.curve()),
                 gradient: Some(crate::Gradient::between([0.5; 4], [0.25; 4])),
+                texture: Some("arrow".into()),
+                texture_mode: crate::ribbon::TextureMode::Tile,
+                tile_length: 2.0,
+                scroll: 0.5,
                 blend: crate::particles::ParticleBlend::Additive,
                 emitting: false,
             }),

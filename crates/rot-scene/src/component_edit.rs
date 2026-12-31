@@ -316,6 +316,8 @@ impl CarriedAssets {
             let picture = match &component.kind {
                 Component::UiImage(image) => &image.texture,
                 Component::ParticleSystem(system) => &system.texture,
+                Component::LineRenderer(line) => &line.texture,
+                Component::TrailRenderer(trail) => &trail.texture,
                 Component::SpriteRenderer(sprite) => &sprite.texture,
                 Component::Tilemap(tilemap) => &tilemap.texture,
                 Component::Decal(decal) => {
@@ -355,7 +357,7 @@ impl CarriedAssets {
                 .map(|id| {
                     format!(
                         "texture \"{id}\" is not loaded: no sprite, particle, decal, tilemap, \
-                         light, lens flare or UI image in this scene or its prefabs shows it"
+                         light, lens flare, line, trail or UI image in this scene or its prefabs shows it"
                     )
                 })
         };
@@ -389,6 +391,8 @@ impl CarriedAssets {
                     })
             }),
             Component::ParticleSystem(system) => picture(&system.texture),
+            Component::LineRenderer(line) => picture(&line.texture),
+            Component::TrailRenderer(trail) => picture(&trail.texture),
             Component::LensFlare(flare) => flare
                 .elements
                 .iter()

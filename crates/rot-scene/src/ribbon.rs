@@ -5,9 +5,9 @@
 //! rule particle trails use.
 use crate::component_scene::{Component, ComponentScene, ObjectHierarchy};
 use crate::particles::{
-    DrawMeshSystem, DrawParticleSystem, DrawTrailPoint, ParticleBlend, ParticleFrame,
+    DrawMeshSystem, DrawParticleSystem, DrawTrailPoint, ParticleBlend, ParticleFrame, TrailPicture,
 };
-use crate::{Curve, CurveEase, Gradient, SceneError};
+use crate::{validate_id, Curve, CurveEase, Gradient, SceneError};
 use glam::{DMat4, Mat4, Vec3};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -28,8 +28,31 @@ pub const MAX_ADDED_POINTS: usize = 256;
 const EASE_POINTS: usize = 7;
 /// How far before a Step's jump the width still holds, along the ribbon.
 const STEP_GAP: f64 = 0.001;
+/// Scene units one copy of a tiled texture covers.
+pub const TILE_LENGTH: std::ops::RangeInclusive<f32> = 0.001..=10_000.0;
+/// Texture lengths a second, either way.
+pub const SCROLL: std::ops::RangeInclusive<f32> = -1_000.0..=1_000.0;
 /// Largest coordinate of a line point, either way.
 pub const MAX_COORDINATE: f32 = 1_000_000.0;
+
+/// How a texture lies along a ribbon.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextureMode {
+    /// Once over the whole length.
+    #[default]
+    Stretch,
+    /// Again and again, each copy `tile_length` long.
+    Tile,
+}
+
+/// The texture a ribbon is drawn with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RibbonPicture {
+    pub texture: Arc<str>,
+    /// It is tiled or it scrolls, so it goes on past its ends.
+    pub repeats: bool,
+}
 
 /// A ribbon through a list of points: a beam, a rope, a path.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -58,6 +81,19 @@ pub struct LineRenderer {
     /// Colours the ribbon along it, 0 to 1, in place of both colours.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gradient: Option<Gradient>,
+    /// Base Color texture asset ID, shown along the ribbon with its height
+    /// across it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub texture: Option<String>,
+    #[serde(skip_serializing_if = "is_stretch")]
+    pub texture_mode: TextureMode,
+    /// Scene units one copy of the texture covers, with [`TextureMode::Tile`].
+    #[serde(skip_serializing_if = "is_one")]
+    pub tile_length: f32,
+    /// How fast the texture moves away from the start, in its own lengths a
+    /// second of game time.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub scroll: f32,
     #[serde(skip_serializing_if = "is_alpha")]
     pub blend: ParticleBlend,
 }
@@ -73,6 +109,10 @@ impl Default for LineRenderer {
             end_color: WHITE,
             width_curve: None,
             gradient: None,
+            texture: None,
+            texture_mode: TextureMode::Stretch,
+            tile_length: 1.0,
+            scroll: 0.0,
             blend: ParticleBlend::Alpha,
         }
     }
@@ -102,6 +142,19 @@ pub struct TrailRenderer {
     /// Colours the ribbon along it, 0 to 1, in place of both colours.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gradient: Option<Gradient>,
+    /// Base Color texture asset ID, shown along the ribbon with its height
+    /// across it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub texture: Option<String>,
+    #[serde(skip_serializing_if = "is_stretch")]
+    pub texture_mode: TextureMode,
+    /// Scene units one copy of the texture covers, with [`TextureMode::Tile`].
+    #[serde(skip_serializing_if = "is_one")]
+    pub tile_length: f32,
+    /// How fast the texture moves away from the start, in its own lengths a
+    /// second of game time.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub scroll: f32,
     #[serde(skip_serializing_if = "is_alpha")]
     pub blend: ParticleBlend,
     /// New points are added while the object moves. Off, the trail shortens
@@ -120,6 +173,10 @@ impl Default for TrailRenderer {
             end_color: CLEAR_WHITE,
             width_curve: None,
             gradient: None,
+            texture: None,
+            texture_mode: TextureMode::Stretch,
+            tile_length: 1.0,
+            scroll: 0.0,
             blend: ParticleBlend::Alpha,
             emitting: true,
         }
@@ -149,6 +206,9 @@ fn is_white(value: &[f32; 4]) -> bool {
 }
 fn is_clear_white(value: &[f32; 4]) -> bool {
     *value == CLEAR_WHITE
+}
+fn is_stretch(value: &TextureMode) -> bool {
+    *value == TextureMode::Stretch
 }
 fn is_alpha(value: &ParticleBlend) -> bool {
     *value == ParticleBlend::Alpha
@@ -280,7 +340,7 @@ impl Style<'_> {
     /// Styles `points`, which lie at rising `shares` along the ribbon, and adds
     /// one at each of `cuts` that falls between two of them.
     fn apply(&self, shares: &[f32], cuts: &[f32], points: &mut Vec<RibbonPoint>) {
-        let styled = |position, share, between| {
+        let styled = |position, along, share, between| {
             let (width, color) = self.at(share);
             RibbonPoint {
                 position,
@@ -288,11 +348,12 @@ impl Style<'_> {
                 fade: 1.0,
                 color,
                 between,
+                along,
             }
         };
         if cuts.is_empty() {
             for (point, &share) in points.iter_mut().zip(shares) {
-                *point = styled(point.position, share, 0.0);
+                *point = styled(point.position, point.along, share, 0.0);
             }
             return;
         }
@@ -300,16 +361,17 @@ impl Style<'_> {
         let mut cuts = cuts.iter().copied().peekable();
         for (index, (point, &share)) in points.iter().zip(shares).enumerate() {
             if let Some(before) = index.checked_sub(1) {
-                let (from, start) = (points[before].position, shares[before]);
+                let (from, start) = (points[before], shares[before]);
                 while let Some(cut) = cuts.next_if(|cut| *cut < share) {
                     if cut > start {
                         let between = (cut - start) / (share - start);
-                        let position = from.lerp(point.position, between);
-                        detailed.push(styled(position, cut, between));
+                        let position = from.position.lerp(point.position, between);
+                        let along = from.along + (point.along - from.along) * between;
+                        detailed.push(styled(position, along, cut, between));
                     }
                 }
             }
-            detailed.push(styled(point.position, share, 0.0));
+            detailed.push(styled(point.position, point.along, share, 0.0));
         }
         *points = detailed;
     }
@@ -344,6 +406,15 @@ impl LineRenderer {
         if let Some(gradient) = &self.gradient {
             gradient.validate()?;
         }
+        if let Some(texture) = &self.texture {
+            validate_id(texture)?;
+        }
+        if !TILE_LENGTH.contains(&self.tile_length) {
+            return Err(invalid("tile length"));
+        }
+        if !SCROLL.contains(&self.scroll) {
+            return Err(invalid("scroll"));
+        }
         Ok(())
     }
 
@@ -354,6 +425,15 @@ impl LineRenderer {
             width_curve: self.width_curve.as_ref(),
             gradient: self.gradient.as_ref(),
         }
+    }
+
+    /// The texture this ribbon shows. It changes only with the settings, so
+    /// callers keep it.
+    pub fn picture(&self) -> Option<RibbonPicture> {
+        self.texture.as_deref().map(|texture| RibbonPicture {
+            texture: texture.into(),
+            repeats: self.texture_mode == TextureMode::Tile || self.scroll != 0.0,
+        })
     }
 
     /// Where the ribbon gets points between its own, for its curve and
@@ -396,7 +476,7 @@ impl LineRenderer {
                 total += step;
             }
             along.push(total);
-            out.push(RibbonPoint::at(position));
+            out.push(RibbonPoint::at(position, total / self.tile_length));
         }
         if out.len() < 2 || !total.is_finite() || total <= 0.0 {
             out.clear();
@@ -404,6 +484,11 @@ impl LineRenderer {
         }
         for distance in &mut along {
             *distance /= total;
+        }
+        if self.texture_mode == TextureMode::Stretch {
+            for (point, share) in out.iter_mut().zip(&along) {
+                point.along = *share;
+            }
         }
         style.apply(&along, cuts, out);
     }
@@ -438,6 +523,15 @@ impl TrailRenderer {
         if let Some(gradient) = &self.gradient {
             gradient.validate()?;
         }
+        if let Some(texture) = &self.texture {
+            validate_id(texture)?;
+        }
+        if !TILE_LENGTH.contains(&self.tile_length) {
+            return Err(invalid("tile length"));
+        }
+        if !SCROLL.contains(&self.scroll) {
+            return Err(invalid("scroll"));
+        }
         Ok(())
     }
 
@@ -448,6 +542,15 @@ impl TrailRenderer {
             width_curve: self.width_curve.as_ref(),
             gradient: self.gradient.as_ref(),
         }
+    }
+
+    /// The texture this ribbon shows. It changes only with the settings, so
+    /// callers keep it.
+    pub fn picture(&self) -> Option<RibbonPicture> {
+        self.texture.as_deref().map(|texture| RibbonPicture {
+            texture: texture.into(),
+            repeats: self.texture_mode == TextureMode::Tile || self.scroll != 0.0,
+        })
     }
 
     /// Where the ribbon gets points between its own, for its curve and
@@ -473,12 +576,12 @@ impl TrailRenderer {
         (age / f64::from(self.time)).clamp(0.0, 1.0) as f32
     }
 
-    /// The ribbon through where the object was, each place with its age in
-    /// seconds, the newest first. Places closer than a thousandth of the width
+    /// The ribbon through where the object was, the newest place first.
+    /// Places closer than a thousandth of the width
     /// to the one before are skipped. `cuts` is [`Self::cuts`].
     pub fn ribbon(
         &self,
-        places: impl IntoIterator<Item = (Vec3, f64)>,
+        places: impl IntoIterator<Item = TrailPlace>,
         cuts: &[f32],
         out: &mut Vec<RibbonPoint>,
     ) {
@@ -486,19 +589,41 @@ impl TrailRenderer {
         let style = self.style();
         let near = style.near();
         let mut shares = Vec::with_capacity(Self::POINTS + 1);
-        for (position, age) in places {
+        // How far the object had travelled at the first place and the last.
+        let mut first = 0.0;
+        let mut travelled = 0.0;
+        for place in places {
+            let position = place.position;
             if out
                 .last()
                 .is_some_and(|last| last.position.distance(position) <= near)
             {
                 continue;
             }
-            shares.push(self.share(age));
-            out.push(RibbonPoint::at(position));
+            if out.is_empty() {
+                first = place.travelled;
+            }
+            travelled = place.travelled;
+            shares.push(self.share(place.age));
+            // The distance from the head; the texture is laid out below.
+            out.push(RibbonPoint::at(position, (first - travelled) as f32));
         }
         if out.len() < 2 {
             out.clear();
             return;
+        }
+        let (start, length) = match self.texture_mode {
+            TextureMode::Stretch => (0.0, (first - travelled) as f32),
+            // Copies are counted from where the trail began, whatever part of
+            // it is left, so they stay with the ground.
+            TextureMode::Tile => {
+                let copies = first / f64::from(self.tile_length);
+                ((-copies).rem_euclid(1.0) as f32, self.tile_length)
+            }
+        };
+        let length = if length > 0.0 { length } else { 1.0 };
+        for point in out.iter_mut() {
+            point.along = start + point.along / length;
         }
         style.apply(&shares, cuts, out);
     }
@@ -515,17 +640,31 @@ pub struct RibbonPoint {
     /// 0 for a point of the path. A point added on the straight between two
     /// has how far along it lies, and does not bend the ribbon at either.
     pub between: f32,
+    /// Where the texture is here: 0 at one end of a copy, 1 at the other,
+    /// and on from there.
+    pub along: f32,
+}
+
+/// Somewhere a trail's object has been.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrailPlace {
+    pub position: Vec3,
+    /// Seconds since.
+    pub age: f64,
+    /// How far the object had travelled then, in scene units.
+    pub travelled: f64,
 }
 
 impl RibbonPoint {
     /// A white point of the path with no width yet.
-    fn at(position: Vec3) -> Self {
+    fn at(position: Vec3, along: f32) -> Self {
         Self {
             position,
             half_width: 0.0,
             fade: 1.0,
             color: WHITE,
             between: 0.0,
+            along,
         }
     }
 }
@@ -593,12 +732,14 @@ pub fn push_ribbon(points: &[RibbonPoint], out: &mut Vec<DrawTrailPoint>) {
 }
 
 /// Adds a ribbon to `frame` as a system of its own with no particles: one
-/// draw in the blended pass, sorted by its middle point. Fewer than two
-/// points add nothing.
+/// draw in the blended pass, sorted by its middle point. `scrolled` is how far
+/// its picture has moved, in the picture's lengths. Fewer than two points add
+/// nothing.
 pub fn push_ribbon_system(
     frame: &mut ParticleFrame,
     owner_id: Option<Arc<str>>,
     blend: ParticleBlend,
+    picture: Option<(&RibbonPicture, f64)>,
     points: &[RibbonPoint],
 ) -> bool {
     if points.len() < 2 {
@@ -606,6 +747,16 @@ pub fn push_ribbon_system(
     }
     let start = frame.trail_points.len();
     push_ribbon(points, &mut frame.trail_points);
+    let trail_picture = picture.map(|(picture, scrolled)| {
+        let first = frame.trail_alongs.len();
+        let moved = (-scrolled).rem_euclid(1.0) as f32;
+        let alongs = points.iter().map(|point| point.along + moved);
+        frame.trail_alongs.extend(alongs);
+        TrailPicture {
+            first,
+            repeats: picture.repeats,
+        }
+    });
     // The middle of the path, whatever points its curve and gradient add.
     let own = || points.iter().filter(|point| point.between == 0.0);
     let sum = own().fold(Vec3::ZERO, |sum, point| sum + point.position);
@@ -614,11 +765,12 @@ pub fn push_ribbon_system(
         start: frame.particles.len(),
         count: 0,
         center: (sum / own().count() as f32).to_array(),
-        texture: None,
+        texture: picture.map(|(picture, _)| Arc::clone(&picture.texture)),
         blend,
         looks: None,
         sheet: false,
         trail: Some(start..frame.trail_points.len()),
+        trail_picture,
     });
     true
 }
@@ -660,6 +812,7 @@ pub fn edit_lines(
                 &mut frame,
                 Some(object.id.as_str().into()),
                 line.blend,
+                line.picture().as_ref().map(|picture| (picture, 0.0)),
                 &points,
             );
         }
@@ -702,19 +855,22 @@ pub fn merged(frame: &ParticleFrame, extra: &ParticleFrame) -> ParticleFrame {
         systems: frame.systems.clone(),
         looks: frame.looks.clone(),
         trail_points: frame.trail_points.clone(),
+        trail_alongs: frame.trail_alongs.clone(),
         meshes: frame.meshes.clone(),
         mesh_systems: frame.mesh_systems.clone(),
         gpu: [&frame.gpu[..], &extra.gpu[..]].concat(),
     };
-    let (particles, looks, points, meshes) = (
+    let (particles, looks, points, alongs, meshes) = (
         merged.particles.len(),
         merged.looks.len(),
         merged.trail_points.len(),
+        merged.trail_alongs.len(),
         merged.meshes.len(),
     );
     merged.particles.extend_from_slice(&extra.particles);
     merged.looks.extend_from_slice(&extra.looks);
     merged.trail_points.extend_from_slice(&extra.trail_points);
+    merged.trail_alongs.extend_from_slice(&extra.trail_alongs);
     merged.systems.extend(extra.systems.iter().map(|system| {
         DrawParticleSystem {
             start: system.start + particles,
@@ -723,6 +879,10 @@ pub fn merged(frame: &ParticleFrame, extra: &ParticleFrame) -> ParticleFrame {
                 .trail
                 .clone()
                 .map(|trail| trail.start + points..trail.end + points),
+            trail_picture: system.trail_picture.map(|picture| TrailPicture {
+                first: picture.first + alongs,
+                ..picture
+            }),
             ..system.clone()
         }
     }));

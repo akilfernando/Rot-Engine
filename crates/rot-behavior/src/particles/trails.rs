@@ -171,6 +171,7 @@ impl Trails {
             fade: 1.0,
             color,
             between: 0.0,
+            along: 0.0,
         }; POINTS + 1];
         for (point, &(position, offset)) in ribbon.iter_mut().zip(&kept[..count]) {
             point.position = position;

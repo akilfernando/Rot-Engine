@@ -25,3 +25,19 @@ Chosen by the agent for P5B-311 on 2026-12-31; the user can change any of it.
 - **Switching on.** A new curve or gradient starts from the two widths or
   colours, so the ribbon looks the same. A curve multiplies Start Width, so a
   ribbon that starts at width 0 takes End Width there and a curve from 0 to 1.
+
+# A ribbon's texture
+
+- **Edges.** The texture's alpha replaces the soft edge. Its top is on the left
+  of a path seen from the camera, and filtering never mixes top and bottom.
+- **Scroll.** A positive value moves the texture from a line's first point to
+  its last, and from a trail's object to its tail. A stretched texture that
+  scrolls repeats, or it would leave the ribbon empty. Changing Scroll in Play
+  goes on from where the texture is.
+- **Trails.** A tiled texture is counted from where the trail began, so it
+  stays with the ground. Clearing a trail starts the count again.
+- **Not loaded.** A ribbon whose texture is missing is drawn plain, with soft
+  edges, and is not left out.
+- **Data.** Only textured ribbons carry a texture position, four bytes a point
+  in a buffer of its own. The 48-byte points of other ribbons and of particle
+  trails are as before.

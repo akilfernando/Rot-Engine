@@ -580,8 +580,8 @@ pub(super) fn show(
                             Component::Decal(decal) => crate::scene_editor::component_workspace::component_decal::fields(ui, decal, assets, false, layers),
                             Component::Light2d(light) => crate::scene_editor::component_workspace::component_light_2d::fields(ui, light, layers),
                             Component::LensFlare(flare) => crate::scene_editor::component_workspace::component_lens_flare::fields(ui, flare, assets, false),
-                            Component::LineRenderer(line) => crate::scene_editor::component_workspace::component_ribbons::line_fields(ui, line),
-                            Component::TrailRenderer(trail) => crate::scene_editor::component_workspace::component_ribbons::trail_fields(ui, trail),
+                            Component::LineRenderer(line) => crate::scene_editor::component_workspace::component_ribbons::line_fields(ui, line, assets),
+                            Component::TrailRenderer(trail) => crate::scene_editor::component_workspace::component_ribbons::trail_fields(ui, trail, assets),
                             Component::TwoBoneIk(ik) => super::component_two_bone_ik::fields(
                                 ui,
                                 ik,

@@ -786,6 +786,7 @@ fn ribbon_gpu_probe() {
         &mut particles,
         None,
         ParticleBlend::Alpha,
+        None,
         &points
     ));
     let mut scene = SceneDrawFrame::new(plain_scene(), None);
@@ -834,6 +835,7 @@ fn ribbon_gpu_probe() {
                 fade: 1.0,
                 color,
                 between: 0.0,
+                along: 0.0,
             }
         })
         .collect();
@@ -842,6 +844,7 @@ fn ribbon_gpu_probe() {
         &mut particles,
         None,
         ParticleBlend::Alpha,
+        None,
         &points
     ));
     scene.set_particles(Some(Arc::new(particles)));
@@ -857,4 +860,80 @@ fn ribbon_gpu_probe() {
         "dimmer towards the tail: {head:?} {middle:?} {tail:?}"
     );
     assert_eq!(beside_head, background, "the ribbon is its width");
+}
+
+#[test]
+#[ignore = "offscreen Vulkan readback of textures along ribbons"]
+fn ribbon_picture_gpu_probe() {
+    use rot_scene::ribbon::{push_ribbon_system, LineRenderer, TextureMode};
+    let harness = Harness::new([256, 192], 1);
+    let background = [0, 137, 0];
+    // Red then blue along, with a clear lower half.
+    let (red, blue, clear) = ([255, 0, 0, 255], [0, 0, 255, 255], [0; 4]);
+    let texture = base_color(2, 2, vec![[red, blue, clear, clear].concat()]);
+    let textures = BTreeMap::from([("bands".to_owned(), texture)]);
+    let line = LineRenderer {
+        points: vec![[-1.6, 0.0, 0.0], [1.6, 0.0, 0.0]],
+        start_width: 0.8,
+        end_width: 0.8,
+        texture: Some("bands".into()),
+        ..Default::default()
+    };
+    let draw = |line: &LineRenderer, textures: &BTreeMap<_, _>, scrolled: f64| {
+        let mut points = Vec::new();
+        line.ribbon(&line.points, glam::Mat4::IDENTITY, &[], &mut points);
+        let picture = line.picture();
+        let mut frame = ParticleFrame::default();
+        assert!(push_ribbon_system(
+            &mut frame,
+            None,
+            ParticleBlend::Alpha,
+            picture.as_ref().map(|picture| (picture, scrolled)),
+            &points
+        ));
+        let mut scene = SceneDrawFrame::new(plain_scene(), None);
+        scene.set_particles(Some(Arc::new(frame)));
+        harness.draw(&scene, textures, true)
+    };
+    let is_red = |pixel: [i32; 3]| pixel[0] > 200 && pixel[2] < 40;
+    let is_blue = |pixel: [i32; 3]| pixel[2] > 200 && pixel[0] < 40;
+
+    // Once: red on the left, blue on the right, clear on one side.
+    let image = draw(&line, &textures, 0.0);
+    let at = |x: f32, y: f32| harness.pixel(&image, x, y);
+    let sides = [at(-1.4, 0.25), at(1.4, 0.25), at(-1.4, -0.25)];
+    eprintln!("stretched: {sides:?}");
+    assert!(is_red(sides[0]) && is_blue(sides[1]), "{sides:?}");
+    assert_eq!(sides[2], background, "its alpha shapes the ribbon");
+
+    // Every 0.8: the middle of each half of a copy.
+    let tiled = LineRenderer {
+        texture_mode: TextureMode::Tile,
+        tile_length: 0.8,
+        ..line.clone()
+    };
+    for (scrolled, first, second) in [(0.0, red, blue), (0.5, blue, red)] {
+        let image = draw(&tiled, &textures, scrolled);
+        for copy in 0..4 {
+            let left = -1.6 + 0.8 * copy as f32;
+            let pair = [0.2, 0.6].map(|along| harness.pixel(&image, left + along, 0.25));
+            eprintln!("tiled, scrolled {scrolled}, copy {copy}: {pair:?}");
+            for (pixel, expected) in pair.into_iter().zip([first, second]) {
+                let right = if expected == red {
+                    is_red(pixel)
+                } else {
+                    is_blue(pixel)
+                };
+                assert!(right, "copy {copy}: {pixel:?}");
+            }
+        }
+    }
+
+    // A texture that is not there leaves the plain ribbon, to the pixel.
+    let plain = LineRenderer {
+        texture: None,
+        ..line.clone()
+    };
+    let missing = draw(&line, &BTreeMap::new(), 0.0);
+    assert!(missing == draw(&plain, &textures, 0.0));
 }

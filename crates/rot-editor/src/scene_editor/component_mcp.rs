@@ -3364,6 +3364,8 @@ fn component_textures(component: &ComponentInstance) -> Vec<&str> {
         Component::LensFlare(flare) => return flare.textures().map(String::as_str).collect(),
         Component::UiImage(image) => image.texture.as_deref(),
         Component::ParticleSystem(system) => system.texture.as_deref(),
+        Component::LineRenderer(line) => line.texture.as_deref(),
+        Component::TrailRenderer(trail) => trail.texture.as_deref(),
         Component::SpriteRenderer(sprite) => sprite.texture.as_deref(),
         Component::Tilemap(tilemap) => tilemap.texture.as_deref(),
         Component::Decal(decal) => decal.texture.as_deref(),

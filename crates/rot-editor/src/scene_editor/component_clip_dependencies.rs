@@ -95,6 +95,14 @@ fn unsupported(
             .as_ref()
             .map(|id| clear(id, Text::ObjectPasteParticleTexture))
             .or_else(|| drawn(component)),
+        Component::LineRenderer(line) => line
+            .texture
+            .as_ref()
+            .map(|id| clear(id, Text::ObjectPasteLineTexture)),
+        Component::TrailRenderer(trail) => trail
+            .texture
+            .as_ref()
+            .map(|id| clear(id, Text::ObjectPasteTrailTexture)),
         Component::UiImage(image) => image
             .texture
             .as_ref()
@@ -225,8 +233,6 @@ fn unsupported(
         | Component::Decal(_)
         | Component::LensFlare(_)
         | Component::Light2d(_)
-        | Component::LineRenderer(_)
-        | Component::TrailRenderer(_)
         | Component::Timeline(_)
         | Component::LightProbe(_)
         | Component::LightProbeVolume(_)
@@ -237,5 +243,27 @@ fn unsupported(
         | Component::Collider { .. }
         | Component::RigidBody { .. }
         | Component::CharacterController { .. } => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ribbons_texture_stops_a_paste_into_another_project_by_name() {
+        let none = HashSet::new();
+        for (kind, field) in [
+            ("line_renderer", Text::ObjectPasteLineTexture),
+            ("trail_renderer", Text::ObjectPasteTrailTexture),
+        ] {
+            let read = |value| serde_json::from_value::<Component>(value).unwrap();
+            let plain = read(serde_json::json!({"type": kind}));
+            assert_eq!(unsupported(&plain, &none, &none), None);
+            let textured = read(serde_json::json!({"type": kind, "texture": "rope"}));
+            let says = unsupported(&textured, &none, &none).unwrap();
+            assert!(says.contains(field.plain()), "{says}");
+            assert!(says.contains("rope"), "{says}");
+        }
     }
 }

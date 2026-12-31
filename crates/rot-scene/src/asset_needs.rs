@@ -113,6 +113,8 @@ pub fn files_of_objects<'a>(
             }
             Component::Tilemap(tilemap) => textures.extend(tilemap.texture.clone()),
             Component::ParticleSystem(system) => textures.extend(system.texture.clone()),
+            Component::LineRenderer(line) => textures.extend(line.texture.clone()),
+            Component::TrailRenderer(trail) => textures.extend(trail.texture.clone()),
             Component::UiImage(image) => textures.extend(image.texture.clone()),
             Component::LensFlare(flare) => textures.extend(flare.textures().cloned()),
             Component::Decal(decal) => {

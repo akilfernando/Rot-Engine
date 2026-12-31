@@ -249,6 +249,8 @@ fn carried_assets_are_those_a_scene_and_its_prefabs_use() {
         vec![
             mesh("rock"),
             part("p", "particle_system", json!({"texture": "smoke"})),
+            part("l", "line_renderer", json!({"texture": "rope"})),
+            part("t", "trail_renderer", json!({"texture": "tail"})),
             part("a", "audio_source", json!({"clip": "hum"})),
         ],
     );
@@ -261,6 +263,8 @@ fn carried_assets_are_those_a_scene_and_its_prefabs_use() {
         mesh("rock"),
         mesh("rocket"),
         part("s", "sprite_renderer", json!({"texture": "smoke"})),
+        part("l", "line_renderer", json!({"texture": "tail"})),
+        part("t", "trail_renderer", json!({"texture": "rope"})),
         part("b", "audio_source", json!({"clip": "hum"})),
         part("c", "collider", json!({})),
     ] {
@@ -270,6 +274,14 @@ fn carried_assets_are_those_a_scene_and_its_prefabs_use() {
         (mesh("statue"), "mesh \"statue\" is not loaded"),
         (
             part("s", "sprite_renderer", json!({"texture": "logo"})),
+            "texture \"logo\"",
+        ),
+        (
+            part("l", "line_renderer", json!({"texture": "logo"})),
+            "texture \"logo\"",
+        ),
+        (
+            part("t", "trail_renderer", json!({"texture": "logo"})),
             "texture \"logo\"",
         ),
         (

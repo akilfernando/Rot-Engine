@@ -5,7 +5,10 @@ use glam::{DMat4, Vec3};
 use rot_scene::{
     component_scene::ObjectNode,
     particles::ParticleFrame,
-    ribbon::{push_ribbon_system, LineRenderer, RibbonPoint, TrailRenderer, MAX_RIBBONS},
+    ribbon::{
+        push_ribbon_system, LineRenderer, RibbonPicture, RibbonPoint, TrailPlace, TrailRenderer,
+        MAX_RIBBONS,
+    },
 };
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -21,11 +24,35 @@ pub(crate) struct RibbonStates {
     pub(crate) trail_emitting: BTreeMap<String, bool>,
 }
 
+/// How far a ribbon's picture has moved, in its own lengths, 0 to 1. It adds
+/// up, so a new speed carries on from here.
+#[derive(Clone, Copy, Debug, Default)]
+struct Scrolled(f64);
+
+impl Scrolled {
+    fn advance(&mut self, dt: f64, speed: f32) {
+        if dt > 0.0 && speed != 0.0 {
+            self.0 = (self.0 + dt * f64::from(speed)).rem_euclid(1.0);
+        }
+    }
+}
+
+/// Where a trail's object was, with the trail's clock then and how far it had
+/// travelled.
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    position: Vec3,
+    at: f64,
+    travelled: f64,
+}
+
 #[derive(Clone, Debug)]
 struct Line {
     authored: LineRenderer,
     /// [`LineRenderer::cuts`] of `authored`.
     cuts: Vec<f32>,
+    picture: Option<RibbonPicture>,
+    scrolled: Scrolled,
     /// Points a script set, until the line is edited.
     points: Option<Vec<[f32; 3]>>,
 }
@@ -35,13 +62,14 @@ struct Trail {
     authored: TrailRenderer,
     /// [`TrailRenderer::cuts`] of `authored`.
     cuts: Vec<f32>,
+    picture: Option<RibbonPicture>,
+    scrolled: Scrolled,
     /// Whether the trail adds points; a script can change it for Play.
     emitting: bool,
     /// Seconds of Play this trail has seen, advanced by the scene's step.
     clock: f64,
-    /// Where the object was, newest first, with the clock then. One point
-    /// past the tail is kept so the tail can be placed at exactly Time.
-    points: VecDeque<(Vec3, f64)>,
+    /// Where the object was, newest first. One point past the tail is kept so the tail can be placed at exactly Time.
+    points: VecDeque<Place>,
 }
 
 impl Trail {
@@ -49,6 +77,8 @@ impl Trail {
         Self {
             authored: authored.clone(),
             cuts: authored.cuts(),
+            picture: authored.picture(),
+            scrolled: Scrolled::default(),
             emitting: authored.emitting,
             clock: 0.0,
             points: VecDeque::with_capacity(TrailRenderer::POINTS),
@@ -61,11 +91,12 @@ impl Trail {
         if dt > 0.0 {
             self.clock += dt;
         }
+        self.scrolled.advance(dt, self.authored.scroll);
         let time = f64::from(self.authored.time);
-        while self.points.len() >= 2 && self.clock - self.points[self.points.len() - 2].1 >= time {
+        while self.points.len() >= 2 && self.clock - self.points[self.points.len() - 2].at >= time {
             self.points.pop_back();
         }
-        if self.points.len() == 1 && self.clock - self.points[0].1 >= time {
+        if self.points.len() == 1 && self.clock - self.points[0].at >= time {
             self.points.clear();
         }
         if !self.emitting || !position.is_finite() {
@@ -75,47 +106,73 @@ impl Trail {
         if self
             .points
             .front()
-            .is_none_or(|&(_, at)| self.clock - at >= spacing)
+            .is_none_or(|place| self.clock - place.at >= spacing)
         {
+            let travelled = self.travelled_to(position);
             // With the object as the head, 63 remembered points make 64.
             if self.points.len() == TrailRenderer::POINTS - 1 {
                 self.points.pop_back();
             }
-            self.points.push_front((position, self.clock));
+            self.points.push_front(Place {
+                position,
+                at: self.clock,
+                travelled,
+            });
+        }
+    }
+
+    /// How far the object has travelled at `position`, since the trail began.
+    fn travelled_to(&self, position: Vec3) -> f64 {
+        let travelled = self.points.front().map_or(0.0, |place| {
+            place.travelled + f64::from(place.position.distance(position))
+        });
+        // A jump too long to measure starts the count again.
+        if travelled.is_finite() {
+            travelled
+        } else {
+            0.0
         }
     }
 
     /// The ribbon from the object (while emitting) back to the tail.
     fn ribbon(&self, head: Vec3, out: &mut Vec<RibbonPoint>) {
         let time = f64::from(self.authored.time);
-        let head = (self.emitting && head.is_finite()).then_some((head, 0.0));
-        let mut previous = None;
+        let head = (self.emitting && head.is_finite()).then(|| TrailPlace {
+            position: head,
+            age: 0.0,
+            travelled: self.travelled_to(head),
+        });
+        let mut previous: Option<TrailPlace> = None;
         let mut ended = false;
         let places = head
             .into_iter()
-            .chain(
-                self.points
-                    .iter()
-                    .map(|&(position, at)| (position, (self.clock - at).max(0.0))),
-            )
-            .map_while(|(position, age)| {
+            .chain(self.points.iter().map(|place| TrailPlace {
+                position: place.position,
+                age: (self.clock - place.at).max(0.0),
+                travelled: place.travelled,
+            }))
+            .map_while(|place| {
                 if ended {
                     return None;
                 }
-                let before = previous.replace((position, age));
-                if age < time {
-                    return Some((position, age));
+                let before = previous.replace(place);
+                if place.age < time {
+                    return Some(place);
                 }
                 // Past the tail, which lies between this place and the last.
                 ended = true;
-                before.map(|(before, before_age)| {
-                    let span = age - before_age;
+                before.map(|before| {
+                    let span = place.age - before.age;
                     let share = if span > 0.0 {
-                        ((time - before_age) / span).clamp(0.0, 1.0) as f32
+                        ((time - before.age) / span).clamp(0.0, 1.0)
                     } else {
                         0.0
                     };
-                    (Vec3::lerp(before, position, share), time)
+                    TrailPlace {
+                        position: before.position.lerp(place.position, share as f32),
+                        age: time,
+                        travelled: before.travelled + (place.travelled - before.travelled) * share,
+                    }
                 })
             });
         self.authored.ribbon(places, &self.cuts, out);
@@ -279,11 +336,15 @@ impl Ribbons {
         })
     }
 
-    /// Records where each trail's object is, on a clock advanced by `dt`.
+    /// Records where each trail's object is and scrolls the pictures, on a
+    /// clock advanced by `dt`.
     pub(super) fn advance(&mut self, dt: f64, poses: &[DMat4]) {
         for ribbon in &mut self.ribbons {
-            if let Kind::Trail(trail) = &mut ribbon.kind {
-                trail.advance(dt, poses[ribbon.owner].w_axis.truncate().as_vec3());
+            match &mut ribbon.kind {
+                Kind::Line(line) => line.scrolled.advance(dt, line.authored.scroll),
+                Kind::Trail(trail) => {
+                    trail.advance(dt, poses[ribbon.owner].w_axis.truncate().as_vec3());
+                }
             }
         }
     }
@@ -292,22 +353,23 @@ impl Ribbons {
     pub(super) fn extract(&mut self, poses: &[DMat4], frame: &mut ParticleFrame) {
         for ribbon in &self.ribbons {
             let pose = poses[ribbon.owner].as_mat4();
-            let blend = match &ribbon.kind {
+            let (blend, picture, scrolled) = match &ribbon.kind {
                 Kind::Line(line) => {
                     let points = line.points.as_deref().unwrap_or(&line.authored.points);
                     line.authored
                         .ribbon(points, pose, &line.cuts, &mut self.points);
-                    line.authored.blend
+                    (line.authored.blend, &line.picture, line.scrolled)
                 }
                 Kind::Trail(trail) => {
                     trail.ribbon(pose.w_axis.truncate(), &mut self.points);
-                    trail.authored.blend
+                    (trail.authored.blend, &trail.picture, trail.scrolled)
                 }
             };
             push_ribbon_system(
                 frame,
                 Some(Arc::clone(&ribbon.owner_id)),
                 blend,
+                picture.as_ref().map(|picture| (picture, scrolled.0)),
                 &self.points,
             );
         }
@@ -325,13 +387,16 @@ impl Sync {
         let Some(owner_id) = self.admit(owner, object) else {
             return;
         };
-        let points = match self.previous.remove(id) {
+        let (points, scrolled) = match self.previous.remove(id) {
             // An authored edit clears what a script set.
             Some(Ribbon {
                 kind: Kind::Line(previous),
                 ..
-            }) if previous.authored == *line => previous.points,
-            _ => None,
+            }) => (
+                previous.points.filter(|_| previous.authored == *line),
+                previous.scrolled,
+            ),
+            _ => (None, Scrolled::default()),
         };
         self.next.push(Ribbon {
             id: id.to_owned(),
@@ -340,6 +405,8 @@ impl Sync {
             kind: Kind::Line(Line {
                 authored: line.clone(),
                 cuts: line.cuts(),
+                picture: line.picture(),
+                scrolled,
                 points,
             }),
         });
@@ -366,6 +433,7 @@ impl Sync {
                     previous.emitting = trail.emitting;
                     previous.authored = trail.clone();
                     previous.cuts = trail.cuts();
+                    previous.picture = trail.picture();
                 }
                 previous
             }

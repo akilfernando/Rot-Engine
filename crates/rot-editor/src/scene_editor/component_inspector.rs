@@ -1803,10 +1803,10 @@ pub(super) fn components(
                 )
             }
             Component::LineRenderer(line) => {
-                super::component_workspace::component_ribbons::line_fields(ui, line);
+                super::component_workspace::component_ribbons::line_fields(ui, line, assets);
             }
             Component::TrailRenderer(trail) => {
-                super::component_workspace::component_ribbons::trail_fields(ui, trail);
+                super::component_workspace::component_ribbons::trail_fields(ui, trail, assets);
             }
             Component::TwoBoneIk(ik) => super::component_two_bone_ik::fields(
                 ui,

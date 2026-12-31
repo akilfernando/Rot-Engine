@@ -655,6 +655,9 @@ pub struct ParticleFrame {
     pub looks: Vec<DrawLook>,
     /// Only for systems with trails; see [`DrawParticleSystem::trail`].
     pub trail_points: Vec<DrawTrailPoint>,
+    /// Where the texture is at each point of the ribbons that show one, in its
+    /// own lengths. Particle trails and plain ribbons have none here.
+    pub trail_alongs: Vec<f32>,
     /// Only for systems that Render As Mesh; see [`DrawMeshSystem`]. Their
     /// particles are not in `particles`.
     pub meshes: Vec<DrawMeshParticle>,
@@ -722,6 +725,17 @@ pub struct DrawParticleSystem {
     /// This system's points in [`ParticleFrame::trail_points`], drawn
     /// before its billboards. None without trails.
     pub trail: Option<std::ops::Range<usize>>,
+    /// `trail` shows this system's texture. None for plain ribbons.
+    pub trail_picture: Option<TrailPicture>,
+}
+
+/// How a ribbon shows its system's texture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrailPicture {
+    /// Where the ribbon's points start in [`ParticleFrame::trail_alongs`].
+    pub first: usize,
+    /// The texture repeats along the ribbon rather than end with it.
+    pub repeats: bool,
 }
 
 #[cfg(test)]
