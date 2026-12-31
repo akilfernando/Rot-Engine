@@ -3593,6 +3593,24 @@ A file in the project's `Editor/` folder returns `{ name = "...", run = function
 | `editor.report_progress(label, fraction)` | As `editor.report`, drawn as a bar filled to `fraction` (clamped to 0 to 1); prints `label: 50%` outside a panel. |
 | `print(...)` | Writes a line to the Console. |
 
+### Import and build functions
+
+A file in `Editor/` may also declare `import = function(asset) ... end` and `build = { before = function(build) ... end, after = function(build) ... end }`, with or without `run`. They run by themselves once a person allows the project's scripts, with `print` but without the `editor` table. A build from the command line needs `--scripts run` or `--scripts skip`. See [Choose settings for new files](guide/editor-scripts.md#choose-settings-for-new-files) and [Check a build and add files](guide/editor-scripts.md#check-a-build-and-add-files).
+
+| Name | Behavior |
+| --- | --- |
+| `asset.path`, `asset.folder`, `asset.name`, `asset.extension` | The new file, such as `Assets/Pixel/brick.png`, and its parts. |
+| `asset.kind` | `"texture"`, `"mesh"`, `"model"`, `"sound"` or `"script"`. |
+| `asset.refuse(message)` | Keeps the file out of the project. **Assets** shows the message. |
+| `build.configuration`, `build.development`, `build.format` | The configuration's name, whether it is a Development Build, and `"folder"` or `"archive"`. |
+| `build.scenes`, `build.version` | The scene files, the first one first, and the Product Version or `nil`. |
+| `build.date`, `build.time` | When the build started, in UTC: `"2026-12-31"` and `"18:05:09"`. |
+| `build.stop(message)` | Ends the build. Nothing is published. |
+| `build.write_file(path, text)` | `after` only. Adds a text file of at most 1 MiB to the build. Refused for a path the build already has. |
+| `build.copy_file(project_path, path)` | `after` only. Adds a copy of a project file of at most 64 MiB to the build, under the same rules. |
+
+`import` returns a table of settings, or nothing. `before` and `after` return nothing.
+
 ### Drawing in a panel or the Inspector
 
 `panel.draw = function(canvas, context) ... end` draws a box under a panel's buttons; `inspector.draw = function(canvas, object, properties) ... end` draws one at the end of each Script section using `inspector.script`. `height` beside `draw` sets the box's height, 16 to 240 points (120 by default); the width is the pane's. An `inspector` with `draw` needs no `buttons` and no `run`. A panel's `context` has `arguments`, `selection` (`{ id, name }` for each selected object, the active one first) and `report` (the last report's lines as `{ kind, text, value, object }`). An Inspector drawing's `object` has `id`, `name` and `component`, and `properties` holds the Script's values over its declared defaults, in Play as well. A drawing runs only while its box is shown, and again when what it reads changes. No `editor` table. Each pass: 1,000,000 instructions, 16 MiB, 16 printed lines and 1,024 shapes; an error or a stopped pass keeps the last drawing and shows why under it. See [Draw in a panel or the Inspector](guide/editor-scripts.md#draw-in-a-panel-or-the-inspector).

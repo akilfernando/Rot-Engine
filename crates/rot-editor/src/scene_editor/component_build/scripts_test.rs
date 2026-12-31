@@ -1,7 +1,7 @@
 //! P5B-312: what `build.before` and `build.after` do to a published build.
 use super::cli_build_test::{player_fixture, small_project, tree};
 use super::play_players::PlayCook;
-use super::play_players_test::net_session_copy;
+use super::play_players_test::{copy_dir, net_session_copy};
 use super::project_request::{load_startup, CapturePurpose};
 use super::scripts::{take_lines, BuildScripts, ScriptLog};
 use super::*;
@@ -545,4 +545,67 @@ fn a_command_line_build_names_scripts_it_could_not_read() {
     assert_eq!(warnings.len(), 2, "{warnings:?}");
     assert!(warnings.iter().any(|line| line.contains("latin.lua")));
     assert!(warnings.iter().any(|line| line.contains("large.lua")));
+}
+
+/// The steps of the sample's README, on a copy.
+#[test]
+fn the_project_scripts_sample_imports_refuses_and_builds() {
+    let sample =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/project-scripts");
+    let scratch = tempfile::tempdir().unwrap();
+    let project = scratch.path().join("Project Scripts");
+    copy_dir(&sample, &project);
+    let barrel = project.join("Incoming/Barrel.png");
+    let pixel = project.join("Assets/Pixel");
+    fs::copy(&barrel, pixel.join("Barrel.png")).unwrap();
+    fs::copy(&barrel, pixel.join("old barrel.png")).unwrap();
+    let player = player_fixture(scratch.path());
+    let build = |name: &str| {
+        let mut lines = String::new();
+        let built = build_project_with(
+            &project,
+            &scratch.path().join(name),
+            false,
+            false,
+            &player,
+            &BuildRun {
+                cancel: Arc::default(),
+                scripts: Some(true),
+            },
+            |line| lines.push_str(&format!("{line}\n")),
+        );
+        (built, lines)
+    };
+    let (built, lines) = build("built");
+    let built = built.unwrap();
+    assert_eq!(built.warnings(), Vec::<String>::new());
+    let sidecar = |name: &str| -> serde_json::Value {
+        serde_json::from_slice(&fs::read(pixel.join(name)).unwrap()).unwrap()
+    };
+    // The bundled picture has what the script chooses for a new one.
+    for name in ["Barrel.png.rotmeta", "Crate.png.rotmeta"] {
+        assert_eq!(sidecar(name)["texture_filter"], "pixel", "{name}");
+        assert_eq!(sidecar(name)["labels"][0], "Pixel Art", "{name}");
+    }
+    assert!(!pixel.join("old barrel.png.rotmeta").exists());
+    assert!(lines.contains("Use a name without spaces"), "{lines}");
+    let version = fs::read_to_string(built.path.join("version.txt")).unwrap();
+    assert!(version.starts_with("1.0.0\nDefault\n20"), "{version}");
+    assert_eq!(
+        fs::read(built.path.join("licence.txt")).unwrap(),
+        fs::read(sample.join("Legal/LICENCE.txt")).unwrap()
+    );
+
+    let settings = project.join(".rot-project.json");
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+    json["player"]
+        .as_object_mut()
+        .unwrap()
+        .remove("product_version")
+        .unwrap();
+    fs::write(&settings, serde_json::to_vec(&json).unwrap()).unwrap();
+    let error = build("unnamed").0.unwrap_err();
+    assert_eq!(error.code, "build_script");
+    assert!(error.message.contains("Set a Product Version"));
 }

@@ -1516,3 +1516,10 @@ Audio,flaw,"Reverb and echo amounts mix by the square root, so a bus gets up to 
 Audio,flaw,"Leaving a reverb zone with Blend Distance 0 while a snapshot moves that bus's reverb fades in 17 ms instead of 50 ms (BusTrack::configure)",P5B-308,small,open
 Audio,left out,"An AI app cannot read the values of one snapshot over 24 KB (about fifty buses with every effect); project_audio_inspect lists it by name as too_large",P5B-308,small,open
 Editor shell,flaw,"Escape in the Run Hooks and other Version Control questions looks to be taken by the Inspector first (component_dock.rs checks surface_edit_pending, not version_control_asks); read in code, not run",P5B-312,small,open
+Extensibility,left out,"The asset_import tool's description does not mention import scripts or script_settings; only its reply and the rot-mcp README do",P5B-312,small,open
+Extensibility,flaw,"An asset_import call without texture_role is first checked as Base Color, before an import script can choose another role",P5B-312,small,open
+Extensibility,flaw,"A file that arrives in the same moment as a changed import script, or during Play, may get the script's previous version",P5B-312,small,open
+Extensibility,flaw,"Cancel during a batch import stops the copying only; an import script already asked about a copied file goes on",P5B-312,small,open
+Extensibility,not verified,"Nobody has used the Project Scripts question, Apply Import Scripts, a refusal in Assets or the Build dialog's question in a window",P5B-312,user,open
+Extensibility,not verified,"No real AI app has imported a file or asked for a build in a project with import and build scripts",P5B-312,user,open
+Build and platforms,not verified,"ci.yml does not name after_build_files_are_in_the_build for Windows; a build with added files has not been made or run there",P5B-312,small,open

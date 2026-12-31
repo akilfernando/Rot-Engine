@@ -4,7 +4,7 @@
 //! is never read from the project, and no AI operation reaches it. Nothing
 //! waits for it: until there is one, those functions do not run.
 //! See `docs/decisions/2026-12-31-import-and-build-scripts.md`.
-use super::super::version_control_pane::{ask, names, Answer};
+use super::super::version_control_pane::{ask_with_tips, names, Answer};
 use super::{ComponentWorkspace, EditorScripts, FOLDER};
 use crate::console::Level;
 use crate::{strings::Text, ui_kit};
@@ -40,7 +40,13 @@ impl Question {
         files: &[String],
         note: Option<Text>,
     ) -> Option<Answer> {
-        let shown = ask(ctx, id, labels, self.focus > 0, |ui| {
+        let tips = labels.map(|label| match label {
+            Text::ComponentCancel => Some(Text::BuildCancelShortcut),
+            Text::NotNow => Some(Text::ProjectScriptsNotNowHint),
+            Text::ProjectScriptsAllow => Some(Text::ProjectScriptsAllowHint),
+            _ => None,
+        });
+        let shown = ask_with_tips(ctx, id, labels, tips, self.focus > 0, |ui| {
             ui_kit::dialog_heading(ui, Text::ProjectScriptsTitle.plain());
             ui.label(Text::ProjectScriptsBody.plain());
             names(ui, "project_scripts_files", files);

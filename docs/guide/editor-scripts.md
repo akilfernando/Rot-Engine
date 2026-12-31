@@ -646,6 +646,10 @@ return {
 - Files run in name order. `print` goes to the Console. There is no `editor`
   table: a build script can't change the scene or the project.
 
+The **Project Scripts** sample
+([`examples/content/project-scripts`](../../examples/content/project-scripts/README.md))
+has an import script and a build script to try.
+
 If you have not allowed the project's scripts, the **Build** dialog asks.
 **Allow** runs them from then on. **Not Now** builds without them, and the
 finished build has a warning. **Cancel** goes back to the dialog. When an AI

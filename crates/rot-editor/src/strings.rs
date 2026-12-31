@@ -5449,6 +5449,8 @@ editor_text! {
     ProjectScriptsEffect => "They choose import settings, refuse files, stop builds and add files to them.",
     ProjectScriptsLasts => "The answer covers later changes. Change it in Preferences, General.",
     ProjectScriptsAllow => "Allow",
+    ProjectScriptsAllowHint => "Run these scripts in this project from now on.",
+    ProjectScriptsNotNowHint => "Go on without running these scripts.",
     ProjectScriptsImport => "import",
     ProjectScriptsBefore => "before a build",
     ProjectScriptsAfter => "after a build",
