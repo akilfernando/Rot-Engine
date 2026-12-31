@@ -254,7 +254,11 @@ impl AudioEdit {
                     .collect();
                 match settings.snapshots.iter_mut().find(|s| s.name == name) {
                     Some(existing) => existing.volumes = volumes,
-                    None => settings.snapshots.push(AudioSnapshot { name, volumes }),
+                    None => settings.snapshots.push(AudioSnapshot {
+                        name,
+                        volumes,
+                        effects: Default::default(),
+                    }),
                 }
                 return settings.validate();
             }
@@ -330,9 +334,10 @@ impl AudioEdit {
             }
             Self::Remove { ref bus_id } => {
                 settings.buses.remove(index.ok_or_else(missing)?);
-                // Snapshots drop the removed bus's volume with it.
+                // Snapshots drop the removed bus's values with it.
                 for snapshot in &mut settings.snapshots {
                     snapshot.volumes.remove(bus_id);
+                    snapshot.effects.remove(bus_id);
                 }
             }
             Self::SetVolume { volume, .. } => {

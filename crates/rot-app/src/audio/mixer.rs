@@ -31,10 +31,7 @@ use kira::{
     Mix,
 };
 use rot_assets::{AssetError, ResolvedSound, SoundDecoder, SoundStream};
-use rot_scene::audio_mixer::{
-    BusCompressor, BusEq, DEFAULT_ECHO_FEEDBACK_DB, DEFAULT_ECHO_MS, DEFAULT_REVERB_DAMPING,
-    DEFAULT_REVERB_SIZE, LOW_PASS_RANGE,
-};
+use rot_scene::audio_mixer::{AudioBus, BusCompressor, BusEffects, BusEq, LOW_PASS_RANGE};
 use rot_scene::{
     audio_beat::{BeatClock, BeatUnit},
     audio_mixer::{AudioMixerState, BusFade, MASTER_BUS, UI_BUS},
@@ -491,38 +488,6 @@ impl BusVolume {
     }
 }
 
-/// The effect settings of one bus.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct BusEffects {
-    low_pass: Option<f32>,
-    high_pass: Option<f32>,
-    eq: Option<BusEq>,
-    reverb: f32,
-    reverb_size: f32,
-    reverb_damping: f32,
-    echo: f32,
-    echo_ms: f32,
-    echo_feedback_db: f32,
-    compressor: Option<BusCompressor>,
-}
-
-impl Default for BusEffects {
-    fn default() -> Self {
-        Self {
-            low_pass: None,
-            high_pass: None,
-            eq: None,
-            reverb: 0.0,
-            reverb_size: DEFAULT_REVERB_SIZE,
-            reverb_damping: DEFAULT_REVERB_DAMPING,
-            echo: 0.0,
-            echo_ms: DEFAULT_ECHO_MS,
-            echo_feedback_db: DEFAULT_ECHO_FEEDBACK_DB,
-            compressor: None,
-        }
-    }
-}
-
 /// The reverb's feedback for a Size from 0 to 1. The default Size, 0.5,
 /// gives Kira's own 0.9, so a bus without a Size rings as it always has;
 /// 0 is a small room and 1 a long hall.
@@ -547,8 +512,8 @@ fn bus_track_builder(
     effects: BusEffects,
     (levels, wiring): (&Arc<DuckLevels>, DuckWiring),
 ) -> (TrackBuilder, BusHandles) {
-    let low_pass = effects.low_pass;
-    let high_pass = effects.high_pass;
+    let low_pass = effects.low_pass_hz;
+    let high_pass = effects.high_pass_hz;
     let mut builder = TrackBuilder::new()
         .sound_capacity(MAX_ACTIVE_VOICES * 2)
         .sub_track_capacity(MAX_ACTIVE_VOICES / 4);
@@ -648,7 +613,7 @@ impl BusTrack {
     }
 
     fn configure(&mut self, effects: BusEffects, paused: bool) {
-        let low_pass = effects.low_pass;
+        let low_pass = effects.low_pass_hz;
         if self.effects.reverb != effects.reverb {
             self.handles
                 .reverb
@@ -694,11 +659,11 @@ impl BusTrack {
                 .set(effects.compressor.as_ref(), VOLUME_TWEEN);
             self.effects.compressor = effects.compressor;
         }
-        if self.effects.low_pass != low_pass {
+        if self.effects.low_pass_hz != low_pass {
             // Fade the filter in and out so a change does not click; a new
             // cutoff on a filter that is already heard glides to it.
             if let Some(cutoff) = low_pass {
-                let tween = if self.effects.low_pass.is_some() {
+                let tween = if self.effects.low_pass_hz.is_some() {
                     VOLUME_TWEEN
                 } else {
                     IMMEDIATE
@@ -708,13 +673,13 @@ impl BusTrack {
             } else {
                 self.handles.filter.set_mix(Mix::DRY, VOLUME_TWEEN);
             }
-            self.effects.low_pass = low_pass;
+            self.effects.low_pass_hz = low_pass;
         }
-        let high_pass = effects.high_pass;
-        if self.effects.high_pass != high_pass {
+        let high_pass = effects.high_pass_hz;
+        if self.effects.high_pass_hz != high_pass {
             // The same fades as the low-pass.
             if let Some(cutoff) = high_pass {
-                let tween = if self.effects.high_pass.is_some() {
+                let tween = if self.effects.high_pass_hz.is_some() {
                     VOLUME_TWEEN
                 } else {
                     IMMEDIATE
@@ -726,7 +691,7 @@ impl BusTrack {
             } else {
                 self.handles.high_filter.set_mix(Mix::DRY, VOLUME_TWEEN);
             }
-            self.effects.high_pass = high_pass;
+            self.effects.high_pass_hz = high_pass;
         }
         if self.paused != paused {
             self.paused = paused;
@@ -797,18 +762,7 @@ fn bus_effects(mixer: &AudioMixerState, id: &str) -> BusEffects {
         .buses
         .iter()
         .find(|bus| bus.id == id && id != MASTER_BUS)
-        .map_or_else(BusEffects::default, |bus| BusEffects {
-            low_pass: bus.low_pass_hz,
-            high_pass: bus.high_pass_hz,
-            eq: bus.eq,
-            reverb: bus.reverb,
-            reverb_size: bus.reverb_size,
-            reverb_damping: bus.reverb_damping,
-            echo: bus.echo,
-            echo_ms: bus.echo_ms,
-            echo_feedback_db: bus.echo_feedback_db,
-            compressor: bus.compressor,
-        })
+        .map_or_else(BusEffects::default, AudioBus::effects)
 }
 
 /// Master's equaliser and compressor.

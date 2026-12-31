@@ -53,10 +53,12 @@ fn settings() -> AudioMixerSettings {
                 ("removed".into(), 0.1),
             ]
             .into(),
+            effects: Default::default(),
         },
         AudioSnapshot {
             name: "Busy".into(),
             volumes: [("music".into(), 1.0), ("sfx".into(), 1.0)].into(),
+            effects: Default::default(),
         },
     ];
     settings.validate().unwrap();

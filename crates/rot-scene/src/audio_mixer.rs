@@ -3,6 +3,9 @@ use crate::{validate_id, SceneError};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod effects;
+pub use effects::BusEffects;
+
 pub const MASTER_BUS: &str = "master";
 pub const MUSIC_BUS: &str = "music";
 pub const SFX_BUS: &str = "sfx";
@@ -130,33 +133,7 @@ impl AudioBus {
     /// Why this bus's reverb and echo tuning is refused, without the bus
     /// name or a full stop. Master's is checked by the mixer settings.
     pub fn validate_tuning(&self) -> Result<(), String> {
-        check(self.reverb_size, REVERB_TUNING_RANGE, "reverb size", "")?;
-        check(
-            self.reverb_damping,
-            REVERB_TUNING_RANGE,
-            "reverb damping",
-            "",
-        )?;
-        check(self.echo_ms, ECHO_TIME_RANGE, "echo time", " ms")?;
-        check(
-            self.echo_feedback_db,
-            ECHO_FEEDBACK_RANGE,
-            "echo feedback",
-            " dB",
-        )
-    }
-
-    /// Whether the reverb or the echo differs from the defaults: an amount,
-    /// a Size or Damping, or an echo time or feedback. Master may have none.
-    fn tuned(&self) -> (bool, bool) {
-        (
-            self.reverb != 0.0
-                || self.reverb_size != DEFAULT_REVERB_SIZE
-                || self.reverb_damping != DEFAULT_REVERB_DAMPING,
-            self.echo != 0.0
-                || self.echo_ms != DEFAULT_ECHO_MS
-                || self.echo_feedback_db != DEFAULT_ECHO_FEEDBACK_DB,
-        )
+        self.effects().validate_tuning()
     }
 }
 
@@ -381,6 +358,10 @@ impl BusDuck {
 pub struct AudioSnapshot {
     pub name: String,
     pub volumes: BTreeMap<String, f32>,
+    /// Each bus's effects, by bus ID. Empty for a snapshot of volumes only,
+    /// which leaves every effect as it is.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub effects: BTreeMap<String, BusEffects>,
 }
 
 impl AudioSnapshot {
@@ -393,6 +374,18 @@ impl AudioSnapshot {
             self.volumes
                 .get(&bus.id)
                 .map(|volume| (bus.id.as_str(), *volume))
+        })
+    }
+
+    /// The effects of the buses `settings` has, by bus ID.
+    pub fn effects_in<'a>(
+        &'a self,
+        settings: &'a AudioMixerSettings,
+    ) -> impl Iterator<Item = (&'a str, BusEffects)> + 'a {
+        settings.buses.iter().filter_map(|bus| {
+            self.effects
+                .get(&bus.id)
+                .map(|effects| (bus.id.as_str(), *effects))
         })
     }
 }
@@ -497,53 +490,11 @@ impl AudioMixerSettings {
             if bus.id == MASTER_BUS && name != MASTER_NAME {
                 return Err(SceneError::Invalid("Master cannot be renamed.".into()));
             }
-            if let Some(cutoff) = bus.low_pass_hz {
-                if bus.id == MASTER_BUS {
-                    return Err(SceneError::Invalid(
-                        "Master cannot have a low-pass filter; filter the other buses.".into(),
-                    ));
+            let effects = bus.effects();
+            if bus.id == MASTER_BUS {
+                if let Some(problem) = effects.refused_on_master() {
+                    return Err(SceneError::Invalid(problem.into()));
                 }
-                if !LOW_PASS_RANGE.contains(&cutoff) {
-                    return Err(SceneError::Invalid(format!(
-                        "Audio bus {:?} low-pass cutoff must be between 20 and 20000 Hz.",
-                        bus.name
-                    )));
-                }
-            }
-            if !(0.0..=1.0).contains(&bus.reverb) {
-                return Err(SceneError::Invalid(format!(
-                    "Audio bus {:?} reverb must be between 0 and 1.",
-                    bus.name
-                )));
-            }
-            if let Some(cutoff) = bus.high_pass_hz {
-                if bus.id == MASTER_BUS {
-                    return Err(SceneError::Invalid(
-                        "Master cannot have a high-pass filter; filter the other buses.".into(),
-                    ));
-                }
-                if !LOW_PASS_RANGE.contains(&cutoff) {
-                    return Err(SceneError::Invalid(format!(
-                        "Audio bus {:?} high-pass cutoff must be between 20 and 20000 Hz.",
-                        bus.name
-                    )));
-                }
-            }
-            if bus.tuned().0 && bus.id == MASTER_BUS {
-                return Err(SceneError::Invalid(
-                    "Master cannot have reverb; add it to the other buses.".into(),
-                ));
-            }
-            if !(0.0..=1.0).contains(&bus.echo) {
-                return Err(SceneError::Invalid(format!(
-                    "Audio bus {:?} echo must be between 0 and 1.",
-                    bus.name
-                )));
-            }
-            if bus.tuned().1 && bus.id == MASTER_BUS {
-                return Err(SceneError::Invalid(
-                    "Master cannot have an echo; add it to the other buses.".into(),
-                ));
             }
             if bus.duck.is_some() && bus.id == MASTER_BUS {
                 return Err(SceneError::Invalid(
@@ -551,9 +502,7 @@ impl AudioMixerSettings {
                 ));
             }
             for problem in [
-                Some(bus.validate_tuning()),
-                bus.eq.as_ref().map(BusEq::validate),
-                bus.compressor.as_ref().map(BusCompressor::validate),
+                Some(effects.validate()),
                 bus.duck.as_ref().map(BusDuck::validate),
             ]
             .into_iter()
@@ -584,8 +533,9 @@ impl AudioMixerSettings {
         self.snapshots.iter().find(|snapshot| snapshot.name == name)
     }
 
-    /// Snapshot names are trimmed, nonempty and unique, and each volume is
-    /// from 0 to 1. A volume for a bus that no longer exists is allowed.
+    /// Snapshot names are trimmed, nonempty and unique, each volume is from
+    /// 0 to 1, and effects follow the rules of a bus. Values for a bus that
+    /// no longer exists are allowed.
     fn validate_snapshots(&self) -> Result<(), SceneError> {
         let mut names = BTreeSet::new();
         for snapshot in &self.snapshots {
@@ -603,6 +553,18 @@ impl AudioMixerSettings {
                 return Err(SceneError::Invalid(format!(
                     "Audio snapshot {name:?} volumes must be between 0 and 1."
                 )));
+            }
+            for (id, effects) in &snapshot.effects {
+                if id == MASTER_BUS {
+                    if let Some(problem) = effects.refused_on_master() {
+                        return Err(SceneError::Invalid(format!(
+                            "Audio snapshot {name:?}: {problem}"
+                        )));
+                    }
+                }
+                effects.validate().map_err(|problem| {
+                    SceneError::Invalid(format!("Audio snapshot {name:?} bus {id:?} {problem}."))
+                })?;
             }
         }
         Ok(())
@@ -822,6 +784,7 @@ mod tests {
         settings.snapshots.push(AudioSnapshot {
             name: "Calm".into(),
             volumes: [("music".into(), 0.4), ("gone".into(), 1.0)].into(),
+            effects: BTreeMap::new(),
         });
         settings.validate().unwrap();
         let text = serde_json::to_string(&settings).unwrap();
@@ -844,6 +807,7 @@ mod tests {
             bad.snapshots.push(AudioSnapshot {
                 name: name.into(),
                 volumes: [("music".into(), volume)].into(),
+                effects: BTreeMap::new(),
             });
             assert!(bad.validate().is_err(), "{name:?} {volume}");
         }
@@ -851,6 +815,7 @@ mod tests {
         twice.snapshots.push(AudioSnapshot {
             name: "calm".into(),
             volumes: BTreeMap::new(),
+            effects: BTreeMap::new(),
         });
         assert!(twice.validate().is_err());
     }
