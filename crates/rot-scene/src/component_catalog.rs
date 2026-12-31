@@ -497,8 +497,10 @@ pub fn catalog() -> Value {
             "scroll": optional("boolean", false, "Clip the children to the group's padded rect and scroll them along the direction when they do not fit: by mouse wheel, or to keep the focused control in view.")
         },
         "ui_input_field": {
-            "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. The same-object Image is the background. A player types into it; Enter submits."),
-            "text": optional("string", "", "Text at the start of Play. One line, at most max_length characters. Scripts read and set it; on_value_changed runs when a player changes it, on_submit on Enter."),
+            "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. The same-object Image is the background."),
+            "line_type": optional("enum", field.line_type, "With single_line, Enter submits. With multi_line_submit, Enter submits and Shift+Enter inserts a line break. With multi_line_newline, Enter inserts a line break. Gamepad South submits in every mode. Submission runs on_submit."),
+            "content_type": optional("enum", field.content_type, "standard or password. password requires single_line and draws dots. Scripts, saved values and MCP still use plain text."),
+            "text": optional("string", "", "Text at the start of Play. At most max_length Unicode code points. Multiline fields allow LF line breaks. Scripts read and set it. on_value_changed runs when a player changes it."),
             "placeholder": optional("string", field.placeholder, "Shown while the field is empty. At most 256 characters."),
             "max_length": optional("integer", 32, "Most characters a player may enter. 1..4096."),
             "font_size": optional("number", 20, "Canvas units. 1..1024."),
@@ -1323,6 +1325,12 @@ mod tests {
             Component::UiSlider(Default::default()),
             Component::UiInputField(crate::game_ui::UiInputField {
                 font: "Assets/Fonts/Title.ttf".into(),
+                line_type: crate::game_ui::UiInputLineType::MultiLineSubmit,
+                ..Default::default()
+            }),
+            Component::UiInputField(crate::game_ui::UiInputField {
+                content_type: crate::game_ui::UiInputContentType::Password,
+                font: "Assets/Fonts/Title.ttf".into(),
                 ..Default::default()
             }),
             Component::UiToggle(Default::default()),
@@ -1778,10 +1786,20 @@ mod tests {
                 fields.remove("layers");
             }
             let fields = &fields;
-            let encoded = wire.as_object().unwrap();
+            let mut encoded: BTreeSet<_> = wire
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect();
+            if component.id == "ui_input_field" {
+                // Valid Input Fields omit at least one of these settings.
+                // The default checks below still exercise both explicitly.
+                encoded.extend(["line_type", "content_type"]);
+            }
             assert_eq!(
-                fields.keys().collect::<Vec<_>>(),
-                encoded.keys().collect::<Vec<_>>(),
+                fields.keys().map(String::as_str).collect::<BTreeSet<_>>(),
+                encoded,
                 "{}",
                 component.id
             );

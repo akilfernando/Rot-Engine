@@ -796,9 +796,11 @@ pub(crate) const ENTRIES: &[Entry] = &[
     Entry {
         key: "ui_input_field",
         headers: &[],
-        purpose: "Lets a player type one line of text into a Game UI.",
+        purpose: "Lets a player type text into a Game UI.",
         fields: &[
             f("interactable", &[T::UiInteractable]),
+            f("content_type", &[T::UiInputContentType, T::UiInputStandard, T::UiInputPassword]),
+            f("line_type", &[T::UiInputLineType, T::UiInputSingleLine, T::UiInputMultiLineSubmit, T::UiInputMultiLineNewline]),
             f("text", &[T::UiFieldValue]),
             f("placeholder", &[T::UiPlaceholder]),
             f("max_length", &[T::UiMaxLength]),

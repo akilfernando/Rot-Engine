@@ -1451,3 +1451,4 @@ Hierarchy,flaw,"An older editor refuses a scene with folders by naming the unkno
 Networking,flaw,a_loopback_host_answers_only_loopback_and_at_most_20_a_second failed once in a loaded full run and passed 3 of 3 alone,P5B-305,small,done
 Documentation,not verified,Editor component_reference stopped at authoring_guides_filter_and_open_the_reference_without_editing_the_scene. Three later UI tests are unverified.,P5B-309,small,open
 Game UI,not verified,"Left and Right use one visual order for the whole field in mixed-direction text. Row crossings in multiline fields are untested.",P5B-309,small,done
+Game UI,not verified,The full-workspace Input Field Inspector test stalled. The isolated card and production Inspector commit path passed.,P5B-309,small,open

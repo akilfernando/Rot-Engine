@@ -10,7 +10,9 @@ use rot_scene::game_ui::{
     UiAlignX, UiAlignY, UiButton, UiCanvas, UiFillDirection, UiImage, UiImageDrawAs, UiInputField,
     UiRect, UiSlider, UiText, UiToggle,
 };
-use rot_scene::game_ui::{UiDropdown, UiDropdownOption, UiOnScreenKind};
+use rot_scene::game_ui::{
+    UiDropdown, UiDropdownOption, UiInputContentType, UiInputLineType, UiOnScreenKind,
+};
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
@@ -314,6 +316,16 @@ pub(super) fn selection<T: Copy + PartialEq>(
     current: &mut T,
     choices: &[(T, Text)],
 ) {
+    selection_with_hint(ui, label, current, choices, label);
+}
+
+fn selection_with_hint<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    label: Text,
+    current: &mut T,
+    choices: &[(T, Text)],
+    hint: Text,
+) {
     ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
         let salt = label.plain();
         let focus = ComboFocus::capture(ui, salt);
@@ -328,7 +340,10 @@ pub(super) fn selection<T: Copy + PartialEq>(
             .selected_text(caption.plain())
             .show_ui(ui, |ui| {
                 for (key, text) in choices {
-                    if ui.selectable_value(current, *key, text.plain()).clicked() {
+                    let option = ui.selectable_value(current, *key, text.plain());
+                    #[cfg(test)]
+                    component_field::remember_test_field(ui, *text, option.id);
+                    if option.clicked() {
                         chosen = true;
                         ui.close();
                     }
@@ -336,7 +351,10 @@ pub(super) fn selection<T: Copy + PartialEq>(
             })
             .response
             .labelled_by(label_id)
-            .on_hover_text(label.plain());
+            .on_hover_text(hint.plain())
+            .on_disabled_hover_text(hint.plain());
+        #[cfg(test)]
+        component_field::remember_test_field(ui, label, response.id);
         focus.restore(ui, &response, chosen);
     });
 }
@@ -1238,25 +1256,105 @@ pub(in crate::scene_editor) fn input_fields(ui: &mut egui::Ui, value: &mut UiInp
     {
         component_field::note(ui, Text::UiInteractable);
     }
-    let limit = value.max_length as usize;
-    for (label, text, limit) in [
-        (Text::UiFieldValue, &mut value.text, limit),
+    let old_content = value.content_type;
+    selection_with_hint(
+        ui,
+        Text::UiInputContentType,
+        &mut value.content_type,
+        &[
+            (UiInputContentType::Standard, Text::UiInputStandard),
+            (UiInputContentType::Password, Text::UiInputPassword),
+        ],
+        Text::UiInputContentTypeHint,
+    );
+    let password = value.content_type == UiInputContentType::Password;
+    if value.content_type != old_content {
+        if password {
+            value.line_type = UiInputLineType::SingleLine;
+        }
+        component_field::note(ui, Text::UiInputContentType);
+    }
+    let old_line = value.line_type;
+    ui.add_enabled_ui(!password, |ui| {
+        selection_with_hint(
+            ui,
+            Text::UiInputLineType,
+            &mut value.line_type,
+            &[
+                (UiInputLineType::SingleLine, Text::UiInputSingleLine),
+                (
+                    UiInputLineType::MultiLineSubmit,
+                    Text::UiInputMultiLineSubmit,
+                ),
+                (
+                    UiInputLineType::MultiLineNewline,
+                    Text::UiInputMultiLineNewline,
+                ),
+            ],
+            if password {
+                Text::UiInputPasswordLineHint
+            } else {
+                Text::UiInputLineTypeHint
+            },
+        );
+    });
+    if value.line_type != old_line {
+        component_field::note(ui, Text::UiInputLineType);
+    }
+
+    let multiline = value.allows_newlines();
+    for (label, text, limit, multiline, masked) in [
+        (
+            Text::UiFieldValue,
+            &mut value.text,
+            value.max_length as usize,
+            multiline,
+            password,
+        ),
         (
             Text::UiPlaceholder,
             &mut value.placeholder,
             UiInputField::MAX_PLACEHOLDER_LENGTH,
+            false,
+            false,
         ),
     ] {
-        ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
+        ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
+            let id = ui.next_auto_id();
             let width = ui.available_width();
-            let font = component_text_preview::field_font(ui, text, false);
-            component_field::text(ui, text, |field| {
-                field.font(font).char_limit(limit).desired_width(width)
-            })
-            .labelled_by(id)
-            .on_hover_text(label.plain());
+            let font = if masked {
+                egui::FontSelection::Default
+            } else {
+                component_text_preview::field_font(ui, text, false)
+            };
+            let response = if multiline {
+                component_field::multiline_text(ui, id, text, |field| {
+                    field
+                        .font(font)
+                        .char_limit(limit)
+                        .desired_width(width)
+                        .desired_rows(3)
+                })
+            } else {
+                component_field::text_with_id(ui, id, text, |field| {
+                    field
+                        .font(font)
+                        .char_limit(limit)
+                        .desired_width(width)
+                        .password(masked)
+                })
+            };
+            #[cfg(test)]
+            component_field::remember_test_field(ui, label, response.id);
+            response.labelled_by(label_id).on_hover_text(if multiline {
+                Text::UiInputMultilineHint.plain()
+            } else {
+                label.plain()
+            });
         });
-        component_text_preview::typed(ui, text, &value.font);
+        if !masked {
+            component_text_preview::typed(ui, text, &value.font);
+        }
     }
     number(
         ui,
@@ -1265,9 +1363,9 @@ pub(in crate::scene_editor) fn input_fields(ui: &mut egui::Ui, value: &mut UiInp
         1.0,
         1..=UiInputField::MAX_LENGTH,
     );
-    // A shorter limit trims the starting text, so the field stays valid.
-    if value.text.chars().count() > value.max_length as usize {
-        value.text = value.text.chars().take(value.max_length as usize).collect();
+    // Keep any text repair with the setting that caused it in the same edit.
+    if !value.accepts(&value.text) {
+        value.text = value.typed("", &value.text);
     }
     number(
         ui,
@@ -1806,3 +1904,7 @@ mod fit_tests;
 #[cfg(test)]
 #[path = "component_game_ui_follow_tests.rs"]
 mod follow_tests;
+
+#[cfg(test)]
+#[path = "component_game_ui_input_inspector_tests.rs"]
+mod input_inspector_tests;
