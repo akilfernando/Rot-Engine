@@ -386,6 +386,21 @@ fn draws(rig: &mut Rig, wanted: &str) -> bool {
 }
 
 #[test]
+fn looking_at_a_half_clear_color_changes_nothing() {
+    let mut scene = drops();
+    let Component::ParticleSystem(system) = &mut scene.objects[0].components[0].kind else {
+        panic!("a Particle System");
+    };
+    system.start_color = [0.92, 0.95, 1.0, 0.85];
+    let mut rig = Rig::new(scene);
+    let revision = rig.editor.session.revision();
+    let main = drawn_at(&mut rig, Text::ParticleMain.plain()).expect("the Main section");
+    rig.click(main);
+    assert!(draws(&mut rig, Text::ParticleStartColor.plain()));
+    assert_eq!(rig.editor.session.revision(), revision);
+}
+
+#[test]
 fn simulate_on_gpu_names_what_it_leaves_out_and_keeps_it() {
     let mut scene = drops();
     let Component::ParticleSystem(system) = &mut scene.objects[0].components[0].kind else {
