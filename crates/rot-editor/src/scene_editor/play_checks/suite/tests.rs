@@ -169,12 +169,10 @@ fn run_all_reports_pass_failure_and_no_check_without_touching_the_project() {
         Some(project.folder.path()),
         &Arc::default(),
         |step| match step {
-            Progress::Started {
-                index,
-                total,
-                scene,
-            } => seen.push(format!("{} of {total} {scene}", index + 1)),
-            Progress::Finished(result) => seen.push(result.status.label().into()),
+            Progress::Started { index, total, name } => {
+                seen.push(format!("{} of {total} {name}", index + 1))
+            }
+            Progress::Finished(status) => seen.push(status.label().into()),
         },
     )
     .unwrap();
@@ -615,6 +613,35 @@ fn paint(ctx: &egui::Context, host: &mut Host) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+#[test]
+fn dialog_lists_the_tests_after_the_scenes() {
+    let project = Project::new();
+    project.scene("hall", None);
+    std::fs::create_dir(project.root.join("Tests")).unwrap();
+    std::fs::write(
+        project.root.join("Tests/hall.lua"),
+        "return { scene = 'hall.scene.json', tests = {\nWaits = function(t)\nprint('here')\nt:wait_ticks(3)\nt:expect_equal(t:tick(), 4)\nend } }",
+    )
+    .unwrap();
+    let ctx = egui::Context::default();
+    let mut host = Host::default();
+    host.open(None);
+    host.showing_suite = true;
+    host.suite.finish(Ok(project.run(None)));
+    let mut texts = Vec::new();
+    for _ in 0..3 {
+        texts = paint(&ctx, &mut host);
+    }
+    let at = |wanted: &str| {
+        let found = texts.iter().position(|text| text == wanted);
+        found.unwrap_or_else(|| panic!("{wanted}: {texts:?}"))
+    };
+    assert!(at("hall.scene.json") < at("Waits"));
+    assert!(at("Waits") < at("Tests/hall.lua:5"));
+    assert!(at("Tests/hall.lua:5") < at("tick 3 · expected 4, got 3"));
+    at("here");
 }
 
 #[test]

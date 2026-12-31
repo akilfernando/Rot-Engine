@@ -44,3 +44,14 @@ choice open. The user has not reviewed these.
 - **After Quit** `t:scene()` is `nil` and waits still count ticks, so a test
   can check that the game quit. Reading the game or pressing an action is an
   error; releasing one is not.
+- **Run All reads `Tests/*.lua`**, not folders inside it, up to 256 files of
+  256 KiB each. More files, a file that cannot be read, an entry that is no
+  test and a file without tests each fail the run, so a mistake is not taken
+  for a pass.
+- **With `--scene`**, a file that cannot be read is a warning: it does not say
+  which scene it belongs to.
+- **Tests do not follow this computer's language or time zone.** They start in
+  the project's default language, and local time is UTC.
+- **`--json` counts tests apart**, in `summary.tests`, only when the project
+  has tests. The other counts stay those of the Play Checks. The text report
+  and the exit code count both.

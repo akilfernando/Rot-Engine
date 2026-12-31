@@ -1,0 +1,296 @@
+//! Play tests in Run All and `rot-editor --test`.
+use super::super::tests::Project;
+use super::super::{run_project, Outcome, Progress, Suite};
+use super::*;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+
+/// The cube `center` goes up 0.1 a tick while "up" is held, to 1.
+const LIFT: &str = r#"return {on_update = function(transform, _, _, host)
+    if host.button("up").held and transform.translation[2] < 0.95 then
+        transform.translation[2] = transform.translation[2] + 0.1
+    end
+end}"#;
+
+/// Two scenes in Scenes in Build: "lift", and "end" with the ID "last".
+fn project() -> Project {
+    let project = Project::new();
+    project.scene("lift", Some(LIFT));
+    project.scene("end", None);
+    let path = project.root.join("end.scene.json");
+    edit(&path, |scene| scene["scene"]["id"] = json!("last"));
+    let lift: Value =
+        serde_json::from_slice(&std::fs::read(project.root.join("lift.scene.json")).unwrap())
+            .unwrap();
+    ProjectDirectory::capture(&project.root)
+        .unwrap()
+        .edit_build_scenes(vec![
+            (
+                "lift.scene.json".into(),
+                lift["scene"]["id"].as_str().unwrap().into(),
+            ),
+            ("end.scene.json".into(), "last".into()),
+        ])
+        .unwrap();
+    edit(&project.root.join(".rot-project.json"), |settings| {
+        settings["actions"] = json!({"up": {"kind": {"type": "button", "keys": ["w"]}}});
+        settings["variables"] = json!([{"name": "floors", "type": "number", "default": 2}]);
+    });
+    std::fs::create_dir(project.root.join("Tests")).unwrap();
+    project
+}
+
+fn edit(path: &Path, change: impl FnOnce(&mut Value)) {
+    let mut value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    change(&mut value);
+    std::fs::write(path, serde_json::to_vec(&value).unwrap()).unwrap();
+}
+
+fn write(project: &Project, file: &str, text: &str) {
+    std::fs::write(project.root.join("Tests").join(file), text).unwrap();
+}
+
+/// Tests that start in `scene`, each `["name"] = function(t) ... end,`.
+fn file(scene: &str, tests: &str) -> String {
+    format!("return {{ scene = \"{scene}.scene.json\", tests = {{\n{tests}\n}} }}")
+}
+
+fn rows(suite: &Suite) -> Vec<(&str, Option<&str>, Outcome)> {
+    suite
+        .tests
+        .iter()
+        .map(|test| (test.file.as_str(), test.test.as_deref(), test.status))
+        .collect()
+}
+
+const PASSES: &str = r#"["Goes up"] = function(t)
+    t:press("up")
+    t:wait_until(function() return t:object("center").position[2] > 0.9 end, 1)
+end,"#;
+
+#[test]
+fn every_test_has_a_row_after_the_checks_and_a_bad_file_stops_no_other() {
+    let project = project();
+    project.check("end", 2, 2.0);
+    write(&project, "a-broken.lua", "return {\n  scene = = 1\n}");
+    write(
+        &project,
+        "b-lift.lua",
+        &file(
+            "lift",
+            &format!(
+                "{PASSES}\n[\"Stops at 1\"] = function(t)\nprint(\"holding\")\nt:press(\"up\")\nt:wait_ticks(20)\nt:expect_near(t:object(\"center\").position[2], 3, 0.01, \"height\")\nend,\n[\"Not one\"] = 5,"
+            ),
+        ),
+    );
+    write(&project, "c-empty.lua", &file("lift", ""));
+    write(
+        &project,
+        "d-lost.lua",
+        &file("attic", "[\"Is there\"] = function(t) end,"),
+    );
+    // Neither is a test file.
+    write(&project, "notes.txt", "return 1");
+    std::fs::create_dir(project.root.join("Tests/more.lua")).unwrap();
+    let before = project.files();
+    let suite = project.run(None);
+    assert_eq!(project.files(), before, "a run must not change the project");
+    assert_eq!(
+        rows(&suite),
+        [
+            ("Tests/a-broken.lua", None, Outcome::ScriptError),
+            ("Tests/b-lift.lua", None, Outcome::Failed),
+            ("Tests/b-lift.lua", Some("Goes up"), Outcome::Passed),
+            ("Tests/b-lift.lua", Some("Stops at 1"), Outcome::Failed),
+            ("Tests/c-empty.lua", None, Outcome::Failed),
+            ("Tests/d-lost.lua", Some("Is there"), Outcome::Failed),
+        ],
+        "{}",
+        suite.text()
+    );
+    assert_eq!(suite.tests[0].line, Some(2));
+    let failed = &suite.tests[3];
+    assert_eq!((failed.tick, failed.line), (Some(20), Some(10)));
+    let text = suite.text();
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines[0], "Passed        end.scene.json · end check");
+    assert_eq!(lines[1], "No check      lift.scene.json");
+    assert!(lines[2].starts_with("Script error  Tests/a-broken.lua:2 · "));
+    assert!(lines[3].contains("\"Not one\" needs a function"), "{text}");
+    assert_eq!(lines[4], "Passed        Tests/b-lift.lua · Goes up");
+    assert!(
+        lines[5].starts_with("Failed        Tests/b-lift.lua:10 · Stops at 1 · tick 20 · height: "),
+        "{text}"
+    );
+    assert!(lines[5].contains("expected 3"), "{text}");
+    assert_eq!(lines[6], "              holding");
+    assert!(lines[7].contains("This file has no tests."), "{text}");
+    assert!(
+        lines[8].contains("no scene named attic.scene.json"),
+        "{text}"
+    );
+    assert_eq!(lines[9], "2 passed, 5 failed, 1 without a check");
+    assert!(suite.failed());
+
+    let json = suite.json();
+    assert_eq!(
+        json["summary"],
+        json!({"scenes": 2, "passed": 1, "failed": 0, "no_check": 1,
+            "tests": {"passed": 1, "failed": 5}})
+    );
+    assert_eq!(
+        json["tests"][2],
+        json!({"file": "Tests/b-lift.lua", "test": "Goes up", "scene": "lift.scene.json",
+            "status": "passed", "tick": suite.tests[2].tick})
+    );
+    assert_eq!(json["tests"][3]["expected"], "3 within 0.01");
+    assert_eq!(json["tests"][3]["output"], json!(["holding"]));
+
+    let entries = suite.console_entries();
+    let texts: Vec<_> = entries.iter().map(|entry| entry.text.as_str()).collect();
+    assert_eq!(texts.len(), 7, "{texts:?}");
+    assert_eq!(texts[2], "Tests/b-lift.lua · Stops at 1: holding");
+    assert!(texts[3].starts_with("Failed: Tests/b-lift.lua:10 · Stops at 1"));
+}
+
+#[test]
+fn an_error_in_the_game_names_its_script_and_line_in_whichever_scene() {
+    let project = project();
+    std::fs::write(
+        project.root.join("Assets/lift.lua"),
+        r#"return {on_update = function(_, _, _, host)
+    if host.frame() == 3 then host.load_scene("end") end
+end}"#,
+    )
+    .unwrap();
+    // The scene "end" runs a script that fails in its second tick.
+    project.scene(
+        "fails",
+        Some("return {on_update = function(_, _, _, host)\n  if host.frame() == 2 then\n    error(\"no cable\") end\nend}"),
+    );
+    let fails = project.root.join("fails.scene.json");
+    let end = project.root.join("end.scene.json");
+    std::fs::rename(fails, &end).unwrap();
+    edit(&end, |scene| scene["scene"]["id"] = json!("last"));
+    write(
+        &project,
+        "cable.lua",
+        &file(
+            "lift",
+            "[\"Holds\"] = function(t)\nt:wait_ticks(4)\nt:expect_equal(t:scene(), \"end.scene.json\")\nt:wait_ticks(9)\nend,",
+        ),
+    );
+    let suite = project.run(None);
+    let test = &suite.tests[0];
+    assert_eq!(test.status, Outcome::ScriptError, "{test:?}");
+    assert_eq!((test.tick, test.line), (Some(4), Some(5)));
+    let script = test.script.as_ref().unwrap();
+    assert_eq!(
+        (script.file.as_str(), script.line),
+        ("Assets/fails.lua", Some(3))
+    );
+    let message = test.message.as_deref().unwrap();
+    assert!(message.contains("Assets/fails.lua:3"), "{message}");
+    assert!(!message.contains("file-lua"), "{message}");
+    // The Console opens the script that failed.
+    let entries = suite.console_entries();
+    let location = entries[0].location.as_ref().unwrap();
+    assert_eq!(
+        (location.path.as_str(), location.line),
+        ("Assets/fails.lua", 3)
+    );
+    assert!(location.asset.is_some());
+}
+
+#[test]
+fn a_test_plays_with_the_projects_scenes_variables_and_languages() {
+    let project = project();
+    std::fs::write(
+        project.root.join("Assets/lift.lua"),
+        r#"return {on_update = function(_, _, _, host)
+    if host.frame() == 2 then
+        host.vars.set("floors", host.vars.get("floors") + #host.locale.text("bell"))
+        host.load_scene("end")
+    end
+end}"#,
+    )
+    .unwrap();
+    std::fs::write(project.root.join("strings.csv"), "key,en\nbell,Ding\n").unwrap();
+    let test = "[\"Arrives\"] = function(t)\nt:wait_ticks(2)\nt:expect_equal(t:scene(), \"end.scene.json\")\nt:expect_equal(t:variable(\"floors\"), 6)\nend,";
+    write(&project, "a.lua", &file("lift", test));
+    let suite = project.run(None);
+    assert_eq!(suite.tests[0].status, Outcome::Passed, "{:?}", suite.tests);
+
+    // A listed scene that is gone fails the test that goes there, by name.
+    std::fs::remove_file(project.root.join("end.scene.json")).unwrap();
+    write(&project, "b.lua", &file("lift", PASSES));
+    let suite = project.run(None);
+    let message = suite.tests[0].message.as_deref().unwrap();
+    assert!(
+        message.starts_with("Couldn't load end.scene.json. "),
+        "{message}"
+    );
+    assert_eq!(suite.tests.len(), 2);
+}
+
+#[test]
+fn one_scene_runs_its_own_tests_and_warns_of_files_it_cannot_place() {
+    let project = project();
+    write(&project, "broken.lua", "return 5");
+    write(
+        &project,
+        "end.lua",
+        &file("end", "[\"Rests\"] = function(t) end,"),
+    );
+    write(&project, "lift.lua", &file("lift", PASSES));
+    let suite = project.run(Some("end.scene.json"));
+    assert_eq!(
+        rows(&suite),
+        [("Tests/end.lua", Some("Rests"), Outcome::Passed)]
+    );
+    assert!(!suite.failed());
+    assert_eq!(suite.warnings.len(), 1, "{:?}", suite.warnings);
+    assert!(suite.warnings[0].starts_with("Tests/broken.lua"));
+}
+
+#[test]
+fn cancel_ends_a_test_within_a_tick_and_starts_no_other() {
+    let project = project();
+    let waits = "[\"A\"] = function(t) end,\n[\"B\"] = function(t) t:wait(500) end,\n[\"C\"] = function(t) end,";
+    write(&project, "waits.lua", &file("lift", waits));
+    let cancel: Arc<AtomicBool> = Arc::default();
+    let mut seen = Vec::new();
+    let scratch: PathBuf = project.folder.path().into();
+    let suite = run_project(
+        &project.root,
+        None,
+        Some(&scratch),
+        &cancel,
+        |step| match step {
+            Progress::Started { index, total, name } => {
+                seen.push(format!("{} of {total} {name}", index + 1));
+                if name.ends_with("· B") {
+                    cancel.store(true, Ordering::Release);
+                }
+            }
+            Progress::Finished(status) => seen.push(status.label().into()),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        seen[4..],
+        [
+            "3 of 5 Tests/waits.lua · A",
+            "Passed",
+            "4 of 5 Tests/waits.lua · B",
+            "Cancelled"
+        ]
+    );
+    assert_eq!(suite.tests[1].tick, Some(0));
+    assert!(suite.cancelled && !suite.failed());
+    assert_eq!(
+        suite.summary(),
+        "1 passed, 0 failed, 2 without a check · cancelled after 3 of 5 scenes and tests"
+    );
+}

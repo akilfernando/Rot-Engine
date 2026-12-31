@@ -1449,3 +1449,4 @@ Hierarchy,left out,"An asset dropped on a folder row does nothing; drop it in th
 Hierarchy,left out,"Editor scripts and script panels cannot read or change folders; MCP can, with scene_folder_edit",P5B-305,small,open
 Hierarchy,flaw,"An older editor refuses a scene with folders by naming the unknown field, not the version that is needed",P5B-305,small,open
 Networking,flaw,a_loopback_host_answers_only_loopback_and_at_most_20_a_second failed once in a loaded full run and passed 3 of 3 alone,P5B-305,small,done
+Game view and Play,left out,"A play test and a Play Check do not follow the Start Button of Project Settings to its scene, as Play and a built game do",P5B-310,small,open

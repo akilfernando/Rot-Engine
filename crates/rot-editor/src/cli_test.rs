@@ -1,5 +1,5 @@
-//! `rot-editor --test`: run the saved Play Check of every scene in a project
-//! from a terminal, script or CI job without opening a window. The run is the
+//! `rot-editor --test`: run the saved Play Check of every scene in a project,
+//! and the tests in its `Tests` folder, from a terminal, script or CI job without opening a window. The run is the
 //! Play Checks dialog's Run All (`scene_editor::play_check_suite`); this
 //! module reads the arguments and reports the result.
 use crate::scene_editor::play_check_suite::{self as suite, Progress};
@@ -13,11 +13,11 @@ use std::sync::{
 
 const USAGE: &str = "Usage: rot-editor --test PROJECT [--scene FILE] [--json]
 
-  --test PROJECT   the project folder whose saved scenes are checked
-  --scene FILE     check only this scene in the project folder, e.g. level-1.scene.json
+  --test PROJECT   the project folder whose Play Checks and Tests/*.lua are run
+  --scene FILE     run only what starts in this scene, e.g. level-1.scene.json
   --json           print one JSON object on stdout instead of the text report
 
-Exit codes: 0 no check failed, 1 a check failed or is out of date, 2 bad arguments,
+Exit codes: 0 nothing failed, 1 a check or test failed or a check is out of date, 2 bad arguments,
 3 project or scene unreadable, 130 interrupted.
 ";
 const EXIT_FAILED: u8 = 1;
@@ -123,15 +123,11 @@ fn run_with(
         scratch,
         cancel,
         |step| match step {
-            Progress::Started {
-                index,
-                total,
-                scene,
-            } => {
-                let _ = write!(err, "[{} of {total}] {scene}", index + 1);
+            Progress::Started { index, total, name } => {
+                let _ = write!(err, "[{} of {total}] {name}", index + 1);
             }
-            Progress::Finished(result) => {
-                let _ = writeln!(err, " · {}", result.status.label());
+            Progress::Finished(status) => {
+                let _ = writeln!(err, " · {}", status.label());
             }
         },
     );
@@ -296,6 +292,7 @@ mod tests {
             report["summary"],
             serde_json::json!({"scenes": 3, "passed": 1, "failed": 1, "no_check": 1})
         );
+        assert_eq!(report["tests"], serde_json::json!([]));
         assert_eq!(report["total"], 3);
         assert_eq!(report["cancelled"], false);
         let scenes = report["scenes"].as_array().unwrap();
@@ -320,6 +317,38 @@ mod tests {
         assert_eq!(scenes[1]["report"]["status"], "assertion_failed");
         assert_eq!(fields(2), ["scene", "status"]);
         assert_eq!(scenes[2]["status"], "no_check");
+    }
+
+    #[test]
+    fn a_failing_test_exits_1_and_its_repair_0() {
+        let project = crate::scene_editor::play_check_suite::tests::Project::new();
+        project.scene("hall", None);
+        std::fs::create_dir(project.root.join("Tests")).unwrap();
+        let line = format!("--test {} --json", project.root.display());
+        let run = |ticks: u32| {
+            let text = format!(
+                "return {{ scene = 'hall.scene.json', tests = {{ Waits = function(t)\n\
+                 t:wait_ticks(3) t:expect_equal(t:tick(), {ticks}) end }} }}"
+            );
+            std::fs::write(project.root.join("Tests/hall.lua"), text).unwrap();
+            let (code, out, err) = run_in_process(&line, project.folder.path(), false);
+            (
+                code,
+                serde_json::from_str::<serde_json::Value>(&out).unwrap(),
+                err,
+            )
+        };
+        let (code, report, err) = run(3);
+        assert_eq!(code, 0, "{report}");
+        assert!(
+            err.contains("[2 of 2] Tests/hall.lua · Waits · Passed\n"),
+            "{err}"
+        );
+        let (code, report, _) = run(4);
+        assert_eq!(code, EXIT_FAILED, "{report}");
+        assert_eq!(report["tests"][0]["line"], 2);
+        assert_eq!(report["tests"][0]["expected"], "4");
+        assert_eq!(report["tests"][0]["actual"], "3");
     }
 
     /// Runs the built binary on a copy of Canopy Crossing. Build it first:
