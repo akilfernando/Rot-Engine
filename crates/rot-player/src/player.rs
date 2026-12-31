@@ -100,11 +100,9 @@ mod server_log;
 #[cfg(test)]
 mod shader_value_tests;
 #[cfg(test)]
-<<<<<<< HEAD
-mod snow_storm_sample_tests;
-=======
 mod snapshot_move_tests;
->>>>>>> work/lane-claude-p5b-308
+#[cfg(test)]
+mod snow_storm_sample_tests;
 #[cfg(test)]
 mod sprite_sample_tests;
 #[cfg(test)]
