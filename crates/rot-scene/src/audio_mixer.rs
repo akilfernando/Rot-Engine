@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod effects;
-pub use effects::BusEffects;
+pub use effects::{BusEffects, EffectFade};
 
 pub const MASTER_BUS: &str = "master";
 pub const MUSIC_BUS: &str = "music";
@@ -128,12 +128,6 @@ impl AudioBus {
             compressor: None,
             duck: None,
         }
-    }
-
-    /// Why this bus's reverb and echo tuning is refused, without the bus
-    /// name or a full stop. Master's is checked by the mixer settings.
-    pub fn validate_tuning(&self) -> Result<(), String> {
-        self.effects().validate_tuning()
     }
 }
 
@@ -414,6 +408,9 @@ pub struct AudioMixerState {
     pub fades: BTreeMap<String, BusFade>,
     /// The serial of the last fade begun.
     pub fade_serial: u64,
+    /// Buses whose effects are moving to a snapshot's, by bus ID. The bus
+    /// already holds the effects each ends at.
+    pub effect_fades: BTreeMap<String, EffectFade>,
 }
 
 /// A bus moving to its volume over time, counted on unscaled time that waits
@@ -449,6 +446,19 @@ impl AudioMixerState {
             .find(|bus| bus.id == id)
             .map_or(1.0, |bus| bus.volume);
         self.fades.get(id).map_or(volume, |fade| fade.level(volume))
+    }
+
+    /// The effects a bus has now, on the way if they are moving.
+    pub fn effects(&self, id: &str) -> BusEffects {
+        let target = self
+            .settings
+            .buses
+            .iter()
+            .find(|bus| bus.id == id)
+            .map_or_else(BusEffects::default, AudioBus::effects);
+        self.effect_fades
+            .get(id)
+            .map_or(target, |fade| fade.reached(&target))
     }
 }
 

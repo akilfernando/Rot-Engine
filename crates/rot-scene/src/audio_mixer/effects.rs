@@ -56,15 +56,6 @@ impl BusEffects {
         }
         check(self.reverb, 0.0..=1.0, "reverb", "")?;
         check(self.echo, 0.0..=1.0, "echo", "")?;
-        self.validate_tuning()?;
-        self.eq.as_ref().map_or(Ok(()), BusEq::validate)?;
-        self.compressor
-            .as_ref()
-            .map_or(Ok(()), BusCompressor::validate)
-    }
-
-    /// The reverb and echo tuning alone.
-    pub(super) fn validate_tuning(&self) -> Result<(), String> {
         check(self.reverb_size, REVERB_TUNING_RANGE, "reverb size", "")?;
         check(
             self.reverb_damping,
@@ -78,7 +69,11 @@ impl BusEffects {
             ECHO_FEEDBACK_RANGE,
             "echo feedback",
             " dB",
-        )
+        )?;
+        self.eq.as_ref().map_or(Ok(()), BusEq::validate)?;
+        self.compressor
+            .as_ref()
+            .map_or(Ok(()), BusCompressor::validate)
     }
 
     /// Why Master may not have these effects, as a whole sentence: it takes
@@ -99,6 +94,122 @@ impl BusEffects {
             Some("Master cannot have an echo; add it to the other buses.")
         } else {
             None
+        }
+    }
+}
+
+/// `from` to `to` in even steps.
+fn even(from: f32, to: f32, t: f32) -> f32 {
+    from + (to - from) * t
+}
+
+/// `from` to `to` by ratio, as pitch is heard.
+fn by_ratio(from: f32, to: f32, t: f32) -> f32 {
+    let value = f64::from(from) * f64::from(to / from).powf(f64::from(t));
+    (value as f32).clamp(from.min(to), from.max(to))
+}
+
+/// A filter's cutoff on the way. One that is off is at `open`, the end of
+/// the range where it lets the most through.
+fn cutoff(from: Option<f32>, to: Option<f32>, open: f32, t: f32) -> Option<f32> {
+    (from.is_some() || to.is_some()).then(|| by_ratio(from.unwrap_or(open), to.unwrap_or(open), t))
+}
+
+/// An equaliser on the way. One that is off is the other with every band
+/// at 0 dB.
+fn eq(from: Option<BusEq>, to: Option<BusEq>, t: f32) -> Option<BusEq> {
+    let flat = |eq: BusEq| BusEq {
+        low_db: 0.0,
+        mid_db: 0.0,
+        high_db: 0.0,
+        ..eq
+    };
+    let a = from.or(to.map(flat))?;
+    let b = to.unwrap_or(flat(a));
+    Some(BusEq {
+        low_hz: by_ratio(a.low_hz, b.low_hz, t),
+        low_db: even(a.low_db, b.low_db, t),
+        mid_hz: by_ratio(a.mid_hz, b.mid_hz, t),
+        mid_db: even(a.mid_db, b.mid_db, t),
+        mid_octaves: even(a.mid_octaves, b.mid_octaves, t),
+        high_hz: by_ratio(a.high_hz, b.high_hz, t),
+        high_db: even(a.high_db, b.high_db, t),
+    })
+}
+
+/// A compressor on the way. One that is off is the other at a ratio of 1
+/// with no makeup gain.
+fn compressor(
+    from: Option<BusCompressor>,
+    to: Option<BusCompressor>,
+    t: f32,
+) -> Option<BusCompressor> {
+    let idle = |compressor: BusCompressor| BusCompressor {
+        ratio: 1.0,
+        makeup_db: 0.0,
+        ..compressor
+    };
+    let a = from.or(to.map(idle))?;
+    let b = to.unwrap_or(idle(a));
+    Some(BusCompressor {
+        threshold_db: even(a.threshold_db, b.threshold_db, t),
+        ratio: even(a.ratio, b.ratio, t),
+        attack_ms: even(a.attack_ms, b.attack_ms, t),
+        release_ms: even(a.release_ms, b.release_ms, t),
+        makeup_db: even(a.makeup_db, b.makeup_db, t),
+    })
+}
+
+/// A bus's effects moving to what the bus holds, counted as a [`BusFade`] is.
+/// An effect whose `from` is what the bus holds stands still.
+///
+/// [`BusFade`]: super::BusFade
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EffectFade {
+    pub from: BusEffects,
+    pub seconds: f32,
+    pub elapsed: f32,
+}
+
+impl EffectFade {
+    /// A move from `from` to `to`, or none if it would change nothing over
+    /// time. The echo time changes once, at the start: it crosses over and
+    /// cannot follow a new value every tick.
+    pub fn new(from: BusEffects, to: &BusEffects, seconds: f32) -> Option<Self> {
+        let from = BusEffects {
+            echo_ms: to.echo_ms,
+            ..from
+        };
+        (seconds > 0.0 && from != *to).then_some(Self {
+            from,
+            seconds,
+            elapsed: 0.0,
+        })
+    }
+
+    /// The effects reached on the way to `to`.
+    pub fn reached(&self, to: &BusEffects) -> BusEffects {
+        let t = (self.elapsed / self.seconds).clamp(0.0, 1.0);
+        if t >= 1.0 {
+            return *to;
+        }
+        let from = &self.from;
+        BusEffects {
+            low_pass_hz: cutoff(from.low_pass_hz, to.low_pass_hz, *LOW_PASS_RANGE.end(), t),
+            high_pass_hz: cutoff(
+                from.high_pass_hz,
+                to.high_pass_hz,
+                *LOW_PASS_RANGE.start(),
+                t,
+            ),
+            reverb: even(from.reverb, to.reverb, t),
+            reverb_size: even(from.reverb_size, to.reverb_size, t),
+            reverb_damping: even(from.reverb_damping, to.reverb_damping, t),
+            echo: even(from.echo, to.echo, t),
+            echo_ms: to.echo_ms,
+            echo_feedback_db: even(from.echo_feedback_db, to.echo_feedback_db, t),
+            eq: eq(from.eq, to.eq, t),
+            compressor: compressor(from.compressor, to.compressor, t),
         }
     }
 }
@@ -218,6 +329,59 @@ mod tests {
         // No effects takes them all away again.
         bus.set_effects(BusEffects::default());
         assert_eq!(bus, before);
+    }
+
+    #[test]
+    fn effects_on_the_way_move_frequencies_by_ratio_and_the_rest_evenly() {
+        let halfway = |from: BusEffects, to: BusEffects| {
+            let mut fade = EffectFade::new(from, &to, 2.0).unwrap();
+            fade.elapsed = 1.0;
+            fade.reached(&to)
+        };
+        let near = |a: f32, b: f32| (a / b - 1.0).abs() < 1e-5;
+        let mut target = full();
+        target.low_pass_hz = Some(200.0);
+        target.reverb = 0.5;
+        target.echo_ms = 100.0;
+        target.eq.as_mut().unwrap().high_hz = 1_250.0;
+        target.compressor.as_mut().unwrap().threshold_db = -30.0;
+        let half = halfway(full(), target);
+        half.validate().unwrap();
+        // 800 to 200 Hz is two octaves, so half way is one octave down.
+        assert!(near(half.low_pass_hz.unwrap(), 400.0), "{half:?}");
+        assert!(near(half.eq.unwrap().high_hz, 2_500.0), "{half:?}");
+        assert!(near(half.reverb, 0.4), "{half:?}");
+        assert!(near(half.compressor.unwrap().threshold_db, -24.0));
+        // The echo time is there from the start; what is the same stays.
+        assert_eq!(half.echo_ms, 100.0);
+        assert_eq!(half.high_pass_hz, full().high_pass_hz);
+        assert_eq!(half.reverb_size, full().reverb_size);
+
+        // Off starts, and ends, at a setting that changes nothing.
+        let none = BusEffects::default();
+        for (from, to) in [(none, full()), (full(), none)] {
+            let half = halfway(from, to);
+            half.validate().unwrap();
+            assert!(near(half.low_pass_hz.unwrap(), 4_000.0), "{half:?}");
+            assert!(near(half.high_pass_hz.unwrap(), 1_200f32.sqrt()));
+            assert!(near(half.eq.unwrap().high_db, -3.0));
+            assert_eq!(half.eq.unwrap().high_hz, 5_000.0);
+            assert!(near(half.compressor.unwrap().ratio, 2.5));
+            assert_eq!(half.compressor.unwrap().threshold_db, -18.0);
+        }
+        let start = EffectFade::new(none, &full(), 2.0).unwrap();
+        let start = start.reached(&full());
+        assert_eq!(start.low_pass_hz, Some(20_000.0));
+        assert_eq!(start.high_pass_hz, Some(20.0));
+        assert_eq!(start.eq.unwrap().high_db, 0.0);
+        assert_eq!(start.compressor.unwrap().ratio, 1.0);
+        // At the end it is the target itself: no filter left at 20,000 Hz.
+        let mut end = EffectFade::new(full(), &none, 2.0).unwrap();
+        end.elapsed = 2.0;
+        assert_eq!(end.reached(&none), none);
+        // No move is made where nothing would move.
+        assert_eq!(EffectFade::new(full(), &full(), 2.0), None);
+        assert_eq!(EffectFade::new(none, &full(), 0.0), None);
     }
 
     #[test]
