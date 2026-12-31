@@ -934,6 +934,7 @@ impl PlayerApp {
     /// The project's fonts for game text, in order.
     pub fn set_game_fonts(&mut self, fonts: Arc<rot_app::game_fonts::GameFonts>) {
         self.world_ui.set_fonts(fonts.clone());
+        self.ui_navigation.set_fonts(fonts.clone());
         self.ui_painter.set_fonts(fonts);
     }
 
@@ -1527,7 +1528,7 @@ impl Application for PlayerApp {
         self.cancel_action_input();
         self.cancel_hud_input();
         self.hud_controls.reset();
-        self.ui_navigation = Default::default();
+        self.ui_navigation.start_session();
         self.world_ui.start_session();
         self.ui_start = false;
         self.needs_reset = true;

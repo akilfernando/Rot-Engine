@@ -9,3 +9,8 @@ character. Both positions have the same byte offset in the field.
 
 A selected line break gets a short highlight on the row it ends, including
 when that row is empty.
+
+Up and Down remember the horizontal position in layout points until the
+player edits the text or places the caret another way. Home and End use
+reading order on the current row. Command plus Left or Right on macOS
+uses the visual edge of the row.

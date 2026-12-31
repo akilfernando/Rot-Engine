@@ -3,25 +3,60 @@ use crate::egui::{pos2, Rect};
 use std::ops::Range;
 
 impl LaidText {
+    fn field_row(&self, caret: Caret) -> Option<(&[MapRow], usize)> {
+        let rows = &self.map.as_ref()?.rows;
+        let last = rows.len().checked_sub(1)?;
+        let index = rows
+            .iter()
+            .enumerate()
+            .position(|(index, row)| {
+                caret.at < row.bytes.end
+                    || caret.at == row.bytes.end
+                        && (!caret.before
+                            || rows
+                                .get(index + 1)
+                                .is_none_or(|next| next.bytes.start != caret.at))
+            })
+            .unwrap_or(last);
+        Some((rows, index))
+    }
+
     /// The caret's row and horizontal position in an editable multiline layout.
     /// At a soft wrap the caret goes with the character it touches.
     pub(crate) fn field_caret_rect(&self, caret: Caret) -> Rect {
-        let Some(map) = &self.map else {
-            return Rect::ZERO;
-        };
-        let row = map.rows.iter().enumerate().find(|(index, row)| {
-            if caret.at != row.bytes.end {
-                return caret.at < row.bytes.end;
-            }
-            !caret.before
-                || map
-                    .rows
-                    .get(index + 1)
-                    .is_none_or(|next| next.bytes.start != caret.at)
-        });
-        row.map(|(_, row)| row)
-            .or(map.rows.last())
+        self.field_row(caret)
+            .map(|(rows, index)| &rows[index])
             .map_or(Rect::ZERO, |row| row.rect([row.x(caret); 2]))
+    }
+
+    /// Keep the original visual column even after crossing a shorter row.
+    pub(crate) fn field_vertical(
+        &self,
+        caret: Caret,
+        down: bool,
+        column: Option<f32>,
+    ) -> (Caret, Option<f32>) {
+        let Some((rows, index)) = self.field_row(caret) else {
+            return (caret, column);
+        };
+        let x = column.unwrap_or_else(|| rows[index].x(caret));
+        let next = index
+            .checked_add_signed(if down { 1 } else { -1 })
+            .and_then(|next| rows.get(next));
+        (next.map_or(caret, |row| row.caret_at(x)), Some(x))
+    }
+
+    /// The row's start or end in reading order.
+    pub(crate) fn field_edge(&self, caret: Caret, end: bool, visual: bool) -> Caret {
+        let Some((rows, index)) = self.field_row(caret) else {
+            return caret;
+        };
+        let row = &rows[index];
+        let end = end ^ (visual && row.right_to_left);
+        Caret {
+            at: if end { row.bytes.end } else { row.bytes.start },
+            before: !end,
+        }
     }
 
     /// Visible runs of a selection on every row. A selected hard line

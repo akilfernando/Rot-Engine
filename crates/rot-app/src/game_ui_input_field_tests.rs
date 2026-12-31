@@ -109,6 +109,14 @@ impl Rig {
 
     /// One input pass and one painting, as the Game view and the player run.
     fn pass(&mut self, events: Vec<egui::Event>) -> Pass {
+        self.pass_with_pad(events, None)
+    }
+
+    fn pass_with_pad(
+        &mut self,
+        events: Vec<egui::Event>,
+        mut pad: Option<&mut GamepadFrame>,
+    ) -> Pass {
         let mut input = None;
         let mut native = None;
         self.time += 1.0 / 60.0;
@@ -127,7 +135,7 @@ impl Rig {
                     Self::screen(),
                     Some(frame),
                     session,
-                    None,
+                    pad.as_deref_mut(),
                     true,
                     true,
                     false,
@@ -492,6 +500,177 @@ fn multiline_drag_highlights_three_rows_including_an_empty_line() {
         .collect();
     rows.dedup();
     assert_eq!(rows.len(), 3, "{rows:?}");
+}
+
+#[test]
+fn multiline_up_uses_a_letter_typed_in_the_same_pass() {
+    use egui::Key;
+    let mut rig = Rig::new(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: "WWWW\nW".into(),
+        ..UiInputField::default()
+    });
+    rig.pass(Vec::new());
+    let moved = rig.pass(vec![text("WWW"), plain(Key::ArrowUp)]);
+    assert_eq!(moved.input.events, [changed("WWWW\nWWWW")]);
+    assert!(moved.native.transitions.is_empty());
+    assert_eq!(rig.nav.focus.as_deref(), Some("name"));
+    assert_eq!(rig.caret(), (4, ""));
+}
+
+#[test]
+fn multiline_arrows_keep_the_column_over_short_and_empty_rows() {
+    use egui::Key;
+    let mut rig = Rig::new(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: "WWWW\nW\n\nWWWW".into(),
+        ..UiInputField::default()
+    });
+    // Compute the first movement before any text has been painted.
+    rig.pass(vec![
+        press(Key::Home, CTRL),
+        plain(Key::ArrowRight),
+        plain(Key::ArrowRight),
+        plain(Key::ArrowRight),
+        plain(Key::ArrowDown),
+    ]);
+    assert_eq!(rig.caret(), (6, ""));
+    for at in [7, 11] {
+        let moved = rig.pass(vec![plain(Key::ArrowDown)]);
+        assert!(moved.input.text_capture && moved.native.transitions.is_empty());
+        assert_eq!(rig.caret(), (at, ""));
+    }
+    rig.pass(vec![press(Key::ArrowUp, SHIFT)]);
+    assert_eq!(rig.caret(), (7, "\nWWW"));
+    rig.pass(vec![press(Key::ArrowUp, SHIFT), press(Key::ArrowUp, SHIFT)]);
+    assert_eq!(rig.caret(), (3, "W\nW\n\nWWW"));
+}
+
+#[test]
+fn multiline_home_and_end_use_the_wrapped_row_unless_modified() {
+    use egui::Key;
+    let value = "Alpha beta gamma delta epsilon zeta";
+    let mut rig = Rig::new(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: value.into(),
+        ..UiInputField::default()
+    });
+    rig.pass(vec![press(Key::Home, CTRL)]);
+    let wrap = rig.nav.field_views.borrow()["name"].laid.galley.rows[0]
+        .glyphs
+        .len();
+    assert!(wrap < value.len());
+
+    rig.pass(vec![plain(Key::End)]);
+    assert_eq!(rig.caret(), (wrap, ""));
+    assert!(!rig.nav.caret("name").unwrap().0.before);
+    rig.pass(vec![plain(Key::ArrowDown), plain(Key::Home)]);
+    assert_eq!(rig.caret(), (wrap, ""));
+    assert!(rig.nav.caret("name").unwrap().0.before);
+
+    rig.pass(vec![press(Key::End, CTRL)]);
+    assert_eq!(rig.caret(), (value.len(), ""));
+    rig.pass(vec![press(Key::Home, CTRL)]);
+    assert_eq!(rig.caret(), (0, ""));
+}
+
+#[test]
+fn multiline_row_keys_follow_reading_order_and_keep_emoji_whole() {
+    use egui::Key;
+    let emoji = "👍🏽";
+    let mixed = "שלום Ali";
+    let last = "مرحبا";
+    let mut rig = mixed_rig(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: format!("{emoji}\n{mixed}\n{last}"),
+        ..UiInputField::default()
+    });
+    rig.pass(vec![press(Key::Home, CTRL), plain(Key::End)]);
+    assert_eq!(rig.caret(), (emoji.len(), ""));
+    rig.pass(vec![plain(Key::ArrowDown), plain(Key::Home)]);
+    let mixed_start = emoji.len() + 1;
+    assert_eq!(rig.caret(), (mixed_start, ""));
+    rig.pass(vec![press(Key::End, SHIFT)]);
+    assert_eq!(rig.caret(), (mixed_start + mixed.len(), mixed));
+    rig.pass(vec![plain(Key::ArrowDown), plain(Key::End)]);
+    assert_eq!(
+        rig.caret(),
+        (mixed_start + mixed.len() + 1 + last.len(), "")
+    );
+    rig.pass(vec![plain(Key::ArrowUp), plain(Key::ArrowUp)]);
+    assert!([0, emoji.len()].contains(&rig.caret().0));
+}
+
+#[test]
+fn multiline_delete_and_backspace_join_hard_lines() {
+    use egui::Key;
+    let mut rig = Rig::new(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: "A\nB".into(),
+        ..UiInputField::default()
+    });
+    let deleted = rig.pass(vec![
+        press(Key::Home, CTRL),
+        plain(Key::End),
+        plain(Key::Delete),
+    ]);
+    assert_eq!(deleted.input.events, [changed("AB")]);
+    let joined = rig.pass(vec![plain(Key::Enter), plain(Key::Backspace)]);
+    assert_eq!(joined.input.events, [changed("A\nB"), changed("AB")]);
+    assert_eq!(rig.caret(), (1, ""));
+}
+
+#[test]
+fn multiline_tab_and_gamepad_keep_moving_focus_and_south_submits() {
+    use egui::Key;
+    let mut rig = Rig::new(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: "First\nSecond".into(),
+        ..UiInputField::default()
+    });
+    rig.pass(vec![plain(Key::Tab)]);
+    assert_eq!(rig.nav.focus.as_deref(), Some("ok"));
+
+    let mut pad = GamepadFrame {
+        connected: true,
+        events: vec![GamepadEvent::Button(GamepadButton::DpadUp, true)],
+        ..Default::default()
+    };
+    rig.pass_with_pad(Vec::new(), Some(&mut pad));
+    assert_eq!(rig.nav.focus.as_deref(), Some("name"));
+    assert!(pad.events.is_empty());
+
+    pad.events = vec![GamepadEvent::Button(GamepadButton::South, true)];
+    let submitted = rig.pass_with_pad(Vec::new(), Some(&mut pad));
+    assert_eq!(submitted.input.events, [UiInput::Submit("name".into())]);
+    assert_eq!(rig.text(), "First\nSecond");
+    assert!(pad.events.is_empty());
+
+    pad.events = vec![GamepadEvent::Button(GamepadButton::DpadDown, true)];
+    rig.pass_with_pad(Vec::new(), Some(&mut pad));
+    assert_eq!(rig.nav.focus.as_deref(), Some("ok"));
+    assert!(pad.events.is_empty());
+}
+
+#[test]
+fn multiline_tab_routes_text_later_in_the_pass_to_the_new_field() {
+    let field = UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        ..UiInputField::default()
+    };
+    let mut rig = Rig::new(field.clone());
+    Arc::make_mut(&mut rig.frame.plan).layers[0].rows[1]
+        .button
+        .as_mut()
+        .unwrap()
+        .input = Some(field);
+    rig.pass(vec![text("first")]);
+    let moved = rig.pass(vec![plain(egui::Key::Tab), text("second")]);
+    assert_eq!(
+        moved.input.events,
+        [UiInput::TextChanged("ok".into(), "second".into())]
+    );
+    assert_eq!(rig.nav.input_text("ok"), Some("second"));
 }
 
 #[test]

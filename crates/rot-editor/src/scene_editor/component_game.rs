@@ -580,6 +580,7 @@ impl ComponentWorkspace {
                 })
                 .unwrap_or_default();
             self.game_view.ui_painter.set_fonts(loaded.fonts.clone());
+            self.game_view.ui_navigation.set_fonts(loaded.fonts.clone());
             self.game_view.canvases.set_fonts(loaded.fonts.clone());
             self.game_view.project_fonts = Some(loaded);
         }
@@ -922,7 +923,7 @@ impl ComponentWorkspace {
         });
         if self.game_view.ui_source != ui_source {
             self.game_view.ui_source = ui_source;
-            self.game_view.ui_navigation = Default::default();
+            self.game_view.ui_navigation.start_session();
             self.game_view.ui_painter.start_session();
             self.game_view.canvases.start_session();
         }

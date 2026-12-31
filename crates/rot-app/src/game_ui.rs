@@ -551,7 +551,7 @@ impl GameUiPainter {
                     (text, field.text_color)
                 };
                 let color = fade(color, *opacity);
-                let inner = rect.shrink2(vec2(6.0 * scale, 0.0));
+                let inner = field_inner(*rect, scale);
                 let family = self.font_family(painter.ctx(), &button.id, &field.font, &family);
                 let font = FontId::new(field.font_size * scale, family);
                 let caret = 2.0 * scale;
@@ -1157,6 +1157,10 @@ pub(crate) fn slider_handle(
 }
 
 const SLIDER_HANDLE: f32 = 12.0;
+
+pub(crate) fn field_inner(rect: Rect, scale: f32) -> Rect {
+    rect.shrink2(vec2(6.0 * scale, 0.0))
+}
 
 /// A color with its alpha times `opacity`; unchanged at 1.
 pub(crate) fn fade(color: [f32; 4], opacity: f32) -> [f32; 4] {
