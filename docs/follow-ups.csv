@@ -1,7 +1,7 @@
 area,kind,item,from,size,status
 Audio,left out,"Reverb size and decay, echo time and feedback controls",,package,done
 Audio,left out,A parametric EQ and effects on the Master bus,,package,done
-Audio,left out,Mixer snapshots,,package,open
+Audio,left out,Mixer snapshots,,package,done
 Audio,not verified,"Nobody has listened to bus effects; tests measure rendered audio only, and no build with one was captured",,user,open
 Shaders,left out,"Animate Materials in the Game view's edit preview, and remembering the setting",,small,open
 Shaders,left out,Emission on Unlit materials,,small,open
@@ -1032,10 +1032,10 @@ Physics,left out,"The P5B-250 brief said networking rolls back through a clone o
 Physics,flaw,"P5B-250 commit 368289f1 fails component_reference_matches_the_catalog by itself; the reference page lands in the next commit",P5B-250,small,open
 Audio,not verified,"Nobody has listened to a ducked bus or a snapshot change, in the editor or Harbor Bell; the Duck's attack and release defaults (50 ms, 500 ms) were not judged by ear",P5B-249,user,open
 Audio,left out,"The Duck has no ratio, knee or lookahead and listens to block peaks; it ducks by a whole bus only, and Master cannot duck or be listened to",P5B-249,package,open
-Audio,left out,"Snapshots hold bus volumes only and cannot be blended by weight; scripts cannot read the current snapshot or list snapshot names",P5B-249,small,open
+Audio,left out,"Snapshots hold bus volumes only and cannot be blended by weight; scripts cannot read the current snapshot or list snapshot names",P5B-249,small,done
 Audio,left out,How far a Duck holds its bus down is shown only in the Audio Mixer pane; not through MCP or Lua,P5B-249,small,open
 Audio,flaw,"host.audio.set_snapshot writes its targets to the player's saved bus volumes, as fade_bus does, so the next session starts in the last snapshot",P5B-249,user,open
-Audio,not verified,"P5B-249: old projects saving the same bytes rests on the new fields being left out when unset; no old project file was written and compared",P5B-249,small,open
+Audio,not verified,"P5B-249: old projects saving the same bytes rests on the new fields being left out when unset; no old project file was written and compared",P5B-249,small,done
 Audio,not verified,"The P5B-249 helper gate failed three times on a behaviour tree graph test that was order-dependent; fixed in the coordinator and gated there",P5B-249,small,open
 Networking,not verified,"Nobody has played a session under the Connection presets to judge how they feel, and the server was never run on a second machine",P5B-251,user,open
 Networking,flaw,"Extra players of editor Play accept the test conditions without being Development Builds, so any build started with --play-player does too",P5B-251,user,open
@@ -1508,3 +1508,9 @@ Post-processing,flaw,"Screen Reflections with MSAA light up a few pixels too muc
 Lighting and shadows,not verified,"Baked reflections and light cookies now survive a frame that is encoded but never shown; whether kept shadow maps and other things drawn once do was not looked at",P5B-303,small,open
 Post-processing,not verified,"Screen Reflections were not tried on a discrete, AMD or NVIDIA graphics card",P5B-303,hardware,open
 Assets and import,left out,"The files of a World Part inside an addressed prefab stay in memory while the prefab stands, also when the part is far away; a World Part of a scene gives them back",P5B-307,small,open
+Audio,flaw,"scene_inspect lists every snapshot whole; dozens of them with effects on many buses could pass the 64 KB reply limit, and an agent then cannot inspect the scene",P5B-308,small,done
+Audio,left out,"Mixer snapshots cannot be blended by weight, leave single values out or hold a bus's Duck",P5B-308,small,open
+Audio,not verified,"Nobody has listened to a snapshot moving effects, in Harbor Bell (N) or on a real device; offline renders were measured only",P5B-308,user,open
+Audio,not verified,"Nobody has looked at the Audio Mixer's Effects box, its FX marks or the values moving in Play in a window; tests draw the pane off screen",P5B-308,user,open
+Audio,flaw,"Reverb and echo amounts mix by the square root, so a bus gets up to 3 dB louder halfway when an effect sounds much like the dry signal",P5B-308,small,open
+Audio,left out,"An AI app cannot read the values of one snapshot over 24 KB (about fifty buses with every effect); project_audio_inspect lists it by name as too_large",P5B-308,small,open

@@ -1,12 +1,22 @@
-//! `host.audio` calls for a bus's equaliser, compressor and reverb and echo
-//! tuning. A call stages its change for the end of the tick, as the other
-//! bus calls do; readers give the committed value.
-use super::{SceneCallback, SceneWrites};
-use rot_scene::audio_mixer::{AudioBus, BusCompressor, BusEq, MASTER_BUS};
+//! A bus's effects as scripts change them: every staged change in the order
+//! made, and the `host.audio` calls for the equaliser, compressor and reverb
+//! and echo tuning. A change is staged for the end of the tick, as the other
+//! bus calls are; readers give the value reached by then.
+use super::SceneCallback;
+use rot_scene::audio_mixer::{
+    AudioMixerState, BusCompressor, BusEffects, BusEq, EffectFade, MASTER_BUS,
+};
 
 /// One staged change to a bus's effects.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum BusEdit {
+    /// Move every effect to a snapshot's over some seconds, counted in ticks
+    /// of the last.
+    Snapshot(BusEffects, f32, f32),
+    LowPass(Option<f32>),
+    HighPass(Option<f32>),
+    Reverb(f32),
+    Echo(f32),
     ReverbSize(f32),
     ReverbDamping(f32),
     EchoMs(f32),
@@ -16,35 +26,98 @@ pub(super) enum BusEdit {
 }
 
 impl BusEdit {
-    pub(super) fn apply(self, bus: &mut AudioBus) {
+    fn apply(self, effects: &mut BusEffects) {
         match self {
-            Self::ReverbSize(value) => bus.reverb_size = value,
-            Self::ReverbDamping(value) => bus.reverb_damping = value,
-            Self::EchoMs(value) => bus.echo_ms = value,
-            Self::EchoFeedback(value) => bus.echo_feedback_db = value,
-            Self::Eq(eq) => bus.eq = eq,
-            Self::Compressor(compressor) => bus.compressor = compressor,
+            Self::Snapshot(snapshot, ..) => *effects = snapshot,
+            Self::LowPass(cutoff) => effects.low_pass_hz = cutoff,
+            Self::HighPass(cutoff) => effects.high_pass_hz = cutoff,
+            Self::Reverb(value) => effects.reverb = value,
+            Self::Echo(value) => effects.echo = value,
+            Self::ReverbSize(value) => effects.reverb_size = value,
+            Self::ReverbDamping(value) => effects.reverb_damping = value,
+            Self::EchoMs(value) => effects.echo_ms = value,
+            Self::EchoFeedback(value) => effects.echo_feedback_db = value,
+            Self::Eq(eq) => effects.eq = eq,
+            Self::Compressor(compressor) => effects.compressor = compressor,
         }
     }
 }
 
-/// Whether committing `writes` would change any bus's effects.
-pub(super) fn changes(buses: &[AudioBus], writes: &SceneWrites) -> bool {
-    writes.bus_edits.iter().any(|(id, edit)| {
-        buses.iter().find(|bus| &bus.id == id).is_some_and(|bus| {
-            let mut changed = bus.clone();
-            edit.apply(&mut changed);
-            changed != *bus
-        })
-    })
+/// The effects a bus holds and its move to them, if it is on the way.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Moving {
+    target: BusEffects,
+    fade: Option<EffectFade>,
 }
 
-/// Apply `writes`' bus effect changes in the order they were made.
-pub(super) fn commit(buses: &mut [AudioBus], writes: &SceneWrites) {
-    for (id, edit) in &writes.bus_edits {
-        if let Some(bus) = buses.iter_mut().find(|bus| &bus.id == id) {
-            edit.apply(bus);
+impl Moving {
+    fn of(mixer: &AudioMixerState, id: &str) -> Option<Self> {
+        let bus = mixer.settings.buses.iter().find(|bus| bus.id == id)?;
+        Some(Self {
+            target: bus.effects(),
+            fade: mixer.effect_fades.get(id).copied(),
+        })
+    }
+
+    fn reached(&self) -> BusEffects {
+        self.fade
+            .map_or(self.target, |fade| fade.reached(&self.target))
+    }
+
+    fn edit(&mut self, edit: BusEdit) {
+        if let BusEdit::Snapshot(snapshot, seconds, step) = edit {
+            let wet = self.fade.map_or(self.target.filters_wet(), |fade| {
+                fade.filters(&self.target).map(|filter| filter.wet)
+            });
+            self.fade = EffectFade::new(self.reached(), wet, &snapshot, seconds)
+                .map(|fade| EffectFade { step, ..fade });
+            self.target = snapshot;
+            return;
         }
+        edit.apply(&mut self.target);
+        // Set where the move began as well as where it ends, the one effect
+        // stands still while the others go on.
+        if let Some(fade) = &mut self.fade {
+            edit.apply(&mut fade.from);
+            let filters = self.target.filters_wet();
+            match edit {
+                BusEdit::LowPass(_) => fade.wet[0] = filters[0],
+                BusEdit::HighPass(_) => fade.wet[1] = filters[1],
+                _ => {}
+            }
+        }
+        self.fade = self.fade.filter(|fade| fade.moves(&self.target));
+    }
+}
+
+/// What `edits` leave each bus at, for the buses they change.
+pub(super) fn changed(
+    mixer: &AudioMixerState,
+    edits: &[(String, BusEdit)],
+) -> Vec<(String, Moving)> {
+    let mut buses: Vec<(String, Moving)> = Vec::new();
+    for (id, edit) in edits {
+        let at = buses.iter().position(|(bus, _)| bus == id).or_else(|| {
+            buses.push((id.clone(), Moving::of(mixer, id)?));
+            Some(buses.len() - 1)
+        });
+        if let Some(at) = at {
+            buses[at].1.edit(*edit);
+        }
+    }
+    buses.retain(|(id, moving)| Moving::of(mixer, id).as_ref() != Some(moving));
+    buses
+}
+
+pub(super) fn commit(mixer: &mut AudioMixerState, changed: Vec<(String, Moving)>) {
+    for (id, moving) in changed {
+        if let Some(bus) = mixer.settings.buses.iter_mut().find(|bus| bus.id == id) {
+            bus.set_effects(moving.target);
+        }
+        match moving.fade {
+            Some(fade) => mixer.effect_fades.insert(id, fade),
+            None => mixer.effect_fades.remove(&id),
+        };
     }
 }
 
@@ -120,29 +193,36 @@ fn refused(problem: String) -> mlua::Error {
 }
 
 impl SceneCallback {
-    /// The bus's equaliser or compressor as it will be after this tick's
-    /// changes so far, so two partial changes in one tick add up.
-    fn staged(&self, id: &str) -> (Option<BusEq>, Option<BusCompressor>) {
-        let bus = self.mixer.settings.buses.iter().find(|bus| bus.id == id);
-        let mut eq = bus.and_then(|bus| bus.eq);
-        let mut compressor = bus.and_then(|bus| bus.compressor);
+    pub(super) fn stage_effect(&self, id: String, edit: BusEdit) {
+        self.writes.borrow_mut().bus_edits.push((id, edit));
+    }
+
+    /// The effects reached by a bus, as a script reads them.
+    pub(super) fn bus_effects(&self, name: &str) -> mlua::Result<BusEffects> {
+        Ok(self.mixer.effects(&self.bus(name)?.id))
+    }
+
+    /// The bus's effects as they will be after this tick's changes so far,
+    /// so two partial changes in one tick add up.
+    fn staged(&self, id: &str) -> BusEffects {
+        let Some(mut moving) = Moving::of(&self.mixer, id) else {
+            return BusEffects::default();
+        };
         for (staged, edit) in &self.writes.borrow().bus_edits {
-            match edit {
-                BusEdit::Eq(value) if staged == id => eq = *value,
-                BusEdit::Compressor(value) if staged == id => compressor = *value,
-                _ => {}
+            if staged == id {
+                moving.edit(*edit);
             }
         }
-        (eq, compressor)
+        moving.reached()
     }
 
     pub(crate) fn bus_tuning(&self, name: &str, tuning: Tuning) -> mlua::Result<f32> {
-        let bus = self.bus(name)?;
+        let effects = self.bus_effects(name)?;
         Ok(match tuning {
-            Tuning::ReverbSize => bus.reverb_size,
-            Tuning::ReverbDamping => bus.reverb_damping,
-            Tuning::EchoTime => bus.echo_ms,
-            Tuning::EchoFeedback => bus.echo_feedback_db,
+            Tuning::ReverbSize => effects.reverb_size,
+            Tuning::ReverbDamping => effects.reverb_damping,
+            Tuning::EchoTime => effects.echo_ms,
+            Tuning::EchoFeedback => effects.echo_feedback_db,
         })
     }
 
@@ -153,7 +233,7 @@ impl SceneCallback {
         value: f64,
     ) -> mlua::Result<()> {
         let bus = self.bus(name)?;
-        let mut candidate = AudioBus::new(bus.id.clone(), bus.name.clone());
+        let mut candidate = BusEffects::default();
         let value = value as f32;
         let edit = match tuning {
             Tuning::ReverbSize => BusEdit::ReverbSize(value),
@@ -162,7 +242,7 @@ impl SceneCallback {
             Tuning::EchoFeedback => BusEdit::EchoFeedback(value),
         };
         edit.apply(&mut candidate);
-        candidate.validate_tuning().map_err(refused)?;
+        candidate.validate().map_err(refused)?;
         if bus.id == MASTER_BUS {
             return Err(mlua::Error::runtime(match tuning {
                 Tuning::ReverbSize | Tuning::ReverbDamping => {
@@ -174,16 +254,16 @@ impl SceneCallback {
             }));
         }
         let id = bus.id.clone();
-        self.writes.borrow_mut().bus_edits.push((id, edit));
+        self.stage_effect(id, edit);
         Ok(())
     }
 
     pub(crate) fn bus_eq(&self, name: &str) -> mlua::Result<Option<BusEq>> {
-        Ok(self.bus(name)?.eq)
+        Ok(self.bus_effects(name)?.eq)
     }
 
     pub(crate) fn bus_compressor(&self, name: &str) -> mlua::Result<Option<BusCompressor>> {
-        Ok(self.bus(name)?.compressor)
+        Ok(self.bus_effects(name)?.compressor)
     }
 
     /// Set some of a bus's equaliser fields, keeping the rest (or the
@@ -197,7 +277,7 @@ impl SceneCallback {
         let eq = match fields {
             None => None,
             Some(fields) => {
-                let mut eq = self.staged(&id).0.unwrap_or_default();
+                let mut eq = self.staged(&id).eq.unwrap_or_default();
                 for (field, value) in fields {
                     *eq_field(&mut eq, &field).ok_or_else(|| {
                         mlua::Error::runtime(format!("Unknown EQ field {field:?}"))
@@ -207,10 +287,7 @@ impl SceneCallback {
                 Some(eq)
             }
         };
-        self.writes
-            .borrow_mut()
-            .bus_edits
-            .push((id, BusEdit::Eq(eq)));
+        self.stage_effect(id, BusEdit::Eq(eq));
         Ok(())
     }
 
@@ -224,7 +301,7 @@ impl SceneCallback {
         let compressor = match fields {
             None => None,
             Some(fields) => {
-                let mut compressor = self.staged(&id).1.unwrap_or_default();
+                let mut compressor = self.staged(&id).compressor.unwrap_or_default();
                 for (field, value) in fields {
                     *compressor_field(&mut compressor, &field).ok_or_else(|| {
                         mlua::Error::runtime(format!("Unknown compressor field {field:?}"))
@@ -234,10 +311,7 @@ impl SceneCallback {
                 Some(compressor)
             }
         };
-        self.writes
-            .borrow_mut()
-            .bus_edits
-            .push((id, BusEdit::Compressor(compressor)));
+        self.stage_effect(id, BusEdit::Compressor(compressor));
         Ok(())
     }
 }

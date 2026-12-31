@@ -22,8 +22,34 @@ struct Field<'a> {
     suffix: &'a str,
 }
 
+/// One effect's controls: across the Audio page, or down a narrow strip of
+/// the Audio Mixer.
+fn block<R>(ui: &mut egui::Ui, narrow: bool, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    if narrow {
+        return ui.vertical(body).inner;
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.add_space(EFFECTS_INDENT);
+        body(ui)
+    })
+    .inner
+}
+
+/// Controls that stay on one line of a [`block`].
+fn line<R>(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    if ui.layout().is_vertical() {
+        ui.horizontal(body).inner
+    } else {
+        body(ui)
+    }
+}
+
 /// Draw `field` for `value`; returns the new value once it is committed.
 fn number(ui: &mut egui::Ui, field: Field, value: f32) -> Option<f32> {
+    line(ui, |ui| number_field(ui, field, value))
+}
+
+fn number_field(ui: &mut egui::Ui, field: Field, value: f32) -> Option<f32> {
     if let Some(label) = field.label {
         ui.label(label.plain()).on_hover_text(field.help.plain());
     }
@@ -50,16 +76,20 @@ fn number(ui: &mut egui::Ui, field: Field, value: f32) -> Option<f32> {
 pub(in crate::scene_editor) fn reverb_tuning(
     ui: &mut egui::Ui,
     bus: &AudioBus,
+    narrow: bool,
 ) -> Option<AudioEdit> {
     if bus.reverb <= 0.0 {
         return None;
     }
-    ui.horizontal(|ui| {
-        ui.add_space(EFFECTS_INDENT);
+    block(ui, narrow, |ui| {
         let size = number(
             ui,
             Field {
-                label: Some(Text::AudioReverbSize),
+                label: Some(if narrow {
+                    Text::AudioReverbSizeName
+                } else {
+                    Text::AudioReverbSize
+                }),
                 name: Text::AudioReverbSizeName.plain(),
                 help: Text::AudioReverbSizeHelp,
                 step: 0.01,
@@ -71,7 +101,11 @@ pub(in crate::scene_editor) fn reverb_tuning(
         let damping = number(
             ui,
             Field {
-                label: Some(Text::AudioReverbDamping),
+                label: Some(if narrow {
+                    Text::AudioReverbDampingName
+                } else {
+                    Text::AudioReverbDamping
+                }),
                 name: Text::AudioReverbDampingName.plain(),
                 help: Text::AudioReverbDampingHelp,
                 step: 0.01,
@@ -87,20 +121,26 @@ pub(in crate::scene_editor) fn reverb_tuning(
             damping,
         })
     })
-    .inner
 }
 
 /// Echo Time and Feedback, on a line of their own while the echo is on.
-pub(in crate::scene_editor) fn echo_tuning(ui: &mut egui::Ui, bus: &AudioBus) -> Option<AudioEdit> {
+pub(in crate::scene_editor) fn echo_tuning(
+    ui: &mut egui::Ui,
+    bus: &AudioBus,
+    narrow: bool,
+) -> Option<AudioEdit> {
     if bus.echo <= 0.0 {
         return None;
     }
-    ui.horizontal(|ui| {
-        ui.add_space(EFFECTS_INDENT);
+    block(ui, narrow, |ui| {
         let time_ms = number(
             ui,
             Field {
-                label: Some(Text::AudioEchoTime),
+                label: Some(if narrow {
+                    Text::AudioEchoTimeName
+                } else {
+                    Text::AudioEchoTime
+                }),
                 name: Text::AudioEchoTimeName.plain(),
                 help: Text::AudioEchoTimeHelp,
                 step: 5.0,
@@ -112,7 +152,11 @@ pub(in crate::scene_editor) fn echo_tuning(ui: &mut egui::Ui, bus: &AudioBus) ->
         let feedback_db = number(
             ui,
             Field {
-                label: Some(Text::AudioEchoFeedback),
+                label: Some(if narrow {
+                    Text::AudioEchoFeedbackName
+                } else {
+                    Text::AudioEchoFeedback
+                }),
                 name: Text::AudioEchoFeedbackName.plain(),
                 help: Text::AudioEchoFeedbackHelp,
                 step: 0.5,
@@ -128,14 +172,16 @@ pub(in crate::scene_editor) fn echo_tuning(ui: &mut egui::Ui, bus: &AudioBus) ->
             feedback_db,
         })
     })
-    .inner
 }
 
 /// The equaliser's box, and its three bands while it is on.
-pub(in crate::scene_editor) fn eq_controls(ui: &mut egui::Ui, bus: &AudioBus) -> Option<AudioEdit> {
+pub(in crate::scene_editor) fn eq_controls(
+    ui: &mut egui::Ui,
+    bus: &AudioBus,
+    narrow: bool,
+) -> Option<AudioEdit> {
     let mut edit = None;
-    ui.horizontal_wrapped(|ui| {
-        ui.add_space(EFFECTS_INDENT);
+    block(ui, narrow, |ui| {
         let mut on = bus.eq.is_some();
         if ui
             .checkbox(&mut on, Text::AudioEq.plain())
@@ -173,33 +219,35 @@ pub(in crate::scene_editor) fn eq_controls(ui: &mut egui::Ui, bus: &AudioBus) ->
             ),
         ];
         for (band, frequency, gain, [frequency_help, gain_help]) in bands {
-            let frequency_name = named(Text::AudioEqFrequencyName, band);
-            let field = Field {
-                label: Some(band),
-                name: &frequency_name,
-                help: frequency_help,
-                step: 10.0,
-                range: EQ_FREQUENCY_RANGE,
-                suffix: " Hz",
-            };
-            if let Some(value) = number(ui, field, *frequency) {
-                *frequency = value;
-            }
-            let gain_name = named(Text::AudioEqGainName, band);
-            let field = Field {
-                label: None,
-                name: &gain_name,
-                help: gain_help,
-                step: 0.5,
-                range: EQ_GAIN_RANGE,
-                suffix: " dB",
-            };
-            if let Some(value) = number(ui, field, *gain) {
-                *gain = value;
-            }
+            line(ui, |ui| {
+                let frequency_name = named(Text::AudioEqFrequencyName, band);
+                let field = Field {
+                    label: Some(band),
+                    name: &frequency_name,
+                    help: frequency_help,
+                    step: 10.0,
+                    range: EQ_FREQUENCY_RANGE,
+                    suffix: " Hz",
+                };
+                if let Some(value) = number(ui, field, *frequency) {
+                    *frequency = value;
+                }
+                let gain_name = named(Text::AudioEqGainName, band);
+                let field = Field {
+                    label: None,
+                    name: &gain_name,
+                    help: gain_help,
+                    step: 0.5,
+                    range: EQ_GAIN_RANGE,
+                    suffix: " dB",
+                };
+                if let Some(value) = number(ui, field, *gain) {
+                    *gain = value;
+                }
+            });
         }
         let field = Field {
-            label: None,
+            label: narrow.then_some(Text::AudioEqWidthName),
             name: Text::AudioEqWidthName.plain(),
             help: Text::AudioEqWidthHelp,
             step: 0.05,
@@ -223,10 +271,10 @@ pub(in crate::scene_editor) fn eq_controls(ui: &mut egui::Ui, bus: &AudioBus) ->
 pub(in crate::scene_editor) fn compressor_controls(
     ui: &mut egui::Ui,
     bus: &AudioBus,
+    narrow: bool,
 ) -> Option<AudioEdit> {
     let mut edit = None;
-    ui.horizontal_wrapped(|ui| {
-        ui.add_space(EFFECTS_INDENT);
+    block(ui, narrow, |ui| {
         let mut on = bus.compressor.is_some();
         if ui
             .checkbox(&mut on, Text::AudioCompressor.plain())

@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 183 open rows of size `user` in
+This covers all 186 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (165 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (168 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 697 minutes of checks plus
+  grouped so each project is opened once. About 702 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -233,11 +233,11 @@ A1 and A2 happen while you create the project, so they come first.
 - Works: With the compressor on, the bell does not jump out over the music and Master's strip shows a reduction bar when it rings. Without the EQ the music sounds fuller in the bass and duller on top. A larger **Size** makes the bell ring on for longer. The echo repeats about twice a second. Nothing clicks, pops or distorts.
 - Fault: No audible change from a setting, a harsh or pumping sound, a click when Play starts or a setting changes, or the reduction bar staying empty while the bell rings.
 
-### D6. Audio — Nobody has listened to a ducked bus or a snapshot change, in the editor or Harbor Bell (4 min)
-- Open: the copy. Needs an editor installed from main after P5B-249, and sound on.
-- Do: **This plays sound.** 1. Press **Play** and listen as the bell rings over the music. 2. Click in the Game view and press B to ring the bell again. 3. Press M, wait two seconds, and press M again. Press **Stop**. 4. Choose **Window → Audio Mixer**. In the **Snapshots** list choose **Apply** on each snapshot and watch the faders. 5. On the **Music** strip find **Duck**, raise how far it drops, and play again.
-- Works: The music dips under the bell without a click or a pump and comes back smoothly afterwards. M moves the whole mix between the two snapshots over about a second and a half. In Play the Music strip shows how far it is being held down. A larger drop is clearly quieter.
-- Fault: A click or a jump at the start or end of the dip, music that pumps with each bell stroke, a dip that comes back too soon or too late to sound natural, a snapshot change that jumps instead of fading, or Duck fields you cannot make sense of from their labels and tips.
+### D6. Audio — Nobody has listened to a ducked bus or a snapshot change, or looked at a snapshot's effects in the Audio Mixer (9 min)
+- Open: the copy. Needs an editor installed from main after P5B-308, and sound on.
+- Do: **This plays sound.** 1. Press **Play** and listen as the bell rings over the music. 2. Click in the Game view and press B to ring the bell again. 3. Press M, wait two seconds, and press M again. Press **Stop**. 4. Choose **Window → Audio Mixer**. In the **Snapshots** list choose **Apply** on each snapshot and watch the faders. 5. On the **Music** strip find **Duck**, raise how far it drops, and play again. 6. In Play press N, wait two seconds, and press N again; watch the strips meanwhile. 7. Stop, choose **Muffled** in the **Snapshots** list and look at its **Effects** and the **FX** marks.
+- Works: The music dips under the bell without a click or a pump and comes back smoothly afterwards. M moves the whole mix between the two snapshots over about a second and a half. In Play the Music strip shows how far it is being held down. A larger drop is clearly quieter. N moves everything to a dull, distant sound over a second and back without a click, and the filter values on the strips move with it.
+- Fault: A click or a jump at the start or end of the dip, music that pumps with each bell stroke, a dip that comes back too soon or too late to sound natural, a snapshot change that jumps instead of fading, a bus that swells halfway through N, or Duck fields you cannot make sense of from their labels and tips.
 
 ### D7. Audio — Nobody has listened to Harbor Bell's passing Motorboat or the Radio behind the Sea Wall; only offline renders were measured (4 min)
 - Open: the copy; take a fresh one if yours is older than P5B-258. Needs an editor installed from main after P5B-258. **This plays sound**: turn **Mute Audio** off in the Game view first.
