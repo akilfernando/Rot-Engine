@@ -268,3 +268,106 @@ fn edit_lines_show_enabled_lines_at_their_poses() {
     assert_eq!(both.systems[1].trail, Some(2..4));
     assert_eq!(both.trail_points.len(), 4);
 }
+
+/// The bits of every drawn point and the ranges and centres of the systems.
+fn drawn_digest(frame: &ParticleFrame) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    for system in &frame.systems {
+        let trail = system.trail.clone().unwrap();
+        hash.update((trail.start as u64).to_le_bytes());
+        hash.update((trail.end as u64).to_le_bytes());
+        for value in system.center {
+            hash.update(value.to_le_bytes());
+        }
+    }
+    for point in &frame.trail_points {
+        let DrawTrailPoint {
+            position,
+            half_width,
+            tangent,
+            fade,
+            color,
+        } = *point;
+        let values = position.into_iter().chain([half_width]);
+        for value in values.chain(tangent).chain([fade]).chain(color) {
+            hash.update(value.to_le_bytes());
+        }
+    }
+    format!("{:x}", hash.finalize())
+}
+
+/// Lines with none of the later options, among them the ribbons sample's beam
+/// as it was when they were added. The digests are from the code before them.
+#[test]
+fn lines_without_options_save_and_draw_as_before() {
+    const SAVED_LINES: &str = concat!(
+        r#"[{"id":"beam","enabled":true,"type":"line_renderer","#,
+        r#""points":[[-4.0,2.0,-2.0],[4.0,2.0,-2.0]],"use_world_space":true,"#,
+        r#""start_width":0.15,"end_width":0.05,"start_color":[0.3,0.85,1.0,1.0],"#,
+        r#""end_color":[0.6,0.4,1.0,1.0],"blend":"additive"},"#,
+        r#"{"id":"plain","enabled":true,"type":"line_renderer"},"#,
+        r#"{"id":"back","enabled":true,"type":"line_renderer","#,
+        r#""points":[[0.0,0.0,0.0],[2.0,0.0,0.0],[2.0,0.0,0.0],[1.0,0.0,0.0],[1.0,3.0,0.5]],"#,
+        r#""start_width":0.0,"end_width":0.7,"end_color":[0.2,0.4,0.6,0.1]}]"#,
+    );
+    let mut scene = scene_with(serde_json::from_str(SAVED_LINES).unwrap());
+    scene.objects[0].transform.translation = [1.5, -2.25, 0.1];
+    scene.objects[0].transform.scale = [1.0, 2.0, 0.3];
+    // Written as they were read: no field is added.
+    assert_eq!(
+        serde_json::to_string(&scene.objects[0].components).unwrap(),
+        SAVED_LINES
+    );
+    assert_eq!(
+        drawn_digest(&authored_lines(&scene).unwrap()),
+        "df947043eb83e3797980e59b6b02e997f9ced0e93dfbd02a1122ecadf7724a99"
+    );
+}
+
+/// Every scene in `examples/` with a line or a trail: what it saves and draws.
+#[test]
+fn example_scenes_with_ribbons_save_and_draw_as_recorded() {
+    use sha2::{Digest, Sha256};
+    fn scenes(folder: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                scenes(&path, found);
+            } else if path
+                .extension()
+                .is_some_and(|extension| extension == "json")
+                && std::fs::read_to_string(&path).is_ok_and(|text| {
+                    text.contains("\"line_renderer\"") || text.contains("\"trail_renderer\"")
+                })
+            {
+                found.push(path);
+            }
+        }
+    }
+    let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut found = Vec::new();
+    scenes(&examples, &mut found);
+    found.sort();
+    let recorded: Vec<_> = found
+        .iter()
+        .map(|path| {
+            let scene = ComponentScene::read_project_scene(path).unwrap();
+            let mut saved = Vec::new();
+            scene.write_json(&mut saved).unwrap();
+            (
+                path.file_name().unwrap().to_str().unwrap().to_owned(),
+                format!("{:x}", Sha256::digest(&saved)),
+                drawn_digest(&authored_lines(&scene).unwrap()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        recorded,
+        [(
+            "ribbons.scene.json".to_owned(),
+            "f101885c9602017320d88716ddb7284d4d2b11cd0f99d9f3f90b1c8a4efacfeb".to_owned(),
+            "3095c78e15687b920df66c4253acf8b94f43a1a4d085e22ce3aafe196b62dbd2".to_owned()
+        )]
+    );
+}

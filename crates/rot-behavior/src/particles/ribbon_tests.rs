@@ -550,3 +550,62 @@ fn trails_replay_the_same() {
     assert_eq!(first, run(&mut engine));
     assert_ne!(first[20], first[60]);
 }
+
+/// Trails with none of the later options, among them the ribbons sample's as
+/// it was when they were added, along a path that stops and turns back. The
+/// digest is from the code before them.
+#[test]
+fn trails_without_options_draw_as_before() {
+    use sha2::{Digest, Sha256};
+    let mut scene = line_scene(LineRenderer::default());
+    let sample = serde_json::json!({
+        "start_width": 0.35, "start_color": [1.0, 0.75, 0.3, 1.0],
+        "end_color": [1.0, 0.3, 0.1, 0.0], "blend": "additive",
+    });
+    for (id, trail) in [
+        ("sample", serde_json::from_value(sample).unwrap()),
+        ("default", TrailRenderer::default()),
+        (
+            "short",
+            TrailRenderer {
+                time: 0.1,
+                end_width: 0.8,
+                ..Default::default()
+            },
+        ),
+    ] {
+        scene.objects[0].components.push(ComponentInstance {
+            id: id.into(),
+            enabled: true,
+            kind: Component::TrailRenderer(trail),
+        });
+    }
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let mut hash = Sha256::new();
+    for tick in 0..200_u16 {
+        // Out for 80 ticks, still for 40, then back.
+        let along = match tick {
+            0..80 => tick,
+            80..120 => 80,
+            _ => 200 - tick,
+        };
+        if !(81..=120).contains(&tick) {
+            move_beam(&mut engine, &mut runtime, f32::from(along) * 0.125);
+        }
+        engine.step(&mut runtime).unwrap();
+        let points = ribbon_points(&runtime);
+        hash.update((points.len() as u64).to_le_bytes());
+        for point in points {
+            let values = point.position.into_iter().chain([point.half_width]);
+            let values = values.chain(point.tangent).chain([point.fade]);
+            for value in values.chain(point.color) {
+                hash.update(value.to_le_bytes());
+            }
+        }
+    }
+    assert_eq!(
+        format!("{:x}", hash.finalize()),
+        "430e8d21c065631b7f4e144ce2fe4e11ed72dd3450d24b5c168649282760b15a"
+    );
+}

@@ -311,6 +311,10 @@ pub(super) mod component_declared_properties;
 
 #[path = "script_curve_field.rs"]
 pub(super) mod script_curve_field;
+// The ribbons' Gradient property is its first user, in the next step.
+#[cfg_attr(not(test), expect(dead_code))]
+#[path = "gradient_field.rs"]
+pub(super) mod gradient_field;
 
 #[path = "script_layout_mcp.rs"]
 mod script_layout_mcp;
