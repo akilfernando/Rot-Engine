@@ -5,6 +5,9 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+#[path = "component_asset_scripts_tests.rs"]
+mod import_scripts;
+
 const WAIT: Duration = Duration::from_secs(60);
 
 fn png(shade: u8, size: u32) -> Vec<u8> {
@@ -173,6 +176,16 @@ impl Rig {
     }
 
     fn click(&mut self, pane: Pane, name: &str, modifiers: egui::Modifiers) {
+        self.press(pane, name, egui::PointerButton::Primary, modifiers);
+    }
+
+    fn press(
+        &mut self,
+        pane: Pane,
+        name: &str,
+        button: egui::PointerButton,
+        modifiers: egui::Modifiers,
+    ) {
         let (_, rect) = self.find(pane, name).unwrap_or_else(|| {
             let names: Vec<_> = self
                 .nodes
@@ -188,7 +201,7 @@ impl Rig {
                 pane,
                 vec![egui::Event::PointerButton {
                     pos,
-                    button: egui::PointerButton::Primary,
+                    button,
                     pressed,
                     modifiers,
                 }],
@@ -969,6 +982,11 @@ fn benchmark_a_bulk_change_and_a_pane_of_five_thousand_assets() {
 /// One `asset_texture_settings` request, answered.
 #[cfg(target_os = "linux")]
 fn texture_settings_call(rig: &mut Rig, change: serde_json::Value) -> serde_json::Value {
+    asset_call(rig, "asset_texture_settings", change)
+}
+
+#[cfg(target_os = "linux")]
+fn asset_call(rig: &mut Rig, op: &str, change: serde_json::Value) -> serde_json::Value {
     let mut args = serde_json::json!({
         "expected_session_token": "test-token",
         "expected_revision": rig.editor.session.revision().to_string(),
@@ -980,7 +998,7 @@ fn texture_settings_call(rig: &mut Rig, change: serde_json::Value) -> serde_json
     let (lease, mut reply, _authority) =
         crate::bridge::owned_test_lease(Instant::now() + Duration::from_secs(60));
     rig.editor
-        .dispatch_asset_write("test-token", "asset_texture_settings", &args, lease);
+        .dispatch_asset_write("test-token", op, &args, lease);
     let limit = Instant::now() + WAIT;
     loop {
         rig.poll();

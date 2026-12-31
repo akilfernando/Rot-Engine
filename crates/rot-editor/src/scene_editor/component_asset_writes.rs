@@ -20,6 +20,8 @@ pub(super) struct PendingWrite {
     phase: Phase,
     preference: Option<ImportPreference>,
     history: Option<ProjectPlayerEdit>,
+    /// A new import while the project's import scripts are not allowed.
+    scripts_off: bool,
     app: Option<String>,
 }
 
@@ -266,7 +268,11 @@ impl ComponentWorkspace {
             let map = asset_commands::asset_arguments(op, args)?;
             let store = self.guarded_store(token, args)?;
             let mutation = asset_commands::asset_mutation(store, op, args, map)?;
-            self.prepare_asset_write(mutation, lease.deadline())
+            self.prepare_asset_write(
+                mutation,
+                asset_commands::named_settings(map),
+                lease.deadline(),
+            )
         })();
         match result {
             Ok(mut pending) => {
@@ -494,8 +500,11 @@ impl ComponentWorkspace {
         settings: rot_assets::TextureImportSettings,
     ) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        match self.prepare_asset_write(AssetMutation::SetTextureSettings { id, settings }, deadline)
-        {
+        match self.prepare_asset_write(
+            AssetMutation::SetTextureSettings { id, settings },
+            Vec::new(),
+            deadline,
+        ) {
             Ok(pending) => {
                 self.ai_asset_write = Some(pending);
                 self.asset_import_error = None;
@@ -506,7 +515,11 @@ impl ComponentWorkspace {
 
     pub(super) fn queue_sound_settings(&mut self, id: String, settings: SoundImportSettings) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        match self.prepare_asset_write(AssetMutation::SetSoundSettings { id, settings }, deadline) {
+        match self.prepare_asset_write(
+            AssetMutation::SetSoundSettings { id, settings },
+            Vec::new(),
+            deadline,
+        ) {
             Ok(pending) => {
                 self.ai_asset_write = Some(pending);
                 self.asset_import_error = None;
@@ -518,6 +531,7 @@ impl ComponentWorkspace {
     fn prepare_asset_write(
         &self,
         mutation: AssetMutation,
+        named: Vec<&'static str>,
         deadline: std::time::Instant,
     ) -> Result<PendingWrite, (String, String)> {
         let failed = |code: &str, message: &str| (code.to_owned(), message.to_owned());
@@ -601,8 +615,12 @@ impl ComponentWorkspace {
                 "The project asset worker is unavailable.",
             )
         })?;
+        // Said in the reply: the app cannot allow the scripts itself.
+        let scripts_off = request.is_new_import()
+            && self.has_import_scripts()
+            && self.allowed_import_scripts().is_empty();
         let worker = watcher
-            .write_asset(request, deadline)
+            .write_asset(request, named, deadline)
             .map_err(|error| failed("asset_busy", &error))?;
         Ok(PendingWrite {
             token: String::new(),
@@ -612,6 +630,7 @@ impl ComponentWorkspace {
             phase: Phase::Preparing(None),
             preference,
             history,
+            scripts_off,
             app: None,
         })
     }
@@ -739,6 +758,11 @@ impl ComponentWorkspace {
                             let mut info = json!({"asset_revision":revision.to_string()});
                             if let Some(warning) = published.warning {
                                 info["warning"] = json!(warning);
+                            }
+                            if let Some(settings) = published.script_settings {
+                                info["script_settings"] = json!(settings);
+                            } else if pending.scripts_off {
+                                info["import_scripts"] = json!("not_allowed");
                             }
                             match outcome {
                                 AssetOutcome::Asset(asset) => info["asset"] = json!(asset),

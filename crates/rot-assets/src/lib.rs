@@ -112,6 +112,9 @@ pub use project_files::{
     TIMELINE_FILE_EXTENSION,
 };
 pub use project_files::{publish_project_rig2d, read_project_rig2d};
+pub use project_files::{
+    ChosenSettings, FirstImports, ImportRefusal, ImportRules, NewSource, PlannedImports,
+};
 pub use terrain::{
     publish_project_terrain, read_project_image, read_project_terrain, ShapedTerrain, Terrain,
     TerrainBrush, TerrainBrushMode, TerrainErosion, TerrainJoin, TerrainNoise, TerrainPaintRules,

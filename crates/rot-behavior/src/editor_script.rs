@@ -18,6 +18,7 @@ use rot_scene::PropertyValue;
 use serde_json::Value as Json;
 
 use crate::editor_gizmos::{object_table, EditorGizmoObject, EditorHandleValue};
+pub use crate::editor_script_hooks::EditorScriptHooks;
 pub use crate::editor_script_shortcut::EditorScriptShortcut;
 use crate::lua_json::{to_json, to_lua, JsonLimits};
 use crate::script_properties::{declared, ordered, PropertyHints};
@@ -150,7 +151,8 @@ impl EditorScriptReportLine {
     }
 }
 
-/// The limits of an editor script and of the Lua code of a play test.
+/// The limits of an editor script, of its import and build functions, and of
+/// the Lua code of a play test.
 pub(crate) fn limits() -> Limits {
     Limits {
         binding_instructions: INSTRUCTIONS,
@@ -194,8 +196,11 @@ pub struct EditorScriptDeclaration {
     /// properties) ... end }`: a box at the end of every matching Script
     /// section. `inspector.buttons` may then be left out.
     pub inspector_draw: Option<EditorScriptDrawing>,
+    /// `import = function(asset) ... end` and `build = { before = ...,
+    /// after = ... }`: what runs at an import and around a build.
+    pub hooks: EditorScriptHooks,
     /// Whether the file has a `run` function. A file with only `gizmos`,
-    /// or only an Inspector drawing, is not a command.
+    /// an Inspector drawing, `import` or `build` is not a command.
     pub runs: bool,
     /// What the file declares that was ignored, for one Console warning
     /// each. The script still loads.
@@ -289,6 +294,7 @@ pub fn inspect_editor_script(chunk: &str, source: &str) -> Result<EditorScriptDe
             unreachable!("declaration accepts only a table");
         };
         let gizmos = gizmos(module.raw_get::<Value>("gizmos")?)?;
+        let hooks = crate::editor_script_hooks::hooks(&module)?;
         let mut warnings = Vec::new();
         let inspector_value = module.raw_get::<Value>("inspector")?;
         let panel_value = module.raw_get::<Value>("panel")?;
@@ -302,9 +308,9 @@ pub fn inspect_editor_script(chunk: &str, source: &str) -> Result<EditorScriptDe
             _ => false,
         };
         if run.is_none() {
-            if gizmos.is_none() && !draw_only {
+            if gizmos.is_none() && !draw_only && !hooks.any() {
                 return Err(mlua::Error::runtime(
-                    "an editor script needs run = function(editor) ... end, or gizmos",
+                    "an editor script needs run = function(editor) ... end, or gizmos, import or build",
                 ));
             }
             for field in ["inspector", "panel", "shortcut"] {
@@ -380,6 +386,7 @@ pub fn inspect_editor_script(chunk: &str, source: &str) -> Result<EditorScriptDe
             gizmos,
             panel_draw,
             inspector_draw,
+            hooks,
             runs: run.is_some(),
             warnings,
         })
@@ -550,7 +557,7 @@ fn run(
         let (_, run) = declaration(module.clone())?;
         let function = match &entry {
             Entry::Run { .. } => run.ok_or_else(|| {
-                mlua::Error::runtime("this script only draws gizmos; it has no run function")
+                mlua::Error::runtime("this script has no run function")
             })?,
             Entry::Handle { .. } => handle_function(&module)?,
         };

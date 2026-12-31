@@ -47,6 +47,11 @@ importing and project settings cannot start it, and MCP has no tool, field
 or message for it. An AI app that a person lets run shell commands could
 type the command, as it could any program.
 
+**Amended 2026-12-31 (P5B-312, agent, from its brief).** A file may also
+declare `import` and `build`, which run without being chosen once a person
+allows them for the project. See
+[Import and build scripts](2026-12-31-import-and-build-scripts.md).
+
 **Cost.** Opening a project from someone else and choosing one of its
 Tools commands runs that project's code with the right to change the open
 scene (which Undo and not saving reverse). It cannot touch files, processes

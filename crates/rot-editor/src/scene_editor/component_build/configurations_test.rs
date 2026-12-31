@@ -62,7 +62,7 @@ fn build(
         archive,
         development,
         player,
-        &AtomicBool::new(false),
+        &BuildRun::default(),
         |_| {},
     )
 }

@@ -37,10 +37,16 @@ mod gizmos;
 pub(in crate::scene_editor) mod headless;
 #[path = "editor_script_panel.rs"]
 mod panel;
+#[path = "editor_script_permission.rs"]
+mod permission;
 #[path = "editor_script_reload.rs"]
 mod reload;
 #[path = "editor_script_shortcuts.rs"]
 mod shortcuts;
+
+pub(in crate::scene_editor) use files::{plain_names, shown as shown_path};
+#[cfg(any(target_os = "linux", windows))]
+pub(in crate::scene_editor) use permission::ProjectScripts;
 
 const FOLDER: &str = "Editor";
 const MAX_FILES: usize = 64;
@@ -58,6 +64,8 @@ struct Entry {
     /// The text on disk that did not load. `text` and `declaration` are
     /// the last version that did, which keeps working until the file loads.
     broken: Option<String>,
+    /// The import and build functions of the text that did not load.
+    unloaded: Option<permission::Unloaded>,
 }
 
 /// A chosen command, run at the start of the next frame.
@@ -111,6 +119,13 @@ pub(in crate::scene_editor) struct EditorScripts {
     gizmos: gizmos::Gizmos,
     /// Panel and Inspector drawings, with what each was drawn from.
     drawings: canvas::Drawings,
+    /// The question whether import and build scripts may run, while open.
+    question: Option<permission::Question>,
+    /// The same question from the Build dialog.
+    build_question: Option<permission::Question>,
+    /// The scene is being replaced and has handed its preferences on, with
+    /// the answer: the worker keeps the scripts it has.
+    pub(in crate::scene_editor) answer_away: bool,
 }
 
 impl EditorScripts {
@@ -150,12 +165,14 @@ impl EditorScripts {
                 {
                     messages.push(message.clone());
                 }
+                let unloaded = permission::Unloaded::unread(&folder.join(&file), &message);
                 self.entries.push(Entry {
                     file,
                     length,
                     text: String::new(),
                     declaration: Err(message),
                     broken: None,
+                    unloaded: Some(unloaded),
                 });
                 continue;
             }
@@ -166,20 +183,34 @@ impl EditorScripts {
             let text = match std::fs::read_to_string(folder.join(&file)) {
                 Ok(text) => text,
                 Err(error) => {
-                    messages.push(
-                        named(Text::EditorScriptNotLoaded.plain())
-                            .replace("{error}", &error.to_string()),
-                    );
+                    // Taken away since the folder was listed.
+                    if error.kind() == std::io::ErrorKind::NotFound {
+                        continue;
+                    }
+                    let message = named(Text::EditorScriptNotLoaded.plain())
+                        .replace("{error}", &error.to_string());
+                    messages.push(message.clone());
                     // Half-written text that is not UTF-8 yet: keep using
                     // the last version that loaded.
                     if let Some(index) = working {
                         self.entries.push(previous.swap_remove(index));
+                    } else {
+                        let unloaded = permission::Unloaded::unread(&folder.join(&file), &message);
+                        self.entries.push(Entry {
+                            file,
+                            length,
+                            text: String::new(),
+                            declaration: Err(message),
+                            broken: None,
+                            unloaded: Some(unloaded),
+                        });
                     }
                     continue;
                 }
             };
             let known = previous.iter().position(|entry| {
                 entry.file == file
+                    && !entry.unknown()
                     && match &entry.broken {
                         Some(broken) => *broken == text,
                         None => entry.length == length && entry.text == text,
@@ -207,10 +238,14 @@ impl EditorScripts {
                     match (declaration, working) {
                         (Err(_), Some(index)) => {
                             let mut kept = previous.swap_remove(index);
+                            kept.unloaded = Some(permission::Unloaded::read(&text));
                             kept.broken = Some(text);
                             kept
                         }
                         (declaration, _) => Entry {
+                            unloaded: declaration
+                                .is_err()
+                                .then(|| permission::Unloaded::read(&text)),
                             file,
                             length,
                             text,
