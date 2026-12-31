@@ -95,9 +95,9 @@ Game view and Play,Make Play mode obvious at a glance,Playmode tint,,common,done
 Game view and Play,Mute the game's sound while testing,Mute Audio,,common,done,Mute Audio in the Game toolbar and Edit menu; not heard on a live device (P5B-158)
 Game view and Play,Run the game in its own window from the editor,Build And Run,Standalone Game,common,done,File → Build and Run
 Game view and Play,Start play from where the editor camera is,,Play From Here,common,done,Edit → Play From Scene View; the player keeps its saved rotation (P5B-183)
-Game view and Play,Write automated tests that play the game,Test Framework Play Mode tests,Functional Tests,advanced,partial,"One recorded-input check per scene, checked at the last tick; not written in Lua"
-Game view and Play,Run all play tests and list the failures,Test Runner,Session Frontend Automation,advanced,done,Run All Play Checks (P5B-114)
-Game view and Play,Run play tests from the command line or CI,Test Runner batch mode,Automation RunTests,advanced,done,rot-editor --test
+Game view and Play,Write automated tests that play the game,Test Framework Play Mode tests,Functional Tests,advanced,partial,Lua tests in Tests/ press actions and wait and check values (P5B-310); clicks on a Canvas are missing
+Game view and Play,Run all play tests and list the failures,Test Runner,Session Frontend Automation,advanced,done,Run All Play Checks also runs the Lua tests in Tests/ (P5B-114 and P5B-310)
+Game view and Play,Run play tests from the command line or CI,Test Runner batch mode,Automation RunTests,advanced,done,rot-editor --test runs the Play Checks and the Lua tests (P5B-310)
 Game view and Play,Run physics without controlling a player,,Simulate,advanced,done,Simulate runs the game with no player input; Apply to Scene keeps places (P5B-298)
 Game view and Play,Run several players at once for a networked game,Multiplayer Play Mode,Number of Players,advanced,done,The Players choice beside Play starts 2 to 4 players on one machine (P5B-242)
 Game view and Play,Preview a phone screen and its safe area,Device Simulator,Mobile Previewer,advanced,done,Three phone shapes both ways round and a Canvas Safe Area switch; sizes are rounded (P5B-293)

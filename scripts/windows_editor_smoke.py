@@ -56,7 +56,7 @@ def audit_archive(archive: Path, destination: Path, *, source_revision: str, tar
     """Extract a verified candidate into a new destination and return the kit root."""
     check(target in editor_windows.TARGETS, "expected a supported Windows target")
     check(bool(re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", source_revision)), "expected a full Git revision")
-    check(len(KIT_FILES) == 20, "expected 20 declared kit payloads")
+    check(len(KIT_FILES) == 21, "expected 21 declared kit payloads")
     destination = destination.absolute()
     package_app.reject_link_ancestors(destination)
     with zipfile.ZipFile(archive) as zipped:
@@ -417,7 +417,7 @@ def main() -> int:
             cwd.mkdir()
             kit, manifest = audit_archive(archive, work / "Extracted kit", source_revision=args.source_revision,
                                           target=args.target, lock_sha256=digest(package_app.ROOT / "Cargo.lock"))
-            print("Verified 20 ZIP payloads, three release executables, and the source and lock identities.", flush=True)
+            print("Verified 21 ZIP payloads, three release executables, and the source and lock identities.", flush=True)
             loader, icd = copy_driver_fixture(args.loader.absolute(), args.icd.absolute(), work / "Private driver")
             env = native_env(Path(profile).absolute(), icd)
             run = native_runner(cwd, env)

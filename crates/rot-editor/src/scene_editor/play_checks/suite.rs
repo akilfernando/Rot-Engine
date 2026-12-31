@@ -1,5 +1,5 @@
-//! Run the saved Play Check of every scene in a project, one after another on
-//! one worker thread, for the Play Checks dialog's Run All and for
+//! Run the saved Play Check of every scene in a project, then its play tests
+//! (`suite/play_tests.rs`), one after another on one worker thread, for the Play Checks dialog's Run All and for
 //! `rot-editor --test`. Each check runs through the same `execute` as the
 //! open scene's Run Saved Check, on a fresh Engine.
 //!
@@ -8,6 +8,7 @@
 //! opening a scene or the asset catalog takes lock files and refreshes the
 //! catalog and import cache in the folder it opens.
 use super::{execute, read_case, state_label, Completion, Snapshot, Work};
+use crate::console::Location;
 use crate::scene_editor::project_startup::ProjectDirectory;
 use crate::strings::Text;
 use crate::ui_kit::{self as kit, tokens::*};
@@ -23,8 +24,13 @@ use std::sync::{
     Arc,
 };
 
+mod play_tests;
+use play_tests::{Plan, Stage, TestResult};
+
 /// The exit code for a project, its scenes or its assets that cannot be read.
 pub(crate) const EXIT_UNREADABLE: u8 = 3;
+/// The part of a file copied between two looks at a cancel.
+const COPY_PART: u64 = 16 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -125,6 +131,15 @@ pub(crate) struct ScriptAt {
 }
 
 impl ScriptAt {
+    /// Where the Console opens it; none without a line.
+    fn location(&self) -> Option<Location> {
+        Some(Location {
+            path: self.file.clone(),
+            line: self.line?,
+            asset: self.asset.clone(),
+        })
+    }
+
     fn text(&self) -> String {
         match self.line {
             Some(line) => format!("{}:{line}", self.file),
@@ -216,7 +231,16 @@ pub(crate) struct Suite {
     pub total: usize,
     pub scenes: Vec<SceneResult>,
     pub cancelled: bool,
-    /// Asset import problems found while loading the project.
+    /// The tests of `Tests/`, one row each.
+    pub tests: Vec<TestResult>,
+    /// Tests selected for the run.
+    #[serde(skip)]
+    total_tests: usize,
+    /// The part of `warnings` that is about the tests, for the Console.
+    #[serde(skip)]
+    test_warnings: Vec<String>,
+    /// Asset import problems found while loading the project, and what the
+    /// tests went on without.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
 }
@@ -229,8 +253,20 @@ impl Suite {
             .count()
     }
 
+    /// [`Self::count`], for the tests.
+    fn count_tests(&self, matches: impl Fn(Outcome) -> bool) -> usize {
+        self.tests
+            .iter()
+            .filter(|test| matches(test.status))
+            .count()
+    }
+
+    fn count_all(&self, matches: impl Fn(Outcome) -> bool + Copy) -> usize {
+        self.count(matches) + self.count_tests(matches)
+    }
+
     pub(crate) fn failed(&self) -> bool {
-        self.count(Outcome::is_failure) > 0
+        self.count_all(Outcome::is_failure) > 0
     }
 
     pub(crate) fn summary(&self) -> String {
@@ -238,20 +274,24 @@ impl Suite {
             .plain()
             .replace(
                 "{passed}",
-                &self.count(|o| o == Outcome::Passed).to_string(),
+                &self.count_all(|o| o == Outcome::Passed).to_string(),
             )
-            .replace("{failed}", &self.count(Outcome::is_failure).to_string())
+            .replace("{failed}", &self.count_all(Outcome::is_failure).to_string())
             .replace("{none}", &self.count(|o| o == Outcome::NoCheck).to_string());
         if self.cancelled {
             summary.push_str(" · ");
             summary.push_str(
-                &Text::PlayChecksSuiteCancelled
-                    .plain()
-                    .replace(
-                        "{done}",
-                        &self.count(|o| o != Outcome::Cancelled).to_string(),
-                    )
-                    .replace("{total}", &self.total.to_string()),
+                &if self.total_tests == 0 {
+                    Text::PlayChecksSuiteCancelled
+                } else {
+                    Text::PlayChecksSuiteCancelledTests
+                }
+                .plain()
+                .replace(
+                    "{done}",
+                    &self.count_all(|o| o != Outcome::Cancelled).to_string(),
+                )
+                .replace("{total}", &(self.total + self.total_tests).to_string()),
             );
         }
         summary
@@ -262,6 +302,9 @@ impl Suite {
         for scene in &self.scenes {
             text.push_str(&scene.line());
             text.push('\n');
+        }
+        for test in &self.tests {
+            text.push_str(&test.lines());
         }
         text.push_str(&self.summary());
         text.push('\n');
@@ -276,34 +319,52 @@ impl Suite {
             "failed": self.count(Outcome::is_failure),
             "no_check": self.count(|o| o == Outcome::NoCheck),
         });
+        if !self.tests.is_empty() {
+            value["summary"]["tests"] = json!({
+                "passed": self.count_tests(|o| o == Outcome::Passed),
+                "failed": self.count_tests(Outcome::is_failure),
+            });
+        }
         value
     }
 
     /// Console rows: an Error for each failure, with its script location
-    /// when there is one, then one summary line.
+    /// when there is one, what tests printed, then one summary line.
     pub(crate) fn console_entries(&self) -> Vec<crate::console::Entry> {
-        use crate::console::{Entry, Level, Location};
+        use crate::console::{Entry, Level};
         let source = Text::PlayChecks.plain();
+        let row = |level, text, location| Entry {
+            level,
+            source,
+            text,
+            location,
+            fault: None,
+            show_in_status: level == Level::Error,
+            repeats: 1,
+        };
+        let failure = |status: Outcome, description: String, location| {
+            let text = format!("{}: {description}", status.label());
+            row(Level::Error, text, location)
+        };
         let mut entries: Vec<_> = self
             .scenes
             .iter()
             .filter(|scene| scene.status.is_failure())
-            .map(|scene| Entry {
-                level: Level::Error,
-                source,
-                text: format!("{}: {}", scene.status.label(), scene.description()),
-                location: scene.script.as_ref().and_then(|script| {
-                    Some(Location {
-                        path: script.file.clone(),
-                        line: script.line?,
-                        asset: script.asset.clone(),
-                    })
-                }),
-                fault: None,
-                show_in_status: true,
-                repeats: 1,
+            .map(|scene| {
+                let location = scene.script.as_ref().and_then(ScriptAt::location);
+                failure(scene.status, scene.description(), location)
             })
             .collect();
+        let warnings = self.test_warnings.iter().cloned();
+        entries.extend(warnings.map(|text| row(Level::Warning, text, None)));
+        for test in &self.tests {
+            let name = test.name();
+            let printed = test.output.iter();
+            entries.extend(printed.map(|line| row(Level::Info, format!("{name}: {line}"), None)));
+            if test.status.is_failure() {
+                entries.push(failure(test.status, test.description(), test.location()));
+            }
+        }
         entries.push(Entry {
             level: if self.failed() {
                 Level::Error
@@ -326,9 +387,10 @@ pub(crate) enum Progress<'a> {
     Started {
         index: usize,
         total: usize,
-        scene: &'a str,
+        /// The scene file, or the test file with the test's name.
+        name: &'a str,
     },
-    Finished(&'a SceneResult),
+    Finished(Outcome),
 }
 
 /// Why a run could not start or load the project.
@@ -345,7 +407,8 @@ fn unreadable(message: impl ToString) -> SuiteError {
     }
 }
 
-/// Run the saved Play Check of every scene in `project`, or of `only`. The
+/// Run the saved Play Check of every scene in `project`, then the tests in its
+/// `Tests` folder, or only those of the scene `only`. The
 /// scratch copy is made in `scratch` (the system temporary folder when
 /// `None`) and removed afterwards.
 pub(crate) fn run_project(
@@ -364,6 +427,7 @@ pub(crate) fn run_project(
         .into_iter()
         .map(|row| row.filename)
         .collect();
+    let plan = Plan::read(&root, &scenes, only, cancel);
     if let Some(only) = only {
         scenes.retain(|scene| scene == only);
         if scenes.is_empty() {
@@ -378,6 +442,9 @@ pub(crate) fn run_project(
         total: scenes.len(),
         scenes: Vec::new(),
         cancelled: cancel.load(Ordering::Acquire),
+        tests: Vec::new(),
+        total_tests: plan.len(),
+        test_warnings: Vec::new(),
         warnings: Vec::new(),
     };
     if suite.cancelled {
@@ -389,7 +456,7 @@ pub(crate) fn run_project(
     };
     let checked: BTreeSet<&String> = scenes.iter().filter(|scene| has_check(scene)).collect();
     let mut loaded = None;
-    if !checked.is_empty() {
+    if !checked.is_empty() || plan.plays() {
         let folder = match scratch {
             Some(parent) => tempfile::Builder::new()
                 .prefix("rot-play-checks-")
@@ -399,10 +466,11 @@ pub(crate) fn run_project(
                 .tempdir(),
         }
         .map_err(|error| unreadable(format!("Couldn't make a scratch folder: {error}")))?;
-        copy_project(&root, folder.path(), &checked)
-            .map_err(|error| unreadable(format!("Couldn't copy {}: {error}", root.display())))?;
-        copy_declared_destinations(&directory, folder.path(), &checked)
-            .map_err(|error| unreadable(format!("Couldn't copy a check destination: {error}")))?;
+        let cancelled = || cancel.load(Ordering::Acquire);
+        if !fill_scratch(&directory, folder.path(), &checked, &plan, &cancelled)? {
+            suite.cancelled = true;
+            return Ok(suite);
+        }
         let mut store = rot_assets::AssetStore::open(folder.path())
             .map_err(|error| unreadable(format!("Assets: {error}")))?;
         suite.warnings =
@@ -411,6 +479,8 @@ pub(crate) fn run_project(
         let accepted = Arc::new(store.play_snapshot());
         loaded = Some((folder, store, copy, accepted));
     }
+    suite.warnings.extend(plan.warnings.iter().cloned());
+    let total = scenes.len() + plan.len();
     for (index, scene) in scenes.iter().enumerate() {
         if cancel.load(Ordering::Acquire) {
             suite.cancelled = true;
@@ -418,8 +488,8 @@ pub(crate) fn run_project(
         }
         progress(Progress::Started {
             index,
-            total: scenes.len(),
-            scene,
+            total,
+            name: scene,
         });
         let result = match &loaded {
             Some((folder, store, copy, accepted)) if checked.contains(scene) => {
@@ -427,7 +497,7 @@ pub(crate) fn run_project(
             }
             _ => SceneResult::new(scene, Outcome::NoCheck),
         };
-        progress(Progress::Finished(&result));
+        progress(Progress::Finished(result.status));
         if result.status == Outcome::Cancelled {
             suite.cancelled = true;
         }
@@ -436,13 +506,67 @@ pub(crate) fn run_project(
             break;
         }
     }
+    let mut stage = loaded
+        .as_ref()
+        .map(|(folder, _, copy, accepted)| Stage::new(folder.path(), copy, (**accepted).as_ref()));
+    for index in 0..plan.len() {
+        if suite.cancelled || cancel.load(Ordering::Acquire) {
+            suite.cancelled = true;
+            break;
+        }
+        progress(Progress::Started {
+            index: scenes.len() + index,
+            total,
+            name: &plan.label(index),
+        });
+        let result = plan.run(index, stage.as_mut(), cancel);
+        progress(Progress::Finished(result.status));
+        suite.cancelled = result.status == Outcome::Cancelled;
+        suite.tests.push(result);
+    }
+    if let Some(stage) = &stage {
+        suite.test_warnings = stage.warnings().to_vec();
+        suite.warnings.extend_from_slice(stage.warnings());
+    }
     Ok(suite)
+}
+
+/// Whether the run was cancelled, asked again and again while files are copied.
+type Cancelled<'a> = &'a dyn Fn() -> bool;
+
+/// Copy what the run reads. `false` when it was cancelled on the way.
+fn fill_scratch(
+    project: &ProjectDirectory,
+    target: &Path,
+    checked: &BTreeSet<&String>,
+    plan: &Plan,
+    cancelled: Cancelled<'_>,
+) -> Result<bool, SuiteError> {
+    let root = project.root();
+    if let Err(error) = copy_project(root, target, checked, cancelled) {
+        if cancelled() {
+            return Ok(false);
+        }
+        let message = format!("Couldn't copy {}: {error}", root.display());
+        return Err(unreadable(message));
+    }
+    copy_declared_destinations(project, target, checked, cancelled)
+        .map_err(|error| unreadable(format!("Couldn't copy a check destination: {error}")))?;
+    if plan.plays() {
+        plan.copy_files(project, target, cancelled);
+    }
+    Ok(!cancelled())
 }
 
 /// Copy what a check reads: settings, the asset catalog with its import cache
 /// and accepted model generations, the checked scenes with their checks, and
 /// the `Assets` folder.
-fn copy_project(root: &Path, target: &Path, scenes: &BTreeSet<&String>) -> std::io::Result<()> {
+fn copy_project(
+    root: &Path,
+    target: &Path,
+    scenes: &BTreeSet<&String>,
+    cancelled: Cancelled<'_>,
+) -> std::io::Result<()> {
     let mut files = vec![
         ".rot-project.json".to_owned(),
         ".rot-assets.json".to_owned(),
@@ -456,38 +580,57 @@ fn copy_project(root: &Path, target: &Path, scenes: &BTreeSet<&String>) -> std::
     for file in files {
         let source = root.join(&file);
         if std::fs::symlink_metadata(&source).is_ok_and(|meta| meta.is_file()) {
-            std::fs::copy(&source, target.join(&file))?;
+            copy_file(&source, &target.join(&file), cancelled)?;
         }
     }
     // The catalog names accepted model generations in `.rot-models`.
     for folder in ["Assets", ".rot-cache", ".rot-models", ".rot-behaviors"] {
         let source = root.join(folder);
         if std::fs::symlink_metadata(&source).is_ok_and(|meta| meta.is_dir()) {
-            copy_tree(&source, &target.join(folder))?;
+            copy_tree(&source, &target.join(folder), cancelled)?;
         }
     }
     Ok(())
 }
 
-fn copy_tree(source: &Path, target: &Path) -> std::io::Result<()> {
+fn copy_tree(source: &Path, target: &Path, cancelled: Cancelled<'_>) -> std::io::Result<()> {
     std::fs::create_dir(target)?;
     for entry in std::fs::read_dir(source)? {
         let entry = entry?;
         let kind = entry.file_type()?;
         let destination = target.join(entry.file_name());
         if kind.is_dir() {
-            copy_tree(&entry.path(), &destination)?;
+            copy_tree(&entry.path(), &destination, cancelled)?;
         } else if kind.is_file() {
-            std::fs::copy(entry.path(), destination)?;
+            copy_file(&entry.path(), &destination, cancelled)?;
         }
     }
     Ok(())
 }
 
+/// Copy one file, asking `cancelled` before each part of it. A cancel is an
+/// error here; `fill_scratch` tells it apart.
+fn copy_file(source: &Path, target: &Path, cancelled: Cancelled<'_>) -> std::io::Result<()> {
+    use std::io::Read;
+    let mut from = std::fs::File::open(source)?;
+    let mut to = std::fs::File::create(target)?;
+    loop {
+        if cancelled() {
+            return Err(std::io::Error::other("cancelled"));
+        }
+        // `io::copy` lets the system copy between two files.
+        if std::io::copy(&mut from.by_ref().take(COPY_PART), &mut to)? < COPY_PART {
+            return Ok(());
+        }
+    }
+}
+
+/// Stops without an error when the run was cancelled.
 fn copy_declared_destinations(
     project: &ProjectDirectory,
     target: &Path,
     checked: &BTreeSet<&String>,
+    cancelled: Cancelled<'_>,
 ) -> std::io::Result<()> {
     let targets: Vec<_> = checked
         .iter()
@@ -507,6 +650,9 @@ fn copy_declared_destinations(
         return Ok(());
     };
     for load in targets {
+        if cancelled() {
+            break;
+        }
         let destination = target.join(&load.file);
         if destination.exists()
             || !scenes
@@ -787,8 +933,10 @@ impl SuiteRun {
         }
     }
 
-    /// The Results page after Run All: progress, then one row per scene.
-    pub(super) fn show(&self, ui: &mut egui::Ui) {
+    /// The Results page after Run All: progress, then one row per scene and
+    /// one per test.
+    /// Returns the place in a result that was clicked.
+    pub(super) fn show(&self, ui: &mut egui::Ui) -> Option<Location> {
         if self.job.is_some() {
             let (index, total) = self.progress;
             ui.horizontal(|ui| {
@@ -805,17 +953,18 @@ impl SuiteRun {
                 };
                 kit::section_title(ui, &title);
             });
-            return;
+            return None;
         }
         let suite = match &self.result {
-            None => return,
+            None => return None,
             Some(Err(error)) => {
                 kit::status_error(ui, Text::PlayChecksRunFailed.plain());
                 ui.label(error);
-                return;
+                return None;
             }
             Some(Ok(suite)) => suite,
         };
+        let mut clicked = None;
         kit::section_card(ui)
             .fill(kit::colors(ui).background)
             .show(ui, |ui| {
@@ -841,24 +990,69 @@ impl SuiteRun {
                     ui.separator();
                     ui.push_id(("suite_scene", index), |ui| show_scene(ui, scene));
                 }
+                for test in &suite.tests {
+                    ui.add_space(SPACE_XS);
+                    ui.separator();
+                    clicked = show_test(ui, test).or(clicked.take());
+                }
             });
+        clicked
     }
 }
 
-fn show_scene(ui: &mut egui::Ui, scene: &SceneResult) {
+fn show_status(ui: &mut egui::Ui, status: Outcome) {
     let palette = kit::colors(ui);
-    let color = match scene.status {
+    let color = match status {
         Outcome::Passed => palette.success,
         Outcome::NoCheck => palette.secondary,
         status if status.is_failure() => palette.error,
         _ => palette.warning,
     };
+    ui.label(
+        egui::RichText::new(status.label())
+            .font(kit::semibold(TEXT_BODY))
+            .color(color),
+    );
+}
+
+/// One test's rows. Returns the place that was clicked.
+fn show_test(ui: &mut egui::Ui, test: &TestResult) -> Option<Location> {
+    let mut clicked = None;
+    let mut place = |ui: &mut egui::Ui, location: Location| {
+        let text = format!("{}:{}", location.path, location.line);
+        let response = ui
+            .link(egui::RichText::new(text).small())
+            .on_hover_text(Text::ConsoleOpenSourceHint.plain());
+        crate::editor_theme::paint_focus_ring(ui, &response);
+        if response.clicked() {
+            clicked = Some(location);
+        }
+    };
     ui.horizontal_wrapped(|ui| {
-        ui.label(
-            egui::RichText::new(scene.status.label())
-                .font(kit::semibold(TEXT_BODY))
-                .color(color),
-        );
+        show_status(ui, test.status);
+        ui.label(test.test.as_deref().unwrap_or(&test.file));
+        match test.file_location() {
+            Some(location) if test.status != Outcome::Passed => place(ui, location),
+            _ => {
+                ui.label(egui::RichText::new(&test.file).small().weak());
+            }
+        }
+        if let Some(location) = test.script.as_ref().and_then(ScriptAt::location) {
+            place(ui, location);
+        }
+    });
+    if test.status != Outcome::Passed {
+        ui.label(test.detail());
+    }
+    for line in &test.output {
+        ui.label(egui::RichText::new(line).small().weak());
+    }
+    clicked
+}
+
+fn show_scene(ui: &mut egui::Ui, scene: &SceneResult) {
+    ui.horizontal_wrapped(|ui| {
+        show_status(ui, scene.status);
         ui.label(&scene.scene);
         if let Some(check) = &scene.check {
             ui.label(egui::RichText::new(check).small().weak());

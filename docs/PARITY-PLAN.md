@@ -72,7 +72,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Hierarchy | 2 | 18 of 18 done, 0 partial | Larger production hierarchies; editing objects the game created during Play | 5A |
 | Inspector | 2 | 19 of 19 done, 0 partial | Multi-object editing for the rarer components, a second Inspector pane, curve tangents and zoom | 5B |
 | Scene view | 2 | 17 of 17 done, 0 partial | Saved views and several viewports; edge and face snapping; a vertex drag by hand | 5A |
-| Game view and Play | 2 | 15 of 15 done, 0 partial | Tests written in Lua, more than one check per scene, expectations before the final tick, a Play From Scene View start checked against colliders | 5A |
+| Game view and Play | 2 | 15 of 15 done, 0 partial | Tests that click a Canvas, a Play From Scene View start checked against colliders | 5A |
 | Assets and import | 2 | 14 of 17 done, 2 partial | FBX blend shapes and text files, and FBX from Maya, 3ds Max or Mixamo (unverified); morph targets, a second UV set, named compression formats, rescaling placed models | 5A, 5B |
 | Prefabs | 2 | 10 of 10 done, 0 partial | Variants that add or remove child objects, Replace Prefab, scene overrides on an inner prefab | 5B |
 | Materials | 2 | 15 of 15 done, 0 partial | Decals on blended surfaces, changing maps or the shader from a script, and the remaining glTF material extensions | 5B |

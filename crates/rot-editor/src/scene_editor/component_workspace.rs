@@ -2,6 +2,8 @@
 //! a disposable projection and cannot change the authored document.
 #[path = "component_debugger.rs"]
 mod component_debugger;
+#[path = "component_play_tests.rs"]
+mod component_play_tests;
 use super::project_picker;
 use super::project_scenes::{
     Outcome as SceneChoice, Picker as ScenesPicker, Purpose as ScenePickerPurpose,

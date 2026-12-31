@@ -3608,6 +3608,48 @@ x runs right and y down from the box's top left; a coordinate outside the box is
 | `canvas.circle(x, y, radius, options)` | A circle outline, or a filled one with `fill = true`. |
 | `canvas.text(x, y, text, options)` | One line of plain text, at most 256 bytes, centred vertically on `y`. `options.size` is 8 to 32 points (13 by default) and `options.align` is `"left"`, `"center"` or `"right"` of `x`. |
 
+## Play tests
+
+A `.lua` file in the project's `Tests/` folder returns `{ scene = "level-1.scene.json", tests = { ["The door opens"] = function(t) ... end } }`. **Window → Run All Play Checks** and `rot-editor --test` start the scene afresh for each test, in name order, and run its function with `t`. The file is not part of the game and has no `host`; its other globals are a Script's. See [Write a play test](guide/play-and-build.md#write-a-play-test).
+
+The function runs between two ticks of the game. Only a wait moves the game on. The first check that is not true, or the first wrong call, ends that test; `pcall` cannot catch it.
+
+| Call | Behavior |
+| --- | --- |
+| `t:press(action, value?)` | Holds an Input Action from the next tick until `t:release`. A Button takes no value, a one-axis action -1, 0 or 1 (1 when left out), a two-axis action `{x, y}`. |
+| `t:release(action)` | Lets go of the action. Nothing happens when it is not held. |
+| `t:tap(action, value?)` | As `t:press`, for the next tick only. It does not wait. |
+| `t:wait(seconds)` | Plays the game this long, in whole ticks and at least one. Every wait fails while `host.ui.pause(true)` holds the game. |
+| `t:wait_ticks(count)` | Plays this many ticks, 1 or more. |
+| `t:wait_until(check, seconds)` | Plays until `check()` gives a value other than `false` or `nil`, and returns that value. The test fails when the time is over first. `check` cannot wait itself. |
+| `t:object(name)` | The object with this name, or `nil`. Two objects with the name are an error that lists their IDs. |
+| `t:object_by_id(id)` | The object with this ID, or `nil`. |
+| `t:count(name)` | How many objects have this name. |
+| `t:variable(name)` | A [Game Variable](#game-variables). |
+| `t:scene()` | The running scene's file, or `nil` once the game has quit. |
+| `t:tick()` | The ticks played so far, over all scenes. |
+| `t:expect(value, text?)` | Fails when `value` is `false` or `nil`. `text` names the check in the result. |
+| `t:expect_equal(actual, expected, text?)` | Fails when the two differ. Tables are compared by what they hold. |
+| `t:expect_near(actual, expected, tolerance, text?)` | Fails when two numbers, or the numbers of two lists, are further apart than `tolerance`. |
+| `print(...)` | Adds a line to the test's result. |
+
+An object can only be read:
+
+| Field | Value |
+| --- | --- |
+| `object.id`, `object.name` | Its ID and name. |
+| `object.position` | Its world position, `{x, y, z}`. |
+| `object.enabled` | Whether it is on. |
+| `object.text` | The text the player sees on it, or `nil`. |
+| `object:state(field)` | A value its script keeps with `host.state`. |
+| `object:get(component, field)` | A component's value, such as `object:get("Light", "intensity")`, or `nil` when the object lacks it. |
+
+Using an object after it was destroyed, or after the game went to another scene, is an error. What the test holds is let go when the scene changes; press it again. After `host.quit()` the test goes on and can check `t:scene()`, but reading the game is an error.
+
+A press of the Start Button of Project Settings takes one tick and goes to its scene, without kept objects. `host.ui.start()` does the same, but not while the game is paused.
+
+A test takes at most 36,000 ticks and 60 seconds; one that is done later does not pass. The code between two waits has the instructions of one editor script run.
+
 ## Profiling callbacks
 
 The editor's [Profiler Scripts view](guide/play-and-build.md#find-a-slow-lua-callback)

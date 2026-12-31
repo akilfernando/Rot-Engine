@@ -1,5 +1,6 @@
 # Architecture and project decisions
 
+- [Play tests in Lua](2026-12-30-play-tests.md) records how P5B-310 plays a game from a test, what a wait means and what a test cannot catch.
 - [Screen-space reflections](2026-12-30-screen-space-reflections.md) records how P5B-303 learns what each pixel mirrors, and what the other way would cost.
 - [Particles on the graphics card](2026-12-30-gpu-particles.md) records how P5B-306 counts particles in the game, moves them on the card and gives them back after a lost device.
 - [Assets loaded by address](2026-12-30-assets-by-address.md) records how P5B-307 reads an asset while the game runs, on which tick a script is told, and when the asset goes.

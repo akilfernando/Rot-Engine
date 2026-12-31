@@ -463,6 +463,10 @@ impl SceneFlow {
         self.kept = crate::kept::KeptMarks::new(scene, self.arrival.as_deref());
     }
 
+    pub(super) fn current_file(&self) -> &str {
+        &self.session.current_file
+    }
+
     /// The running scene's name in Scenes in Build, or its file.
     pub(super) fn current_scene_name(&self) -> String {
         let file = &*self.session.current_file;

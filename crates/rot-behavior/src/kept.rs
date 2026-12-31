@@ -88,6 +88,9 @@ pub struct KeptArrival {
     pub(super) audio: Arc<SourceStates>,
     /// The beat clock, when a kept source uses it.
     pub(super) beat: BeatState,
+    /// Script source IDs that changed on the way: the new one, then the one
+    /// in the scene they left.
+    pub(super) renamed: BTreeMap<String, String>,
     /// What the scene has only because the objects brought it, and they only
     /// by its address.
     pub(super) joined: crate::addressed::Joined,
@@ -321,6 +324,7 @@ impl KeptObjects {
             carried: Arc::clone(&self.carried),
             audio: Arc::clone(&self.audio),
             beat: self.beat.clone(),
+            renamed: renamed.into_iter().map(|(old, new)| (new, old)).collect(),
         })
     }
 }

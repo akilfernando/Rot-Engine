@@ -59,6 +59,20 @@ The editor's Play and the shipped player run the same runtime.
   session while the draft uses the normal editing tools. Publishing commits the
   asset and its linked instances together. `component_build/placed_prefabs.rs`
   pins current assets and resolves them in transient copies of saved scenes.
+- **Play tests:** `rot-behavior/src/play_test.rs` steps a game for a test in
+  a project's `Tests/` folder. The test is a coroutine in a Lua state of its
+  own (`play_test/script.rs`), with an editor script's globals and limits;
+  each wait gives back the ticks to step, with the input the test holds
+  (`play_test/input.rs`). It never runs inside a tick, so what it reads
+  (`play_test/read.rs`) is committed. A component's field is read through the
+  getter a game script uses (`component_read.rs`), for `RUNTIME_FIELDS` only.
+  A scene the game loads starts in `scene_change.rs`, which Play Checks use
+  too; the caller of `run_play_test` prepares the scene file. Only play tests
+  bring the clips of kept objects along, so saved Play Checks keep their
+  results. A script of a kept object is named as in the scene it came from.
+  Run All and `--test` run them from `play_checks/suite/play_tests.rs` in
+  `rot-editor`, which reads `Tests/` and prepares each scene as Play does.
+  `component_play_tests.rs` writes the starter and opens a failed test.
 - **Several scenes open:** `ComponentWorkspace::session` is always the active
   scene. `scene_editor/open_scenes.rs` holds the others as parked documents,
   the same type Prefab Mode parks (`parked_document.rs`), and
