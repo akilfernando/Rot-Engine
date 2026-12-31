@@ -521,7 +521,7 @@ Profiling and debugging,Read a built game's log afterwards,Player.log,Saved/Logs
 Profiling and debugging,Save a capture and open it later,Save and Load profile data,Trace files (.utrace),advanced,done,Save Capture and Open Capture for a built game; memory snapshots too; not the editor's own Play frames
 Profiling and debugging,Add named timing markers in script,ProfilerMarker,TRACE_CPUPROFILER_EVENT_SCOPE,advanced,done,host.profile.scope names a stretch of script time shown in the Profiler and captures (P5B-254)
 Profiling and debugging,Type commands into a running game,,Console commands,advanced,done,host.commands.add and a Console command line in Play and Development Builds (P5B-254); only help is built in
-Profiling and debugging,Attach a script debugger to a built game,Script Debugging in player,Attach to process,advanced,none,P5B-313 planned
+Profiling and debugging,Attach a script debugger to a built game,Script Debugging in player,Attach to process,advanced,done,Script Debugger: Attach to Running Game for a Development Build with its Profiler on; same computer (P5B-313)
 AI workflow,Connect an AI assistant to the open editor,Unity AI Assistant,Remote Control API,common,done,ai.md: Connect and approve an app; rot-mcp over stdio
 AI workflow,Approve which AI apps may edit the project,,,common,done,"Allow Once, Allow Always, Deny and Pause AI Edits (ai.md)"
 AI workflow,Let an AI edit the scene with Undo shared with the creator,Unity AI Assistant,Python editor scripting,common,done,scene_* MCP tools; scene_undo and scene_redo

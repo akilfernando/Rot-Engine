@@ -1375,6 +1375,9 @@ impl ComponentWorkspace {
             .as_deref_mut()
             .map(|prior| std::mem::take(&mut prior.material_functions))
             .unwrap_or_default();
+        let debugger = component_debugger::Debugger::after(
+            prior.as_deref_mut().map(|prior| &mut prior.debugger),
+        );
         asset_browser.selected = None;
         let mut preview = preview;
         if let Ok(preview) = &mut preview {
@@ -1570,7 +1573,7 @@ impl ComponentWorkspace {
             #[cfg(all(any(target_os = "linux", windows), feature = "inspection"))]
             inspection_asset_drop: false,
             runtime,
-            debugger: component_debugger::Debugger::default(),
+            debugger,
             game_hud: None,
             hud_cache: Default::default(),
             hud_controls: Default::default(),

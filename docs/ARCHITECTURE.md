@@ -73,6 +73,13 @@ The editor's Play and the shipped player run the same runtime.
   Run All and `--test` run them from `play_checks/suite/play_tests.rs` in
   `rot-editor`, which reads `Tests/` and prepares each scene as Play does.
   `component_play_tests.rs` writes the starter and opens a failed test.
+- **Script debugger:** `rot-behavior/src/debug.rs` stops Lua and copies the
+  stop; `coroutine_hooks.rs` arms coroutines that wait when it attaches in
+  mid-run. `behavior_ui/runtime_debug.rs` holds the editor's own Play. For a
+  running Development Build, `rot-app/src/debug_link.rs` has the game's
+  `Port` and the editor's `Debugger` over the Profiler's link,
+  `debug_wire.rs` the stop as text, `debug_scripts.rs` the scene's scripts,
+  and `scene_editor/component_debugger_attach.rs` the pane's side.
 - **Several scenes open:** `ComponentWorkspace::session` is always the active
   scene. `scene_editor/open_scenes.rs` holds the others as parked documents,
   the same type Prefab Mode parks (`parked_document.rs`), and

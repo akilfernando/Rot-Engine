@@ -856,6 +856,85 @@ fn a_part_that_comes_back_has_none_of_what_was_done_to_it() {
     assert_eq!(logs, seen);
 }
 
+/// A project path longer than the 128 bytes a script's label keeps.
+fn long_path() -> String {
+    format!("Assets/{}/Coin.lua", "глубоко".repeat(12))
+}
+
+fn world_with_a_long_path() -> ComponentScene {
+    let mut yard = yard();
+    yard.script_files.get_mut("coin-src").unwrap().path = long_path();
+    let mut scene = world("function place(f) return 88 end");
+    scene
+        .runtime_prefabs
+        .insert(scene_part_key(FILE), scene_part(FILE, yard).unwrap());
+    scene
+}
+
+/// A debugger names a script by its whole path, also in a part that comes in
+/// long after the attach, and a breakpoint found by that path stops there.
+#[test]
+fn a_breakpoint_by_path_stops_in_a_part_that_came_in_later() {
+    use crate::debug::{Breakpoint, DebugRunId, DebugSession, Resume};
+    let scene = world_with_a_long_path();
+    let mut game = Game::new(&scene);
+    let mut scripts = crate::debug_scripts::RunningScripts::default();
+    assert!(scripts.update(&game.engine, &game.run, &scene));
+    let listed = scripts.list();
+    let coin = listed.iter().find(|script| script.path == long_path());
+    let coin = coin.unwrap_or_else(|| panic!("{listed:?}"));
+    let yard = scene.runtime_prefabs[&scene_part_key(FILE)].scene();
+    let mut files = yard.script_files.values();
+    let text = &files.find(|file| file.path == long_path()).unwrap().text;
+    let line = text.lines().position(|line| line.contains("on_update"));
+    let point = Breakpoint {
+        source_id: coin.id.clone(),
+        source_hash: coin.hash.clone(),
+        line: line.unwrap() as u32 + 1,
+        binding_id: None,
+    };
+    let cancel = game.engine.cancellation();
+    let (session, handle) =
+        DebugSession::new(DebugRunId::new(1), cancel, vec![point], None).unwrap();
+    game.engine.set_debugger(Some(session)).unwrap();
+    let (send, stopped) = std::sync::mpsc::channel();
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let ended = done.clone();
+    // The game waits in its tick, so another thread lets it go on.
+    let editor = std::thread::spawn(move || {
+        while !ended.load(std::sync::atomic::Ordering::Acquire) {
+            if let Some(stop) = handle.stop() {
+                handle.set_breakpoints(Vec::new()).unwrap();
+                handle.resume(stop.stop, Resume::Continue).unwrap();
+                send.send(stop).unwrap();
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        handle.detach();
+    });
+    game.steps(200);
+    assert_eq!(game.states(), [WorldPartState::Placed]);
+    done.store(true, std::sync::atomic::Ordering::Release);
+    editor.join().unwrap();
+    let stop = stopped.try_recv().expect("the coin's update stops");
+    assert_eq!(stop.source_hash, coin.hash);
+}
+
+/// The scene a debugger asks about need not have every script that runs.
+#[test]
+fn a_script_only_the_live_scene_has_is_listed_by_its_whole_path() {
+    let scene = world_with_a_long_path();
+    let mut game = Game::new(&scene);
+    game.steps(200);
+    assert_eq!(game.states(), [WorldPartState::Placed]);
+    let mut without = scene.clone();
+    without.runtime_prefabs.clear();
+    let mut scripts = crate::debug_scripts::RunningScripts::default();
+    scripts.update(&game.engine, &game.run, &without);
+    let paths: Vec<_> = scripts.list().into_iter().map(|s| s.path).collect();
+    assert!(paths.contains(&long_path()), "{paths:?}");
+}
+
 /// Stands for a host: a new thing for each visit, and whether it is held.
 #[derive(Default)]
 struct Shelf {
