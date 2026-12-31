@@ -6,6 +6,9 @@ At a soft wrap, the caret stays with the character it touches. Typing places
 it after the inserted character, so it can sit at the end of the upper row.
 Clicking the start of the next row places it before that row's first
 character. Both positions have the same byte offset in the field.
+Home and End use the visible edges of their row. End at a soft wrap stays
+on the upper row, even when the last character in reading order is drawn
+away from that edge.
 
 A selected line break gets a short highlight on the row it ends, including
 when that row is empty.

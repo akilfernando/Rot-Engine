@@ -566,7 +566,7 @@ impl GameUiPainter {
                     let laid = bidi_text::lay_out_field(painter.ctx(), job, align_right);
                     let selection =
                         typing.map_or_else(Default::default, |(_, (selection, _))| selection);
-                    let mark = laid.field_caret_rect(selection.place());
+                    let mark = laid.field_caret_rect(selection.field_place());
                     let scroll = typing.filter(|_| !empty).map_or(0.0, |(navigation, _)| {
                         let limit = (laid.galley.rect.bottom() - inner.height()).max(0.0);
                         let previous = navigation.field_scroll(&button.owner);

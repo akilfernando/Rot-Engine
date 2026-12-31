@@ -436,10 +436,13 @@ fn multiline_text_wraps_at_words_and_starts_at_the_top() {
     // Both sides of a soft wrap share one byte offset. The caret stays
     // with the character it touches, whichever row it was on.
     for (index, before) in [(0, false), (1, true)] {
-        let caret = view.laid.field_caret_rect(Caret {
-            at: first.len(),
-            before,
-        });
+        let caret = view.laid.field_caret_rect(
+            Caret {
+                at: first.len(),
+                before,
+            }
+            .into(),
+        );
         assert_eq!(caret.top(), view.laid.galley.rows[index].rect().top());
     }
 }
@@ -614,6 +617,77 @@ fn multiline_row_keys_follow_reading_order_and_keep_emoji_whole() {
 }
 
 #[test]
+fn multiline_mixed_end_paints_at_the_row_edge_and_uses_that_column() {
+    use egui::Key;
+    let first = "abc שלום";
+    let value = format!("{first}\nabcdefghijk");
+    let command = egui::Modifiers {
+        mac_cmd: true,
+        command: true,
+        ..egui::Modifiers::NONE
+    };
+    for end in [plain(Key::End), press(Key::ArrowRight, command)] {
+        let mut rig = mixed_rig(UiInputField {
+            line_type: UiInputLineType::MultiLineNewline,
+            text: value.clone(),
+            ..UiInputField::default()
+        });
+        let moved = rig.pass(vec![press(Key::Home, CTRL), end]);
+        assert_eq!(rig.caret(), (first.len(), ""));
+        let down = {
+            let views = rig.nav.field_views.borrow();
+            let view = &views["name"];
+            let rows = &view.laid.galley.rows;
+            let right = rows[0].rect().right();
+            assert_at(caret_left(&moved), view.origin.x + right);
+            view.laid
+                .caret_at(Vec2::new(right, rows[1].rect().center().y))
+                .at
+        };
+        rig.pass(vec![plain(Key::ArrowDown)]);
+        assert_eq!(rig.caret(), (down, ""));
+    }
+}
+
+#[test]
+fn multiline_mixed_end_stays_on_the_upper_row_of_a_soft_wrap() {
+    use egui::Key;
+    let value = "abcשלוםשלוםשלוםשלוםשלום";
+    let mut rig = mixed_rig(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: value.into(),
+        ..UiInputField::default()
+    });
+    let moved = rig.pass(vec![press(Key::Home, CTRL), plain(Key::End)]);
+    let next_top = {
+        let views = rig.nav.field_views.borrow();
+        let view = &views["name"];
+        let rows = &view.laid.galley.rows;
+        assert!(rows.len() > 1);
+        let wrap: usize = rows[0]
+            .glyphs
+            .iter()
+            .map(|glyph| glyph.chr.len_utf8())
+            .sum();
+        assert!(wrap > "abc".len() && wrap < value.len());
+        assert_eq!(rig.caret(), (wrap, ""));
+        let selection = rig.nav.caret("name").unwrap().0;
+        let mark = view.laid.field_caret_rect(selection.field_place());
+        assert_eq!(mark.top(), rows[0].rect().top());
+        assert_at(
+            caret_left(&moved),
+            (view.origin.x + rows[0].rect().right()).min(RIGHT),
+        );
+        rows[1].rect().top()
+    };
+    rig.pass(vec![plain(Key::ArrowRight)]);
+    let selection = rig.nav.caret("name").unwrap().0;
+    let views = rig.nav.field_views.borrow();
+    let mark = views["name"].laid.field_caret_rect(selection.field_place());
+    assert_eq!(mark.top(), next_top);
+}
+
+#[test]
 fn multiline_delete_and_backspace_join_hard_lines() {
     use egui::Key;
     let mut rig = Rig::new(UiInputField {
@@ -765,7 +839,7 @@ fn multiline_left_crosses_to_the_right_edge_of_a_wrapped_rtl_row() {
         let (selection, _) = rig.nav.caret("name").unwrap();
         rig.nav.field_views.borrow()["name"]
             .laid
-            .field_caret_rect(selection.place())
+            .field_caret_rect(selection.field_place())
     };
     let mut from = caret_rect(&rig);
     for _ in value.chars() {
@@ -1195,7 +1269,7 @@ fn caret_left(pass: &Pass) -> f32 {
     let carets: Vec<_> = pass
         .fills
         .iter()
-        .filter(|(rect, fill)| *fill == color && rect.width() == 2.0)
+        .filter(|(rect, fill)| *fill == color && (rect.width() - 2.0).abs() <= 1.0 / 32.0)
         .collect();
     assert_eq!(carets.len(), 1, "{:?}", pass.fills);
     carets[0].0.left()

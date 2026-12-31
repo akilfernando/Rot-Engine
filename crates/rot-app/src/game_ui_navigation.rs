@@ -1,6 +1,6 @@
 //! Shared hit testing and focus for the editor Game view and packaged player.
 use crate::{
-    bidi_text::{self, Caret},
+    bidi_text::{self, Caret, FieldCaret},
     egui,
     game_fonts::GameFonts,
     game_ui::{
@@ -726,7 +726,7 @@ impl GameUiNavigation {
             typing.selection = caret::Selection {
                 caret: word.end,
                 anchor: word.start,
-                before: false,
+                ..caret::Selection::default()
             };
         }
     }
@@ -1007,7 +1007,7 @@ impl GameUiNavigation {
         else {
             return false;
         };
-        let place = typing.selection.place();
+        let place = typing.selection.field_place();
         let text_edge = match movement {
             Movement::Edge { end, visual: false } if modifiers.ctrl || modifiers.command => {
                 Some(end)
@@ -1016,11 +1016,7 @@ impl GameUiNavigation {
         };
         let (to, column) = if let Some(end) = text_edge {
             (
-                if end {
-                    caret::Selection::end(&typing.text).place()
-                } else {
-                    Caret::default()
-                },
+                FieldCaret::edge(if end { typing.text.len() } else { 0 }, end),
                 None,
             )
         } else {
@@ -1043,23 +1039,24 @@ impl GameUiNavigation {
                     (laid.field_horizontal(place, right, selection), None)
                 }
                 Movement::Word { right } => {
-                    let onward = right != laid.field_row_reads_right_to_left(place);
+                    let onward = right != laid.field_row_reads_right_to_left(place.position);
                     let at = if onward {
-                        caret::next_word(&typing.text, place.at)
+                        caret::next_word(&typing.text, place.position.at)
                     } else {
-                        caret::previous_word(&typing.text, place.at)
+                        caret::previous_word(&typing.text, place.position.at)
                     };
                     (
                         Caret {
                             at,
                             before: !onward,
-                        },
+                        }
+                        .into(),
                         None,
                     )
                 }
             }
         };
-        typing.selection = typing.selection.moved(to, modifiers.shift);
+        typing.selection = typing.selection.moved_in_field(to, modifiers.shift);
         typing.column = column;
         typing.lit_at = self.tick;
         true

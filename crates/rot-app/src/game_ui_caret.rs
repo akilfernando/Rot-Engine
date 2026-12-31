@@ -2,7 +2,7 @@
 //! counted in whole characters as a player sees them (extended grapheme
 //! clusters), so an accented letter, an emoji or a flag is never split.
 //! Positions are byte offsets into the text, always on a character boundary.
-use crate::bidi_text::{Caret, VisualOrder};
+use crate::bidi_text::{Caret, FieldCaret, VisualOrder};
 use rot_scene::game_ui::UiInputField;
 use rot_scene::localization::direction::{has_right_to_left, TextDirection};
 use std::ops::Range;
@@ -17,6 +17,7 @@ pub(crate) struct Selection {
     /// Draw the caret with the following character. This matters at a
     /// change in direction or a soft wrap.
     pub before: bool,
+    pub row_edge: bool,
 }
 
 impl Selection {
@@ -24,7 +25,7 @@ impl Selection {
         Self {
             caret,
             anchor: caret,
-            before: false,
+            ..Self::default()
         }
     }
 
@@ -44,6 +45,13 @@ impl Selection {
         }
     }
 
+    pub fn field_place(self) -> FieldCaret {
+        FieldCaret {
+            position: self.place(),
+            row_edge: self.row_edge,
+        }
+    }
+
     pub fn range(self) -> Range<usize> {
         self.caret.min(self.anchor)..self.caret.max(self.anchor)
     }
@@ -59,6 +67,14 @@ impl Selection {
             caret: to.at,
             anchor: if extend { self.anchor } else { to.at },
             before: to.before,
+            row_edge: false,
+        }
+    }
+
+    pub fn moved_in_field(self, to: FieldCaret, extend: bool) -> Self {
+        Self {
+            row_edge: to.row_edge,
+            ..self.moved(to.position, extend)
         }
     }
 
@@ -67,7 +83,7 @@ impl Selection {
         Self {
             caret: snap(text, self.caret),
             anchor: snap(text, self.anchor),
-            before: self.before,
+            ..self
         }
     }
 }
@@ -369,7 +385,7 @@ mod tests {
         let over = Selection {
             caret: 1,
             anchor: 3,
-            before: false,
+            ..Selection::default()
         };
         let (text, selection) = insert("Alda", over, "x", &field(12));
         assert_eq!((text.as_str(), selection), ("Axa", Selection::at(2)));
@@ -389,7 +405,7 @@ mod tests {
             Selection {
                 caret: 2,
                 anchor: 4,
-                before: false,
+                ..Selection::default()
             },
             "xy",
             &field(4),

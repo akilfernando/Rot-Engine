@@ -33,6 +33,7 @@ mod mirror;
 mod order;
 #[path = "bidi_text/shape.rs"]
 mod shape;
+pub(crate) use field_rows::FieldCaret;
 pub use order::{Caret, VisualOrder};
 
 /// A laid-out text, and where its characters are.
