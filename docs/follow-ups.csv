@@ -1522,4 +1522,4 @@ Extensibility,flaw,"A file that arrives in the same moment as a changed import s
 Extensibility,flaw,"Cancel during a batch import stops the copying only; an import script already asked about a copied file goes on",P5B-312,small,open
 Extensibility,not verified,"Nobody has used the Project Scripts question, Apply Import Scripts, a refusal in Assets or the Build dialog's question in a window",P5B-312,user,open
 Extensibility,not verified,"No real AI app has imported a file or asked for a build in a project with import and build scripts",P5B-312,user,open
-Build and platforms,not verified,"ci.yml does not name after_build_files_are_in_the_build for Windows; a build with added files has not been made or run there",P5B-312,small,open
+Build and platforms,not verified,"Nobody has started a real Windows game from a build with files added by build.after; the hosted test uses a stand-in player",P5B-312,small,open

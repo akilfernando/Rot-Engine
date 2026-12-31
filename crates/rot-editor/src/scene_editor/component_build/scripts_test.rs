@@ -162,6 +162,13 @@ fn after_build_files_are_in_the_build() {
     assert!(built == plain, "the rest of the build stays as it was");
 }
 
+/// The hosted Windows check picks its tests by the start of this name.
+#[cfg(windows)]
+#[test]
+fn windows_folder_build_has_the_files_of_after() {
+    after_build_files_are_in_the_build();
+}
+
 /// The guide's example, as a creator would paste it.
 #[test]
 fn the_guides_build_script_works() {
