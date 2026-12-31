@@ -518,11 +518,17 @@ pub struct Status {
 }
 
 /// The editor's end. It must ask something at least every second or the game
-/// goes on without it; dropping it detaches. An error means that the game
-/// ended or let go of the debugger.
+/// goes on without it; dropping it detaches. An error of the kind
+/// [`io::ErrorKind::InvalidData`] says why the game let go of the debugger or
+/// cannot be understood; any other means that the connection is gone.
 pub struct Debugger {
     game: String,
     request: Box<Request>,
+}
+
+/// The game answered, but the debugger cannot go on.
+fn unusable(problem: impl ToString) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, problem.to_string())
 }
 
 /// Sends one question to the game and waits for its answer.
@@ -583,7 +589,7 @@ impl Debugger {
     fn ask(&mut self, request: Value) -> io::Result<Value> {
         let reply = self.send(request)?;
         match reply.get("refused").and_then(Value::as_str) {
-            Some(problem) => Err(io::Error::other(problem.to_owned())),
+            Some(problem) => Err(unusable(problem)),
             None => Ok(reply),
         }
     }
@@ -593,7 +599,7 @@ impl Debugger {
         let id = |key: &str| {
             let text = reply.get(key).and_then(Value::as_str);
             text.and_then(|text| text.parse::<u64>().ok())
-                .ok_or_else(|| io::Error::other("an unknown state"))
+                .ok_or_else(|| unusable("an unknown state"))
         };
         Ok(Status {
             run: match reply.get("state").and_then(Value::as_str) {
@@ -601,7 +607,7 @@ impl Debugger {
                 Some("running") => Run::Running,
                 Some("paused") => Run::Paused,
                 Some("stopped") => Run::Stopped(id("stop")?),
-                _ => return Err(io::Error::other("an unknown state")),
+                _ => return Err(unusable("an unknown state")),
             },
             scripts: id("scripts")?,
             left_out: reply.get("left_out").and_then(Value::as_u64).unwrap_or(0) as usize,
@@ -611,14 +617,14 @@ impl Debugger {
     /// The values and call stack of a stop. None when the script went on.
     pub fn stop(&mut self, stop: u64) -> io::Result<Option<StopSnapshot>> {
         self.text("stop", stop)?
-            .map(|text| wire::read_stop(&text).map_err(io::Error::other))
+            .map(|text| wire::read_stop(&text).map_err(unusable))
             .transpose()
     }
 
     /// The scripts of [`Status::scripts`]. None when they changed since.
     pub fn scripts(&mut self, revision: u64) -> io::Result<Option<Vec<Script>>> {
         self.text("scripts", revision)?
-            .map(|text| serde_json::from_str(&text).map_err(io::Error::other))
+            .map(|text| serde_json::from_str(&text).map_err(unusable))
             .transpose()
     }
 
@@ -641,7 +647,7 @@ impl Debugger {
                 break;
             }
         }
-        Err(io::Error::other("the game sent too much"))
+        Err(unusable("the game sent too much"))
     }
 
     /// Replace every breakpoint. A `source_id` is a script's id or its project

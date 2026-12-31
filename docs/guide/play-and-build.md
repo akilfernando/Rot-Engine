@@ -428,11 +428,47 @@ Enter. The line runs at the start of the game's next tick, and what that
 tick logged appears below the line. `help` lists the game's commands. An
 older build without commands shows no command line. The link carries only
 the line's text, and the game splits it into words for the script; nothing
-is run as Lua. A build that is not a Development Build has no link, so it
-takes no commands; a line that reaches it some other way, such as in a
-replayed input file, is refused with a warning and runs nothing. A
-packaged Play Check whose recording has typed commands fails in such a
-build with a message that it needs a Development Build.
+is run as Lua. A normal build has no link, so it takes no commands, unless
+it is started with `--development`: then it has the Profiler, its link and
+typed commands, as a Development Build has. A line that reaches a normal
+build some other way, such as in a replayed input file, is refused with a
+warning and runs nothing. A packaged Play Check whose recording has typed
+commands fails in such a build with a message that it needs a Development
+Build.
+
+### Debug the scripts of a running build
+
+The editor's Script Debugger can stop a running Development Build at a
+breakpoint, for a fault that shows only in the built game:
+
+1. In Rot Yard's Lift scene, open **Window → Script Debugger** and add a
+   breakpoint at line 16 of `Assets/Sliding Gate Motion.lua`.
+2. Make a Development Build and start it. Click **Profiler** in its toolbar,
+   as the link is open only while the Profiler is on.
+3. In the Script Debugger, click **Attach to Running Game** and choose the
+   game. It stops at line 16, and the pane opens with its **Call Stack**,
+   **Watches** and **Locals**, where `held` is the state of the button.
+4. Use **Step**, **Step Into**, **Step Out** and **Continue** as in Play.
+   After a step past the end of a callback the pane says **Paused**: the
+   game waits between two ticks until **Continue**. At a stop in a Visual
+   Script the pane names the action; the Visual Script window does not open.
+5. Click **Detach** (**Shift+F5**). The game goes on without the debugger.
+   It also goes on when the editor closes.
+
+While a script is stopped, the game's window is frozen. It does not draw and
+cannot be closed, and the system may say that it is not responding: use
+**Detach** or **Continue** first. Sound that is playing goes on. A network
+game loses its connection after 5 seconds.
+
+Breakpoints stay through Reset and scene loads, and can be added and removed
+while attached. **Changed since this build** beside a breakpoint means that
+the file is not the one the game was built with, so it never stops there:
+build again. `on_start` never stops.
+
+One editor at a time can debug a game. Attach is off during Play, and
+starting Play detaches. A normal build never offers its scripts to the
+debugger, even when it is started with `--development`. Like the Profiler's
+link, this works only on the same computer and for the same user.
 
 ### See what is using memory
 

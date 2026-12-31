@@ -338,7 +338,8 @@ fn lost_debugger_lets_the_game_go_on(by: By) {
     stopped(&mut silent);
     assert!(LOST <= Duration::from_secs(2));
     assert!(game.goes_on());
-    assert!(silent.status().is_err(), "it learns that it was let go");
+    let error = silent.status().expect_err("it learns that it was let go");
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{error}");
     let mut again = game.attach();
     again.set_breakpoints(&[point(7)], &[]).unwrap();
     stopped(&mut again);
@@ -353,7 +354,9 @@ fn profile_link_debugger_is_let_go_when_the_link_closes() {
     stopped(&mut debugger);
     drop(game.link.take());
     assert!(game.goes_on());
-    assert!(debugger.status().is_err());
+    // The editor tells a closed game from one that let go.
+    let error = debugger.status().unwrap_err();
+    assert_ne!(error.kind(), io::ErrorKind::InvalidData, "{error}");
 }
 
 #[test]
