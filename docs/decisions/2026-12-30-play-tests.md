@@ -55,3 +55,9 @@ choice open. The user has not reviewed these.
 - **`--json` counts tests apart**, in `summary.tests`, only when the project
   has tests. The other counts stay those of the Play Checks. The text report
   and the exit code count both.
+- **Tests use the Default configuration's Scenes in Build**, as the guide
+  promises for Play Checks and `--test`, whichever one is chosen.
+- **Create → Play Test asks for nothing.** It writes `Tests/play-test.lua`, or
+  the next free number, for the open scene, and never replaces a file. A
+  Console row opens it. It is in the Assets menu, not in a folder's own menu,
+  as the file does not go into a folder of Assets.

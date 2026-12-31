@@ -545,7 +545,14 @@ impl ComponentWorkspace {
         }
     }
 
-    pub(super) fn open_console_source(&mut self, location: crate::console::Location) {
+    pub(in crate::scene_editor) fn open_console_source(
+        &mut self,
+        location: crate::console::Location,
+    ) {
+        if super::component_play_tests::is_play_test(&location) {
+            self.open_play_test(&location);
+            return;
+        }
         #[cfg(target_os = "linux")]
         if let Some((asset, hash)) = location.asset {
             self.open_project_error_source(asset, hash, Some(location.line));

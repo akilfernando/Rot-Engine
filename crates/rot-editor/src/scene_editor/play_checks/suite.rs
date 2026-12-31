@@ -8,6 +8,7 @@
 //! opening a scene or the asset catalog takes lock files and refreshes the
 //! catalog and import cache in the folder it opens.
 use super::{execute, read_case, state_label, Completion, Snapshot, Work};
+use crate::console::Location;
 use crate::scene_editor::project_startup::ProjectDirectory;
 use crate::strings::Text;
 use crate::ui_kit::{self as kit, tokens::*};
@@ -128,6 +129,15 @@ pub(crate) struct ScriptAt {
 }
 
 impl ScriptAt {
+    /// Where the Console opens it; none without a line.
+    fn location(&self) -> Option<Location> {
+        Some(Location {
+            path: self.file.clone(),
+            line: self.line?,
+            asset: self.asset.clone(),
+        })
+    }
+
     fn text(&self) -> String {
         match self.line {
             Some(line) => format!("{}:{line}", self.file),
@@ -315,43 +325,36 @@ impl Suite {
     /// Console rows: an Error for each failure, with its script location
     /// when there is one, what tests printed, then one summary line.
     pub(crate) fn console_entries(&self) -> Vec<crate::console::Entry> {
-        use crate::console::{Entry, Level, Location};
+        use crate::console::{Entry, Level};
         let source = Text::PlayChecks.plain();
-        let row = |level, text, script: Option<&ScriptAt>| Entry {
+        let row = |level, text, location| Entry {
             level,
             source,
             text,
-            location: script.and_then(|script| {
-                Some(Location {
-                    path: script.file.clone(),
-                    line: script.line?,
-                    asset: script.asset.clone(),
-                })
-            }),
+            location,
             fault: None,
             show_in_status: level == Level::Error,
             repeats: 1,
         };
-        let failure = |status: Outcome, description: String, script| {
+        let failure = |status: Outcome, description: String, location| {
             let text = format!("{}: {description}", status.label());
-            row(Level::Error, text, script)
+            row(Level::Error, text, location)
         };
         let mut entries: Vec<_> = self
             .scenes
             .iter()
             .filter(|scene| scene.status.is_failure())
-            .map(|scene| failure(scene.status, scene.description(), scene.script.as_ref()))
+            .map(|scene| {
+                let location = scene.script.as_ref().and_then(ScriptAt::location);
+                failure(scene.status, scene.description(), location)
+            })
             .collect();
         for test in &self.tests {
             let name = test.name();
             let printed = test.output.iter();
             entries.extend(printed.map(|line| row(Level::Info, format!("{name}: {line}"), None)));
             if test.status.is_failure() {
-                entries.push(failure(
-                    test.status,
-                    test.description(),
-                    test.script.as_ref(),
-                ));
+                entries.push(failure(test.status, test.description(), test.location()));
             }
         }
         entries.push(Entry {
@@ -867,7 +870,8 @@ impl SuiteRun {
 
     /// The Results page after Run All: progress, then one row per scene and
     /// one per test.
-    pub(super) fn show(&self, ui: &mut egui::Ui) {
+    /// Returns the place in a result that was clicked.
+    pub(super) fn show(&self, ui: &mut egui::Ui) -> Option<Location> {
         if self.job.is_some() {
             let (index, total) = self.progress;
             ui.horizontal(|ui| {
@@ -884,17 +888,18 @@ impl SuiteRun {
                 };
                 kit::section_title(ui, &title);
             });
-            return;
+            return None;
         }
         let suite = match &self.result {
-            None => return,
+            None => return None,
             Some(Err(error)) => {
                 kit::status_error(ui, Text::PlayChecksRunFailed.plain());
                 ui.label(error);
-                return;
+                return None;
             }
             Some(Ok(suite)) => suite,
         };
+        let mut clicked = None;
         kit::section_card(ui)
             .fill(kit::colors(ui).background)
             .show(ui, |ui| {
@@ -923,9 +928,10 @@ impl SuiteRun {
                 for test in &suite.tests {
                     ui.add_space(SPACE_XS);
                     ui.separator();
-                    show_test(ui, test);
+                    clicked = show_test(ui, test).or(clicked.take());
                 }
             });
+        clicked
     }
 }
 
@@ -944,15 +950,31 @@ fn show_status(ui: &mut egui::Ui, status: Outcome) {
     );
 }
 
-fn show_test(ui: &mut egui::Ui, test: &TestResult) {
+/// One test's rows. Returns the place that was clicked.
+fn show_test(ui: &mut egui::Ui, test: &TestResult) -> Option<Location> {
+    let mut clicked = None;
+    let mut place = |ui: &mut egui::Ui, location: Location| {
+        let text = format!("{}:{}", location.path, location.line);
+        let response = ui
+            .link(egui::RichText::new(text).small())
+            .on_hover_text(Text::ConsoleOpenSourceHint.plain());
+        crate::editor_theme::paint_focus_ring(ui, &response);
+        if response.clicked() {
+            clicked = Some(location);
+        }
+    };
     ui.horizontal_wrapped(|ui| {
         show_status(ui, test.status);
         ui.label(test.test.as_deref().unwrap_or(&test.file));
-        let file = match test.line {
-            Some(line) => format!("{}:{line}", test.file),
-            None => test.file.clone(),
-        };
-        ui.label(egui::RichText::new(file).small().weak());
+        match test.file_location() {
+            Some(location) if test.status != Outcome::Passed => place(ui, location),
+            _ => {
+                ui.label(egui::RichText::new(&test.file).small().weak());
+            }
+        }
+        if let Some(location) = test.script.as_ref().and_then(ScriptAt::location) {
+            place(ui, location);
+        }
     });
     if test.status != Outcome::Passed {
         ui.label(test.detail());
@@ -960,6 +982,7 @@ fn show_test(ui: &mut egui::Ui, test: &TestResult) {
     for line in &test.output {
         ui.label(egui::RichText::new(line).small().weak());
     }
+    clicked
 }
 
 fn show_scene(ui: &mut egui::Ui, scene: &SceneResult) {

@@ -319,6 +319,54 @@ mod tests {
         assert_eq!(scenes[2]["status"], "no_check");
     }
 
+    fn copy(source: &Path, target: &Path) {
+        std::fs::create_dir_all(target).unwrap();
+        for entry in std::fs::read_dir(source).unwrap() {
+            let entry = entry.unwrap();
+            let destination = target.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy(&entry.path(), &destination);
+            } else {
+                std::fs::copy(entry.path(), destination).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn the_button_counters_tests_pass_until_a_number_in_them_changes() {
+        let scratch = crate::scene_editor::play_check_suite::tests::scratch();
+        let project = scratch.path().join("Button Counter");
+        let sample =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/button-counter");
+        copy(&sample, &project);
+        let line = ["--test".to_owned(), project.display().to_string()];
+        let run = || {
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let cancel = Arc::new(AtomicBool::new(false));
+            let code = run_with(&line, &cancel, Some(scratch.path()), &mut out, &mut err);
+            (code, String::from_utf8(out).unwrap())
+        };
+        let (code, out) = run();
+        assert_eq!(code, 0, "{out}");
+        assert!(
+            out.ends_with("2 passed, 0 failed, 2 without a check\n"),
+            "{out}"
+        );
+
+        let file = project.join("Tests/counter.lua");
+        let text = std::fs::read_to_string(&file).unwrap();
+        let changed = text.replacen(
+            "t:variable(\"presses\"), 3",
+            "t:variable(\"presses\"), 4",
+            1,
+        );
+        assert_ne!(changed, text);
+        std::fs::write(&file, changed).unwrap();
+        let (code, out) = run();
+        assert_eq!(code, EXIT_FAILED, "{out}");
+        assert!(out.contains("presses: expected 4, got 3"), "{out}");
+    }
+
     #[test]
     fn a_failing_test_exits_1_and_its_repair_0() {
         let project = crate::scene_editor::play_check_suite::tests::Project::new();
@@ -357,18 +405,6 @@ mod tests {
     #[test]
     #[ignore = "runs target/<profile>/rot-editor; build it first"]
     fn real_binary_tests_a_sample_copy() {
-        fn copy(source: &Path, target: &Path) {
-            std::fs::create_dir_all(target).unwrap();
-            for entry in std::fs::read_dir(source).unwrap() {
-                let entry = entry.unwrap();
-                let destination = target.join(entry.file_name());
-                if entry.file_type().unwrap().is_dir() {
-                    copy(&entry.path(), &destination);
-                } else {
-                    std::fs::copy(entry.path(), destination).unwrap();
-                }
-            }
-        }
         let exe = std::env::current_exe().unwrap();
         let exe = exe
             .parent()

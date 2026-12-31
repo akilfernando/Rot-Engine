@@ -189,19 +189,78 @@ rot-editor --test ~/Games/Canopy --scene level-1.scene.json
 rot-editor --test ~/Games/Canopy --json
 ```
 
-It prints one line per scene and a summary. `--json` prints one object with
+It prints one line per scene and per play test, and a summary. `--json` prints one object with
 each scene's `status` (`passed`, `failed`, `script_error`, `stale`,
 `invalid`, `timed_out`, `cancelled` or `no_check`), its failures, the script
-file and line of a script error and the check's full report. Progress and
+file and line of a script error and the check's full report. Its `tests` list
+has one entry for each [play test](#write-a-play-test), with the same kinds of
+`status`. `--scene` runs only the check and the tests that start in that
+scene. Progress and
 asset warnings go to standard error. Ctrl+C stops the run.
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | No check failed; scenes without a check do not count |
-| 1 | A check failed, hit a script error, timed out, is invalid or is out of date |
+| 0 | No check or play test failed; scenes without a check do not count |
+| 1 | A check or play test failed, hit a script error or timed out, or a check is invalid or out of date |
 | 2 | Bad arguments; the usage is printed |
 | 3 | The project, the named scene or its assets can't be read |
 | 130 | Stopped with Ctrl+C |
+
+### Write a play test
+
+A Play Check compares the end of one recording. A **play test** is a Lua
+file that plays the game: it presses actions, waits, reads the game and says
+what must be true at any moment. It does not go out of date when a scene
+changes.
+
+1. Open the scene the test starts in and choose **Assets → Create → Play
+   Test**. It writes `Tests/play-test.lua` in the project folder. Rename the
+   file as you like; every `.lua` file directly in `Tests` is read.
+2. Double-click the new row in the **Console** to open the file, or open it
+   in your code editor.
+3. Write what happens and what must be true:
+
+```lua
+return {
+    scene = "level-1.scene.json",
+
+    tests = {
+        ["The door opens"] = function(t)
+            local door = t:object("Door")
+            t:press("move", 1)
+            t:wait_until(function() return door.position[2] > 2 end, 3)
+            t:release("move")
+            t:expect_equal(t:variable("doors_open"), 1)
+        end,
+    },
+}
+```
+
+4. Choose **Window → Run All Play Checks**. The tests follow the Play Checks
+   in the list, one row each. A failure shows the file and line, the tick and
+   both values.
+
+Click the place under a failure, or double-click its Console row, to open the
+file at that line in your code editor. A script error in the game names the
+game's script and line and opens that. On Windows, open a test file in your
+code editor by hand; the row names the place.
+
+Each test starts its scene afresh, and the tests of a file run in name order.
+A test follows the game when it loads another of the Default configuration's
+**Scenes in Build**, with its Game Variables and kept objects. An object read
+before the change must be read again. Saves stay in memory, so a test never
+sees or changes a player's. The language is the project's default and local
+time is UTC, on every computer.
+
+A test takes at most 36,000 ticks (ten minutes of play) and 60 seconds of
+real time. After that it is **Timed out**, and the row names the wait it was
+in. A game faster than real time plays most tests in well under a second.
+
+`Tests` is not part of the game: a build leaves it out. A test plays with
+Input Actions only. It cannot click a Canvas, move an object or change a
+value. The calls are listed in [Play tests](../LUA-API.md#play-tests), and
+[`Tests/counter.lua`](../../examples/content/button-counter/Tests/counter.lua)
+in the Button Counter sample is a complete file.
 
 ## Profile editor frames
 

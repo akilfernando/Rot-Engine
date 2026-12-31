@@ -590,12 +590,23 @@ fn project_without_checks_needs_no_scratch_copy() {
 }
 
 fn paint(ctx: &egui::Context, host: &mut Host) -> Vec<String> {
+    let texts = paint_with(ctx, host, Vec::new());
+    texts.into_iter().map(|(text, _)| text).collect()
+}
+
+/// Paint one frame with these events: each text and its middle.
+fn paint_with(
+    ctx: &egui::Context,
+    host: &mut Host,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Pos2)> {
     let mut output = ctx.run_ui(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
                 egui::vec2(960., 900.),
             )),
+            events,
             ..Default::default()
         },
         |_| {
@@ -609,7 +620,10 @@ fn paint(ctx: &egui::Context, host: &mut Host) -> Vec<String> {
         .shapes
         .iter()
         .filter_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) => Some(text.galley.job.text.clone()),
+            egui::Shape::Text(text) => Some((
+                text.galley.job.text.clone(),
+                text.visual_bounding_rect().center(),
+            )),
             _ => None,
         })
         .collect()
@@ -642,6 +656,24 @@ fn dialog_lists_the_tests_after_the_scenes() {
     assert!(at("Waits") < at("Tests/hall.lua:5"));
     assert!(at("Tests/hall.lua:5") < at("tick 3 · expected 4, got 3"));
     at("here");
+
+    // A click on the place asks the editor to open it.
+    let shown = paint_with(&ctx, &mut host, Vec::new());
+    let (_, middle) = shown
+        .iter()
+        .find(|(text, _)| text == "Tests/hall.lua:5")
+        .unwrap();
+    let button = |pressed| egui::Event::PointerButton {
+        pos: *middle,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    paint_with(&ctx, &mut host, vec![egui::Event::PointerMoved(*middle)]);
+    paint_with(&ctx, &mut host, vec![button(true)]);
+    paint_with(&ctx, &mut host, vec![button(false)]);
+    let clicked = host.open_source.take().expect("the click opens the file");
+    assert_eq!((clicked.path.as_str(), clicked.line), ("Tests/hall.lua", 5));
 }
 
 #[test]

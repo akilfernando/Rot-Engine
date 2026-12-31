@@ -4,6 +4,7 @@
 //! read from the project and never copied, built or packed.
 use super::{Outcome, ScriptAt};
 use crate::behavior_ui::prepare_start_target;
+use crate::console::Location;
 use crate::scene_editor::project_startup::{Observation, ProjectDirectory};
 use crate::scene_editor::script_assets::ProjectSources;
 use crate::strings::Text;
@@ -80,6 +81,22 @@ impl TestResult {
             message: Some(message.into()),
             ..Self::new(file, test, scene, Outcome::Failed)
         }
+    }
+
+    /// Where the test ended in its file; the first line of a file that was
+    /// not run.
+    pub(super) fn file_location(&self) -> Option<Location> {
+        self.file.ends_with(".lua").then(|| Location {
+            path: self.file.clone(),
+            line: self.line.unwrap_or(1),
+            asset: None,
+        })
+    }
+
+    /// Where a failure opens: the game script that went wrong, or the test.
+    pub(super) fn location(&self) -> Option<Location> {
+        let script = self.script.as_ref().and_then(ScriptAt::location);
+        script.or_else(|| self.file_location())
     }
 
     /// The file and test, without the line.
@@ -284,7 +301,7 @@ impl Plan {
         let mut files: BTreeSet<String> =
             self.files.iter().map(|file| file.scene.clone()).collect();
         let listed = project
-            .observe_chosen()
+            .observe()
             .and_then(|observed| observed.play_scene_list());
         files.extend(listed.into_iter().flatten().map(|(file, _)| file));
         files.extend(["strings.csv".to_owned(), "localized-assets.csv".to_owned()]);
@@ -380,7 +397,7 @@ impl<'a> Stage<'a> {
 
     fn settings(&mut self) -> Result<&Settings, String> {
         self.settings
-            .get_or_insert_with(|| settings(&self.project.observe_chosen()?))
+            .get_or_insert_with(|| settings(&self.project.observe()?))
             .as_ref()
             .map_err(Clone::clone)
     }
@@ -398,19 +415,21 @@ impl<'a> Stage<'a> {
     ) -> Result<(Arc<ComponentScene>, PlayTestAssets), String> {
         let settings = self.settings()?;
         let actions = settings.actions.clone();
-        if !start && !settings.scenes.iter().any(|(listed, _)| listed == file) {
+        let mut listed = settings.scenes.iter();
+        let id = listed
+            .find(|(name, _)| name == file)
+            .map(|(_, id)| id.clone());
+        if !start && id.is_none() {
             return Err(format!("{file} is not in Scenes in Build."));
         }
         if !self.ready.contains_key(file) {
-            let scene = if start {
-                ComponentSession::open(self.folder.join(file))
-                    .map_err(|error| error.to_string())?
-                    .scene()
-                    .clone()
-            } else {
-                self.project.load_play_scene(file)?
-            };
-            let (target, sources) = prepare_start_target(&scene, &[], &actions, Some(self.assets))?;
+            let session = ComponentSession::open(self.folder.join(file))
+                .map_err(|error| error.to_string())?;
+            let scene = session.scene();
+            if id.is_some_and(|id| id != scene.id) {
+                return Err(Text::PlayTestsSceneReplaced.plain().into());
+            }
+            let (target, sources) = prepare_start_target(scene, &[], &actions, Some(self.assets))?;
             let assets = PlayTestAssets {
                 clips: target.clips,
                 meshes: target.meshes,
@@ -470,7 +489,8 @@ impl<'a> Stage<'a> {
     }
 }
 
-/// What Play takes from the project's settings. Languages and time do not
+/// What Play takes from the project's settings, with the scenes of the Default
+/// configuration, as every run of `--test` does. Languages and time do not
 /// follow this computer's, so a test ends the same everywhere, and nothing is
 /// saved.
 fn settings(observed: &Observation) -> Result<Settings, String> {

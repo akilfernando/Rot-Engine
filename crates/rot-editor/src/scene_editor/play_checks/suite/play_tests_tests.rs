@@ -152,6 +152,13 @@ fn every_test_has_a_row_after_the_checks_and_a_bad_file_stops_no_other() {
     assert_eq!(texts.len(), 7, "{texts:?}");
     assert_eq!(texts[2], "Tests/b-lift.lua · Stops at 1: holding");
     assert!(texts[3].starts_with("Failed: Tests/b-lift.lua:10 · Stops at 1"));
+    let place = |index: usize| {
+        let location = entries[index].location.as_ref().unwrap();
+        format!("{}:{}", location.path, location.line)
+    };
+    assert_eq!(place(0), "Tests/a-broken.lua:2");
+    assert_eq!(place(3), "Tests/b-lift.lua:10");
+    assert_eq!(place(4), "Tests/c-empty.lua:1");
 }
 
 #[test]
@@ -232,6 +239,24 @@ end}"#,
         "{message}"
     );
     assert_eq!(suite.tests.len(), 2);
+}
+
+#[test]
+fn a_run_uses_the_default_configurations_scenes() {
+    let project = project();
+    std::fs::write(
+        project.root.join("Assets/lift.lua"),
+        "return {on_update = function(_, _, _, host) host.load_scene(\"end\") end}",
+    )
+    .unwrap();
+    edit(&project.root.join(".rot-project.json"), |settings| {
+        settings["configurations"] = json!({"chosen": "Demo", "list": [{"name": "Demo",
+            "scenes": [{"file": "lift.scene.json", "scene_id": "demo"}]}]});
+    });
+    let test = "[\"Leaves\"] = function(t)\nt:wait_ticks(1)\nt:expect_equal(t:scene(), \"end.scene.json\")\nend,";
+    write(&project, "a.lua", &file("lift", test));
+    let suite = project.run(None);
+    assert_eq!(suite.tests[0].status, Outcome::Passed, "{:?}", suite.tests);
 }
 
 #[test]

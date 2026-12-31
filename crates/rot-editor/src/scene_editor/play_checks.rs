@@ -80,6 +80,8 @@ pub(super) struct Host {
     run_all_project: Option<Result<PathBuf, String>>,
     /// The open scene has unsaved changes, which a run does not test.
     scene_dirty: bool,
+    /// A place in a result that was clicked, for the workspace to open.
+    open_source: Option<crate::console::Location>,
     recording: recording::Recording,
 }
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -1238,7 +1240,11 @@ impl ComponentWorkspace {
         host.show(ctx, session.path(), &actions, |needs_assets| {
             self.check_snapshot(needs_assets)
         });
+        let clicked = host.open_source.take();
         self.play_checks = host;
+        if let Some(location) = clicked {
+            self.open_console_source(location);
+        }
     }
 }
 
@@ -1364,7 +1370,7 @@ impl Host {
                             );
                         }
                         if self.showing_suite {
-                            self.suite.show(ui);
+                            self.open_source = self.suite.show(ui).or(self.open_source.take());
                         } else {
                             self.show_results(ui);
                         }

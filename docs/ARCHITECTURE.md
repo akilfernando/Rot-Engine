@@ -64,6 +64,7 @@ The editor's Play and the shipped player run the same runtime.
   too; the caller of `run_play_test` prepares the scene file.
   Run All and `--test` run them from `play_checks/suite/play_tests.rs` in
   `rot-editor`, which reads `Tests/` and prepares each scene as Play does.
+  `component_play_tests.rs` writes the starter and opens a failed test.
 - **Several scenes open:** `ComponentWorkspace::session` is always the active
   scene. `scene_editor/open_scenes.rs` holds the others as parked documents,
   the same type Prefab Mode parks (`parked_document.rs`), and
