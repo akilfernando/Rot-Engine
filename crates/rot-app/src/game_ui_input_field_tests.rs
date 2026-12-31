@@ -674,6 +674,118 @@ fn multiline_tab_routes_text_later_in_the_pass_to_the_new_field() {
 }
 
 #[test]
+fn multiline_right_stays_at_the_final_ltr_edge_after_an_rtl_line() {
+    use egui::Key;
+    let value = "שלום\nABC";
+    let mut rig = mixed_rig(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: value.into(),
+        ..UiInputField::default()
+    });
+    rig.pass(vec![press(Key::End, CTRL), plain(Key::ArrowRight)]);
+    assert_eq!(rig.caret(), (value.len(), ""));
+    rig.pass(vec![plain(Key::ArrowLeft)]);
+    assert_eq!(rig.caret(), (value.len() - 1, ""));
+}
+
+#[test]
+fn multiline_horizontal_arrows_visit_both_edges_of_a_soft_wrap() {
+    use egui::Key;
+    let mut rig = Rig::new(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: "Alpha beta gamma delta epsilon zeta".into(),
+        ..UiInputField::default()
+    });
+    rig.pass(vec![press(Key::Home, CTRL), plain(Key::End)]);
+    let wrap = rig.nav.field_views.borrow()["name"].laid.galley.rows[0]
+        .glyphs
+        .len();
+    assert_eq!(rig.caret(), (wrap, ""));
+    assert!(!rig.nav.caret("name").unwrap().0.before);
+
+    rig.pass(vec![press(Key::ArrowRight, SHIFT)]);
+    assert_eq!(rig.caret(), (wrap, ""));
+    assert!(rig.nav.caret("name").unwrap().0.before);
+    rig.pass(vec![press(Key::ArrowRight, SHIFT)]);
+    assert_eq!(rig.caret().0, wrap + 1);
+    assert_eq!(rig.caret().1.len(), 1);
+    rig.pass(vec![plain(Key::ArrowLeft)]);
+    assert_eq!(rig.caret(), (wrap, ""));
+    assert!(rig.nav.caret("name").unwrap().0.before);
+    rig.pass(vec![plain(Key::ArrowLeft)]);
+    assert_eq!(rig.caret(), (wrap, ""));
+    assert!(!rig.nav.caret("name").unwrap().0.before);
+}
+
+#[test]
+fn multiline_horizontal_arrows_cross_a_hard_break_and_an_empty_row() {
+    use egui::Key;
+    let rtl = "שלום";
+    let mut rig = mixed_rig(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: format!("{rtl}\n\nABC"),
+        ..UiInputField::default()
+    });
+    rig.pass(vec![press(Key::Home, CTRL), plain(Key::End)]);
+    assert_eq!(rig.caret(), (rtl.len(), ""));
+    rig.pass(vec![plain(Key::ArrowLeft)]);
+    assert_eq!(rig.caret(), (rtl.len() + 1, ""));
+    rig.pass(vec![press(Key::ArrowRight, SHIFT)]);
+    assert_eq!(rig.caret(), (rtl.len() + 2, "\n"));
+    rig.pass(vec![plain(Key::ArrowRight)]);
+    assert_eq!(rig.caret(), (rtl.len() + 2, ""));
+    rig.pass(vec![plain(Key::ArrowLeft), plain(Key::ArrowLeft)]);
+    assert_eq!(rig.caret(), (rtl.len(), ""));
+}
+
+#[test]
+fn multiline_left_crosses_to_the_right_edge_of_a_wrapped_rtl_row() {
+    use egui::Key;
+    let value = "שלום Ali שלום Ali שלום Ali";
+    let mut rig = mixed_rig(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: value.into(),
+        ..UiInputField::default()
+    });
+    rig.pass(vec![press(Key::Home, CTRL)]);
+    let next_row = rig.nav.field_views.borrow()["name"].laid.galley.rows[1].rect();
+    let caret_rect = |rig: &Rig| {
+        let (selection, _) = rig.nav.caret("name").unwrap();
+        rig.nav.field_views.borrow()["name"]
+            .laid
+            .field_caret_rect(selection.place())
+    };
+    let mut from = caret_rect(&rig);
+    for _ in value.chars() {
+        rig.pass(vec![plain(Key::ArrowLeft)]);
+        let to = caret_rect(&rig);
+        if to.top() != from.top() {
+            assert_eq!(to.top(), next_row.top());
+            assert_at(to.left(), next_row.right());
+            return;
+        }
+        assert!(to.left() < from.left(), "{to:?} left of {from:?}");
+        from = to;
+    }
+    panic!("Left never crossed the wrap");
+}
+
+#[test]
+fn multiline_word_moves_follow_the_current_rows_direction() {
+    use egui::Key;
+    let value = "שלום\none two";
+    let mut rig = mixed_rig(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: value.into(),
+        ..UiInputField::default()
+    });
+    rig.pass(vec![press(Key::End, CTRL), press(Key::ArrowLeft, CTRL)]);
+    assert_eq!(rig.caret(), (value.find("two").unwrap(), ""));
+    rig.pass(vec![press(Key::ArrowRight, CTRL)]);
+    assert_eq!(rig.caret(), (value.len(), ""));
+}
+
+#[test]
 fn a_combined_character_and_an_emoji_are_moved_over_and_removed_whole() {
     let mut rig = Rig::new(UiInputField::default());
     // e with a combining accent, a thumbs-up with a skin tone, then x.

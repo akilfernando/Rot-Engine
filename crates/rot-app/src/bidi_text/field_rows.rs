@@ -59,6 +59,65 @@ impl LaidText {
         }
     }
 
+    pub(crate) fn field_row_reads_right_to_left(&self, caret: Caret) -> bool {
+        self.field_row(caret)
+            .is_some_and(|(rows, index)| rows[index].right_to_left)
+    }
+
+    /// Step across one visible character. Beyond the edge, enter the
+    /// adjacent row in the direction in which this row is read.
+    pub(crate) fn field_horizontal(
+        &self,
+        caret: Caret,
+        right: bool,
+        selection: Option<Range<usize>>,
+    ) -> Caret {
+        let Some((rows, index)) = self.field_row(caret) else {
+            return caret;
+        };
+        let row = &rows[index];
+        let onward = right != row.right_to_left;
+        if let Some(range) = selection {
+            let start = Caret {
+                at: range.start,
+                before: true,
+            };
+            let end = Caret {
+                at: range.end,
+                before: false,
+            };
+            let same_row = self
+                .field_row(start)
+                .zip(self.field_row(end))
+                .filter(|((_, start), (_, end))| start == end)
+                .map(|((_, index), _)| &rows[index]);
+            let endward = same_row.map_or(onward, |row| {
+                (row.field_gap(start) < row.field_gap(end)) == right
+            });
+            return if endward { end } else { start };
+        }
+
+        let gap = row.field_gap(caret);
+        let crossed = if right { Some(gap) } else { gap.checked_sub(1) };
+        if let Some((bytes, rtl, _)) = crossed.and_then(|cell| row.cells.get(cell)) {
+            let before = *rtl == right;
+            return Caret {
+                at: if before { bytes.start } else { bytes.end },
+                before,
+            };
+        }
+        let adjacent = index
+            .checked_add_signed(if onward { 1 } else { -1 })
+            .and_then(|next| rows.get(next));
+        adjacent.map_or(caret, |next| {
+            next.caret_at(if onward != next.right_to_left {
+                f32::NEG_INFINITY
+            } else {
+                f32::INFINITY
+            })
+        })
+    }
+
     /// Visible runs of a selection on every row. A selected hard line
     /// break has a small highlight even on an otherwise empty row.
     pub(crate) fn field_selection(&self, range: Range<usize>, break_width: f32) -> Vec<Rect> {
@@ -87,6 +146,18 @@ impl LaidText {
 }
 
 impl MapRow {
+    /// The visual gap between cells, numbered from the left.
+    fn field_gap(&self, caret: Caret) -> usize {
+        let edge = |right| if right { self.cells.len() } else { 0 };
+        if !caret.before && caret.at <= self.bytes.start {
+            return edge(self.right_to_left);
+        }
+        self.touching_cell(caret).map_or_else(
+            || edge(!self.right_to_left),
+            |cell| cell + usize::from(self.cells[cell].1 == caret.before),
+        )
+    }
+
     fn rect(&self, [from, to]: [f32; 2]) -> Rect {
         Rect::from_min_max(pos2(from, self.y[0]), pos2(to, self.y[1]))
     }

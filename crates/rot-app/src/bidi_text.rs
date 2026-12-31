@@ -67,6 +67,16 @@ struct MapRow {
 }
 
 impl MapRow {
+    fn touching_cell(&self, caret: Caret) -> Option<usize> {
+        self.cells.iter().position(|(bytes, ..)| {
+            if caret.before {
+                bytes.contains(&caret.at)
+            } else {
+                bytes.start < caret.at && caret.at <= bytes.end
+            }
+        })
+    }
+
     /// Where a caret is on this row.
     fn x(&self, caret: Caret) -> f32 {
         let edge = |start: bool| self.x[usize::from(start == self.right_to_left)];
@@ -76,16 +86,8 @@ impl MapRow {
         if caret.before && caret.at >= self.bytes.end {
             return edge(false);
         }
-        let touches = |bytes: &Range<usize>| {
-            if caret.before {
-                bytes.contains(&caret.at)
-            } else {
-                bytes.start < caret.at && caret.at <= bytes.end
-            }
-        };
-        self.cells
-            .iter()
-            .find(|(bytes, ..)| touches(bytes))
+        self.touching_cell(caret)
+            .and_then(|index| self.cells.get(index))
             .map_or(edge(false), |(_, right_to_left, x)| {
                 x[usize::from(*right_to_left == caret.before)]
             })

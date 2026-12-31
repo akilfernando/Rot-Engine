@@ -14,3 +14,9 @@ Up and Down remember the horizontal position in layout points until the
 player edits the text or places the caret another way. Home and End use
 reading order on the current row. Command plus Left or Right on macOS
 uses the visual edge of the row.
+
+Left and Right cross one visible character at a time. At a row edge the
+current row's reading direction determines which neighboring row comes
+next. Crossing a soft wrap can change the caret's row while keeping its
+byte offset. Word movement also follows the reading direction of the
+current row.

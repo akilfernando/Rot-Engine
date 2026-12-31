@@ -908,12 +908,30 @@ impl GameUiNavigation {
         modifiers: egui::Modifiers,
     ) -> bool {
         use egui::Key;
-        let (vertical, end, visual) = match key {
-            Key::ArrowUp | Key::ArrowDown => (true, key == Key::ArrowDown, false),
-            Key::Home | Key::End => (false, key == Key::End, false),
-            Key::ArrowLeft | Key::ArrowRight if modifiers.mac_cmd => {
-                (false, key == Key::ArrowRight, true)
-            }
+        enum Movement {
+            Vertical { down: bool },
+            Edge { end: bool, visual: bool },
+            Horizontal { right: bool },
+            Word { right: bool },
+        }
+        let movement = match key {
+            Key::ArrowUp | Key::ArrowDown => Movement::Vertical {
+                down: key == Key::ArrowDown,
+            },
+            Key::Home | Key::End => Movement::Edge {
+                end: key == Key::End,
+                visual: false,
+            },
+            Key::ArrowLeft | Key::ArrowRight if modifiers.mac_cmd => Movement::Edge {
+                end: key == Key::ArrowRight,
+                visual: true,
+            },
+            Key::ArrowLeft | Key::ArrowRight if modifiers.ctrl || modifiers.alt => Movement::Word {
+                right: key == Key::ArrowRight,
+            },
+            Key::ArrowLeft | Key::ArrowRight => Movement::Horizontal {
+                right: key == Key::ArrowRight,
+            },
             _ => return false,
         };
         let Some(typing) = self.typing.as_mut() else {
@@ -934,7 +952,13 @@ impl GameUiNavigation {
             return false;
         };
         let place = typing.selection.place();
-        let (to, column) = if !vertical && !visual && (modifiers.ctrl || modifiers.command) {
+        let text_edge = match movement {
+            Movement::Edge { end, visual: false } if modifiers.ctrl || modifiers.command => {
+                Some(end)
+            }
+            _ => None,
+        };
+        let (to, column) = if let Some(end) = text_edge {
             (
                 if end {
                     caret::Selection::end(&typing.text).place()
@@ -954,10 +978,29 @@ impl GameUiNavigation {
             let job =
                 egui::text::LayoutJob::simple(typing.text.clone(), font, color, width.max(1.0));
             let laid = bidi_text::lay_out_field(ctx, job);
-            if vertical {
-                laid.field_vertical(place, end, typing.column)
-            } else {
-                (laid.field_edge(place, end, visual), None)
+            match movement {
+                Movement::Vertical { down } => laid.field_vertical(place, down, typing.column),
+                Movement::Edge { end, visual } => (laid.field_edge(place, end, visual), None),
+                Movement::Horizontal { right } => {
+                    let selection = (!modifiers.shift && !typing.selection.is_empty())
+                        .then(|| typing.selection.range());
+                    (laid.field_horizontal(place, right, selection), None)
+                }
+                Movement::Word { right } => {
+                    let onward = right != laid.field_row_reads_right_to_left(place);
+                    let at = if onward {
+                        caret::next_word(&typing.text, place.at)
+                    } else {
+                        caret::previous_word(&typing.text, place.at)
+                    };
+                    (
+                        Caret {
+                            at,
+                            before: !onward,
+                        },
+                        None,
+                    )
+                }
             }
         };
         typing.selection = typing.selection.moved(to, modifiers.shift);
