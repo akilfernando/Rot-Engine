@@ -4,6 +4,10 @@
 //! that often with the input the test holds (`input.rs`) and goes on with the
 //! test. The test never runs inside a tick, so it sees committed state only.
 //!
+//! The game may load other scenes and quit, as in Play. A change of scene
+//! happens at a tick's end and shares its code with Play Checks
+//! (`scene_change.rs`).
+//!
 //! Ticks decide every result. Clock time only ends a test that takes too long.
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -17,6 +21,7 @@ use rot_scene::component_scene::ComponentScene;
 use serde::Serialize;
 
 use crate::play_check::ScriptLocation;
+use crate::scene_change::{start_next_scene, SceneChangeError};
 use crate::{
     Clips, CollisionMeshes, Diagnostic, DiagnosticCode, Engine, Limits, Runtime, SceneRequest,
     SceneSession, SoundBeats, SoundDurations,
@@ -83,17 +88,32 @@ pub struct PlayTestAssets {
 /// Where a test starts. Every test gets a copy, so none sees another's game.
 #[derive(Clone, Debug)]
 pub struct PlayTestStart {
+    /// The scene as Play would start it, with the project's Input Actions.
     pub scene: Arc<ComponentScene>,
     pub assets: PlayTestAssets,
-    /// The session Play would start with. Its saves stay in memory.
+    /// The session Play would start with, listing Scenes in Build. Give it no
+    /// save store: a test's saves stay in memory.
     pub session: SceneSession,
     pub tick_nanos: u64,
 }
+
+/// Gives the scene a game loads, by its file in Scenes in Build, as Play would
+/// prepare it. It is not asked for the file a test starts in.
+pub type LoadScene<'a> =
+    dyn FnMut(&str) -> Result<(Arc<ComponentScene>, PlayTestAssets), String> + 'a;
 
 #[derive(Clone, Copy)]
 struct Budget {
     ticks: u64,
     time: Duration,
+}
+
+/// What a test plays with.
+struct Run<'a, 'scenes> {
+    start: &'a PlayTestStart,
+    load: &'a mut LoadScene<'scenes>,
+    cancel: &'a Arc<AtomicBool>,
+    budget: Budget,
 }
 
 /// Play the test `name` of the file `chunk`, such as `Tests/doors.lua`, whose
@@ -103,24 +123,29 @@ pub fn run_play_test(
     source: &str,
     name: &str,
     start: &PlayTestStart,
+    load: &mut LoadScene<'_>,
     cancel: &Arc<AtomicBool>,
 ) -> PlayTestReport {
     let budget = Budget {
         ticks: MAX_PLAY_TEST_TICKS,
         time: MAX_PLAY_TEST_TIME,
     };
-    run_within(chunk, source, name, start, cancel, budget).0
+    let run = Run {
+        start,
+        load,
+        cancel,
+        budget,
+    };
+    run_within(chunk, source, name, run).0
 }
 
 /// [`run_play_test`], with the game as the test left it for this crate's
-/// tests to look at.
+/// tests to look at. It is gone when the game quit.
 fn run_within(
     chunk: &str,
     source: &str,
     name: &str,
-    start: &PlayTestStart,
-    cancel: &Arc<AtomicBool>,
-    budget: Budget,
+    run: Run<'_, '_>,
 ) -> (PlayTestReport, Option<Runtime>) {
     let mut report = PlayTestReport {
         name: name.to_owned(),
@@ -134,7 +159,7 @@ fn run_within(
         output: Vec::new(),
     };
     let game = Rc::default();
-    let ended = play(&mut report, &game, chunk, source, start, cancel, budget);
+    let ended = play(&mut report, &game, chunk, source, run);
     if let Err(end) = ended {
         report.status = end.status;
         report.line = end.line;
@@ -171,8 +196,9 @@ impl End {
         Self::new(PlayTestStatus::Cancelled, line, "The test was cancelled.")
     }
 
-    /// A game script went wrong while the test waited at `line`.
-    fn game(failure: Diagnostic, line: Option<u32>) -> Self {
+    /// A game script went wrong while the test waited at `line`. `scene_file`
+    /// names the scene when the game has left the one it started in.
+    fn game(failure: Diagnostic, line: Option<u32>, scene_file: Option<String>) -> Self {
         if failure.code == DiagnosticCode::Cancelled {
             return Self::cancelled(line);
         }
@@ -182,7 +208,7 @@ impl End {
             .map(|source_id| ScriptLocation {
                 source_id: source_id.to_owned(),
                 line: failure.line,
-                scene_file: None,
+                scene_file,
             });
         Self {
             script: script.map(Box::new),
@@ -219,6 +245,71 @@ impl Game {
             visit: 0,
         })
     }
+
+    /// An error of the scene the game is in.
+    fn failed(&self, failure: Diagnostic, line: Option<u32>) -> End {
+        let file = (self.visit > 0).then(|| self.runtime.scene_file().to_owned());
+        End::game(failure, line, file)
+    }
+
+    /// Run the scene's `on_disable` and `on_destroy`, as Play does when it
+    /// leaves a scene.
+    fn close(&self, line: Option<u32>) -> Result<(), End> {
+        match self.engine.stop_components(&self.runtime).1 {
+            Some(failure) => Err(self.failed(failure, line)),
+            None => Ok(()),
+        }
+    }
+}
+
+/// What a scene request did.
+enum Followed {
+    Changed,
+    /// The kept objects cannot join the scene; the game goes on where it is.
+    Refused(String),
+    Quit,
+}
+
+/// Do what the game asked for between two ticks.
+fn follow(
+    game: &mut Game,
+    request: SceneRequest,
+    first_file: &str,
+    run: &mut Run<'_, '_>,
+    line: Option<u32>,
+) -> Result<Followed, End> {
+    let stuck = |message: String| End::new(PlayTestStatus::ScriptError, line, message);
+    let file = match request {
+        SceneRequest::Load(file) => file,
+        SceneRequest::NetLoad(_) => {
+            return Err(stuck(
+                "A test has no network session to load a scene from.".into(),
+            ))
+        }
+        SceneRequest::Quit => {
+            game.close(line)?;
+            return Ok(Followed::Quit);
+        }
+    };
+    // As in Play, the scene the game started in is the one the run captured.
+    let (scene, assets) = if file == first_file {
+        (Arc::clone(&run.start.scene), run.start.assets.clone())
+    } else {
+        (run.load)(&file).map_err(|error| stuck(format!("Couldn't load {file}. {error}")))?
+    };
+    let next = start_next_scene(&game.engine, &game.runtime, file.clone(), &scene, assets);
+    let (engine, runtime) = match next {
+        Ok(next) => next,
+        Err(SceneChangeError::Refused(message)) => return Ok(Followed::Refused(message)),
+        Err(SceneChangeError::Start(failure)) => return Err(End::game(failure, line, Some(file))),
+    };
+    game.close(line)?;
+    *game = Game {
+        engine,
+        runtime,
+        visit: game.visit + 1,
+    };
+    Ok(Followed::Changed)
 }
 
 fn play(
@@ -226,14 +317,14 @@ fn play(
     shared: &Rc<RefCell<Option<Game>>>,
     chunk: &str,
     source: &str,
-    start: &PlayTestStart,
-    cancel: &Arc<AtomicBool>,
-    budget: Budget,
+    mut run: Run<'_, '_>,
 ) -> Result<(), End> {
+    let (cancel, budget) = (run.cancel, run.budget);
     let deadline = Instant::now() + budget.time;
-    let mut test = script::Test::load(chunk, source, &report.name, start, shared, cancel)?;
-    *shared.borrow_mut() =
-        Some(Game::start(start, cancel).map_err(|error| End::game(error, None))?);
+    let mut test = script::Test::load(chunk, source, &report.name, run.start, shared, cancel)?;
+    let game = Game::start(run.start, cancel).map_err(|error| End::game(error, None, None))?;
+    let first_file = game.runtime.scene_file().to_owned();
+    *shared.borrow_mut() = Some(game);
     loop {
         let turn = test.resume();
         report.output.append(&mut test.take_output());
@@ -244,8 +335,7 @@ fn play(
             Err(end) if cancel.load(Ordering::Acquire) => return Err(End::cancelled(end.line)),
             Err(end) => return Err(end),
         };
-        let mut game = shared.borrow_mut();
-        let game = game.as_mut().expect("the game started");
+        let mut shared = shared.borrow_mut();
         for _ in 0..wait.ticks {
             if cancel.load(Ordering::Acquire) {
                 return Err(End::cancelled(wait.line));
@@ -253,18 +343,34 @@ fn play(
             if report.tick >= budget.ticks || Instant::now() >= deadline {
                 return Err(timed_out(&wait, report.tick, budget));
             }
-            let frame = test.next_frame();
-            game.engine
-                .step_with_input(&mut game.runtime, &frame)
-                .map_err(|error| End::game(error, wait.line))?;
+            // After Quit the test's ticks go on without a game.
+            let Some(game) = shared.as_mut() else {
+                report.tick += 1;
+                test.set_tick(report.tick);
+                continue;
+            };
+            // A scene asked for while this one started takes this tick, and
+            // neither scene is stepped. The test's input waits for the next.
+            let mut request = game.runtime.take_scene_request();
+            let stepped = request.is_none();
+            if stepped {
+                let frame = test.next_frame();
+                if let Err(error) = game.engine.step_with_input(&mut game.runtime, &frame) {
+                    return Err(game.failed(error, wait.line));
+                }
+                request = game.runtime.take_scene_request();
+            }
             report.tick += 1;
             test.set_tick(report.tick);
-            if let Some(request) = game.runtime.take_scene_request() {
-                return Err(End::new(
-                    PlayTestStatus::Failed,
-                    wait.line,
-                    unsupported(&request),
-                ));
+            let Some(request) = request else { continue };
+            match follow(game, request, &first_file, &mut run, wait.line)? {
+                Followed::Changed if stepped => test.let_go(),
+                Followed::Changed => {}
+                Followed::Refused(message) => {
+                    test.note(format!("Scene load refused. {message}"));
+                    report.output.append(&mut test.take_output());
+                }
+                Followed::Quit => *shared = None,
             }
         }
     }
@@ -283,20 +389,12 @@ fn timed_out(wait: &Wait, tick: u64, budget: Budget) -> End {
     )
 }
 
-/// Tests stay in the scene they start.
-fn unsupported(request: &SceneRequest) -> String {
-    match request {
-        SceneRequest::Load(file) => {
-            format!("The game loaded {file}; a test cannot follow it there yet.")
-        }
-        SceneRequest::NetLoad(_) => "A test has no network session to load a scene from.".into(),
-        SceneRequest::Quit => "The game quit.".into(),
-    }
-}
-
 #[cfg(test)]
 #[path = "play_test_read_tests.rs"]
 mod read_tests;
+#[cfg(test)]
+#[path = "play_test_scene_tests.rs"]
+mod scene_tests;
 #[cfg(test)]
 #[path = "play_test_tests.rs"]
 mod tests;

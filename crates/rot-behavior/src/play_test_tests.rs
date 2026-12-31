@@ -77,7 +77,17 @@ fn within(
     cancel: &Arc<AtomicBool>,
     budget: Budget,
 ) -> (PlayTestReport, Option<Runtime>) {
-    run_within(FILE, &file(body), "one", &start(game), cancel, budget)
+    let run = Run {
+        start: &start(game),
+        load: &mut no_scene,
+        cancel,
+        budget,
+    };
+    run_within(FILE, &file(body), "one", run)
+}
+
+fn no_scene(file: &str) -> Result<(Arc<ComponentScene>, PlayTestAssets), String> {
+    panic!("no test here loads {file}")
 }
 
 const LONG: Budget = Budget {
@@ -88,7 +98,22 @@ const LONG: Budget = Budget {
 
 /// Play `body` from `start`, with ticks as its only limit.
 pub(super) fn run_at(start: &PlayTestStart, body: &str) -> PlayTestReport {
-    run_within(FILE, &file(body), "one", start, &Arc::default(), LONG).0
+    run_through(start, &mut no_scene, body)
+}
+
+/// [`run_at`], for a game that loads scenes.
+pub(super) fn run_through(
+    start: &PlayTestStart,
+    load: &mut LoadScene<'_>,
+    body: &str,
+) -> PlayTestReport {
+    let run = Run {
+        start,
+        load,
+        cancel: &Arc::default(),
+        budget: LONG,
+    };
+    run_within(FILE, &file(body), "one", run).0
 }
 
 fn run(game: &str, body: &str) -> PlayTestReport {
@@ -373,6 +398,7 @@ fn a_test_file_lists_its_scene_and_its_tests_in_name_order() {
         "return {\nscene = = }",
         "one",
         &start(DOOR),
+        &mut no_scene,
         &Arc::default(),
     );
     assert_eq!(report.status, PlayTestStatus::ScriptError);
@@ -387,6 +413,7 @@ fn a_long_file_name_keeps_the_line() {
         &file("\nlocal a = b.c"),
         "one",
         &start(DOOR),
+        &mut no_scene,
         &Arc::default(),
     );
     assert_eq!(report.line, Some(3), "{report:?}");
@@ -404,7 +431,7 @@ fn one_test_leaves_nothing_for_the_next() {
     return { scene = "level.scene.json", tests = { a = once, b = once } }"#;
     let start = start(DOOR);
     for name in ["a", "b"] {
-        let report = run_play_test(FILE, source, name, &start, &Arc::default());
+        let report = run_play_test(FILE, source, name, &start, &mut no_scene, &Arc::default());
         assert_eq!(report.status, PlayTestStatus::Passed, "{report:?}");
         assert_eq!(report.output, ["1\t3"]);
     }

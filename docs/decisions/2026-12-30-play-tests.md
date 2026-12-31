@@ -28,3 +28,19 @@ choice open. The user has not reviewed these.
   a script keeps in its own locals cannot be read; Game Variables can.
 - **`get` gives `nil`** where the object lacks the component or its kind lacks
   the field, such as the width of a point light. An unknown name is an error.
+- **A change of scene follows Play.** It happens at the end of the tick that
+  asked for it. A load asked for while a scene starts takes one tick, in which
+  neither scene is stepped. The scene a test starts in is the captured one
+  each time the game returns to it.
+- **What the test holds is let go at a change of scene**, as Play ignores a
+  held control until it is pressed again. A press the game has not seen yet,
+  before a load at the start, reaches the new scene.
+- **A load refused because of kept objects** does not end the test, as the
+  game goes on in Play too. The reason is added to the test's output.
+- **A scene file that cannot be loaded ends the test**, and so does a script
+  error in `on_disable` or `on_destroy` when a scene closes or the game quits.
+  Play only logs the latter. When the test itself ends, the game is dropped
+  without running them.
+- **After Quit** `t:scene()` is `nil` and waits still count ticks, so a test
+  can check that the game quit. Reading the game or pressing an action is an
+  error; releasing one is not.

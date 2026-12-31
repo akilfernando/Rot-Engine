@@ -292,8 +292,8 @@ pub(super) fn register(lua: &Lua, t: &Table, shared: &Rc<Shared>) -> mlua::Resul
             GameValue::Text(value) => lua.create_string(value).map(Value::String),
         }
     })?;
-    method(lua, t, shared, "scene", |lua, shared, ()| {
-        shared.game(lua, |game| Ok(game.runtime.scene_file().to_owned()))
+    method(lua, t, shared, "scene", |_, shared, ()| {
+        Ok(shared.scene_file())
     })
 }
 

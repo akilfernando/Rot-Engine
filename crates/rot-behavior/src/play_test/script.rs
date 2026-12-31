@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::{atomic::AtomicBool, Arc};
 
 use mlua::{Function, MultiValue, Table, Thread, Value};
-use rot_scene::input::{ActionFrame, ActionMap};
+use rot_scene::input::ActionFrame;
 
 use super::input::{Given, Input};
 use super::{check, read, End, Game, PlayTestStart, PlayTestStatus};
@@ -183,7 +183,6 @@ pub(super) enum Turn {
 pub(super) struct Shared {
     /// The game, while there is one. The test reads it between its ticks.
     game: Rc<RefCell<Option<Game>>>,
-    actions: ActionMap,
     fixed_dt: f64,
     input: RefCell<Input>,
     tick: Cell<u64>,
@@ -266,6 +265,13 @@ impl Shared {
         error
     }
 
+    /// The scene file the game is in; none once it quit.
+    pub(super) fn scene_file(&self) -> Option<String> {
+        let game = self.game.borrow();
+        game.as_ref()
+            .map(|game| game.runtime.scene_file().to_owned())
+    }
+
     /// Read or refuse with the message `read` gives.
     pub(super) fn game<T>(
         &self,
@@ -274,7 +280,7 @@ impl Shared {
     ) -> mlua::Result<T> {
         let result = match self.game.borrow_mut().as_mut() {
             Some(game) => read(game),
-            None => Err("the game is not running".into()),
+            None => Err("the game has quit".into()),
         };
         result.map_err(|message| self.misuse(lua, message))
     }
@@ -380,7 +386,6 @@ impl Test {
             .map_err(|error| End::new(PlayTestStatus::ScriptError, None, error.message))?;
         let shared = Rc::new(Shared {
             game: Rc::clone(game),
-            actions: start.scene.actions.clone(),
             fixed_dt: std::time::Duration::from_nanos(start.tick_nanos).as_secs_f64(),
             input: RefCell::default(),
             tick: Cell::new(0),
@@ -464,6 +469,17 @@ impl Test {
         self.shared.input.borrow_mut().next_frame()
     }
 
+    /// The game changed scenes: what is held counts as let go, as in Play,
+    /// where a control held across the change must be pressed again.
+    pub(super) fn let_go(&self) {
+        self.shared.input.take();
+    }
+
+    /// Add a line of the runner's own to what the test printed.
+    pub(super) fn note(&self, line: String) {
+        self.shared.print(line);
+    }
+
     pub(super) fn set_tick(&self, tick: u64) {
         self.shared.tick.set(tick);
     }
@@ -508,11 +524,11 @@ fn calls(lua: &mlua::Lua, shared: &Rc<Shared>) -> mlua::Result<Table> {
                 let given = given(&value).ok_or_else(|| {
                     shared.misuse(lua, format!("t:{name} takes a number or {{x, y}}"))
                 })?;
-                shared
-                    .input
-                    .borrow_mut()
-                    .press(&shared.actions, &action, given, tap)
-                    .map_err(|message| shared.misuse(lua, message))
+                shared.game(lua, |game| {
+                    let bindings = game.runtime.input_bindings();
+                    let mut input = shared.input.borrow_mut();
+                    input.press(bindings.actions(), &action, given, tap)
+                })
             })?,
         )?;
     }
@@ -522,11 +538,17 @@ fn calls(lua: &mlua::Lua, shared: &Rc<Shared>) -> mlua::Result<Table> {
         lua.create_function(move |lua, (this, action): (Value, Value)| {
             state.check_self(lua, &this, "release")?;
             let action = state.action(lua, &action, "release")?;
-            state
-                .input
-                .borrow_mut()
-                .release(&state.actions, &action)
-                .map_err(|message| state.misuse(lua, message))
+            // A test may let go of what it held when the game quit.
+            if state.game.borrow().is_none() {
+                return Ok(());
+            }
+            state.game(lua, |game| {
+                let bindings = game.runtime.input_bindings();
+                state
+                    .input
+                    .borrow_mut()
+                    .release(bindings.actions(), &action)
+            })
         })?,
     )?;
     let state = with();

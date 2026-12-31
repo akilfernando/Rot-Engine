@@ -60,6 +60,8 @@ The editor's Play and the shipped player run the same runtime.
   (`play_test/input.rs`). It never runs inside a tick, so what it reads
   (`play_test/read.rs`) is committed. A component's field is read through the
   getter a game script uses (`component_read.rs`), for `RUNTIME_FIELDS` only.
+  A scene the game loads starts in `scene_change.rs`, which Play Checks use
+  too; the caller of `run_play_test` prepares the scene file.
 - **Several scenes open:** `ComponentWorkspace::session` is always the active
   scene. `scene_editor/open_scenes.rs` holds the others as parked documents,
   the same type Prefab Mode parks (`parked_document.rs`), and
