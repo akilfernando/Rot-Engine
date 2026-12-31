@@ -374,6 +374,40 @@ struct SkyRenderResources {
     pipeline: wgpu::RenderPipeline,
 }
 
+/// The commands of what is drawn once and then kept: the sky's and the
+/// probes' blurred cubes, the reflection table and the cookies' pages. They
+/// are submitted on their own, before the frame. A frame can be lost after it
+/// is encoded, as while a window is resized, and what it had drawn would
+/// count as done and stay black.
+pub(super) struct Bakes<'a> {
+    device: &'a wgpu::Device,
+    encoder: Option<wgpu::CommandEncoder>,
+}
+
+impl<'a> Bakes<'a> {
+    pub fn new(device: &'a wgpu::Device) -> Self {
+        Self {
+            device,
+            encoder: None,
+        }
+    }
+
+    pub fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
+        self.encoder.get_or_insert_with(|| {
+            (self.device).create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("environment bakes"),
+            })
+        })
+    }
+
+    /// Nothing in a frame that bakes nothing.
+    pub fn submit(self, queue: &wgpu::Queue) {
+        if let Some(encoder) = self.encoder {
+            queue.submit([encoder.finish()]);
+        }
+    }
+}
+
 pub(super) struct IblGpuShared {
     dummy_cube: wgpu::Texture,
     dummy_cube_view: wgpu::TextureView,
@@ -683,7 +717,7 @@ impl IblGpu {
         shared: &mut IblGpuShared,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
+        bakes: &mut Bakes<'_>,
         cookies: Option<&[std::sync::Arc<rot_assets::Texture>]>,
     ) -> super::light_shapes::Prepared {
         let mut prepared = super::light_shapes::Prepared::default();
@@ -692,7 +726,7 @@ impl IblGpu {
                 .pages
                 .get_or_insert_with(|| super::light_shapes::Pages::new(device, queue, 0));
             let table = self.brdf_view.as_ref().unwrap_or(&self.dummy_lut_view);
-            prepared = pages.prepare(device, queue, encoder, table, cookies);
+            prepared = pages.prepare(device, queue, bakes, table, cookies);
             pages.view().clone()
         });
         prepared.binding = self.pages != pages;
@@ -823,7 +857,7 @@ impl IblGpu {
         &mut self,
         shared: &mut IblGpuShared,
         device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        bakes: &mut Bakes<'_>,
         debugger: Option<&mut crate::frame_debugger::Builder>,
     ) -> bool {
         use crate::frame_debugger::{Pass, Preview};
@@ -849,6 +883,7 @@ impl IblGpu {
             });
             let brdf_view = brdf_lut.create_view(&Default::default());
 
+            let encoder = bakes.encoder();
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("ibl brdf lut bake pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -987,7 +1022,7 @@ impl IblGpu {
         shared: &mut IblGpuShared,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
+        bakes: &mut Bakes<'_>,
         frame: u64,
         images: &[std::sync::Arc<rot_assets::Texture>],
     ) -> Vec<Option<u32>> {
@@ -1008,7 +1043,7 @@ impl IblGpu {
                 params.params[2] = 1.0;
                 Self::prefilter(
                     device,
-                    encoder,
+                    bakes.encoder(),
                     pipelines,
                     &shared.panorama_sampler,
                     &panorama,
@@ -1036,7 +1071,7 @@ impl IblGpu {
         shared: &mut IblGpuShared,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
+        bakes: &mut Bakes<'_>,
         environment: (Option<rot_scene::Sky>, Option<rot_scene::Fog>),
         image: Option<&SkyPanorama>,
         shading_mode: (f32, f32),
@@ -1048,7 +1083,7 @@ impl IblGpu {
         let local_flag = f32::from(u8::from(self.local.enabled));
         let brdf_upgraded =
             (sky.is_some() || self.local.enabled || self.light.enabled || self.mirrors)
-                && self.ensure_brdf(shared, device, encoder, debugger.as_deref_mut());
+                && self.ensure_brdf(shared, device, bakes, debugger.as_deref_mut());
         let Some(sky) = sky else {
             // Keep cached sky data ready for a later re-enable. The shader
             // gates backdrop, diffuse SH and global specular independently.
@@ -1119,7 +1154,7 @@ impl IblGpu {
 
             Self::prefilter(
                 device,
-                encoder,
+                bakes.encoder(),
                 pipelines,
                 panorama_sampler,
                 panorama_view,

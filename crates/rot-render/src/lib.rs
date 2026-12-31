@@ -7743,12 +7743,13 @@ impl SceneCallback {
         let shared_uploaded = view
             .lighting
             .prepare_shared(queue, &self.lighting.shared_values);
+        let mut bakes = ibl_gpu::Bakes::new(device);
         let local_bind_changed = if local_probes {
             let slots = ibl_gpu::IblGpu::prepare_local_maps(
                 &mut r.ibl_shared,
                 device,
                 queue,
-                encoder,
+                &mut bakes,
                 self.context.cumulative_frame_nr(),
                 self.reflection_probes.images(),
             );
@@ -7851,7 +7852,7 @@ impl SceneCallback {
             &mut r.ibl_shared,
             device,
             queue,
-            encoder,
+            &mut bakes,
             (self.sky, self.fog),
             self.sky_image.as_ref(),
             (
@@ -7866,11 +7867,12 @@ impl SceneCallback {
             &mut r.ibl_shared,
             device,
             queue,
-            encoder,
+            &mut bakes,
             local_variant
                 .light_shapes
                 .then_some(shapes.cookies.pictures()),
         );
+        bakes.submit(queue);
         let rows = shapes.placed(&pages.pictures);
         let shapes_changed =
             view.cluster
