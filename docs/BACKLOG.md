@@ -71,6 +71,10 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-313](briefs/P5B-313.md) | Profiling and debugging: the script debugger on a running Development Build | Play | ready |
 | [P5B-314](briefs/P5B-314.md) | Terrain: large terrain with chunks and levels of detail | Rendering | ready |
 | [P5B-315](briefs/P5B-315.md) | Documentation: an interactive tutorial inside the editor | UX | ready |
+| [P5B-317](briefs/P5B-317.md) | Input: no press lost while the game is busy, and the tests that fail by chance | Play | ready |
+| [P5B-318](briefs/P5B-318.md) | Assets and import: blend shapes from an FBX file | Assets | ready |
+| [P5B-319](briefs/P5B-319.md) | Game view and Play: play tests that click a Canvas and use a menu | Play | ready |
+| [P5B-320](briefs/P5B-320.md) | Physics: a Cloth component for flags, curtains and banners | Physics | ready |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 
