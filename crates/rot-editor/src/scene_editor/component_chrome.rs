@@ -81,14 +81,18 @@ impl ComponentWorkspace {
                     self.apply_play_values_menu_item(ui, Action::ApplyPlayValues);
                     self.menu_action(ui, Action::MuteGameAudio);
                     ui.menu_button(Text::DebuggerMenu.plain(), |ui| {
-                        let stopped = self.runtime.debug_snapshot().is_some();
-                        ui.add_enabled_ui(!blocked && stopped, |ui| {
-                            self.menu_action(ui, Action::DebugContinue);
-                            self.menu_action(ui, Action::DebugStep);
-                            self.menu_action(ui, Action::DebugStepInto);
-                            self.menu_action(ui, Action::DebugStepOut);
-                            self.menu_action(ui, Action::DebugStop);
-                        });
+                        let (go_on, step, stop) = self.debugger_commands();
+                        for (enabled, action) in [
+                            (go_on, Action::DebugContinue),
+                            (step, Action::DebugStep),
+                            (step, Action::DebugStepInto),
+                            (step, Action::DebugStepOut),
+                            (stop, Action::DebugStop),
+                        ] {
+                            ui.add_enabled_ui(!blocked && enabled, |ui| {
+                                self.menu_action(ui, action);
+                            });
+                        }
                     });
                     ui.separator();
                     self.menu_action(ui, Action::ProjectSettings);

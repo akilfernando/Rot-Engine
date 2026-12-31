@@ -1519,6 +1519,12 @@ Audio,not verified,"Nobody has looked at the Audio Mixer's Effects box, its FX m
 Audio,flaw,"Reverb and echo amounts mix by the square root, so a bus gets up to 3 dB louder halfway when an effect sounds much like the dry signal",P5B-308,small,open
 Audio,flaw,"Leaving a reverb zone with Blend Distance 0 while a snapshot moves that bus's reverb fades in 17 ms instead of 50 ms (BusTrack::configure)",P5B-308,small,open
 Audio,left out,"An AI app cannot read the values of one snapshot over 24 KB (about fifty buses with every effect); project_audio_inspect lists it by name as too_large",P5B-308,small,open
+Profiling and debugging,flaw,"Attached in mid-run, a Visual Script that only listens to events shows no variables at a stop: its Lua holds v outside the frame, and On Start ran before",P5B-313,small,open
+Profiling and debugging,flaw,"play-and-build.md said that only a Development Build has the Profiler's link; a release build started with --development has it and takes typed commands. The guide says so now",P5B-313,small,done
+Profiling and debugging,not verified,"The script debugger on a running build in a window, on Linux and Windows: stop, step, Detach, and closing the editor while stopped",P5B-313,hardware,open
+Profiling and debugging,not verified,"No test sets a breakpoint of an attached build in the script of a prefab spawned after the attach (a World Part has one)",P5B-313,small,open
+Profiling and debugging,left out,"A stop of an attached build in a Visual Script names the action in the pane but does not open the Visual Script window with its variables",P5B-313,small,open
+Profiling and debugging,flaw,"The Script Debugger says Running for an attached game that its player has paused, so a breakpoint that does not stop looks broken",P5B-313,small,open
 Editor shell,flaw,"Escape in the Run Hooks and other Version Control questions looks to be taken by the Inspector first (component_dock.rs checks surface_edit_pending, not version_control_asks); read in code, not run",P5B-312,small,open
 Extensibility,left out,"The asset_import tool's description does not mention import scripts or script_settings; only its reply and the rot-mcp README do",P5B-312,small,open
 Extensibility,flaw,"An asset_import call without texture_role is first checked as Base Color, before an import script can choose another role",P5B-312,small,open

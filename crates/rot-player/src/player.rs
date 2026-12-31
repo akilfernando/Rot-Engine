@@ -36,6 +36,8 @@ mod commands;
 #[cfg(test)]
 mod debug_draw_sample_tests;
 #[cfg(test)]
+mod debugger_tests;
+#[cfg(test)]
 mod decal_sample_tests;
 #[cfg(test)]
 mod dive_sample_tests;
@@ -280,6 +282,10 @@ pub struct PlayerApp {
     /// Typed commands: allowed only in a Development Build, queued for the
     /// next ticks, and what the ticks that ran them logged.
     commands: TypedCommands,
+    /// The script debugger's port, in a Development Build only.
+    debugger: Option<Arc<rot_app::debug_link::Port>>,
+    /// What this scene's scripts are called, for the port.
+    debug_scripts: rot_behavior::debug_scripts::RunningScripts,
     /// The log file `host.log_path()` returns.
     log_path: Option<String>,
     /// `host.net.play_player` and `host.net.play_players`: (1, 1) unless
@@ -409,6 +415,8 @@ impl PlayerApp {
             script_timing: false,
             script_reports: Vec::new(),
             commands: TypedCommands::default(),
+            debugger: None,
+            debug_scripts: Default::default(),
             log_path: None,
             play_players: (1, 1),
             server: None,
@@ -469,6 +477,13 @@ impl PlayerApp {
         if let Some(engine) = &mut self.engine {
             engine.set_commands_enabled(allowed);
         }
+    }
+
+    /// Let the editor's script debugger attach over the Profiler's link: in a
+    /// Development Build, and not in a release build that was started with
+    /// `--development`.
+    pub fn allow_debugger(&mut self, development_build: bool) {
+        self.debugger = development_build.then(Default::default);
     }
 
     /// The log file scripts read with `host.log_path()`.
@@ -757,6 +772,9 @@ impl PlayerApp {
         });
         candidate.script_logs_to_stderr = self.script_logs_to_stderr;
         candidate.debug_draw = self.debug_draw;
+        candidate.commands.allowed = self.commands.allowed;
+        candidate.script_timing = self.script_timing;
+        candidate.debugger.clone_from(&self.debugger);
         candidate.log_path = self.log_path.clone();
         candidate.play_players = self.play_players;
         if self.server.is_some() {
@@ -804,6 +822,9 @@ impl PlayerApp {
         // teardown must not publish over the accepted destination snapshot.
         self.save_publication = SavePublication::Discard;
         candidate.save_publication = SavePublication::Accepted;
+        if let Some(port) = &self.debugger {
+            port.engine_replaced();
+        }
         *self = candidate;
         self.queue_saves();
         Ok(())
@@ -1541,6 +1562,35 @@ impl Application for PlayerApp {
         rows
     }
 
+    fn debugger(&self) -> Option<Arc<rot_app::debug_link::Port>> {
+        self.debugger.clone()
+    }
+
+    fn sync_debugger(&mut self) -> Result<(), String> {
+        let (Some(port), Some(engine)) = (&self.debugger, &mut self.engine) else {
+            return Ok(());
+        };
+        // The scripts first: the breakpoints of a scene that just started
+        // stop in its first tick.
+        if let Some(runtime) = self.runtime.as_ref().filter(|_| port.held()) {
+            let scene = self.prepared.scene();
+            let new = self.debug_scripts.update(engine, runtime, scene);
+            if new {
+                let script = |script: rot_behavior::debug_scripts::RunningScript| {
+                    rot_app::debug_link::Script {
+                        id: script.id,
+                        path: script.path,
+                        hash: script.hash,
+                    }
+                };
+                let list = self.debug_scripts.list();
+                port.publish_scripts(list.into_iter().map(script).collect());
+            }
+        }
+        let result = port.sync(engine);
+        self.report(result)
+    }
+
     fn script_path(&self, source_id: &str) -> Option<String> {
         let scene = self.prepared.scene();
         scene
@@ -1561,6 +1611,9 @@ impl Application for PlayerApp {
 
     fn reset(&mut self) -> Result<(), String> {
         self.finish_play();
+        if let Some(port) = &self.debugger {
+            port.unpause();
+        }
         self.net = self.net.as_ref().map(rot_app::NetDriver::restarted);
         self.queued_load = None;
         self.net_load = false;
@@ -2182,6 +2235,9 @@ impl Application for PlayerApp {
             engine.begin_script_profile();
         }
         let result = engine.step_with_device_input(runtime, &input, mouse_position, &devices);
+        if let Some(port) = &self.debugger {
+            port.after_tick(engine);
+        }
         if self.script_timing {
             let report = engine.finish_script_profile();
             // A host that stops taking reports keeps only the latest ticks.

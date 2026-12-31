@@ -13,9 +13,11 @@
 //! A reader may also send a typed command line for the game's
 //! `host.commands`. The link only queues it, at most [`MAX_COMMANDS`] at a
 //! time; the game takes the lines between frames and runs them at the start
-//! of its next tick, then the link sends back what those ticks logged. A
-//! build that is not a Development Build opens no link at all.
+//! of its next tick, then the link sends back what those ticks logged. One
+//! reader may hold the script debugger ([`crate::debug_link`]). A build that
+//! is not a Development Build opens no link at all.
 
+use crate::debug_link::Port;
 use crate::profile_capture;
 use rot_render::profiler::Frame;
 /// The frame recorder a host keeps while profiling, for hosts without
@@ -108,6 +110,16 @@ pub struct Link {
 impl Link {
     /// Listen for the editor and write the locator in `logs/profiler/`.
     pub fn open(logs: &Path, game: &str, adapter: Option<&str>) -> io::Result<Self> {
+        Self::open_with(logs, game, adapter, None)
+    }
+
+    /// [`Self::open`], offering the script debugger too.
+    pub fn open_with(
+        logs: &Path,
+        game: &str,
+        adapter: Option<&str>,
+        debugger: Option<Arc<Port>>,
+    ) -> io::Result<Self> {
         let folder = logs.join(FOLDER);
         fs::create_dir_all(logs)?;
         #[cfg(unix)]
@@ -162,12 +174,12 @@ impl Link {
         let hello = json!({
             "format": FORMAT, "version": VERSION, "game": game, "adapter": adapter,
             "frames": profile_capture::FORMAT, "frames_version": profile_capture::VERSION,
-            "commands": true,
+            "commands": true, "debugger": debugger.is_some(),
         });
         link.thread = Some(
             thread::Builder::new()
                 .name("rot-profiler-link".into())
-                .spawn(move || serve(listener, &shared, &hello))?,
+                .spawn(move || serve(listener, &shared, &hello, debugger.as_deref()))?,
         );
         Ok(link)
     }
@@ -364,6 +376,8 @@ fn accept(listener: &Listener) -> io::Result<Option<Stream>> {
 
 /// One attached reader and the frames it has not been sent yet.
 struct Peer {
+    /// Tells the readers of this link apart.
+    id: u64,
     stream: Stream,
     framing: Framing,
     queue: VecDeque<Frame>,
@@ -395,7 +409,8 @@ fn push_bounded(
 /// The link's thread: admit readers of this user, move frames from the
 /// frame thread's queue to each reader's, and answer each request with a
 /// batch. Every wait is bounded by the local connection's poll interval.
-fn serve(listener: Listener, shared: &Shared, hello: &Value) {
+fn serve(listener: Listener, shared: &Shared, hello: &Value, debugger: Option<&Port>) {
+    let mut admitted = 0;
     let mut peers: Vec<Peer> = Vec::new();
     // The latest frames, so a reader that attaches sees some at once.
     let mut recent = VecDeque::new();
@@ -406,7 +421,9 @@ fn serve(listener: Listener, shared: &Shared, hello: &Value) {
                 && connection::peer_pid(&stream).is_ok()
                 && connection::send(&mut stream, hello).is_ok()
             {
+                admitted += 1;
                 peers.push(Peer {
+                    id: admitted,
                     stream,
                     framing: Framing::default(),
                     backfill: recent.back().map(|frame: &Frame| frame.id),
@@ -437,17 +454,29 @@ fn serve(listener: Listener, shared: &Shared, hello: &Value) {
             let over = peer.messages.len().saturating_sub(MAX_MESSAGES);
             peer.messages.drain(..over);
         }
-        peers.retain_mut(|peer| peer.answer(shared));
+        peers.retain_mut(|peer| {
+            let stays = peer.answer(shared, debugger);
+            if let Some(debugger) = debugger.filter(|_| !stays) {
+                debugger.release(Some(peer.id));
+            }
+            stays
+        });
+        if let Some(debugger) = debugger {
+            debugger.drop_silent();
+        }
         shared.readers.store(peers.len(), Ordering::Release);
         if peers.is_empty() {
             thread::sleep(connection::POLL);
         }
     }
+    if let Some(debugger) = debugger {
+        debugger.release(None);
+    }
 }
 
 impl Peer {
     /// Answer a pending request. False when the reader left or misbehaved.
-    fn answer(&mut self, shared: &Shared) -> bool {
+    fn answer(&mut self, shared: &Shared, debugger: Option<&Port>) -> bool {
         match self.framing.poll(&mut self.stream) {
             Ok(None) => true,
             Ok(Some(request)) => match request.get("ask").and_then(Value::as_str) {
@@ -459,6 +488,13 @@ impl Peer {
                     let reply = match queue_command(shared, request.get("line")) {
                         Ok(()) => json!({"queued": true}),
                         Err(problem) => json!({"refused": problem}),
+                    };
+                    connection::send(&mut self.stream, &reply).is_ok()
+                }
+                Some("debug") => {
+                    let reply = match debugger {
+                        Some(debugger) => debugger.answer(self.id, &request),
+                        None => json!({"refused": "This game has no script debugger."}),
                     };
                     connection::send(&mut self.stream, &reply).is_ok()
                 }
@@ -653,6 +689,8 @@ pub struct Reader {
     hello: Hello,
     /// Whether the game takes typed commands; a build before them does not.
     commands: bool,
+    /// Whether the game offers its script debugger.
+    debugger: bool,
 }
 
 impl Reader {
@@ -679,17 +717,30 @@ impl Reader {
         }
         let value = receive(&mut stream)?;
         let hello = read_hello(&value).map_err(io::Error::other)?;
-        let commands = value.get("commands").and_then(Value::as_bool) == Some(true);
+        let offers = |key: &str| value.get(key).and_then(Value::as_bool) == Some(true);
+        let (commands, debugger) = (offers("commands"), offers("debugger"));
         Ok(Self {
             stream,
             hello,
             commands,
+            debugger,
         })
     }
 
     /// Whether the game takes typed commands over this link.
     pub fn takes_commands(&self) -> bool {
         self.commands
+    }
+
+    /// Whether the game offers its script debugger over this link.
+    pub fn takes_debugger(&self) -> bool {
+        self.debugger
+    }
+
+    /// One question and its answer.
+    pub(crate) fn request(&mut self, request: &Value) -> io::Result<Value> {
+        connection::send(&mut self.stream, request)?;
+        receive(&mut self.stream)
     }
 
     pub fn hello(&self) -> &Hello {

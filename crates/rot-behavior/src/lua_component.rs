@@ -313,7 +313,8 @@ impl ComponentEngineCache {
         for name in ["status", "isyieldable", "running"] {
             co_tpl.raw_set(name, orig_co.raw_get::<Function>(name)?)?;
         }
-        let co_create = lua.create_function(|lua, func: Function| lua.create_thread(func))?;
+        let co_create =
+            lua.create_function(|lua, func: Function| crate::coroutine_hooks::create(lua, func))?;
         co_tpl.raw_set("create", &co_create)?;
         let co_wrap: Function = lua
             .load(
@@ -2616,7 +2617,7 @@ fn start_coroutine_lua(lua: &Lua, func: Function) -> mlua::Result<i64> {
             Some(&snapshot.lookup.scene),
         )
     });
-    let thread = lua.create_thread(func)?;
+    let thread = crate::coroutine_hooks::create(lua, func)?;
     if let Some(wait) = snapshot.profile_coroutine(module_index, profile_source.as_ref(), || {
         resume_coroutine_once(&thread, ())
     })? {
@@ -2665,7 +2666,7 @@ pub(super) fn wait_for_asset(
             Some(&snapshot.lookup.scene),
         )
     });
-    let thread = lua.create_thread(done)?;
+    let thread = crate::coroutine_hooks::create(lua, done)?;
     let mut scheduler = scheduler.borrow_mut();
     scheduler.next_id = scheduler
         .next_id

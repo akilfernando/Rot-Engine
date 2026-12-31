@@ -553,7 +553,11 @@ impl<A: Application> Host<A> {
         }
     }
 
-    fn set_profiling(&mut self, on: bool) {
+    fn set_profiling(&mut self, on: bool, ctx: &egui::Context) {
+        if let Some(port) = self.runtime.app().debugger().filter(|_| on) {
+            let ctx = ctx.clone();
+            port.wake_with(move || ctx.request_repaint());
+        }
         // The link closes before a new one opens; off, there is none.
         self.link = None;
         self.profiler = on.then(|| {
@@ -567,10 +571,11 @@ impl<A: Application> Host<A> {
         // The editor can attach while a run with a logs folder profiles.
         let folder = self.options.capture_folder.as_deref();
         if let Some(folder) = folder.filter(|_| on && self.development) {
-            match crate::profile_link::Link::open(
+            match crate::profile_link::Link::open_with(
                 folder,
                 &self.options.title,
                 self.adapter.as_deref(),
+                self.runtime.app().debugger(),
             ) {
                 Ok(link) => self.link = Some(link),
                 Err(error) => self.profiler_note = Some(format!("Editor link not opened: {error}")),
@@ -676,7 +681,7 @@ impl<A: Application> Host<A> {
                     });
             });
         if !open {
-            self.set_profiling(false);
+            self.set_profiling(false, ctx);
         }
     }
 
@@ -731,7 +736,7 @@ impl<A: Application> Host<A> {
                     .on_hover_text("Frame, renderer, GPU and Lua time over the last 300 frames")
                     .clicked()
                 {
-                    self.set_profiling(self.profiler.is_none());
+                    self.set_profiling(self.profiler.is_none(), ctx);
                 }
                 if self.runtime.app().keyboard_actions().is_some() {
                     let game_menu = self
@@ -1371,7 +1376,8 @@ impl<A: Application> eframe::App for Host<A> {
         if self.runtime.app_mut().service_network() {
             ctx.request_repaint_after(crate::SERVICE_INTERVAL);
         }
-        if self.runtime.is_running() {
+        // A game the debugger paused looks each tick whether it may go on.
+        if self.runtime.is_running() || self.runtime.waits_for_debugger() {
             ctx.request_repaint_after(
                 self.options
                     .tick_duration
@@ -1541,6 +1547,7 @@ mod tests {
     struct ProfiledApp {
         content: Content,
         timing: bool,
+        debugger: Option<Arc<crate::debug_link::Port>>,
     }
 
     impl ProfiledApp {
@@ -1548,6 +1555,7 @@ mod tests {
             Self {
                 content: Content::new(rot_scene::Scene::demo(), MeshMap::new()).unwrap(),
                 timing: false,
+                debugger: None,
             }
         }
     }
@@ -1564,6 +1572,9 @@ mod tests {
         }
         fn set_script_timing(&mut self, on: bool) {
             self.timing = on;
+        }
+        fn debugger(&self) -> Option<Arc<crate::debug_link::Port>> {
+            self.debugger.clone()
         }
         fn memory_rows(&self) -> Vec<crate::memory_snapshot::MemoryRow> {
             use crate::memory_snapshot::{MemoryKind, MemoryRow};
@@ -1872,9 +1883,9 @@ mod tests {
         // A normal build never opens one, even with a logs folder.
         let mut normal = test_host(ProfiledApp::new(), false);
         normal.options.capture_folder = Some(logs.clone());
-        normal.set_profiling(true);
+        normal.set_profiling(true, &ctx);
         assert!(normal.link.is_none());
-        normal.set_profiling(false);
+        normal.set_profiling(false, &ctx);
 
         let mut host = test_host(ProfiledApp::new(), true);
         host.options.title = "Sample".into();
@@ -1883,7 +1894,7 @@ mod tests {
             profiled_pass(&mut host, &ctx, Vec::new());
         }
         assert!(host.link.is_none() && !logs.join(FOLDER).exists(), "off");
-        host.set_profiling(true);
+        host.set_profiling(true, &ctx);
         assert!(host.profiler_note.is_none(), "{:?}", host.profiler_note);
         let running = list(root.path());
         assert_eq!(running.len(), 1);
@@ -1918,10 +1929,74 @@ mod tests {
 
         // Off again: the locator is gone and the reader learns it.
         let locator = host.link.as_ref().unwrap().locator().to_owned();
-        host.set_profiling(false);
+        host.set_profiling(false, &ctx);
         assert!(host.link.is_none() && !locator.exists());
         assert!(list(root.path()).is_empty());
         assert!(reader.ask().is_err());
+    }
+
+    /// `--development` on a release build gives it a development window, and
+    /// with it the Profiler's link, but no debugger.
+    #[test]
+    fn profile_link_debugger_needs_a_development_build() {
+        use crate::debug_link::{list, Debugger, Port};
+        for (offered, port) in [(false, None), (true, Some(Arc::new(Port::default())))] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = ProfiledApp::new();
+            app.debugger = port;
+            let mut host = test_host(app, true);
+            host.options.capture_folder = Some(root.path().join("Sample").join("logs"));
+            host.set_profiling(true, &egui::Context::default());
+            let running = list(root.path()).pop().expect("the Profiler's link");
+            let attached = Debugger::attach(&running).unwrap();
+            assert_eq!(attached.is_ok(), offered);
+            // Asking all the same gets no further.
+            let mut reader = crate::profile_link::Reader::connect(&running).unwrap();
+            assert_eq!(reader.takes_debugger(), offered);
+            let reply = reader
+                .request(&serde_json::json!({"ask": "debug", "do": "attach"}))
+                .unwrap();
+            assert!(reply.get("refused").is_some(), "{reply}");
+            assert!(reader.ask().is_ok(), "the Profiler still reads");
+        }
+    }
+
+    /// A paused game rests: it draws no frame until something asks for one,
+    /// and only a frame lets the debugger attach or leave.
+    #[test]
+    fn debug_port_wakes_a_resting_window_when_the_editor_attaches_or_leaves() {
+        use crate::debug_link::{Debugger, Port};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let ctx = egui::Context::default();
+        let mut app = ProfiledApp::new();
+        let port = Arc::new(Port::default());
+        app.debugger = Some(port.clone());
+        let mut host = test_host(app, true);
+        host.set_profiling(true, &ctx);
+        let mut repaint = Duration::ZERO;
+        for _ in 0..12 {
+            repaint = profiled_pass(&mut host, &ctx, Vec::new()).1;
+        }
+        assert_eq!(repaint, Duration::MAX, "a paused game rests");
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = asked.clone();
+        ctx.set_request_repaint_callback(move |_| {
+            count.fetch_add(1, Ordering::AcqRel);
+        });
+        let debugger = Debugger::direct(&port).unwrap().unwrap();
+        assert!(
+            asked.load(Ordering::Acquire) > 0,
+            "the attach asks for a frame"
+        );
+        let mut engine = rot_behavior::Engine::new(Default::default()).unwrap();
+        port.sync(&mut engine).unwrap();
+        for _ in 0..12 {
+            repaint = profiled_pass(&mut host, &ctx, Vec::new()).1;
+        }
+        assert_eq!(repaint, Duration::MAX, "it rests again, attached");
+        asked.store(0, Ordering::Release);
+        drop(debugger);
+        assert!(asked.load(Ordering::Acquire) > 0, "so does leaving");
     }
 
     /// Frame time of a headless Development Build host with its Profiler
@@ -1934,7 +2009,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut host = test_host(ProfiledApp::new(), true);
         host.options.capture_folder = Some(root.path().join("Sample").join("logs"));
-        host.set_profiling(true);
+        host.set_profiling(true, &ctx);
         let mean = |host: &mut Host<ProfiledApp>| {
             for _ in 0..60 {
                 profiled_pass(host, &ctx, Vec::new());
@@ -1976,7 +2051,7 @@ mod tests {
         let mut host = test_host(ProfiledApp::new(), true);
         host.options.title = "Headless Sample".into();
         host.options.capture_folder = Some(root.join("Headless Sample").join("logs"));
-        host.set_profiling(true);
+        host.set_profiling(true, &ctx);
         let start = Instant::now();
         while !root.join("stop").exists() && start.elapsed() < Duration::from_secs(600) {
             profiled_pass(&mut host, &ctx, Vec::new());
