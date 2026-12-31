@@ -19,18 +19,29 @@ use rot_scene::{ColliderShape, SceneError};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Settings {
-    size: [f32; 2],
-    height: f32,
-    samples: [usize; 2],
+pub(super) struct Settings {
+    pub(super) size: [f32; 2],
+    pub(super) height: f32,
+    pub(super) samples: [usize; 2],
 }
 
 impl Settings {
-    fn of(terrain: &Terrain) -> Self {
+    pub(super) fn of(terrain: &Terrain) -> Self {
         Self {
             size: terrain.size,
             height: terrain.height,
             samples: [terrain.columns, terrain.rows],
+        }
+    }
+
+    /// The job that gives a terrain file these settings.
+    pub(super) fn edit(self, source: PathBuf) -> TerrainEdit {
+        TerrainEdit::Resample {
+            source,
+            size: self.size,
+            height: self.height,
+            columns: self.samples[0],
+            rows: self.samples[1],
         }
     }
 }
@@ -96,7 +107,7 @@ impl Open {
 }
 
 /// A side as the Scene view's axes name it.
-fn side_name(side: TerrainSide) -> &'static str {
+pub(super) fn side_name(side: TerrainSide) -> &'static str {
     match side {
         TerrainSide::West => "-X",
         TerrainSide::East => "+X",
@@ -259,7 +270,11 @@ impl ComponentWorkspace {
     }
 
     /// The job that makes an object's terrain meet the terrains beside it.
-    fn match_terrain_edges(&self, object: &str, source: PathBuf) -> Result<TerrainEdit, String> {
+    pub(super) fn match_terrain_edges(
+        &self,
+        object: &str,
+        source: PathBuf,
+    ) -> Result<TerrainEdit, String> {
         let neighbors = self
             .terrains_beside(object)
             .into_iter()
@@ -269,6 +284,19 @@ impl ComponentWorkspace {
             return Err(Text::TerrainMatchNone.plain().into());
         }
         Ok(TerrainEdit::Match { source, neighbors })
+    }
+
+    /// The job that carries an object's terrain on past one side.
+    pub(super) fn neighbor_terrain(
+        &self,
+        object: &str,
+        source: PathBuf,
+        side: TerrainSide,
+    ) -> Result<TerrainEdit, String> {
+        if self.terrains_beside(object).iter().any(|one| one.0 == side) {
+            return Err(Text::TerrainNeighborTaken.plain().into());
+        }
+        Ok(TerrainEdit::Neighbor { source, side })
     }
 
     /// The new terrain beside `object` has imported: an object with the same
@@ -407,13 +435,8 @@ impl ComponentWorkspace {
         let Some(draft) = open.draft.filter(|_| open.changed()) else {
             return;
         };
-        self.submit_terrain_settings(Ok(TerrainEdit::Resample {
-            source: open.source.clone(),
-            size: draft.size,
-            height: draft.height,
-            columns: draft.samples[0],
-            rows: draft.samples[1],
-        }));
+        let edit = draft.edit(open.source.clone());
+        self.submit_terrain_settings(Ok(edit));
     }
 
     fn match_open_terrain(&mut self) {
@@ -427,16 +450,8 @@ impl ComponentWorkspace {
         let Some(open) = &self.terrain_settings.open else {
             return;
         };
-        let (object, source) = (open.object.clone(), open.source.clone());
-        let taken = self
-            .terrains_beside(&object)
-            .iter()
-            .any(|one| one.0 == side);
-        let edit = if taken {
-            Err(Text::TerrainNeighborTaken.plain().to_owned())
-        } else {
-            Ok(TerrainEdit::Neighbor { source, side })
-        };
+        let object = open.object.clone();
+        let edit = self.neighbor_terrain(&object, open.source.clone(), side);
         if self.submit_terrain_settings(edit) {
             self.terrain_placement = Some(None);
             self.terrain_beside = Some((object, side));

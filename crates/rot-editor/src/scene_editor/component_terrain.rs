@@ -472,7 +472,7 @@ pub(super) mod tests {
         });
         let (lease, mut reply, _authority) =
             crate::bridge::owned_test_lease_from_app(limit(), Some("codex-mcp-client"));
-        editor.dispatch_terrain_job("test-token", &args, lease, false);
+        editor.dispatch_terrain_job("test-token", &args, lease, "terrain_create");
         let deadline = limit();
         let made = loop {
             if let Some(answer) = reply() {
@@ -504,7 +504,7 @@ pub(super) mod tests {
         });
         let (lease, mut reply, _authority) =
             crate::bridge::owned_test_lease_from_app(limit(), Some("codex-mcp-client"));
-        editor.dispatch_terrain_job("test-token", &args, lease, true);
+        editor.dispatch_terrain_job("test-token", &args, lease, "terrain_sculpt");
         let deadline = limit();
         let answer = loop {
             if let Some(answer) = reply() {

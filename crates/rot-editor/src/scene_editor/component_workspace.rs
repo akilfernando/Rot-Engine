@@ -96,6 +96,9 @@ mod sprite_preview;
 #[path = "terrain_pictures.rs"]
 mod terrain_pictures;
 #[cfg(any(target_os = "linux", windows))]
+#[path = "terrain_settings_request.rs"]
+mod terrain_settings_request;
+#[cfg(any(target_os = "linux", windows))]
 #[path = "terrain_settings_window.rs"]
 mod terrain_settings_window;
 #[cfg(any(target_os = "linux", windows))]

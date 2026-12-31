@@ -288,6 +288,9 @@ Otherwise the window says what is wrong, and nothing changes. Two neighbors
 that part at a corner must be matched to each other first. Give their materials
 the same layers in the same order, as paint is matched by layer.
 
+A connected AI app uses `terrain_settings` for all of this; see
+[Sculpt a terrain](ai.md#sculpt-a-terrain).
+
 ## Large terrain
 
 A terrain is drawn in chunks of 32 by 32 squares. Far chunks have fewer
