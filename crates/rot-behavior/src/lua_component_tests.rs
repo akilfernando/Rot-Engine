@@ -467,6 +467,126 @@ fn input_field_typing_stores_the_text_runs_owner_and_submit_without_stepping() {
 }
 
 #[test]
+fn input_field_lua_reads_its_modes_and_sets_only_valid_text() {
+    use rot_scene::game_ui::{
+        UiCanvas, UiInput, UiInputContentType, UiInputField, UiInputLineType, UiRect,
+    };
+
+    for (line_type, content_type, line_name, content_name, multiline) in [
+        (
+            UiInputLineType::SingleLine,
+            UiInputContentType::Standard,
+            "single_line",
+            "standard",
+            false,
+        ),
+        (
+            UiInputLineType::MultiLineSubmit,
+            UiInputContentType::Standard,
+            "multi_line_submit",
+            "standard",
+            true,
+        ),
+        (
+            UiInputLineType::MultiLineNewline,
+            UiInputContentType::Standard,
+            "multi_line_newline",
+            "standard",
+            true,
+        ),
+        (
+            UiInputLineType::SingleLine,
+            UiInputContentType::Password,
+            "single_line",
+            "password",
+            false,
+        ),
+    ] {
+        let mut scene = empty_component_scene("input-modes");
+        let mut canvas = simple_object("canvas", None);
+        canvas.components.push(ComponentInstance {
+            id: "canvas-component".into(),
+            enabled: true,
+            kind: Component::UiCanvas(UiCanvas::default()),
+        });
+        let mut object = simple_object("field", Some("canvas"));
+        object.components.extend([
+            ComponentInstance {
+                id: "field-rect".into(),
+                enabled: true,
+                kind: Component::UiRect(UiRect::default()),
+            },
+            ComponentInstance {
+                id: "field-input".into(),
+                enabled: true,
+                kind: Component::UiInputField(UiInputField {
+                    max_length: UiInputField::MAX_LENGTH,
+                    line_type,
+                    content_type,
+                    ..UiInputField::default()
+                }),
+            },
+        ]);
+        scene.objects.extend([canvas, object]);
+        attach_file_script(
+            &mut scene,
+            "field",
+            "input-modes",
+            "input-modes-file",
+            "Assets/InputModes.lua",
+            &format!(
+                r#"return {{
+                    on_value_changed = function(_, _, host)
+                        local field = assert(host.self:component("UiInputField"))
+                        assert(field.text == "typed")
+                        assert(field.line_type == "{line_name}", "line_type")
+                        assert(field.content_type == "{content_name}", "content_type")
+                        assert(not pcall(function() field.line_type = "single_line" end))
+                        assert(not pcall(function() field.content_type = "standard" end))
+
+                        if {multiline} then
+                            field:set_text("first\nsecond")
+                            assert(field.text == "first\nsecond")
+                        else
+                            assert(not pcall(function() field:set_text("first\nsecond") end))
+                            field:set_text("corrected")
+                        end
+                        local corrected = field.text
+                        for _, bad in ipairs({{"a\tb", "a\r\nb", string.rep("x", 4097)}}) do
+                            local ok, err = pcall(function() field:set_text(bad) end)
+                            assert(not ok)
+                            assert(tostring(err):find("max_length", 1, true))
+                            assert(field.text == corrected)
+                        end
+                        host.log("corrected once")
+                    end,
+                }}"#
+            ),
+            BTreeMap::new(),
+        );
+
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        let devices = rot_scene::input::InputDevices::default();
+        let event = UiInput::TextChanged("field".into(), "typed".into());
+        assert!(engine
+            .dispatch_game_ui(&mut runtime, &event, &devices)
+            .unwrap());
+        let frame = runtime.draw_frame().ui().unwrap();
+        let (entry, _) = frame.input_field("field").unwrap();
+        let expected = if multiline {
+            "first\nsecond"
+        } else {
+            "corrected"
+        };
+        assert_eq!(frame.input_text(entry), Some(expected));
+        assert_eq!(runtime.tick(), 0);
+        assert_eq!(runtime.script_logs().len(), 1);
+        assert_eq!(runtime.script_logs()[0].message, "corrected once");
+    }
+}
+
+#[test]
 fn a_player_scroll_is_stored_and_emitted_and_a_script_sets_it_within_range() {
     use rot_scene::game_ui::{UiCanvas, UiInput, UiLayout, UiRect};
 
