@@ -42,6 +42,8 @@ mod clips;
 mod edits;
 #[path = "project_first_import.rs"]
 mod first_import;
+#[path = "project_import_plan.rs"]
+mod import_plan;
 #[path = "project_materials.rs"]
 mod materials;
 #[path = "project_prefabs.rs"]
@@ -64,6 +66,7 @@ pub use edits::{
     MAX_LABELS, MAX_LABEL_BYTES,
 };
 pub use first_import::{ChosenSettings, FirstImports, ImportRefusal, ImportRules, NewSource};
+pub use import_plan::PlannedImports;
 pub use materials::{
     publish_project_material, verify_project_material, verify_project_material_sidecar,
     MaterialFile, MATERIAL_EXTENSION,

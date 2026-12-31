@@ -69,6 +69,11 @@ impl ImportScripts {
         }
     }
 
+    /// The same scripts, stopped by `cancel` instead.
+    pub(super) fn with_cancel(&self, cancel: Arc<AtomicBool>) -> Self {
+        Self::new(self.scripts.clone(), cancel, self.log.clone())
+    }
+
     /// Whether these are the same files with the same text.
     pub(super) fn same(&self, scripts: &[(&str, &str)]) -> bool {
         self.scripts.len() == scripts.len()

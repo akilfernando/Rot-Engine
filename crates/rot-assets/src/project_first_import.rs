@@ -214,7 +214,7 @@ impl Importer {
 }
 
 /// `entry` with `settings` over it, each checked under its own name.
-fn apply(
+pub(super) fn apply(
     source: &str,
     importer: Importer,
     entry: Metadata,

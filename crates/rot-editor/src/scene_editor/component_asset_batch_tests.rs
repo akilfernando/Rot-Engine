@@ -5,6 +5,9 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+#[path = "component_asset_scripts_tests.rs"]
+mod import_scripts;
+
 const WAIT: Duration = Duration::from_secs(60);
 
 fn png(shade: u8, size: u32) -> Vec<u8> {
@@ -173,6 +176,16 @@ impl Rig {
     }
 
     fn click(&mut self, pane: Pane, name: &str, modifiers: egui::Modifiers) {
+        self.press(pane, name, egui::PointerButton::Primary, modifiers);
+    }
+
+    fn press(
+        &mut self,
+        pane: Pane,
+        name: &str,
+        button: egui::PointerButton,
+        modifiers: egui::Modifiers,
+    ) {
         let (_, rect) = self.find(pane, name).unwrap_or_else(|| {
             let names: Vec<_> = self
                 .nodes
@@ -188,7 +201,7 @@ impl Rig {
                 pane,
                 vec![egui::Event::PointerButton {
                     pos,
-                    button: egui::PointerButton::Primary,
+                    button,
                     pressed,
                     modifiers,
                 }],

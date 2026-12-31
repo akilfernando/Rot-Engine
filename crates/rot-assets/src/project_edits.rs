@@ -388,7 +388,7 @@ fn changed_on_disk() -> AssetError {
     error("its .rotmeta file changed on disk; refresh Assets and retry")
 }
 
-fn cancelled() -> AssetError {
+pub(super) fn cancelled() -> AssetError {
     error("Cancelled.")
 }
 

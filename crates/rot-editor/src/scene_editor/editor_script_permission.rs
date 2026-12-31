@@ -70,6 +70,12 @@ impl ComponentWorkspace {
         scripts
     }
 
+    /// Whether the project has import scripts, allowed or not.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(in crate::scene_editor) fn has_import_scripts(&self) -> bool {
+        !self.editor_scripts.import_scripts().is_empty()
+    }
+
     /// Give the asset worker the scripts and the answer as they are now,
     /// show what the scripts printed, and say once when new files were
     /// imported while the project's import scripts were off.
@@ -79,7 +85,7 @@ impl ComponentWorkspace {
             return;
         };
         let scripts = self.allowed_import_scripts();
-        let off = scripts.is_empty() && !self.editor_scripts.import_scripts().is_empty();
+        let off = scripts.is_empty() && self.has_import_scripts();
         worker.set_import_scripts(&scripts);
         let source = Text::EditorScriptSource.plain();
         for line in worker.take_import_log() {

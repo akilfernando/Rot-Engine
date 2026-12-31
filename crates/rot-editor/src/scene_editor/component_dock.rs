@@ -1699,6 +1699,10 @@ impl ComponentWorkspace {
                 .filter(|_| !blocked && self.can_start_asset_creation()),
             ..actions
         };
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            self.asset_browser.import_scripts = self.import_scripts_offer(blocked);
+        }
         let (selected, place) = self.asset_browser.show(
             ui,
             &self.meshes,

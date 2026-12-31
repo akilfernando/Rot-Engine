@@ -477,7 +477,11 @@ A file's `import(asset)` chooses settings for new files.
 `rot-assets/src/project_first_import.rs` (the `ImportRules` trait) checks
 what they chose before a sidecar is written and remembers refused files.
 They run on the asset worker (`project_assets.rs`), which gets the scripts
-only once a person allowed them (`editor_script_permission.rs`). See
+only once a person allowed them (`editor_script_permission.rs`).
+**Apply Import Scripts** (`component_asset_scripts.rs`) asks the same scripts
+about imported textures and sounds: `rot-assets/src/project_import_plan.rs`
+turns the answers into edits, and `component_asset_batch.rs` makes them one
+Undo step. See
 [the decision](decisions/2026-12-31-import-and-build-scripts.md).
 
 ### 4.3b Run a hosted agent turn

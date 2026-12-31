@@ -6,7 +6,7 @@ use crate::platform::watcher::{wake_channel, AssetWatcher, WakeReceiver, WakeSen
 use eframe::egui::Context;
 use rot_assets::MATERIAL_EXTENSION;
 use rot_assets::{AnimationClipFile, AssetStore, MaterialFile, PrefabFile, ProjectFileIssue};
-use rot_assets::{AssetKind, AssetStatus, FirstImports};
+use rot_assets::{AssetKind, AssetStatus, FirstImports, PlannedImports};
 #[cfg(target_os = "linux")]
 use rustix::fd::OwnedFd;
 #[cfg(target_os = "linux")]
@@ -137,6 +137,8 @@ struct ImportBatch {
 #[derive(Default)]
 pub(super) struct ImportProgress {
     pub(super) done: AtomicUsize,
+    /// How many files there are, once import scripts have said which.
+    pub(super) total: AtomicUsize,
 }
 
 pub(super) struct ImportEditsFailure {
@@ -144,10 +146,13 @@ pub(super) struct ImportEditsFailure {
     pub(super) cancelled: bool,
 }
 
-pub(super) type ImportEditsResult = Result<(), ImportEditsFailure>;
+/// What the import scripts asked for, when a batch came from them.
+pub(super) type ImportEditsResult = Result<Option<PlannedImports>, ImportEditsFailure>;
 
 struct ImportEditsJob {
     edits: Vec<rot_assets::ImportEdit>,
+    /// Import scripts that choose the edits, and the assets to ask about.
+    scripts: Option<(ImportScripts, Vec<String>)>,
     cancel: Arc<AtomicBool>,
     progress: Arc<ImportProgress>,
     result: SyncSender<ImportEditsResult>,
@@ -359,6 +364,8 @@ pub(super) struct ProjectAssets {
     /// The scripts the worker has, or will have before its next scan.
     import_scripts: Option<Arc<ImportScripts>>,
     first_imports: Arc<FirstImportState>,
+    /// Stops the last Apply Import Scripts.
+    applying: Option<Arc<AtomicBool>>,
     /// Whether the Console has said that new files got no import scripts.
     pub(super) import_scripts_off_told: bool,
     /// `imported_without_scripts` when the project last had no import
@@ -425,6 +432,7 @@ impl ProjectAssets {
             editor_changes,
             import_scripts,
             first_imports,
+            applying: None,
             import_scripts_off_told: false,
             imported_before_scripts: 0,
         })
@@ -446,6 +454,9 @@ impl ProjectAssets {
         self.first_imports.send(next.clone());
         if let Some(old) = std::mem::replace(&mut self.import_scripts, next) {
             old.stop();
+        }
+        if self.import_scripts.is_none() {
+            self.stop_applying();
         }
         // A worker that is gone imports nothing either.
         let _ = self.signal.signal();
@@ -503,10 +514,36 @@ impl ProjectAssets {
         let (result, reply) = mpsc::sync_channel(1);
         self.submit(Job::ImportEdits(ImportEditsJob {
             edits,
+            scripts: None,
             cancel,
             progress,
             result,
         }))?;
+        Ok(reply)
+    }
+
+    /// Ask the import scripts about `ids`, then change what they choose as
+    /// [`Self::edit_imports`] does.
+    pub(super) fn apply_import_scripts(
+        &mut self,
+        ids: Vec<String>,
+        cancel: Arc<AtomicBool>,
+        progress: Arc<ImportProgress>,
+    ) -> Result<Receiver<ImportEditsResult>, String> {
+        let scripts = self
+            .import_scripts
+            .as_ref()
+            .ok_or("The project has no import scripts that may run.")?
+            .with_cancel(cancel.clone());
+        let (result, reply) = mpsc::sync_channel(1);
+        self.submit(Job::ImportEdits(ImportEditsJob {
+            edits: Vec::new(),
+            scripts: Some((scripts, ids)),
+            cancel: cancel.clone(),
+            progress,
+            result,
+        }))?;
+        self.applying = Some(cancel);
         Ok(reply)
     }
 
@@ -737,8 +774,15 @@ impl Drop for ProjectAssets {
 }
 
 impl ProjectAssets {
+    fn stop_applying(&mut self) {
+        if let Some(cancel) = self.applying.take() {
+            cancel.store(true, Ordering::Release);
+        }
+    }
+
     fn stop(&mut self) {
         self.active.store(false, Ordering::Release);
+        self.stop_applying();
         if let Some(scripts) = &self.import_scripts {
             scripts.stop();
         }
@@ -756,7 +800,7 @@ const CANCELLED: &str = "Cancelled.";
 /// time. A cancel or a failed import puts every sidecar back.
 fn apply_import_edits(
     store: &mut AssetStore,
-    job: &ImportEditsJob,
+    job: &mut ImportEditsJob,
     keep: &(dyn Fn() -> bool + Sync),
     context: &Context,
 ) -> ImportEditsResult {
@@ -765,11 +809,30 @@ fn apply_import_edits(
         cancelled: message == CANCELLED,
         message,
     };
+    let mut plan = None;
+    if let Some((scripts, ids)) = job.scripts.take() {
+        job.progress.total.store(ids.len(), Ordering::Release);
+        let planned = store
+            .plan_import_rules(&ids, &scripts, |done| {
+                job.progress.done.store(done, Ordering::Release);
+                context.request_repaint();
+                keep()
+            })
+            .map_err(|error| failed(error.to_string()))?;
+        job.edits.clone_from(&planned.edits);
+        let files: BTreeSet<_> = job.edits.iter().map(|edit| &edit.source).collect();
+        job.progress.done.store(0, Ordering::Release);
+        job.progress.total.store(files.len(), Ordering::Release);
+        plan = Some(planned);
+        if job.edits.is_empty() {
+            return Ok(plan);
+        }
+    }
     let published = store
         .publish_import_edits(&job.edits, keep)
         .map_err(|error| failed(error.to_string()))?;
     if !job.edits.iter().any(|edit| edit.after.changes_import()) {
-        return Ok(());
+        return Ok(plan);
     }
     for (index, source) in published.sources().enumerate() {
         let imported = if keep() {
@@ -788,7 +851,7 @@ fn apply_import_edits(
         job.progress.done.store(index + 1, Ordering::Release);
         context.request_repaint();
     }
-    Ok(())
+    Ok(plan)
 }
 
 /// Wait for changes under Assets. Changes to editor scripts are counted
@@ -1174,9 +1237,10 @@ fn run(
                 }
                 reflection_write = Some((reply, outcome));
             }
-            Ok(Job::ImportEdits(job)) => {
-                let keep = || active() && !job.cancel.load(Ordering::Acquire);
-                let outcome = apply_import_edits(&mut store, &job, &keep, _context);
+            Ok(Job::ImportEdits(mut job)) => {
+                let cancel = job.cancel.clone();
+                let keep = || active() && !cancel.load(Ordering::Acquire);
+                let outcome = apply_import_edits(&mut store, &mut job, &keep, _context);
                 // One scan for the whole batch: it confirms the new files, or
                 // imports the old settings again after a cancel.
                 paths.extend(job.edits.iter().map(|edit| PathBuf::from(&edit.source)));

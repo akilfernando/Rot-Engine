@@ -572,9 +572,23 @@ the ones in the file's `.rotmeta`:
   The file is tried again when it or an import script changes.
 - Only a file's first import asks. Settings you change later stay, and a
   changed script does not touch files that are already imported.
+  [Apply it yourself](#apply-import-scripts-again) when you want that.
 - `import` has `print` but no `editor` table. It can't read files or change
   the scene. A script that reaches [its limits](#what-a-run-can-do) runs
   again when an import script changes.
+
+### Apply import scripts again
+
+To use the scripts on textures and sounds that are already imported,
+right-click one, or a folder, and choose **Apply Import Scripts**. With
+several assets selected, the command is in the Inspector too. A folder
+includes the folders inside it.
+
+The command replaces the settings the scripts return and keeps the others.
+All changes are one step in **Undo**. An asset the scripts refuse stays as
+it is, and the Console names it. A texture keeps its role
+(`texture_role`), which only the first import sets. Models, meshes and
+scripts are left out.
 
 ## Run a script from the command line
 

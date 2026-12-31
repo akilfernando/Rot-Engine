@@ -259,6 +259,9 @@ pub(super) mod component_asset_address;
 pub(super) mod component_asset_batch;
 #[path = "component_asset_labels.rs"]
 pub(super) mod component_asset_labels;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_asset_scripts.rs"]
+mod component_asset_scripts;
 #[path = "component_asset_several.rs"]
 mod component_asset_several;
 #[cfg(any(target_os = "linux", windows))]
