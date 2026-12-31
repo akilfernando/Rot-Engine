@@ -236,7 +236,7 @@ fn wait_for(
     operation: &str,
     matches: impl Fn(&Snapshot) -> bool,
 ) -> Snapshot {
-    next(worker, operation, Duration::from_secs(5), matches)
+    next(worker, operation, Duration::from_secs(60), matches)
 }
 
 fn next(

@@ -241,6 +241,9 @@ jobs:
           cargo test -p rot-assets --locked --lib terrain::shape | tee "$log"
           grep -Fq 'every_shape_gives_the_pinned_heights_on_every_machine ... ok' "$log"
           grep -Fq 'erosion_moves_soil_and_keeps_its_total ... ok' "$log"
+          cargo test -p rot-assets --locked --lib -- asset_lock_scope a_short_write_waits | tee "$log"
+          grep -Fq 'asset_lock_scope_unlocks_with_live_duplicate_descriptor ... ok' "$log"
+          grep -Fq 'a_short_write_waits_for_a_scan_that_is_nearly_done ... ok' "$log"
           cargo test -p rot-editor --locked prefab_attachment
           cargo test -p rot-editor --locked animation_clip_attachment
           cargo test -p rot-support --locked held_file | tee "$log"
