@@ -2239,6 +2239,9 @@ fn state_hash(game: &rot_behavior::Runtime) -> u64 {
         format!("{} {} {}", bus.id, bus.volume, mixer.level(&bus.id)).hash(&mut hasher);
     }
     format!("{:?} {}", mixer.fades, mixer.paused).hash(&mut hasher);
+    for (id, fade) in &mixer.effect_fades {
+        format!("{id} {} {}", fade.elapsed, fade.seconds).hash(&mut hasher);
+    }
     hasher.finish()
 }
 

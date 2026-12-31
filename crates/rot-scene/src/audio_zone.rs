@@ -196,7 +196,7 @@ pub fn zone_reverbs(
         .map(|bus| {
             (
                 bus.id.clone(),
-                zone_reverb(bus.reverb, &bus.id, zones, listener),
+                zone_reverb(mixer.effects(&bus.id).reverb, &bus.id, zones, listener),
             )
         })
         .collect()

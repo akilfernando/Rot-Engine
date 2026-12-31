@@ -117,28 +117,22 @@ pub struct ReverbTarget {
 
 impl MixSnapshot {
     pub fn reverb(&self, bus_id: &str) -> Option<ReverbTarget> {
-        let bus = self
-            .mixer
-            .settings
-            .buses
-            .iter()
-            .find(|bus| bus.id == bus_id)?;
+        let buses = &self.mixer.settings.buses;
+        buses.iter().find(|bus| bus.id == bus_id)?;
+        let base = self.mixer.effects(bus_id).reverb;
         let target = self
             .listener_position
             .zip(self.frame.as_ref())
             .filter(|_| bus_id != rot_scene::audio_mixer::MASTER_BUS)
-            .map_or(bus.reverb, |(position, frame)| {
+            .map_or(base, |(position, frame)| {
                 rot_scene::audio_zone::zone_reverb(
-                    bus.reverb,
+                    base,
                     bus_id,
                     &frame.zones,
                     glam::DVec3::from_array(position.map(f64::from)),
                 )
             });
-        Some(ReverbTarget {
-            base: bus.reverb,
-            target,
-        })
+        Some(ReverbTarget { base, target })
     }
 }
 

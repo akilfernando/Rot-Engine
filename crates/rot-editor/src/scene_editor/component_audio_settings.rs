@@ -418,7 +418,9 @@ fn fingerprint(settings: &AudioMixerSettings) -> String {
 }
 
 impl ComponentWorkspace {
-    fn observed_audio(&self) -> Result<super::super::project_startup::Observation, SceneError> {
+    pub(super) fn observed_audio(
+        &self,
+    ) -> Result<super::super::project_startup::Observation, SceneError> {
         self.startup_project
             .as_ref()
             .map_err(Clone::clone)

@@ -84,6 +84,7 @@ pub(in crate::scene_editor) struct Drawn {
     pub reduction: Option<f32>,
     /// How far its Duck holds it down, for a bus with a Duck.
     pub ducked: Option<f32>,
+    pub effects: rot_scene::audio_mixer::BusEffects,
 }
 
 impl MixerPane {
@@ -165,7 +166,14 @@ impl ComponentWorkspace {
         }
         // Master first, then the buses in their project order.
         let mut buses: Vec<AudioBus> = match &live {
-            Some(mix) => mix.mixer.settings.buses.clone(),
+            Some(mix) => {
+                // The effects reached, while a snapshot moves them.
+                let mut buses = mix.mixer.settings.buses.clone();
+                for bus in &mut buses {
+                    bus.set_effects(mix.mixer.effects(&bus.id));
+                }
+                buses
+            }
             None => self.audio_settings.buses.clone(),
         };
         let all = buses.clone();
@@ -225,6 +233,7 @@ impl ComponentWorkspace {
                                             meter: meter.unwrap_or(0.0),
                                             reduction,
                                             ducked,
+                                            effects: bus.effects(),
                                         },
                                     );
                                     if found.0.is_some() {

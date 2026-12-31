@@ -2,7 +2,8 @@ use super::beat::{
     Buffered, ClockOrder, Cue, CueReader, Ending, Line, LineBuilder, Start, Target, VoiceCue,
 };
 use super::bus_effects::{
-    BusEqBuilder, BusEqHandle, CompressorBuilder, CompressorHandle, EchoBuilder, EchoHandle,
+    BusEqBuilder, BusEqHandle, BusFilterBuilder, BusFilterHandle, CompressorBuilder,
+    CompressorHandle, EchoBuilder, EchoHandle, Pass,
 };
 use super::duck::{
     DuckBuilder, DuckHandle, DuckLevels, DuckSettings, LevelFollowerBuilder, LevelFollowerHandle,
@@ -26,12 +27,12 @@ use kira::{
     AudioManager, AudioManagerSettings, Decibels, Frame, Panning, PlaybackRate, Tween,
 };
 use kira::{
-    effect::filter::{FilterBuilder, FilterHandle, FilterMode},
+    effect::filter::{FilterBuilder, FilterHandle},
     effect::reverb::{ReverbBuilder, ReverbHandle},
     Mix,
 };
 use rot_assets::{AssetError, ResolvedSound, SoundDecoder, SoundStream};
-use rot_scene::audio_mixer::{AudioBus, BusCompressor, BusEffects, BusEq, LOW_PASS_RANGE};
+use rot_scene::audio_mixer::{BusCompressor, BusEffects, BusEq};
 use rot_scene::{
     audio_beat::{BeatClock, BeatUnit},
     audio_mixer::{AudioMixerState, BusFade, MASTER_BUS, UI_BUS},
@@ -407,9 +408,9 @@ const OCCLUSION_TWEEN: Tween = Tween {
 /// through them, each unheard until the bus asks for it.
 struct BusHandles {
     /// A high-pass filter, mixed in when the bus has that cutoff.
-    high_filter: FilterHandle,
+    high_filter: BusFilterHandle,
     /// A low-pass filter, mixed in when the bus has a cutoff.
-    filter: FilterHandle,
+    filter: BusFilterHandle,
     /// The equaliser, flat when the bus has none.
     eq: BusEqHandle,
     /// An echo, mixed in by the bus's echo amount.
@@ -512,30 +513,17 @@ fn bus_track_builder(
     effects: BusEffects,
     (levels, wiring): (&Arc<DuckLevels>, DuckWiring),
 ) -> (TrackBuilder, BusHandles) {
-    let low_pass = effects.low_pass_hz;
-    let high_pass = effects.high_pass_hz;
     let mut builder = TrackBuilder::new()
         .sound_capacity(MAX_ACTIVE_VOICES * 2)
         .sub_track_capacity(MAX_ACTIVE_VOICES / 4);
-    let high_filter = builder.add_effect(
-        FilterBuilder::new()
-            .mode(FilterMode::HighPass)
-            .cutoff(f64::from(high_pass.unwrap_or(*LOW_PASS_RANGE.start())))
-            .mix(if high_pass.is_some() {
-                Mix::WET
-            } else {
-                Mix::DRY
-            }),
-    );
-    let filter = builder.add_effect(
-        FilterBuilder::new()
-            .cutoff(f64::from(low_pass.unwrap_or(*LOW_PASS_RANGE.end())))
-            .mix(if low_pass.is_some() {
-                Mix::WET
-            } else {
-                Mix::DRY
-            }),
-    );
+    let high_filter = builder.add_effect(BusFilterBuilder {
+        pass: Pass::High,
+        cutoff: effects.high_pass_hz,
+    });
+    let filter = builder.add_effect(BusFilterBuilder {
+        pass: Pass::Low,
+        cutoff: effects.low_pass_hz,
+    });
     let eq = builder.add_effect(BusEqBuilder(effects.eq));
     let echo = builder.add_effect(EchoBuilder {
         seconds: echo_seconds(effects.echo_ms),
@@ -613,7 +601,6 @@ impl BusTrack {
     }
 
     fn configure(&mut self, effects: BusEffects, paused: bool) {
-        let low_pass = effects.low_pass_hz;
         if self.effects.reverb != effects.reverb {
             self.handles
                 .reverb
@@ -659,39 +646,21 @@ impl BusTrack {
                 .set(effects.compressor.as_ref(), VOLUME_TWEEN);
             self.effects.compressor = effects.compressor;
         }
-        if self.effects.low_pass_hz != low_pass {
-            // Fade the filter in and out so a change does not click; a new
-            // cutoff on a filter that is already heard glides to it.
-            if let Some(cutoff) = low_pass {
-                let tween = if self.effects.low_pass_hz.is_some() {
-                    VOLUME_TWEEN
-                } else {
-                    IMMEDIATE
-                };
-                self.handles.filter.set_cutoff(f64::from(cutoff), tween);
-                self.handles.filter.set_mix(Mix::WET, VOLUME_TWEEN);
-            } else {
-                self.handles.filter.set_mix(Mix::DRY, VOLUME_TWEEN);
-            }
-            self.effects.low_pass_hz = low_pass;
+        // Fade a filter in and out so a change does not click; a new cutoff
+        // on a filter that is already heard glides to it.
+        let was = self.effects.low_pass_hz;
+        if was != effects.low_pass_hz {
+            self.handles
+                .filter
+                .set(effects.low_pass_hz, was.is_some(), VOLUME_TWEEN);
+            self.effects.low_pass_hz = effects.low_pass_hz;
         }
-        let high_pass = effects.high_pass_hz;
-        if self.effects.high_pass_hz != high_pass {
-            // The same fades as the low-pass.
-            if let Some(cutoff) = high_pass {
-                let tween = if self.effects.high_pass_hz.is_some() {
-                    VOLUME_TWEEN
-                } else {
-                    IMMEDIATE
-                };
-                self.handles
-                    .high_filter
-                    .set_cutoff(f64::from(cutoff), tween);
-                self.handles.high_filter.set_mix(Mix::WET, VOLUME_TWEEN);
-            } else {
-                self.handles.high_filter.set_mix(Mix::DRY, VOLUME_TWEEN);
-            }
-            self.effects.high_pass_hz = high_pass;
+        let was = self.effects.high_pass_hz;
+        if was != effects.high_pass_hz {
+            self.handles
+                .high_filter
+                .set(effects.high_pass_hz, was.is_some(), VOLUME_TWEEN);
+            self.effects.high_pass_hz = effects.high_pass_hz;
         }
         if self.paused != paused {
             self.paused = paused;
@@ -754,25 +723,21 @@ impl BusTrack {
     }
 }
 
-/// A bus track's effects. Master's equaliser and compressor are on the
-/// main track, so a source routed to Master has a track without them.
+/// The effects a bus track has reached. Master's equaliser and compressor
+/// are on the main track, so a source routed to Master has a track without
+/// them.
 fn bus_effects(mixer: &AudioMixerState, id: &str) -> BusEffects {
-    mixer
-        .settings
-        .buses
-        .iter()
-        .find(|bus| bus.id == id && id != MASTER_BUS)
-        .map_or_else(BusEffects::default, AudioBus::effects)
+    if id == MASTER_BUS {
+        BusEffects::default()
+    } else {
+        mixer.effects(id)
+    }
 }
 
-/// Master's equaliser and compressor.
+/// Master's equaliser and compressor, as far as they have moved.
 fn master_effects(mixer: &AudioMixerState) -> (Option<BusEq>, Option<BusCompressor>) {
-    mixer
-        .settings
-        .buses
-        .iter()
-        .find(|bus| bus.id == MASTER_BUS)
-        .map_or((None, None), |bus| (bus.eq, bus.compressor))
+    let effects = mixer.effects(MASTER_BUS);
+    (effects.eq, effects.compressor)
 }
 
 /// A bus's effects with the reverb Audio Reverb Zones give it now.
@@ -2503,6 +2468,8 @@ mod tests {
     mod start;
 
     mod effects;
+
+    mod snapshots;
 
     mod duck;
 

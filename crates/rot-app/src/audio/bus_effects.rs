@@ -1,6 +1,6 @@
-//! The engine's own bus effects: a three-band equaliser, a compressor that
-//! reports how far it pulls the level down, and an echo whose time can change
-//! during Play.
+//! The engine's own bus effects: a low-pass or high-pass filter, a three-band
+//! equaliser, a compressor that reports how far it pulls the level down, and
+//! an echo whose time can change during Play.
 //!
 //! Each setting moves through a Kira [`Parameter`], so a change glides over
 //! the tween it is sent with instead of stepping. An equaliser band at 0 dB
@@ -14,7 +14,7 @@ use kira::{
     info::Info,
     Decibels, Frame, Mix, Parameter, Tween, Tweenable, Value,
 };
-use rot_scene::audio_mixer::{BusCompressor, BusEq};
+use rot_scene::audio_mixer::{BusCompressor, BusEq, LOW_PASS_RANGE};
 use std::{f64::consts::PI, sync::Arc};
 
 /// One setting on the audio thread: its parameter and the commands for it.
@@ -51,6 +51,14 @@ impl<T: Tweenable + Send + PartialEq> Setting<T> {
         self.value.read_command(&mut self.reader);
     }
 
+    /// Take a value sent at once, without its glide.
+    fn poll_jump(&mut self) {
+        if let Some(command) = self.reader.read() {
+            // A new parameter: a set one would still slide over the block.
+            self.value = Parameter::new(command.target, self.value.value());
+        }
+    }
+
     fn update(&mut self, seconds: f64, info: &Info) {
         self.value.update(seconds, info);
     }
@@ -62,6 +70,123 @@ impl<T: Tweenable + Send + PartialEq> Setting<T> {
 
     fn at(&self, amount: f64) -> T {
         self.value.interpolated_value(amount)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Filter
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Pass {
+    Low,
+    High,
+}
+
+/// A bus's low-pass or high-pass. Once it is fully on it renders the same
+/// samples as Kira's filter. Turning it on or off crosses over evenly, where
+/// Kira's mix keeps the power of two unlike sounds: a filter that is wide
+/// open gives nearly the sound it takes, and would swell by 3 dB on the way.
+pub(super) struct BusFilter {
+    pass: Pass,
+    cutoff: Setting<f64>,
+    /// 1 while the filter is on and 0 while off, faded between.
+    on: Setting<f64>,
+    ic1: Frame,
+    ic2: Frame,
+}
+
+pub(super) struct BusFilterBuilder {
+    pub(super) pass: Pass,
+    pub(super) cutoff: Option<f32>,
+}
+
+pub(super) struct BusFilterHandle {
+    cutoff: Control<f64>,
+    on: Control<f64>,
+}
+
+impl EffectBuilder for BusFilterBuilder {
+    type Handle = BusFilterHandle;
+
+    fn build(self) -> (Box<dyn Effect>, Self::Handle) {
+        let open = match self.pass {
+            Pass::Low => *LOW_PASS_RANGE.end(),
+            Pass::High => *LOW_PASS_RANGE.start(),
+        };
+        let (cutoff, cutoff_control) = setting(f64::from(self.cutoff.unwrap_or(open)));
+        let (on, on_control) = setting(if self.cutoff.is_some() { 1.0 } else { 0.0 });
+        (
+            Box::new(BusFilter {
+                pass: self.pass,
+                cutoff,
+                on,
+                ic1: Frame::ZERO,
+                ic2: Frame::ZERO,
+            }),
+            BusFilterHandle {
+                cutoff: cutoff_control,
+                on: on_control,
+            },
+        )
+    }
+}
+
+impl BusFilterHandle {
+    /// Glide to `cutoff` over `tween`. One that was off (`was_on` false)
+    /// fades in; one turned off fades out where it is.
+    pub(super) fn set(&mut self, cutoff: Option<f32>, was_on: bool, tween: Tween) {
+        if let Some(cutoff) = cutoff {
+            self.cutoff.set(f64::from(cutoff), tween);
+        }
+        if cutoff.is_some() != was_on {
+            self.on.set(if cutoff.is_some() { 1.0 } else { 0.0 }, tween);
+        }
+    }
+}
+
+impl Effect for BusFilter {
+    fn on_start_processing(&mut self) {
+        // While unheard it takes a cutoff at once, so it never fades in on
+        // the way from the cutoff it was last turned off at.
+        if self.on.value.value() == 0.0 {
+            self.cutoff.poll_jump();
+        } else {
+            self.cutoff.poll();
+        }
+        self.on.poll();
+    }
+
+    fn process(&mut self, input: &mut [Frame], dt: f64, info: &Info) {
+        let seconds = dt * input.len() as f64;
+        self.cutoff.update(seconds, info);
+        self.on.update(seconds, info);
+        let coefficients = |cutoff: f64| {
+            let g = (PI * (cutoff / (1.0 / dt)).clamp(0.0001, 0.5)).tan();
+            let a1 = 1.0 / (1.0 + g * (g + 2.0));
+            let a2 = g * a1;
+            (a1 as f32, a2 as f32, (g * a2) as f32)
+        };
+        let moving = self.cutoff.moving();
+        let (mut a1, mut a2, mut a3) = coefficients(self.cutoff.at(1.0));
+        let frames = input.len() as f64;
+        // An unheard filter still follows the sound, so it fades in clean.
+        for (index, frame) in input.iter_mut().enumerate() {
+            let amount = (index + 1) as f64 / frames;
+            if moving {
+                (a1, a2, a3) = coefficients(self.cutoff.at(amount));
+            }
+            let v3 = *frame - self.ic2;
+            let v1 = self.ic1 * a1 + v3 * a2;
+            let v2 = self.ic2 + self.ic1 * a2 + v3 * a3;
+            self.ic1 = v1 * 2.0 - self.ic1;
+            self.ic2 = v2 * 2.0 - self.ic2;
+            let output = match self.pass {
+                Pass::Low => v2,
+                Pass::High => *frame - v1 * 2.0 - v2,
+            };
+            let on = self.on.at(amount) as f32;
+            *frame = output * on + *frame * (1.0 - on);
+        }
     }
 }
 

@@ -724,3 +724,55 @@ fn a_duck_edit_is_one_undo_step_and_play_shows_how_far_it_holds_the_bus() {
     let capture = editor.audio_mixer.snapshots_drawn.capture.unwrap();
     assert!(!pane.response(capture).enabled());
 }
+
+/// The player is held to the same script and the engine alone in
+/// `rot-player`'s `snapshot_move_tests.rs`, so the two cannot differ.
+#[test]
+fn play_shows_effects_on_the_way_and_moves_them_as_the_engine_alone_does() {
+    use super::super::component_hierarchy_runtime::tests::Play;
+    use rot_scene::audio_mixer::{AudioMixerSettings, BusEffects};
+    let settings: AudioMixerSettings = serde_json::from_str(include_str!(
+        "../../../rot-behavior/fixtures/snapshot_moves.json"
+    ))
+    .unwrap();
+    let mut play = Play::with_script(include_str!(
+        "../../../rot-behavior/fixtures/snapshot_moves.lua"
+    ));
+    let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default()).unwrap();
+    let session = rot_behavior::SceneSession::new(Vec::new(), "moves".into())
+        .with_audio_settings(settings.clone());
+    let mut alone = engine
+        .reset_component_with_session(play.editor.session.scene(), 0, false, session)
+        .unwrap();
+    // Play reads the mixer from the project file.
+    let before = play.editor.audio_settings.clone();
+    play.editor
+        .observed_audio()
+        .unwrap()
+        .replace_audio_settings(&before, settings.clone())
+        .unwrap();
+    play.editor.refresh_audio_settings();
+    assert_eq!(play.editor.audio_settings, settings);
+    let mut pane = PaneFrames::new();
+    let mut moving = 0;
+    for tick in 1..=45 {
+        play.step_to(tick);
+        while alone.tick() < tick {
+            engine.step(&mut alone).unwrap();
+        }
+        let frame = play.editor.live_inspector_frame().unwrap();
+        assert_eq!(frame.tick, tick);
+        let mixer = std::sync::Arc::clone(&frame.audio_mix.as_ref().unwrap().mixer);
+        assert_eq!(&mixer, alone.audio_mixer(), "tick {tick}");
+        pane.frame(&mut play.editor, vec![]);
+        for bus in &settings.buses {
+            let drawn = play.editor.audio_mixer.drawn[&bus.id];
+            assert_eq!(drawn.effects, mixer.effects(&bus.id), "tick {tick}");
+        }
+        moving += usize::from(!mixer.effect_fades.is_empty());
+    }
+    assert!(moving > 30, "{moving} ticks with a move");
+    assert_eq!(alone.audio_mixer().effects("music"), BusEffects::default());
+    // Play changed nothing in the project.
+    assert_eq!(play.editor.audio_settings, settings);
+}

@@ -162,3 +162,74 @@ fn a_bell_width_in_octaves_gives_the_usual_q() {
     assert!((bell_q(1.0) - std::f64::consts::SQRT_2).abs() < 1e-9);
     assert!((bell_q(2.0) - 2.0 / 3.0).abs() < 1e-9);
 }
+
+#[test]
+fn a_bus_filter_that_is_on_renders_the_same_samples_as_kiras() {
+    use kira::effect::filter::{FilterBuilder, FilterMode};
+    let input = signal(RATE as usize);
+    let tween = Tween {
+        duration: Duration::from_millis(50),
+        ..Tween::default()
+    };
+    for (pass, mode) in [
+        (Pass::Low, FilterMode::LowPass),
+        (Pass::High, FilterMode::HighPass),
+    ] {
+        let (mut kira, mut kira_handle) = FilterBuilder::new().mode(mode).cutoff(700.0).build();
+        let expected = run(kira.as_mut(), &input, |block| {
+            if block == 20 {
+                kira_handle.set_cutoff(250.0, tween);
+            }
+        });
+        let (mut filter, mut handle) = BusFilterBuilder {
+            pass,
+            cutoff: Some(700.0),
+        }
+        .build();
+        let rendered = run(filter.as_mut(), &input, |block| {
+            if block == 20 {
+                handle.set(Some(250.0), true, tween);
+            }
+        });
+        assert_ne!(bits(&rendered), bits(&input));
+        assert_eq!(bits(&rendered), bits(&expected), "{pass:?}");
+        // One that is off leaves every sample as it came in.
+        let (mut off, _) = BusFilterBuilder { pass, cutoff: None }.build();
+        assert_eq!(bits(&run(off.as_mut(), &input, |_| {})), bits(&input));
+    }
+}
+
+#[test]
+fn turning_an_open_filter_on_and_off_does_not_swell() {
+    let tween = Tween {
+        duration: Duration::from_millis(50),
+        ..Tween::default()
+    };
+    // A tone a 200 Hz filter would take away.
+    let input: Vec<Frame> = (0..RATE as usize)
+        .map(|frame| Frame::from_mono(if frame % 2 == 0 { 0.5 } else { -0.5 }))
+        .collect();
+    let (mut filter, mut handle) = BusFilterBuilder {
+        pass: Pass::Low,
+        cutoff: None,
+    }
+    .build();
+    let out = run(filter.as_mut(), &input, |block| match block {
+        // Two changes before one block, as when ticks catch up. It was last
+        // off at another cutoff, which must not be heard.
+        10 => {
+            handle.set(Some(200.0), false, tween);
+            handle.set(None, true, tween);
+        }
+        20 => {
+            handle.set(Some(20_000.0), false, tween);
+            handle.set(Some(19_000.0), true, tween);
+        }
+        30 => handle.set(None, true, tween),
+        _ => {}
+    });
+    for (index, frame) in out.iter().enumerate().skip(BLOCK) {
+        let level = frame.left.abs();
+        assert!((level - 0.5).abs() < 1e-3, "{index}: {level}");
+    }
+}
