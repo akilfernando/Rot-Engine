@@ -12,6 +12,7 @@ use std::{
 mod approved_hooks;
 mod external_tools;
 mod open_scenes;
+mod project_scripts;
 mod script_shortcuts;
 pub(crate) use open_scenes::MAX_OPEN_SCENES;
 pub use script_shortcuts::ScriptShortcutRow;
@@ -1246,6 +1247,9 @@ pub(super) struct Preferences {
     /// The Hierarchy lists siblings by name instead of in scene order.
     /// Display only (P5B-260).
     pub hierarchy_by_name: bool,
+    /// Whether a project's import and build scripts may run, for each
+    /// project folder a person answered for, newest first.
+    pub project_scripts: Vec<(PathBuf, bool)>,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -1333,6 +1337,7 @@ impl Default for Preferences {
             mute_extra_players: true,
             play_connections: Vec::new(),
             hierarchy_by_name: false,
+            project_scripts: Vec::new(),
             scale: 1.0,
             movement_speed: 4.0,
             recent: Vec::new(),
@@ -1543,6 +1548,9 @@ impl Preferences {
         if self.hierarchy_by_name {
             value["hierarchy_sort"] = json!("name");
         }
+        if let Some(answers) = project_scripts::json(&self.project_scripts) {
+            value["project_scripts"] = answers;
+        }
         value
     }
     fn json_without_icon_kinds(&self) -> Value {
@@ -1606,18 +1614,19 @@ impl Preferences {
             "mute_extra_players",
             "play_connections",
             "hierarchy_sort",
+            "project_scripts",
         ];
         let map = v.as_object().ok_or("Preferences must be an object.")?;
         // content_visible, external_editor, theme, allow_ai_connections,
         // style, animate_rot_logo, Scene and Game view preferences and
         // show_version_control, reload_editor_scripts_on_save,
         // hidden_scene_icons, game_resolution, mute_game_audio, script_gizmos,
-        // play_players, mute_extra_players, play_connections and
-        // hierarchy_sort are optional later fields. themed_wording
+        // play_players, mute_extra_players, play_connections, hierarchy_sort
+        // and project_scripts are optional later fields. themed_wording
         // is accepted and ignored: files saved before wording became the
         // same in every style still carry it. So is cameras: the Scene
         // view camera now lives in each scene's `scene-views` file.
-        if !(keys.len() - 24..=keys.len()).contains(&map.len())
+        if !(keys.len() - 25..=keys.len()).contains(&map.len())
             || map.keys().any(|k| !keys.contains(&k.as_str()))
             || v["format"] != "rot-editor-preferences"
             || v["version"] != 1
@@ -1862,6 +1871,9 @@ impl Preferences {
                 Some(Some("name")) => true,
                 Some(_) => return Err("Invalid Hierarchy sort preference.".into()),
             },
+            project_scripts: v
+                .get("project_scripts")
+                .map_or(Ok(Vec::new()), project_scripts::parse)?,
             scale: number("ui_scale", 0.75, 2.0)?,
             movement_speed: number("movement_speed", 0.05, 1000.0)?,
             recent,
@@ -2791,6 +2803,7 @@ impl Workspace {
                 self.prefs.scale = defaults.scale;
                 self.prefs.switch_to_game_on_play = defaults.switch_to_game_on_play;
                 self.prefs.reload_editor_scripts_on_save = defaults.reload_editor_scripts_on_save;
+                self.prefs.project_scripts = defaults.project_scripts;
             }
             SettingsPage::Appearance => {
                 self.prefs.style = defaults.style;
@@ -2831,6 +2844,7 @@ impl Workspace {
             Text::ReloadEditorScriptsOnSave.plain(),
         )
         .on_hover_text(Text::ReloadEditorScriptsOnSaveHint.plain());
+        self.project_scripts_group(ui);
     }
     fn appearance_page(&mut self, ui: &mut egui::Ui) {
         crate::ui_kit::property_row(ui, Text::Style.plain(), |ui| {

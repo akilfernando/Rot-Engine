@@ -783,17 +783,31 @@ impl AssetStore {
         &self,
         id: &str,
         source: &str,
+        chosen: Option<&crate::project_files::Metadata>,
     ) -> Result<PreparedModel, AssetError> {
         let prior = self.registry.models.get(id);
         let bytes = read_candidate(&self.root, source)?;
         let mut decoded = glb::decode(id, source, &bytes)?;
-        apply_import_scale(&mut decoded, self.sidecar_import_scale(id, source)?)?;
+        // A new import may have settings its sidecar will only get with it.
+        let (scale, lods, retarget_from, humanoid) = match chosen {
+            Some(entry) => entry.clone().model_settings(),
+            None => {
+                let (retarget_from, humanoid) = self.sidecar_retarget(id, source)?;
+                (
+                    self.sidecar_import_scale(id, source)?,
+                    self.sidecar_lods(id, source)?,
+                    retarget_from,
+                    humanoid,
+                )
+            }
+        };
+        apply_import_scale(&mut decoded, scale)?;
         crate::glb_lod::apply_lods(
             &mut decoded,
-            &self.sidecar_lods(id, source)?,
+            &lods,
             Some(&crate::cook_cache::CookCache(&self.root)),
         )?;
-        (decoded.info.retarget_from, decoded.info.humanoid) = self.sidecar_retarget(id, source)?;
+        (decoded.info.retarget_from, decoded.info.humanoid) = (retarget_from, humanoid);
         let copies =
             crate::glb_retarget::bake_copies(&mut decoded.info, &self.registry.models, &self.clips);
         decoded.clips.extend(copies);
@@ -2357,7 +2371,7 @@ mod tests {
         let old_textures = store.texture_snapshots();
 
         fs::copy(fixture.join("beacon-B-reordered.glb"), &source).unwrap();
-        let candidate = store.prepare_model("beacon", "beacon.glb").unwrap();
+        let candidate = store.prepare_model("beacon", "beacon.glb", None).unwrap();
         let candidate_hash = candidate.decoded.info.hash.clone();
         let generation =
             generation_path(&accepted_directory(root.path()).unwrap(), &candidate_hash);

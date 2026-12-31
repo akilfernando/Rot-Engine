@@ -261,6 +261,10 @@ impl LoadedScript {
                 log(entry.level, &entry.text);
             }
         }
+        #[cfg(any(target_os = "linux", windows))]
+        if editor.imported_new_files() && !ProjectScripts::read(&root).import.is_empty() {
+            log(Level::Warning, Text::ImportScriptsNotRun.plain());
+        }
         let arguments = editor.typed_arguments(&declaration, &request.arguments)?;
         let name = declaration.name.clone();
         editor.editor_scripts.entries.push(Entry {
@@ -269,6 +273,7 @@ impl LoadedScript {
             text,
             declaration: Ok(declaration),
             broken: None,
+            unloaded: None,
         });
         Ok(Self {
             editor,
@@ -390,6 +395,14 @@ impl ComponentWorkspace {
             return Err(unreadable(format!("Assets: {error}")));
         }
         Ok(())
+    }
+
+    /// Whether loading the project gave files their first settings.
+    #[cfg(any(target_os = "linux", windows))]
+    fn imported_new_files(&self) -> bool {
+        self.asset_watcher
+            .as_ref()
+            .is_some_and(|worker| worker.imported_without_scripts() > 0)
     }
 
     /// The declared defaults with the values given on the command line.

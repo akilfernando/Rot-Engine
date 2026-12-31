@@ -181,6 +181,15 @@ impl AssetStore {
         ProjectAddresses::collect(self.noted_entries())
     }
 
+    /// Which source has each address, by [`address_key`].
+    pub(super) fn address_sources(&self) -> BTreeMap<String, String> {
+        self.noted_entries()
+            .into_iter()
+            .filter(|(_, entry)| !entry.address.is_empty())
+            .map(|(source, entry)| (address_key(&entry.address), source))
+            .collect()
+    }
+
     /// The sidecar entries that have labels or an address, with their
     /// sources. A sidecar that does not read is left out; the scan that
     /// imports it reports why.

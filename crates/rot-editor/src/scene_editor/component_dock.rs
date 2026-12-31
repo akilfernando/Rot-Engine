@@ -1699,6 +1699,10 @@ impl ComponentWorkspace {
                 .filter(|_| !blocked && self.can_start_asset_creation()),
             ..actions
         };
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            self.asset_browser.import_scripts = self.import_scripts_offer(blocked);
+        }
         let (selected, place) = self.asset_browser.show(
             ui,
             &self.meshes,
@@ -3063,6 +3067,7 @@ impl ComponentWorkspace {
             && self.scene_picker.is_none()
             && self.new_scene.is_none()
             && !self.surface_edit_pending()
+            && !self.project_scripts_question_open()
             && self.project_settings.is_none()
             && self.collider_tool.mode().is_none()
             && !popup_was_open

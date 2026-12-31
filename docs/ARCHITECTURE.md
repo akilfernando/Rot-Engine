@@ -492,6 +492,27 @@ stage in `editor_script_file_moves.rs`, a child of `editor_script_files.rs`,
 and commit after the text files with no-replace renames. See
 [the decision](decisions/2026-12-02-editor-scripts.md).
 
+A file's `import(asset)` chooses settings for new files.
+`rot-behavior/src/editor_script_import.rs` calls it,
+`scene_editor/import_scripts.rs` runs the project's scripts in order, and
+`rot-assets/src/project_first_import.rs` (the `ImportRules` trait) checks
+what they chose before a sidecar is written and remembers refused files.
+They run on the asset worker (`project_assets.rs`), which gets the scripts
+only once a person allowed them (`editor_script_permission.rs`).
+**Apply Import Scripts** (`component_asset_scripts.rs`) asks the same scripts
+about imported textures and sounds: `rot-assets/src/project_import_plan.rs`
+turns the answers into edits, and `component_asset_batch.rs` makes them one
+Undo step. An app's `asset_import` asks them in `finish_asset_write`, before
+the import is prepared (`rot-assets/src/project_import_request.rs`).
+
+A file's `build.before` and `build.after` run once for each build.
+`rot-behavior/src/editor_script_build.rs` calls them and
+`component_build/scripts.rs` holds the rules for the files `after` adds.
+`publish_output` runs `before` ahead of staging and `after` when every file
+of the build is staged. Play's players use `cook` alone, so they run neither. A command-line build
+(`build_observed`) runs these and `import` only with `--scripts run`.
+See [the decision](decisions/2026-12-31-import-and-build-scripts.md).
+
 ### 4.3b Run a hosted agent turn
 
 On Linux, `scene_editor/agent_panel.rs` owns the docked conversation and

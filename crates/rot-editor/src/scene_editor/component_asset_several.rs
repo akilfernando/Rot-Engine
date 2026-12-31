@@ -73,6 +73,12 @@ impl ComponentWorkspace {
                 // Rot has no other setting several assets can share.
                 _ => {}
             }
+            let offer = self
+                .import_scripts_offer(blocked)
+                .filter(|_| self.import_scripts_apply_to(&ids));
+            if super::component_asset_scripts::item(ui, offer) {
+                self.apply_import_scripts(ids);
+            }
         }
         #[cfg(not(any(target_os = "linux", windows)))]
         let _ = blocked;

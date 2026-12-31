@@ -15,7 +15,7 @@ const GAME_NOTICES: [(&str, &[u8]); 3] = [
 
 impl BuildRequest {
     pub(super) fn publish_output(
-        self,
+        mut self,
         destination: &Path,
         player: &Path,
         cancel: &AtomicBool,
@@ -74,12 +74,19 @@ impl BuildRequest {
         let mut player_file = host_build::open_player(player).map_err(|error| {
             BuildFailureKind::PlayerUnavailable.detail(format!("{}: {error}", player.display()))
         })?;
+        let scripts = self.scripts.take();
+        if let Some(scripts) = &scripts {
+            report(BuildStage::RunningScripts);
+            scripts.before()?;
+            report(BuildStage::Preparing);
+        }
         let mut files = host_build::Staging::new(&parent, submitted).map_err(|error| {
             BuildFailureKind::ParentUnavailable.detail(format!("{}: {error}", parent.display()))
         })?;
         let result = (|| {
             let prefab_pins = placed_prefabs::pins(&self)?;
             let prefab_root = self.project_root.clone();
+            let project_root = self.project_root.clone();
             let prefab_owner = self.project_owner.clone();
             let verify_prefabs = || -> Result<(), BuildFailure> {
                 if !prefab_pins.is_empty() {
@@ -102,6 +109,12 @@ impl BuildRequest {
                     .map_err(|error| {
                         BuildFailureKind::BuildFailed.detail(format!("Staging {name}: {error}"))
                     })?;
+            }
+            // Every file of the build is there, so none can be replaced.
+            if let Some(scripts) = &scripts {
+                report(BuildStage::RunningScripts);
+                scripts.after(&mut files, &project_root)?;
+                cancelled()?;
             }
             #[cfg(windows)]
             let inventory = match files.inventory(cancel) {

@@ -261,6 +261,9 @@ pub(super) mod component_asset_address;
 pub(super) mod component_asset_batch;
 #[path = "component_asset_labels.rs"]
 pub(super) mod component_asset_labels;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_asset_scripts.rs"]
+mod component_asset_scripts;
 #[path = "component_asset_several.rs"]
 mod component_asset_several;
 #[cfg(any(target_os = "linux", windows))]
@@ -2258,14 +2261,16 @@ impl ComponentWorkspace {
     #[cfg(any(target_os = "linux", windows))]
     fn poll_assets(&mut self, ctx: &egui::Context) {
         if self.asset_watcher.is_none() && self.asset_error.is_none() {
-            match super::project_assets::ProjectAssets::start(
+            match super::project_assets::ProjectAssets::start_with(
                 project_directory(&self.path).to_path_buf(),
                 ctx,
+                &self.allowed_import_scripts(),
             ) {
                 Ok(watcher) => self.asset_watcher = Some(watcher),
                 Err(error) => self.asset_error = Some(error.to_string()),
             }
         }
+        self.update_import_scripts();
         if let Some(update) = self
             .asset_watcher
             .as_ref()
@@ -2644,6 +2649,7 @@ impl ComponentWorkspace {
             Err(error) => self.error = Some(error),
         }
         self.workspace = workspace;
+        self.editor_scripts.answer_away = false;
         self.refresh_disclosure();
         if self.open_scenes.is_empty() {
             self.restore_open_scenes();
@@ -2656,6 +2662,7 @@ impl ComponentWorkspace {
     /// The scene is closing: its Scene view camera is remembered first.
     pub(super) fn take_workspace(&mut self) -> Workspace {
         self.remember_view_cameras();
+        self.editor_scripts.answer_away = true;
         std::mem::replace(&mut self.workspace, Workspace::detached())
     }
 
@@ -6321,6 +6328,13 @@ impl ComponentWorkspace {
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn poll_build(&mut self) {
         self.build.poll();
+        for line in self.build.take_script_lines() {
+            self.console.push(
+                crate::console::Level::Info,
+                Text::EditorScriptSource.plain(),
+                line,
+            );
+        }
         #[cfg(any(target_os = "linux", windows))]
         self.poll_build_review();
     }
@@ -6786,6 +6800,7 @@ impl ComponentWorkspace {
             .set_game_audio_muted(self.workspace.prefs.mute_game_audio);
         self.run_queued_editor_script();
         self.reload_saved_editor_scripts(&ctx);
+        self.ask_about_project_scripts(&ctx);
         self.sync_runtime_rows();
         crate::focus::track_focus(&ctx);
         let raw_close =
@@ -6915,6 +6930,7 @@ impl ComponentWorkspace {
             || self.asset_uses_dialog.is_some()
             || self.play_checks.open
             || self.version_control_asks()
+            || self.project_scripts_question_open()
             || crate::branding::is_about_open(&ctx);
         #[cfg(any(target_os = "linux", windows))]
         self.asset_import_frame(&ctx, blocked);
@@ -7297,6 +7313,8 @@ impl ComponentWorkspace {
         #[cfg(any(target_os = "linux", windows))]
         {
             let draft_dirty = self.inspector_scrub.is_some();
+            // Before the dialog, so the key that submits it answers nothing.
+            self.show_build_scripts_question(&ctx);
             self.build.show(
                 &ctx,
                 &self.session,
@@ -7319,6 +7337,7 @@ impl ComponentWorkspace {
         self.show_sound_cue(&ctx);
         self.show_script_property(&ctx);
         self.show_editor_script_dialog(&ctx);
+        self.show_project_scripts_question(&ctx);
         // Wait for egui to release the modal layer before restoring Inspector focus.
         if self.manual_property_menu_focus.is_some()
             && self.sound_cue.is_none()

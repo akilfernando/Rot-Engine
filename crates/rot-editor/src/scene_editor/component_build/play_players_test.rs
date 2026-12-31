@@ -30,6 +30,19 @@ fn project_files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     files
 }
 
+pub(super) fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
 pub(in crate::scene_editor) fn net_session_copy() -> tempfile::TempDir {
     let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
     fs::create_dir_all(&tmp).unwrap();
@@ -37,18 +50,6 @@ pub(in crate::scene_editor) fn net_session_copy() -> tempfile::TempDir {
         .prefix("play-players-")
         .tempdir_in(tmp.canonicalize().unwrap())
         .unwrap();
-    fn copy_dir(from: &Path, to: &Path) {
-        fs::create_dir_all(to).unwrap();
-        for entry in fs::read_dir(from).unwrap() {
-            let entry = entry.unwrap();
-            let target = to.join(entry.file_name());
-            if entry.file_type().unwrap().is_dir() {
-                copy_dir(&entry.path(), &target);
-            } else {
-                fs::copy(entry.path(), target).unwrap();
-            }
-        }
-    }
     copy_dir(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/net-session"),
         project.path(),

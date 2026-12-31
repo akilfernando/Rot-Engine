@@ -799,6 +799,8 @@ before building.
    A **Development Build** is marked in the report.
    Warnings name omitted scenes and missing prefabs inside placed prefabs.
    The game still uses the prefab’s saved objects.
+   A project's own scripts can
+   [check a build and add files to it](editor-scripts.md#check-a-build-and-add-files).
    Use **Page Down** and **Page Up** to read a long report.
    Choose **Open Build Folder** or **Show Archive** to find the output.
    **Escape** or **Close** returns to the editor. Reopen the report from
@@ -1038,6 +1040,10 @@ in the editor.
 - `--development` makes a Development Build. Without it the command builds
   a normal game, whatever the Build dialog remembers for the project,
   unless `--config` names a configuration that has it on.
+- `--scripts` is needed when the project has
+  [import or build scripts](editor-scripts.md#check-a-build-and-add-files).
+  `run` runs them for this build and `skip` builds without them. In a project
+  with none it does nothing. What they print goes to standard error.
 - The destination must be new and outside the project's `Assets` folder.
 - When the build ends, it prints the destination, the format, the number of
   scenes and files, their total size, the five largest files and the time
@@ -1053,7 +1059,7 @@ in the editor.
 | --- | --- |
 | 0 | Built |
 | 1 | The build failed for another reason; the message says why |
-| 2 | Bad arguments; the usage is printed |
+| 2 | Bad arguments, or `--scripts` is needed; the message says which |
 | 3 | The project or one of its scenes can't be read; the message names the file |
 | 4 | The destination exists, is inside `Assets` or can't be written |
 | 5 | The player is missing beside the editor |

@@ -62,7 +62,7 @@ impl log::Log for Diagnostics {
 
 static DIAGNOSTICS: Diagnostics = Diagnostics;
 
-const HELP: &str = "Rot Engine Editor — scene authoring\n\nUsage: rot-editor\n       rot-editor --scene PATH\n       rot-editor --build PROJECT [--config NAME] [--out DESTINATION] [--format folder|archive] [--development] [--json]\n       rot-editor --test PROJECT [--scene FILE] [--json]\n       rot-editor --run PROJECT --script NAME [--scene FILE] [--arg KEY=VALUE]... [--save] [--json]\n       rot-editor --help\n\nDefault: project hub with recent projects, Open Project and New Project.\nRequires a desktop session and Vulkan adapter. Edit → Preferences… (Ctrl+,)\n→ Shortcuts lists and remaps shortcuts.\n";
+const HELP: &str = "Rot Engine Editor — scene authoring\n\nUsage: rot-editor\n       rot-editor --scene PATH\n       rot-editor --build PROJECT [--config NAME] [--out DESTINATION] [--format folder|archive] [--development] [--scripts run|skip] [--json]\n       rot-editor --test PROJECT [--scene FILE] [--json]\n       rot-editor --run PROJECT --script NAME [--scene FILE] [--arg KEY=VALUE]... [--save] [--json]\n       rot-editor --help\n\nDefault: project hub with recent projects, Open Project and New Project.\nRequires a desktop session and Vulkan adapter. Edit → Preferences… (Ctrl+,)\n→ Shortcuts lists and remaps shortcuts.\n";
 
 fn main() -> std::process::ExitCode {
     log::set_logger(&DIAGNOSTICS).expect("binary installs one logger");

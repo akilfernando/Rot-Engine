@@ -1525,3 +1525,12 @@ Profiling and debugging,not verified,"The script debugger on a running build in 
 Profiling and debugging,not verified,"No test sets a breakpoint of an attached build in the script of a prefab spawned after the attach (a World Part has one)",P5B-313,small,open
 Profiling and debugging,left out,"A stop of an attached build in a Visual Script names the action in the pane but does not open the Visual Script window with its variables",P5B-313,small,open
 Profiling and debugging,flaw,"The Script Debugger says Running for an attached game that its player has paused, so a breakpoint that does not stop looks broken",P5B-313,small,open
+Editor shell,flaw,"Escape in the Run Hooks and other Version Control questions looks to be taken by the Inspector first (component_dock.rs checks surface_edit_pending, not version_control_asks); read in code, not run",P5B-312,small,open
+Extensibility,left out,"The asset_import tool's description does not mention import scripts or script_settings; only its reply and the rot-mcp README do",P5B-312,small,open
+Extensibility,flaw,"An asset_import call without texture_role is first checked as Base Color, before an import script can choose another role",P5B-312,small,open
+Extensibility,flaw,"A file that arrives in the same moment as a changed import script, or during Play, may get the script's previous version",P5B-312,small,open
+Extensibility,flaw,"Cancel during a batch import stops the copying only; an import script already asked about a copied file goes on",P5B-312,small,open
+Extensibility,not verified,"Nobody has used the Project Scripts question, Apply Import Scripts, a refusal in Assets or the Build dialog's question in a window",P5B-312,user,open
+Extensibility,flaw,"--scripts run does not keep new files out when the unreadable script is the only one in the project: they get default settings, with a warning",P5B-312,small,open
+Extensibility,not verified,"No real AI app has imported a file or asked for a build in a project with import and build scripts",P5B-312,user,open
+Build and platforms,not verified,"Nobody has started a real Windows game from a build with files added by build.after; the hosted test uses a stand-in player",P5B-312,small,open
