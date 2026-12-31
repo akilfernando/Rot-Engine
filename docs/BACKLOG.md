@@ -71,6 +71,8 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-309](briefs/P5B-309.md) | Game UI: an Input Field with several lines, and passwords | Play | in progress — Codex lane through Hermes, 2026-12-30 |
 | [P5B-310](briefs/P5B-310.md) | Testing: play tests written in Lua | Play | in progress — Claude lane through Hermes, 2026-12-30 |
 | [P5B-311](briefs/P5B-311.md) | Particles: lines and trails with a picture, a width curve and a gradient | Rendering | ready |
+| [P5B-314](briefs/P5B-314.md) | Terrain: large terrain with chunks and levels of detail | Rendering | ready |
+| [P5B-315](briefs/P5B-315.md) | Documentation: an interactive tutorial inside the editor | UX | ready |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 
