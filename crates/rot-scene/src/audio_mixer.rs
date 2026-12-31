@@ -470,7 +470,7 @@ impl AudioMixerState {
     }
 
     /// The effects a bus holds, where any move of them ends.
-    fn target_effects(&self, id: &str) -> BusEffects {
+    pub fn target_effects(&self, id: &str) -> BusEffects {
         self.settings
             .buses
             .iter()

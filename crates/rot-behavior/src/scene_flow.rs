@@ -543,9 +543,10 @@ impl SceneFlow {
         mixer
             .fades
             .retain(|id, fade| count(id, &mut fade.elapsed, fade.seconds));
-        mixer
-            .effect_fades
-            .retain(|id, fade| count(id, &mut fade.elapsed, fade.seconds));
+        mixer.effect_fades.retain(|id, fade| {
+            fade.step = dt as f32;
+            count(id, &mut fade.elapsed, fade.seconds)
+        });
     }
 
     /// The current language's strings, its name and whether it reads from

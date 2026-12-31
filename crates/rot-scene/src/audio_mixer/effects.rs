@@ -203,9 +203,20 @@ pub struct EffectFade {
     pub wet: [f32; 2],
     pub seconds: f32,
     pub elapsed: f32,
+    /// The length of the last tick counted, 0 before the first.
+    pub step: f32,
 }
 
 impl EffectFade {
+    /// The move as it will be one tick on. The mixer glides there during
+    /// this tick, so it is at the end when the move is.
+    pub fn ahead(self) -> Self {
+        Self {
+            elapsed: self.elapsed + self.step,
+            ..self
+        }
+    }
+
     /// A move from `from`, its filters blended in by `wet`, to `to`, or none if it would change nothing over
     /// time. The echo time changes once, at the start: it crosses over and
     /// cannot follow a new value every tick.
@@ -219,6 +230,7 @@ impl EffectFade {
             wet,
             seconds,
             elapsed: 0.0,
+            step: 0.0,
         };
         (seconds > 0.0 && fade.moves(to)).then_some(fade)
     }

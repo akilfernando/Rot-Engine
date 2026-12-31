@@ -2483,6 +2483,53 @@ fn harbor_bell_sample_muffles_its_mix_on_a_key_and_goes_back_to_the_mix_before()
 }
 
 #[test]
+fn harbor_bell_sample_goes_back_to_the_mix_a_restart_brought_back() {
+    let saves = tempfile::tempdir().unwrap();
+    let store = rot_support::save_data::SaveStore::for_game(
+        &saves.path().canonicalize().unwrap(),
+        "Harbor",
+    )
+    .unwrap();
+    let start = || {
+        play_with("harbor-bell", "harbor-bell.scene.json", |app| {
+            app.set_save_store(store.clone());
+        })
+    };
+    let press_and_wait = |run: &mut Run, action: &str| {
+        step_input(run, press(action));
+        step(run, ticks(2.0));
+    };
+    let mix = |run: &Run| {
+        let mixer = game(run).audio_mixer();
+        (
+            ["music", "sfx", "voice"].map(|id| mixer.level(id)),
+            mixer.effects("music").low_pass_hz,
+        )
+    };
+    let (calm, lively) = (([0.6, 0.5, 1.0], None), ([1.0, 1.0, 1.0], None));
+    let mut run = start();
+    press_and_wait(&mut run, "switch_mix");
+    assert_eq!(mix(&run), calm);
+    assert!(game(&run).flush_saves().is_empty());
+    drop(run);
+    // The volumes are Calm's again: N muffles that mix and brings it back.
+    let mut run = start();
+    step(&mut run, 1);
+    assert_eq!(mix(&run), calm);
+    assert_eq!(game(&run).audio_mixer().snapshot, None);
+    press_and_wait(&mut run, "muffle_mix");
+    assert_eq!(mix(&run).1, Some(450.0));
+    press_and_wait(&mut run, "muffle_mix");
+    assert_eq!(mix(&run), calm);
+    drop(run);
+    // And M goes from Calm to Lively at the first press.
+    let mut run = start();
+    step(&mut run, 1);
+    press_and_wait(&mut run, "switch_mix");
+    assert_eq!(mix(&run), lively);
+}
+
+#[test]
 fn harbor_bell_sample_steps_crossfades_at_the_boathouse_and_renders_the_same_twice() {
     use rot_scene::component_audio::SourceAction;
     let first = render_harbor(9.0);

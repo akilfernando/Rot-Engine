@@ -32,7 +32,7 @@ use kira::{
     Mix,
 };
 use rot_assets::{AssetError, ResolvedSound, SoundDecoder, SoundStream};
-use rot_scene::audio_mixer::{BusCompressor, BusEffects, BusEq, FilterMix};
+use rot_scene::audio_mixer::{BusEffects, EffectFade, FilterMix};
 use rot_scene::{
     audio_beat::{BeatClock, BeatUnit},
     audio_mixer::{AudioMixerState, BusFade, MASTER_BUS, UI_BUS},
@@ -430,7 +430,7 @@ struct BusTrack {
     handles: BusHandles,
     spatial_pages: Vec<TrackHandle>,
     volume: BusVolume,
-    effects: BusEffects,
+    sent: Sent,
     paused: bool,
     /// The editor's Mute and Solo for this bus: a gain after the bus volume
     /// that a build never changes from 1.
@@ -510,7 +510,11 @@ fn bus_track_builder(
     gain: &Arc<LevelControl>,
     monitor: &Arc<LevelControl>,
     [meter, reduction, ducked]: [&Arc<Peak>; 3],
-    (effects, [low_mix, high_mix]): (BusEffects, [FilterMix; 2]),
+    Goal {
+        effects,
+        filters: [low_mix, high_mix],
+        ..
+    }: Goal,
     (levels, wiring): (&Arc<DuckLevels>, DuckWiring),
 ) -> (TrackBuilder, BusHandles) {
     let mut builder = TrackBuilder::new()
@@ -580,7 +584,7 @@ impl BusTrack {
         track: TrackHandle,
         handles: BusHandles,
         volume: BusVolume,
-        effects: (BusEffects, [FilterMix; 2]),
+        (now, ahead): (Goal, Goal),
         paused: bool,
         monitor: (Arc<LevelControl>, bool, [Arc<Peak>; 3]),
     ) -> Self {
@@ -590,7 +594,10 @@ impl BusTrack {
             handles,
             spatial_pages: Vec::new(),
             volume,
-            effects: effects.0,
+            sent: Sent {
+                effects: now.effects,
+                fade: None,
+            },
             paused: false,
             monitor,
             heard,
@@ -598,69 +605,59 @@ impl BusTrack {
             reduction,
             ducked,
         };
-        bus.configure(effects, paused);
+        bus.configure(ahead, paused);
         bus
     }
 
-    fn configure(
-        &mut self,
-        (effects, [low_mix, high_mix]): (BusEffects, [FilterMix; 2]),
-        paused: bool,
-    ) {
-        if self.effects.reverb != effects.reverb {
-            self.handles
-                .reverb
-                .set_mix(Mix(effects.reverb), VOLUME_TWEEN);
-            self.effects.reverb = effects.reverb;
+    fn configure(&mut self, goal: Goal, paused: bool) {
+        let Self { handles, sent, .. } = self;
+        let effects = goal.effects;
+        if sent.effects.reverb != effects.reverb {
+            // A reverb zone's change takes its own time.
+            let tween = if goal.zoned {
+                VOLUME_TWEEN
+            } else {
+                sent.glide(&goal, |e| e.reverb).1
+            };
+            handles.reverb.set_mix(Mix(effects.reverb), tween);
         }
-        if self.effects.reverb_size != effects.reverb_size {
-            self.handles.reverb.set_feedback(
+        if sent.effects.reverb_size != effects.reverb_size {
+            handles.reverb.set_feedback(
                 f64::from(reverb_feedback(effects.reverb_size)),
-                VOLUME_TWEEN,
+                sent.glide(&goal, |e| e.reverb_size).1,
             );
-            self.effects.reverb_size = effects.reverb_size;
         }
-        if self.effects.reverb_damping != effects.reverb_damping {
-            self.handles
-                .reverb
-                .set_damping(f64::from(effects.reverb_damping), VOLUME_TWEEN);
-            self.effects.reverb_damping = effects.reverb_damping;
+        if sent.effects.reverb_damping != effects.reverb_damping {
+            handles.reverb.set_damping(
+                f64::from(effects.reverb_damping),
+                sent.glide(&goal, |e| e.reverb_damping).1,
+            );
         }
-        if self.effects.echo != effects.echo {
-            self.handles.echo.set_mix(Mix(effects.echo), VOLUME_TWEEN);
-            self.effects.echo = effects.echo;
-        }
-        if self.effects.echo_ms != effects.echo_ms {
-            self.handles.echo.set_time(echo_seconds(effects.echo_ms));
-            self.effects.echo_ms = effects.echo_ms;
-        }
-        if self.effects.echo_feedback_db != effects.echo_feedback_db {
-            self.handles
+        if sent.effects.echo != effects.echo {
+            handles
                 .echo
-                .set_feedback(Decibels(effects.echo_feedback_db), VOLUME_TWEEN);
-            self.effects.echo_feedback_db = effects.echo_feedback_db;
+                .set_mix(Mix(effects.echo), sent.glide(&goal, |e| e.echo).1);
         }
-        if self.effects.eq != effects.eq {
-            self.handles
-                .eq
-                .set(effects.eq.as_ref(), self.effects.eq.is_some(), VOLUME_TWEEN);
-            self.effects.eq = effects.eq;
+        if sent.effects.echo_ms != effects.echo_ms {
+            handles.echo.set_time(echo_seconds(effects.echo_ms));
         }
-        if self.effects.compressor != effects.compressor {
-            self.handles
-                .compressor
-                .set(effects.compressor.as_ref(), VOLUME_TWEEN);
-            self.effects.compressor = effects.compressor;
+        if sent.effects.echo_feedback_db != effects.echo_feedback_db {
+            handles.echo.set_feedback(
+                Decibels(effects.echo_feedback_db),
+                sent.glide(&goal, |e| e.echo_feedback_db).1,
+            );
         }
+        sent.set_dynamics(&goal, &mut handles.eq, &mut handles.compressor);
         // A filter fades in and out so a change does not click.
-        self.handles
-            .filter
-            .set(effects.low_pass_hz, low_mix, VOLUME_TWEEN);
-        self.effects.low_pass_hz = effects.low_pass_hz;
-        self.handles
+        let [low_mix, high_mix] = goal.filters;
+        let tween = sent.filter_glide(&goal, 0, |e| e.low_pass_hz);
+        handles.filter.set(effects.low_pass_hz, low_mix, tween);
+        let tween = sent.filter_glide(&goal, 1, |e| e.high_pass_hz);
+        handles
             .high_filter
-            .set(effects.high_pass_hz, high_mix, VOLUME_TWEEN);
-        self.effects.high_pass_hz = effects.high_pass_hz;
+            .set(effects.high_pass_hz, high_mix, tween);
+        sent.effects = effects;
+        sent.fade = goal.fade;
         if self.paused != paused {
             self.paused = paused;
             if paused {
@@ -722,30 +719,131 @@ impl BusTrack {
     }
 }
 
-/// Master's equaliser and compressor, as far as they have moved.
-fn master_effects(mixer: &AudioMixerState) -> (Option<BusEq>, Option<BusCompressor>) {
-    let effects = mixer.effects(MASTER_BUS);
-    (effects.eq, effects.compressor)
+/// What a bus's effects are to reach next.
+#[derive(Clone, Copy, Default)]
+struct Goal {
+    effects: BusEffects,
+    /// How far its low-pass and high-pass are blended in.
+    filters: [FilterMix; 2],
+    /// A snapshot's move they are on, and where it ends.
+    fade: Option<(EffectFade, BusEffects)>,
+    /// Audio Reverb Zones set the reverb.
+    zoned: bool,
 }
 
-/// The effects a bus track has reached, with the reverb Audio Reverb Zones
-/// give it now, and how far its low-pass and high-pass are blended in.
-/// Master's effects are on the main track, so a source routed to Master has
-/// a track without them.
-fn zoned_effects(
-    mixer: &AudioMixerState,
-    zones: &BTreeMap<String, f32>,
-    id: &str,
-) -> (BusEffects, [FilterMix; 2]) {
-    let (mut effects, filters) = if id == MASTER_BUS {
-        Default::default()
-    } else {
-        (mixer.effects(id), mixer.filters(id))
-    };
-    if let Some(reverb) = zones.get(id) {
-        effects.reverb = *reverb;
+impl Goal {
+    /// The effects a bus has reached, or with `ahead` those at the end of
+    /// this tick.
+    fn new(mixer: &AudioMixerState, id: &str, ahead: bool) -> Self {
+        let target = mixer.target_effects(id);
+        let Some(fade) = mixer.effect_fades.get(id).copied() else {
+            return Self {
+                effects: target,
+                filters: mixer.filters(id),
+                ..Self::default()
+            };
+        };
+        let fade = if ahead { fade.ahead() } else { fade };
+        Self {
+            effects: fade.reached(&target),
+            filters: fade.filters(&target),
+            fade: Some((fade, target)),
+            zoned: false,
+        }
     }
-    (effects, filters)
+
+    /// The same for a bus track, with the reverb Audio Reverb Zones give it
+    /// now. Master's effects are on the main track, so a source routed to
+    /// Master has a track without them.
+    fn track(
+        mixer: &AudioMixerState,
+        zones: &BTreeMap<String, f32>,
+        id: &str,
+        ahead: bool,
+    ) -> Self {
+        let mut goal = if id == MASTER_BUS {
+            Self::default()
+        } else {
+            Self::new(mixer, id, ahead)
+        };
+        if let Some(reverb) = zones.get(id) {
+            goal.effects.reverb = *reverb;
+            goal.zoned = true;
+        }
+        goal
+    }
+}
+
+/// The effects last sent to a track, and the move they were on.
+#[derive(Default)]
+struct Sent {
+    effects: BusEffects,
+    fade: Option<(EffectFade, BusEffects)>,
+}
+
+impl Sent {
+    /// Whether a snapshot brings the effect `part` reads to `goal`, and the
+    /// glide there: over one tick for a snapshot, whose own clock spreads
+    /// the move, and the short ramp for a plain change.
+    fn glide<T: PartialEq>(&self, goal: &Goal, part: impl Fn(&BusEffects) -> T) -> (bool, Tween) {
+        self.glide_if(
+            goal,
+            |(fade, target)| part(&fade.from) != part(target),
+            |target| part(target) == part(&goal.effects),
+        )
+    }
+
+    /// The same for a filter, which may also move by its blend alone.
+    fn filter_glide(
+        &self,
+        goal: &Goal,
+        index: usize,
+        cutoff: impl Fn(&BusEffects) -> Option<f32>,
+    ) -> Tween {
+        self.glide_if(
+            goal,
+            |(fade, target)| fade.filters(target)[index].moving,
+            |target| cutoff(target) == cutoff(&goal.effects),
+        )
+        .1
+    }
+
+    fn glide_if(
+        &self,
+        goal: &Goal,
+        moves: impl Fn(&(EffectFade, BusEffects)) -> bool,
+        ends_here: impl Fn(&BusEffects) -> bool,
+    ) -> (bool, Tween) {
+        // A device that missed the last tick of a move still ends it so.
+        let ended = || self.fade.filter(|last| moves(last) && ends_here(&last.1));
+        let step = goal
+            .fade
+            .filter(|fade| moves(fade))
+            .or_else(ended)
+            .map(|(fade, _)| fade.step)
+            .filter(|step| *step > 0.0);
+        let duration = step.map_or(VOLUME_TWEEN.duration, Duration::from_secs_f32);
+        (
+            step.is_some(),
+            Tween {
+                duration,
+                ..VOLUME_TWEEN
+            },
+        )
+    }
+
+    /// Send the equaliser and the compressor, which Master has as well.
+    fn set_dynamics(&self, goal: &Goal, eq: &mut BusEqHandle, compressor: &mut CompressorHandle) {
+        let (was, now) = (&self.effects, &goal.effects);
+        if was.eq != now.eq {
+            let (_, tween) = self.glide(goal, |e| e.eq);
+            eq.set(now.eq.as_ref(), was.eq.is_some(), tween);
+        }
+        if was.compressor != now.compressor {
+            let (moving, tween) = self.glide(goal, |e| e.compressor);
+            compressor.set(now.compressor.as_ref(), moving, tween);
+        }
+    }
 }
 
 fn bus_volume(mixer: &AudioMixerState, id: &str) -> f32 {
@@ -845,7 +943,7 @@ pub(super) struct Device<B: Backend = OutputStream> {
     master_eq: BusEqHandle,
     master_compressor: CompressorHandle,
     master_reduction: Arc<Peak>,
-    master_effects: (Option<BusEq>, Option<BusCompressor>),
+    master_sent: Sent,
     /// The editor's Mute and Solo per bus.
     monitor: BusMonitor,
     /// Whether Master has heard the mixer yet.
@@ -940,7 +1038,7 @@ impl<B: Backend> Device<B> {
             master_eq,
             master_compressor,
             master_reduction,
-            master_effects: (None, None),
+            master_sent: Sent::default(),
             monitor: BusMonitor::default(),
             master_heard: false,
             zones: BTreeMap::new(),
@@ -987,16 +1085,13 @@ impl<B: Backend> Device<B> {
             );
             self.mixer = Arc::clone(mixer);
             self.zones = self.zone_reverbs();
-            let (eq, compressor) = master_effects(mixer);
-            if eq != self.master_effects.0 {
-                let was_on = self.master_effects.0.is_some();
-                self.master_eq.set(eq.as_ref(), was_on, VOLUME_TWEEN);
-            }
-            if compressor != self.master_effects.1 {
-                self.master_compressor
-                    .set(compressor.as_ref(), VOLUME_TWEEN);
-            }
-            self.master_effects = (eq, compressor);
+            let goal = Goal::new(mixer, MASTER_BUS, true);
+            self.master_sent
+                .set_dynamics(&goal, &mut self.master_eq, &mut self.master_compressor);
+            self.master_sent = Sent {
+                effects: goal.effects,
+                fade: goal.fade,
+            };
         }
         // Master's fade waits while the host holds every bus.
         self.master.gain.hold(hard_paused);
@@ -1007,7 +1102,7 @@ impl<B: Backend> Device<B> {
             let (_, volume, fade) = bus_target(mixer, id);
             bus.volume.set(volume, fade.as_ref(), None);
             bus.configure(
-                zoned_effects(mixer, &self.zones, id),
+                Goal::track(mixer, &self.zones, id, true),
                 bus_paused(hard_paused, game_paused, id),
             );
             if changed {
@@ -1072,11 +1167,11 @@ impl<B: Backend> Device<B> {
         let mut reductions: BTreeMap<String, f32> = self
             .buses
             .iter()
-            .filter(|(id, bus)| id.as_str() != MASTER_BUS && bus.effects.compressor.is_some())
+            .filter(|(id, bus)| id.as_str() != MASTER_BUS && bus.sent.effects.compressor.is_some())
             .map(|(id, bus)| (id.clone(), bus.reduction.take()))
             .collect();
         let master = self.master_reduction.take();
-        if self.master_effects.1.is_some() {
+        if self.master_sent.effects.compressor.is_some() {
             reductions.insert(MASTER_BUS.into(), master);
         }
         reductions
@@ -1118,7 +1213,7 @@ impl<B: Backend> Device<B> {
         self.zones = zones;
         for (id, bus) in &mut self.buses {
             bus.configure(
-                zoned_effects(&self.mixer, &self.zones, id),
+                Goal::track(&self.mixer, &self.zones, id, true),
                 bus_paused(self.hard_paused, self.game_paused, id),
             );
         }
@@ -1130,7 +1225,8 @@ impl<B: Backend> Device<B> {
         }
         let (level, volume, fade) = bus_target(&self.mixer, id);
         let volume = BusVolume::new(level, volume, fade.as_ref());
-        let effects = zoned_effects(&self.mixer, &self.zones, id);
+        let now = Goal::track(&self.mixer, &self.zones, id, false);
+        let ahead = Goal::track(&self.mixer, &self.zones, id, true);
         let heard = self.monitor.heard(id);
         let monitor = LevelControl::new(if heard { 1.0 } else { 0.0 });
         let meter = Peak::new();
@@ -1141,7 +1237,7 @@ impl<B: Backend> Device<B> {
             &volume.gain,
             &monitor,
             [&meter, &reduction, &ducked],
-            effects,
+            now,
             (&self.duck_levels, wiring),
         );
         let Ok(track) = self.manager.add_sub_track(builder) else {
@@ -1154,7 +1250,7 @@ impl<B: Backend> Device<B> {
                 track,
                 handles,
                 volume,
-                effects,
+                (now, ahead),
                 paused,
                 (monitor, heard, [meter, reduction, ducked]),
             ),

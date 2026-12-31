@@ -557,13 +557,18 @@ impl EffectBuilder for CompressorBuilder {
 
 impl CompressorHandle {
     /// Change the settings. Threshold, ratio and times take effect at once,
-    /// smoothed by the attack and release; makeup and turning it on or off
-    /// glide over `tween`. A compressor turned off keeps its settings.
-    pub(super) fn set(&mut self, compressor: Option<&BusCompressor>, tween: Tween) {
+    /// smoothed by the attack and release, or glide with a snapshot
+    /// (`moving`); makeup and turning it on or off glide over `tween`. A
+    /// compressor turned off keeps its settings.
+    pub(super) fn set(&mut self, compressor: Option<&BusCompressor>, moving: bool, tween: Tween) {
         let [threshold, ratio, attack, release, makeup, on] = compressor_values(compressor);
-        let now = Tween {
-            duration: std::time::Duration::ZERO,
-            ..tween
+        let now = if moving {
+            tween
+        } else {
+            Tween {
+                duration: Duration::ZERO,
+                ..tween
+            }
         };
         if compressor.is_some() {
             self.threshold.set(threshold, now);

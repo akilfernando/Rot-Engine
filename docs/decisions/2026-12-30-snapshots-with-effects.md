@@ -38,11 +38,17 @@ therefore carries how much of the sound goes through each filter: none at
 the open end, all of it an octave further on, or over the whole move if that
 is shorter. A second snapshot goes on from the blend reached.
 
-**An AI app reads a large mixer in pages.** The reply to an edit is a receipt
-with the new fingerprint, so an edit that was made can always be answered.
-`scene_inspect` holds the start of the buses and snapshots and
-`project_audio_inspect` the rest. A single snapshot over 24 KB (more than
-about fifty buses with every effect) is listed by name as `too_large`.
+**The sound keeps to the snapshot's clock.** Each tick the mixer glides to the
+values one tick on, over that tick, so a move is all heard when scripts and
+the Audio Mixer read its end. A change by `set_bus_low_pass` and the like
+still takes 50 ms, and so does the reverb of a bus in an Audio Reverb Zone.
+
+**An AI app reads a large mixer in pages.** The reply to an edit holds the
+buses and snapshots after it, as before, up to 24 KB of each with offsets for
+the rest, so an edit that was made can always be answered. `scene_inspect`
+holds the start of the lists and `project_audio_inspect` the rest. A single
+row over 24 KB (a snapshot of more than about fifty buses with every effect,
+or a very long name) is listed by its index and name as `too_large`.
 
 **The strips show more in Play than while stopped.** EQ, compressor, reverb
 and echo settings appear read only while they are on. They are edited on the

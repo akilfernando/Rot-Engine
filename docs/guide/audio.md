@@ -170,8 +170,10 @@ An approved AI app reads the mixer as `project_audio` on the first
 `next_snapshot_offset` or `next_bus_offset` is not null, call
 `project_audio_inspect` through `rot_tools` with it for the next page. A
 snapshot of more buses than one reply holds, dozens with effects, is
-listed by name with `too_large`; it still applies. `project_audio_edit`
-answers with the new fingerprint and the changed bus, not the whole mixer.
+listed with its `index`, its name and `too_large`; it still applies. A name
+too long to send is cut short as `name_start`. `project_audio_edit` answers
+with the mixer after the edit in the same form, and with the changed bus as
+`bus` if it is past the rows that fit.
 
 ## Check reverb during Play
 

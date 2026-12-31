@@ -127,46 +127,65 @@ const SCENE_LIST_BYTES: usize = 12 * 1024;
 /// any one row. Both lists fit in one reply of the bridge.
 const LIST_BYTES: usize = 24 * 1024;
 
-/// `row` as an AI app reads it, or what `too_large` makes of one that no page
-/// can hold.
-fn sendable<T: Serialize>(row: &T, too_large: fn(&T) -> serde_json::Value) -> serde_json::Value {
-    let whole = serde_json::json!(row);
-    if whole.to_string().len() >= LIST_BYTES {
-        too_large(row)
-    } else {
-        whole
+/// A row of the mixer's lists, as an AI app names it.
+trait Row: Serialize {
+    const NAME: &'static str;
+    fn called(&self) -> &str;
+}
+
+impl Row for AudioBus {
+    const NAME: &'static str = "id";
+    fn called(&self) -> &str {
+        &self.id
     }
 }
 
-fn bus_too_large(bus: &AudioBus) -> serde_json::Value {
-    serde_json::json!({"id": bus.id, "too_large": true})
+impl Row for AudioSnapshot {
+    const NAME: &'static str = "name";
+    fn called(&self) -> &str {
+        &self.name
+    }
 }
 
-fn snapshot_too_large(snapshot: &AudioSnapshot) -> serde_json::Value {
-    serde_json::json!({"name": snapshot.name, "too_large": true})
+/// `row` as an AI app reads it. One over `bytes` is its place in the list
+/// and its name, or the start of a name that is itself too long.
+fn sendable<T: Row>(row: &T, index: usize, bytes: usize) -> serde_json::Value {
+    const NAME_BYTES: usize = 128;
+    let whole = serde_json::json!(row);
+    // One byte for the comma after it.
+    if whole.to_string().len() < bytes {
+        return whole;
+    }
+    let mut short = serde_json::json!({"index": index, "too_large": true});
+    let name = row.called();
+    if name.len() <= NAME_BYTES {
+        short[T::NAME] = name.into();
+    } else {
+        let end = name.floor_char_boundary(NAME_BYTES);
+        short[format!("{}_start", T::NAME)] = name[..end].into();
+    }
+    short
 }
 
 /// The rows of `list` from `offset` that fit in `bytes`, and where the rest
 /// begin.
-fn rows_from<T: Serialize>(
+fn rows_from<T: Row>(
     list: &[T],
     offset: usize,
     bytes: usize,
-    too_large: fn(&T) -> serde_json::Value,
 ) -> Option<(Vec<serde_json::Value>, Option<String>)> {
     let mut left = bytes;
     let mut rows = Vec::new();
-    for row in list.get(offset..)? {
-        let row = sendable(row, too_large);
+    for (index, row) in list.iter().enumerate().skip(offset) {
+        let row = sendable(row, index, LIST_BYTES);
         let size = row.to_string().len() + 1;
         if size > left {
-            let next = (offset + rows.len()).to_string();
-            return Some((rows, Some(next)));
+            return Some((rows, Some(index.to_string())));
         }
         left -= size;
         rows.push(row);
     }
-    Some((rows, None))
+    (offset <= list.len()).then_some((rows, None))
 }
 
 /// The mixer's fingerprint and list sizes, with the buses and the snapshots
@@ -182,12 +201,12 @@ fn audio_page(
         "snapshot_count": settings.snapshots.len(),
     });
     if let Some(offset) = buses {
-        let (rows, next) = rows_from(&settings.buses, offset, bytes, bus_too_large)?;
+        let (rows, next) = rows_from(&settings.buses, offset, bytes)?;
         page["buses"] = rows.into();
         page["next_bus_offset"] = next.into();
     }
     if let Some(offset) = snapshots {
-        let (rows, next) = rows_from(&settings.snapshots, offset, bytes, snapshot_too_large)?;
+        let (rows, next) = rows_from(&settings.snapshots, offset, bytes)?;
         page["snapshots"] = rows.into();
         page["next_snapshot_offset"] = next.into();
     }
@@ -569,21 +588,20 @@ impl ComponentWorkspace {
         let after = self
             .publish_audio_edit(&current, edit)
             .map_err(|failure| ("audio_edit_failed", failure.to_string()))?;
-        // A receipt, not the mixer: the edit is made by now, so its reply
-        // must always be one that can be sent.
-        let mut receipt = serde_json::json!({
-            "fingerprint": fingerprint(&after),
-            "bus_count": after.buses.len(),
-            "snapshot_count": after.snapshots.len(),
-        });
-        if let Some(bus) = after
+        // The mixer as it is now, as far as a reply holds it: the edit is
+        // made by now, so its reply must always be one that can be sent. A
+        // changed bus that is further down comes by itself.
+        let mut reply = audio_page(&after, [Some(0); 2], LIST_BYTES).expect("a list has a start");
+        let changed = after
             .buses
             .iter()
-            .find(|bus| Some(&bus.id) == bus_id.as_ref())
-        {
-            receipt["bus"] = sendable(bus, bus_too_large);
+            .enumerate()
+            .skip(reply["buses"].as_array().map_or(0, Vec::len))
+            .find(|(_, bus)| Some(&bus.id) == bus_id.as_ref());
+        if let Some((index, bus)) = changed {
+            reply["bus"] = sendable(bus, index, SCENE_LIST_BYTES);
         }
-        Ok(receipt)
+        Ok(reply)
     }
 
     pub(super) fn publish_audio_edit(

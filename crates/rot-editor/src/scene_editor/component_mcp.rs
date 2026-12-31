@@ -4906,6 +4906,11 @@ mod tests {
         ] {
             let done = edit(&mut editor, step.clone());
             assert_eq!(done["ok"], true, "{step}: {done}");
+            // The reply holds the whole of a small mixer.
+            let (audio, done) = (&editor.audio_settings, &done["result"]);
+            assert_eq!(done["buses"], json!(audio.buses), "{step}");
+            assert_eq!(done["snapshots"], json!(audio.snapshots), "{step}");
+            assert!(done["next_bus_offset"].is_null() && done["next_snapshot_offset"].is_null());
         }
         // The agent reads back what it wrote, in the file's own form.
         let audio = inspect(&mut editor)["project_audio"].clone();
@@ -5127,6 +5132,8 @@ mod tests {
             &scene["revision"],
             &scene["project_audio"]["fingerprint"],
         );
+        assert_eq!(receipt["buses"].as_array().unwrap().len(), 10);
+        assert!(receipt["next_snapshot_offset"].is_string());
         assert_eq!(receipt["snapshot_count"], 51);
         assert_eq!(receipt["bus_count"], 10);
         editor.command(Action::Undo);
@@ -5149,7 +5156,8 @@ mod tests {
                 "edit":{"action":"set_volume","bus_id":"music","volume":0.25},
             }),
         );
-        assert_eq!(volume["bus"]["volume"], 0.25);
+        assert_eq!(volume["buses"][1]["volume"], 0.25);
+        assert!(volume["bus"].is_null(), "it is in the list");
 
         // The first page starts the list, and the pages after it finish it.
         let mut names = Vec::new();
@@ -5210,7 +5218,9 @@ mod tests {
             name: format!("More {index}"),
             ..one.clone()
         }));
-        settings.snapshots.truncate(1);
+        settings.snapshots.truncate(3);
+        settings.snapshots[1].name = "é".repeat(12_800);
+        settings.snapshots[2].name = "Calm".into();
         settings.snapshots[0].effects = settings
             .buses
             .iter()
@@ -5223,10 +5233,47 @@ mod tests {
             .unwrap();
         editor.refresh_audio_settings();
         let page = call(&mut editor, "scene_inspect", json!({}))["project_audio"].clone();
+        // Its place in the list, and a name cut short where that is what
+        // does not fit. The rest can still be read.
         assert_eq!(
-            page["snapshots"],
-            json!([{"name":"Snapshot 0","too_large":true}])
+            page["snapshots"][0],
+            json!({"index":0,"name":"Snapshot 0","too_large":true})
         );
+        let long = &page["snapshots"][1];
+        assert_eq!(
+            (&long["index"], &long["too_large"]),
+            (&json!(1), &json!(true))
+        );
+        assert_eq!(long["name_start"], "é".repeat(64));
+        let mut last = page["snapshots"].clone();
+        let mut next = page["next_snapshot_offset"].clone();
+        for _ in 0..3 {
+            if next.is_null() {
+                break;
+            }
+            let page = call(
+                &mut editor,
+                "project_audio_inspect",
+                json!({"snapshot_offset":next}),
+            );
+            last = page["snapshots"].clone();
+            next = page["next_snapshot_offset"].clone();
+        }
+        assert_eq!(last.as_array().unwrap().last().unwrap()["name"], "Calm");
+        // An edit far down the list still answers with its bus.
+        let scene = call(&mut editor, "scene_inspect", json!({}));
+        let far = call(
+            &mut editor,
+            "project_audio_edit",
+            json!({
+                "expected_session_token":"session",
+                "expected_revision":scene["revision"],
+                "expected_audio_fingerprint":scene["project_audio"]["fingerprint"],
+                "edit":{"action":"set_volume","bus_id":"more-199","volume":0.5},
+            }),
+        );
+        assert_eq!(far["bus"]["id"], "more-199");
+        assert_eq!(far["bus"]["volume"], 0.5);
         let mut read = page["buses"].as_array().unwrap().len();
         let mut next = page["next_bus_offset"].clone();
         while !next.is_null() {

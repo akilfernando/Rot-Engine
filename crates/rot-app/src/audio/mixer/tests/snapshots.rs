@@ -184,10 +184,17 @@ impl Game {
 
     /// One tick, and what the left channel played in it.
     fn tick(&mut self) -> Vec<f32> {
-        self.engine.step(&mut self.runtime).unwrap();
+        self.frame(1)
+    }
+
+    /// A drawn frame of `ticks` ticks, of which the device gets the last.
+    fn frame(&mut self, ticks: usize) -> Vec<f32> {
+        for _ in 0..ticks {
+            self.engine.step(&mut self.runtime).unwrap();
+        }
         self.device
             .set_mixer(self.runtime.audio_mixer(), false, false);
-        let mut samples = vec![0.0; PER_TICK * 2];
+        let mut samples = vec![0.0; PER_TICK * ticks * 2];
         self.device.render(&mut samples);
         samples.iter().step_by(2).copied().collect()
     }
@@ -294,6 +301,20 @@ fn a_snapshot_of_volumes_renders_the_same_samples_as_fade_bus() {
 }
 
 #[test]
+fn a_device_that_gets_every_second_tick_ends_a_move_with_its_clock() {
+    let mut game = Game::new(r#"if f == 11 then h.audio.set_snapshot("Muffled", 0.25) end"#);
+    game.play(MUSIC_BUS, 100);
+    game.ticks(10);
+    let mut finish = game.frame(2);
+    while !game.runtime.audio_mixer().effect_fades.is_empty() {
+        finish = game.frame(2);
+    }
+    let finish = levels(&finish[PER_TICK..], PER_TICK)[0];
+    let settled = levels(&game.ticks(20), PER_TICK)[19];
+    assert!((finish - settled).abs() < 0.01, "{finish} then {settled}");
+}
+
+#[test]
 fn a_bus_that_first_sounds_midway_starts_at_the_effects_reached() {
     let body = r#"if f == 1 then h.audio.set_snapshot("Muffled", 2) end"#;
     let mut early = Game::new(body);
@@ -363,11 +384,13 @@ fn a_reverb_zone_wins_over_a_moving_reverb_and_blends_from_what_is_reached() {
             };
             game.device.frame(Some(&frame), Some(pose));
             let reached = game.runtime.audio_mixer().effects(MUSIC_BUS);
-            let played = game.device.buses[MUSIC_BUS].effects;
+            let played = game.device.buses[MUSIC_BUS].sent.effects;
             let wanted = reached.reverb + (0.8 - reached.reverb) * share;
             assert!((played.reverb - wanted).abs() < 1e-5, "{x}: {played:?}");
-            // The zone sets the reverb alone.
-            assert_eq!(played.low_pass_hz, reached.low_pass_hz);
+            // The zone sets the reverb alone: the filter is on its way to
+            // where the next tick has it.
+            let ahead = Goal::new(game.runtime.audio_mixer(), MUSIC_BUS, true);
+            assert_eq!(played.low_pass_hz, ahead.effects.low_pass_hz);
             seen.push(reached.reverb);
         }
         assert!(seen[30] > 0.1 && seen[30] < 0.3, "{seen:?}");
@@ -397,9 +420,11 @@ fn a_filter_comes_and_goes_unheard_at_the_ends_of_the_band() {
             game.play_cycles(MUSIC_BUS, cycles, period);
             game.ticks(12);
         }
-        // The move begins at exactly the sound without a filter.
+        // The move begins at the sound without a filter.
         let mut heard = game.tick();
-        assert_eq!(bits(&heard), bits(&dry.tick()), "{snapshot}");
+        for (sample, dry) in heard.iter().zip(dry.tick()).take(20) {
+            assert!((sample - dry).abs() < 0.01, "{snapshot}: {sample}, {dry}");
+        }
         heard.extend(game.ticks(464));
         let ticks = span / PER_TICK;
         let levels = levels(&heard, span);
@@ -407,7 +432,9 @@ fn a_filter_comes_and_goes_unheard_at_the_ends_of_the_band() {
         assert!(levels[140 / ticks] < 0.02, "{snapshot}: {levels:.3?}");
         let step = largest_change(&levels) / ticks as f32;
         eprintln!("{snapshot}: largest change in a tick {step:.3}");
-        assert!(step < 0.08, "{snapshot}: {step} in {levels:.3?}");
+        // A volume change takes 0.33 a tick, and an open filter that came in
+        // whole would take 0.17.
+        assert!(step < 0.12, "{snapshot}: {step} in {levels:.3?}");
         // And it ends there.
         dry.ticks(464);
         assert_eq!(bits(&game.ticks(6)), bits(&dry.ticks(6)), "{snapshot}");
@@ -502,4 +529,40 @@ fn a_filter_a_script_turns_on_and_off_sounds_as_it_did_before_snapshots_had_effe
         changed += usize::from(bits(&expected) != bits(&dry));
     }
     assert!(changed > 60, "{changed}");
+}
+
+#[test]
+fn a_move_is_all_heard_by_the_tick_its_clock_ends() {
+    // A tone each snapshot lowers, and the bus it plays on.
+    for (snapshot, bus, period) in [
+        ("Muffled", MUSIC_BUS, 100),
+        ("Thin", MUSIC_BUS, 400),
+        ("Dull", UI_BUS, 8),
+    ] {
+        for seconds in [0.02, 0.1, 0.25] {
+            let mut game = Game::new(&format!(
+                r#"if f == 11 then h.audio.set_snapshot("{snapshot}", {seconds}) end
+                   if f == 71 then h.audio.set_snapshot("Clear", {seconds}) end"#
+            ));
+            game.play(bus, period);
+            game.ticks(10);
+            for (way, rest) in [("in", 60), ("out", 60)] {
+                // The tick in which scripts and the Audio Mixer first read
+                // the end of the move.
+                let mut ticks = 1;
+                let mut finish = game.tick();
+                while !game.runtime.audio_mixer().effect_fades.is_empty() {
+                    ticks += 1;
+                    finish = game.tick();
+                }
+                let finish = levels(&finish[PER_TICK / 2..], PER_TICK / 2)[0];
+                let settled = *levels(&game.ticks(rest - ticks), PER_TICK).last().unwrap();
+                eprintln!("{snapshot} {way} over {seconds}: {finish:.4}, then {settled:.4}");
+                assert!(
+                    (finish - settled).abs() < 0.01,
+                    "{snapshot} {way} over {seconds}: {finish} then {settled}"
+                );
+            }
+        }
+    }
 }
