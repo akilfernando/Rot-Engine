@@ -75,6 +75,7 @@ struct FieldHit {
     shown: String,
     scale: f32,
     opacity: f32,
+    align_right: bool,
 }
 
 /// A scrolling group on screen this frame.
@@ -1021,7 +1022,7 @@ impl GameUiNavigation {
             let color = rgba(fade(field.field.text_color, field.opacity));
             let job =
                 egui::text::LayoutJob::simple(typing.text.clone(), font, color, width.max(1.0));
-            let laid = bidi_text::lay_out_field(ctx, job);
+            let laid = bidi_text::lay_out_field(ctx, job, field.align_right);
             match movement {
                 Movement::Vertical { down } => laid.field_vertical(place, down, typing.column),
                 Movement::Edge { end, visual } => (laid.field_edge(place, end, visual), None),
@@ -1206,6 +1207,7 @@ impl GameUiNavigation {
                                 shown: text.to_owned(),
                                 scale,
                                 opacity,
+                                align_right: frame.direction.right_to_left,
                             }
                         }),
                         toggle: frame.toggle_on(button),

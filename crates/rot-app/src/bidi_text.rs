@@ -49,8 +49,14 @@ pub struct LaidText {
 struct TextMap {
     rows: Vec<MapRow>,
     /// What it was laid out from.
-    direction: TextDirection,
+    direction: LayoutDirection,
     pixels_per_point: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum LayoutDirection {
+    Text(TextDirection),
+    InputField { align_right: bool },
 }
 
 #[derive(Debug)]
@@ -183,19 +189,23 @@ pub fn lay_out(ctx: &egui::Context, job: LayoutJob, direction: TextDirection) ->
             map: None,
         };
     }
-    lay_out_mapped(ctx, job, direction)
+    lay_out_mapped(ctx, job, LayoutDirection::Text(direction))
 }
 
 /// A wrapped Input Field needs a row map even for left-to-right text.
 /// Break long words only between whole characters and keep trailing spaces
 /// available to the caret. The rounded width is also the cache's width.
-pub(crate) fn lay_out_field(ctx: &egui::Context, mut job: LayoutJob) -> LaidText {
+pub(crate) fn lay_out_field(
+    ctx: &egui::Context,
+    mut job: LayoutJob,
+    align_right: bool,
+) -> LaidText {
     job.keep_trailing_whitespace = true;
     job.wrap.max_width = job.wrap.max_width.floor();
-    lay_out_mapped(ctx, job, TextDirection::Automatic)
+    lay_out_mapped(ctx, job, LayoutDirection::InputField { align_right })
 }
 
-fn lay_out_mapped(ctx: &egui::Context, job: LayoutJob, direction: TextDirection) -> LaidText {
+fn lay_out_mapped(ctx: &egui::Context, job: LayoutJob, direction: LayoutDirection) -> LaidText {
     let cache = ctx.data_mut(|data| {
         Arc::clone(
             data.get_temp_mut_or_default::<Arc<Mutex<Cache>>>(egui::Id::unique("rot-bidi-text")),
@@ -227,7 +237,7 @@ struct Cache {
 }
 
 impl Cache {
-    fn get(&mut self, ctx: &egui::Context, job: LayoutJob, direction: TextDirection) -> LaidText {
+    fn get(&mut self, ctx: &egui::Context, job: LayoutJob, direction: LayoutDirection) -> LaidText {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let probe = ctx.fonts_mut(|fonts| {
             fonts.layout_no_wrap(
@@ -286,10 +296,15 @@ struct Rows {
     map: Vec<MapRow>,
     bottom: f32,
     pixels_per_point: f32,
+    direction: LayoutDirection,
 }
 
-fn compose(ctx: &egui::Context, job: LayoutJob, direction: TextDirection) -> LaidText {
+fn compose(ctx: &egui::Context, job: LayoutJob, direction: LayoutDirection) -> LaidText {
     let pixels_per_point = ctx.pixels_per_point();
+    let paragraph_direction = match direction {
+        LayoutDirection::Text(direction) => direction,
+        LayoutDirection::InputField { .. } => TextDirection::Automatic,
+    };
     let mut job = job;
     if job.wrap.max_width.is_finite() {
         // As egui's own cache does before it wraps.
@@ -300,6 +315,7 @@ fn compose(ctx: &egui::Context, job: LayoutJob, direction: TextDirection) -> Lai
         map: Vec::new(),
         bottom: 0.0,
         pixels_per_point,
+        direction,
     };
     let mut elided = false;
     let mut start = 0;
@@ -323,7 +339,10 @@ fn compose(ctx: &egui::Context, job: LayoutJob, direction: TextDirection) -> Lai
             elided = true;
             break;
         }
-        let info = ParagraphBidiInfo::new(&job.text[start..end], order::base_level(direction));
+        let info = ParagraphBidiInfo::new(
+            &job.text[start..end],
+            order::base_level(paragraph_direction),
+        );
         let right_to_left = info.paragraph_level.is_rtl();
         let mut shaped = ctx.fonts_mut(|fonts| shape::shape(fonts, &job, start..end, &info.levels));
         let room = job.wrap.max_rows - rows.placed.len();
@@ -631,10 +650,19 @@ impl Rows {
         let vertices = row.visuals.mesh.vertices.len();
         row.visuals.glyph_vertex_range = 0..vertices;
         row.visuals.mesh_bounds = row.visuals.mesh.calc_bounds();
-        let left = match job.halign {
-            Align::Min => 0.0,
-            Align::Center => round(-pen * 0.5),
-            Align::Max => round(-pen),
+        let left = match self.direction {
+            LayoutDirection::InputField { align_right } => {
+                if align_right || right_to_left {
+                    (job.wrap.max_width - pen).max(0.0)
+                } else {
+                    0.0
+                }
+            }
+            LayoutDirection::Text(_) => match job.halign {
+                Align::Min => 0.0,
+                Align::Center => round(-pen * 0.5),
+                Align::Max => round(-pen),
+            },
         };
         for (.., x) in &mut map {
             x[0] += left;

@@ -562,7 +562,8 @@ impl GameUiPainter {
                 let room = inner.width() - caret;
                 if field.allows_newlines() {
                     let job = LayoutJob::simple(shown.to_owned(), font, rgba(color), room.max(1.0));
-                    let laid = bidi_text::lay_out_field(painter.ctx(), job);
+                    let align_right = ui.direction.right_to_left;
+                    let laid = bidi_text::lay_out_field(painter.ctx(), job, align_right);
                     let selection =
                         typing.map_or_else(Default::default, |(_, (selection, _))| selection);
                     let mark = laid.field_caret_rect(selection.place());
@@ -587,7 +588,12 @@ impl GameUiPainter {
                     }
                     clipped.galley(origin, Arc::clone(&laid.galley), rgba(color));
                     if typing.is_some_and(|(_, (_, lit))| lit) {
-                        let start = vec2(mark.left().clamp(0.0, room.max(0.0)), mark.top());
+                        let x = if empty && (align_right || laid.is_right_to_left()) {
+                            room.floor()
+                        } else {
+                            mark.left()
+                        };
+                        let start = vec2(x.clamp(0.0, room.max(0.0)), mark.top());
                         clipped.rect_filled(
                             Rect::from_min_size(origin + start, vec2(caret, mark.height())),
                             0.0,

@@ -1311,6 +1311,65 @@ fn a_field_starts_on_the_side_of_its_language_or_its_text() {
 }
 
 #[test]
+fn multiline_rows_align_to_the_side_of_the_language_or_their_text() {
+    use egui::Key;
+    let field = UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        font_size: 12.0,
+        ..UiInputField::default()
+    };
+    let mut rig = mixed_rig(field.clone());
+    rig.frame
+        .show_language(&Arc::default(), &Arc::from("ar"), true);
+    let empty = rig.pass(Vec::new());
+    assert_at(caret_left(&empty), RIGHT);
+    assert_at(
+        rig.nav.field_views.borrow()["name"].laid.galley.rows[0]
+            .rect()
+            .right()
+            + LEFT,
+        RIGHT,
+    );
+
+    // Up is handled before the new text is painted. The right edges of the
+    // short and long rows must be in the same column in both layouts.
+    let moved = rig.pass(vec![text("WWWW\nW"), plain(Key::ArrowUp)]);
+    assert_eq!(rig.caret(), (4, ""));
+    assert_at(caret_left(&moved), RIGHT);
+
+    let mut rig = mixed_rig(UiInputField {
+        text: "שלום\nabc".into(),
+        ..field
+    });
+    let rect = Arc::make_mut(&mut rig.frame.plan).layers[0].rows[0]
+        .rect
+        .as_mut()
+        .unwrap();
+    rect.offset_min[1] = -42.0;
+    rect.offset_max[1] = 42.0;
+    rig.pass(Vec::new());
+    let views = rig.nav.field_views.borrow();
+    let view = &views["name"];
+    let rows = &view.laid.galley.rows;
+    assert_at(view.origin.x + rows[0].rect().right(), RIGHT);
+    assert_at(view.origin.x + rows[1].rect().left(), LEFT);
+    let point = Pos2::new(RIGHT - 0.5, view.origin.y + rows[0].rect().center().y);
+    drop(views);
+    let pressed = rig.pass(vec![
+        egui::Event::PointerMoved(point),
+        egui::Event::PointerButton {
+            pos: point,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ]);
+    assert!(pressed.input.pointer, "click at {point:?}");
+    assert_eq!(rig.caret(), (0, ""));
+    assert_at(caret_left(&pressed), RIGHT);
+}
+
+#[test]
 fn a_long_right_to_left_text_keeps_its_caret_in_sight() {
     let mut rig = mixed_rig(UiInputField::default());
     let long = "שלום עולם שלום עולם שלום";
