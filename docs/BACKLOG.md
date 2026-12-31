@@ -73,6 +73,8 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-311](briefs/P5B-311.md) | Particles: lines and trails with a picture, a width curve and a gradient | Rendering | ready |
 | [P5B-312](briefs/P5B-312.md) | Extensibility: Lua when an asset is imported, and before and after a build | Play | ready |
 | [P5B-313](briefs/P5B-313.md) | Profiling and debugging: the script debugger on a running Development Build | Play | ready |
+| [P5B-314](briefs/P5B-314.md) | Terrain: large terrain with chunks and levels of detail | Rendering | ready |
+| [P5B-315](briefs/P5B-315.md) | Documentation: an interactive tutorial inside the editor | UX | ready |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 
