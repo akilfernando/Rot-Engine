@@ -1369,7 +1369,7 @@ Materials,flaw,"An asset thumbnail shows Coat by its strength only; its maps and
 Materials,flaw,"Height maps get their slide from world-space derivatives in 32-bit floats: beyond about 1 km from the origin close-ups may shimmer",P5B-292,small,open
 Materials,not verified,"The height map and coat shaders were not compiled through HLSL for DX12; only Vulkan and Naga WGSL validation ran",P5B-292,small,open
 Materials,not verified,"No real AI client set a height map or a coat; MCP was checked in process only",P5B-292,small,open
-Materials,flaw,"White nonmetal gives back up to 1.35 of the light at 80 degrees off: diffuse ignores the view's own reflected share. The fix darkens slanted floors (9% grey, 27% smooth), so it needs a choice",P5B-292,small,open
+Materials,flaw,"White nonmetal gives back up to 1.35 of the light at 80 degrees off: diffuse ignores the view's own reflected share. The fix darkens slanted floors (9% grey, 27% smooth), so it needs a choice",P5B-292,user,open
 2D,left out,"Light 2D casts no shadows: Tilemap and box collider edges would have to be gathered each tick and masked for each Point light",P5B-287,package,open
 2D,left out,"Lit sprites have no normal maps, so a Light 2D has no direction; blend styles, freeform shapes and light textures are not there either",P5B-287,package,open
 2D,flaw,"Past 64 Point Light 2Ds in a view, or 8 sets of them, lights are dropped or merged and nothing on screen says so",P5B-287,small,open
