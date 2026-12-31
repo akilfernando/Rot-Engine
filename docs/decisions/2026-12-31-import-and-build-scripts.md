@@ -71,7 +71,9 @@ too large or not UTF-8 is looked through in the same way, up to 1 MiB.
 text assigns `import`, by the same rule. Defaults would stay with the files for
 good, while a file kept out is imported once the script is mended. A broken
 tool that only has an argument called `import` does this too; the message
-names the file to mend.
+names the file to mend. A file the system will not let the editor read does
+it as well, but only once the scripts are allowed: nobody knows what it
+declares, so the project is not asked about for it alone.
 
 **`after` only adds.** It cannot replace a file of the build, whatever the
 case of the name. The limits are 256 files, 256 MiB in all, 64 MiB a copied

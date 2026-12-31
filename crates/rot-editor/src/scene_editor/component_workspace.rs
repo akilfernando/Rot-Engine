@@ -2644,6 +2644,7 @@ impl ComponentWorkspace {
             Err(error) => self.error = Some(error),
         }
         self.workspace = workspace;
+        self.editor_scripts.answer_away = false;
         self.refresh_disclosure();
         if self.open_scenes.is_empty() {
             self.restore_open_scenes();
@@ -2656,6 +2657,7 @@ impl ComponentWorkspace {
     /// The scene is closing: its Scene view camera is remembered first.
     pub(super) fn take_workspace(&mut self) -> Workspace {
         self.remember_view_cameras();
+        self.editor_scripts.answer_away = true;
         std::mem::replace(&mut self.workspace, Workspace::detached())
     }
 

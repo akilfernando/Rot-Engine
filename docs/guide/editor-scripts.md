@@ -572,7 +572,8 @@ the ones in the file's `.rotmeta`:
   shows the message with the script, and with the line where Lua knows it.
   The file is tried again when it or an import script changes.
 - An allowed script that does not load, or is over 64 KiB, keeps new files out
-  too if its text assigns `import`. They are imported once you mend it.
+  too if its text assigns `import`. They are imported once you mend it. So does
+  any script the system won't let the editor read.
 - Only a file's first import asks. Settings you change later stay, and a
   changed script does not touch files that are already imported.
   [Apply it yourself](#apply-import-scripts-again) when you want that.
@@ -733,6 +734,9 @@ rot-editor --run ~/Games/Canopy --script tidy --scene level-2.scene.json \
 Every code but 0 leaves the scene and `Assets/` as they were. The limits are
 the ones **Tools** uses. As when you open a project, loading it may write
 missing `.rotmeta` files for new assets and leaves small hidden lock files.
+New assets get the default settings and keep them. If the project has an
+`import` function, the command warns when that happens. To use it, open the
+project in the editor first.
 
 Only your own command calls `run`. Opening, building, testing or importing
 a project does not, a build configuration can't name a script, and AI apps

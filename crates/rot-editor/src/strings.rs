@@ -5463,6 +5463,7 @@ editor_text! {
     ImportScriptsMoreLeft => "{count} more were left as they are.",
     ImportScriptsRolesKept => "Texture roles are set at the first import. Kept on {count} textures.",
     ImportScriptsOff => "New files were imported without scripts. See Preferences, General.",
+    ImportScriptsNotRun => "New files got default settings: --run uses no import scripts.",
     ProjectScriptsNotKept => "The answer holds until the editor closes. {error}",
     ReloadEditorScriptsOnSave => "Reload Editor Scripts When Saved",
     ReloadEditorScriptsOnSaveHint => "Read a script in Editor/ again when it is saved outside Rot.",

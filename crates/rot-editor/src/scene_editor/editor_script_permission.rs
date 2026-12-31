@@ -71,6 +71,9 @@ impl Question {
 pub(in crate::scene_editor) struct ProjectScripts {
     pub(in crate::scene_editor) import: Vec<(String, String)>,
     pub(in crate::scene_editor) build: Vec<(String, String)>,
+    /// Files the system refused to read. Allowed scripts include them: they
+    /// keep new files out with that error. Nothing is asked about them.
+    pub(in crate::scene_editor) unknown: Vec<(String, String)>,
     /// Why files were left out unread, which may hold such functions too.
     pub(in crate::scene_editor) unread: Vec<String>,
 }
@@ -86,6 +89,7 @@ impl ProjectScripts {
         let mut found = Self::default();
         for entry in &scripts.entries {
             let file = |source: &str| (entry.file.clone(), source.to_owned());
+            found.unknown.extend(entry.unknown_source().map(file));
             found
                 .import
                 .extend(entry.source(|hooks| hooks.import).map(file));
@@ -101,7 +105,7 @@ impl ProjectScripts {
             .into_iter()
             .filter(|message| {
                 !scripts.entries.iter().any(|entry| {
-                    let read = !entry.text.is_empty() || entry.length == 0;
+                    let read = !entry.text.is_empty() || (entry.length == 0 && !entry.unknown());
                     read && message.contains(&format!("{FOLDER}/{}", entry.file))
                 })
             })
@@ -128,6 +132,8 @@ pub(super) struct Unloaded {
     hooks: EditorScriptHooks,
     /// What to run for them, which gives the file's error.
     source: String,
+    /// The system refused to read the file, so nobody knows what it has.
+    unknown: bool,
 }
 
 impl Unloaded {
@@ -143,17 +149,18 @@ impl Unloaded {
                 after_build: build,
             },
             source: text.to_owned(),
+            unknown: false,
         }
     }
 
     /// A file whose text cannot be used: running it only gives `message`.
     pub(super) fn unread(path: &Path, message: &str) -> Self {
         let mut bytes = Vec::new();
-        if let Ok(file) = std::fs::File::open(path) {
-            // What was read before an error is still looked through.
-            let _ = file.take(Self::MOST).read_to_end(&mut bytes);
-        }
+        // What was read before an error is still looked through.
+        let read = std::fs::File::open(path)
+            .and_then(|file| file.take(Self::MOST).read_to_end(&mut bytes));
         Self {
+            unknown: read.is_err(),
             source: format!("error({message:?}, 0)"),
             ..Self::read(&String::from_utf8_lossy(&bytes))
         }
@@ -196,6 +203,16 @@ impl Entry {
             (_, Some(unloaded)) if wanted(&unloaded.hooks) => Some(&unloaded.source),
             _ => None,
         }
+    }
+
+    /// What to run for a file the system refused to read.
+    fn unknown_source(&self) -> Option<&str> {
+        let unloaded = self.unloaded.as_ref()?;
+        unloaded.unknown.then_some(&unloaded.source)
+    }
+
+    pub(super) fn unknown(&self) -> bool {
+        self.unknown_source().is_some()
     }
 }
 
@@ -245,11 +262,16 @@ impl ComponentWorkspace {
     /// The import scripts that may run: none before the person allows them.
     #[cfg(any(target_os = "linux", windows))]
     pub(in crate::scene_editor) fn allowed_import_scripts(&self) -> Vec<(&str, &str)> {
-        let scripts = self.editor_scripts.import_scripts();
-        if scripts.is_empty() || self.project_scripts_answer() != Some(true) {
+        if self.project_scripts_answer() != Some(true) {
             return Vec::new();
         }
-        scripts
+        let entries = self.editor_scripts.entries.iter();
+        entries
+            .filter_map(|entry| {
+                let source = entry.source(|hooks| hooks.import);
+                Some((entry.file.as_str(), source.or(entry.unknown_source())?))
+            })
+            .collect()
     }
 
     /// Whether the project has import scripts, allowed or not.
@@ -263,6 +285,9 @@ impl ComponentWorkspace {
     /// imported while the project's import scripts were off.
     #[cfg(any(target_os = "linux", windows))]
     pub(in crate::scene_editor) fn update_import_scripts(&mut self) {
+        if self.editor_scripts.answer_away {
+            return;
+        }
         let Some(mut worker) = self.asset_watcher.take() else {
             return;
         };

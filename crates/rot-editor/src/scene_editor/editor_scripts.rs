@@ -123,6 +123,9 @@ pub(in crate::scene_editor) struct EditorScripts {
     question: Option<permission::Question>,
     /// The same question from the Build dialog.
     build_question: Option<permission::Question>,
+    /// The scene is being replaced and has handed its preferences on, with
+    /// the answer: the worker keeps the scripts it has.
+    pub(in crate::scene_editor) answer_away: bool,
 }
 
 impl EditorScripts {
@@ -180,6 +183,10 @@ impl EditorScripts {
             let text = match std::fs::read_to_string(folder.join(&file)) {
                 Ok(text) => text,
                 Err(error) => {
+                    // Taken away since the folder was listed.
+                    if error.kind() == std::io::ErrorKind::NotFound {
+                        continue;
+                    }
                     let message = named(Text::EditorScriptNotLoaded.plain())
                         .replace("{error}", &error.to_string());
                     messages.push(message.clone());
@@ -187,7 +194,7 @@ impl EditorScripts {
                     // the last version that loaded.
                     if let Some(index) = working {
                         self.entries.push(previous.swap_remove(index));
-                    } else if error.kind() == std::io::ErrorKind::InvalidData {
+                    } else {
                         let unloaded = permission::Unloaded::unread(&folder.join(&file), &message);
                         self.entries.push(Entry {
                             file,
@@ -203,6 +210,7 @@ impl EditorScripts {
             };
             let known = previous.iter().position(|entry| {
                 entry.file == file
+                    && !entry.unknown()
                     && match &entry.broken {
                         Some(broken) => *broken == text,
                         None => entry.length == length && entry.text == text,

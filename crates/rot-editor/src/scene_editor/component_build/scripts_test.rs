@@ -646,3 +646,26 @@ fn a_build_script_that_does_not_load_counts_in_every_style() {
         assert!(found.files().is_empty(), "{text}");
     }
 }
+
+/// With `--scripts run`, a file the system refuses to read keeps new files
+/// out, as in the editor. It asks for no flag, as it may be any tool.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_command_line_build_keeps_new_files_out_while_a_script_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new();
+    fixture.script("locked.lua", LABELS);
+    let locked = fixture.project.join("Editor/locked.lua");
+    fs::set_permissions(&locked, PermissionsExt::from_mode(0o000)).unwrap();
+    assert!(
+        fs::read(&locked).is_err(),
+        "this test needs a user the file system can refuse"
+    );
+    assert!(ProjectScripts::read(&fixture.project).files().is_empty());
+
+    fixture.script("labels.lua", LABELS);
+    fs::write(fixture.project.join("Assets/new.lua"), "return {}").unwrap();
+    let (_, lines) = command_line(&fixture, "built", Some(true));
+    assert!(!fixture.project.join("Assets/new.lua.rotmeta").exists());
+    assert!(lines.contains("Editor/locked.lua"), "{lines}");
+}

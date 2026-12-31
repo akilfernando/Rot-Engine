@@ -592,7 +592,7 @@ fn build_observed(
         }
     };
     let import = if run_scripts {
-        scripts.import
+        [scripts.import, scripts.unknown].concat()
     } else {
         Vec::new()
     };

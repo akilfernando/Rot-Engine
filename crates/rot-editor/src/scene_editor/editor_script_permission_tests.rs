@@ -596,3 +596,95 @@ fn a_build_from_the_editor_names_scripts_it_could_not_read() {
         .replace("{file}", "Editor/large.lua");
     assert_eq!(build["warnings"], json!([expected]));
 }
+
+#[cfg(any(target_os = "linux", windows))]
+fn wait_for(
+    editor: &mut ComponentWorkspace,
+    what: &str,
+    done: impl Fn(&ComponentWorkspace) -> bool,
+) {
+    let ctx = egui::Context::default();
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !done(editor) {
+        editor.poll_assets(&ctx);
+        assert!(std::time::Instant::now() < limit, "waiting for {what}");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+/// A scene being replaced has handed its preferences on, with the answer in
+/// them. An import that ends then must not turn the allowed scripts off.
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+fn allowed_import_scripts_stay_on_while_a_scene_is_replaced() {
+    let refusing = r#"return { name = "R", import = function(asset) asset.refuse("no") end }"#;
+    let (folder, mut editor) = project(&[("rules.lua", refusing)]);
+    editor.answer_project_scripts(true);
+    let assets = folder.path().join("Assets");
+    std::fs::create_dir_all(&assets).unwrap();
+    let seen = |name: &'static str| {
+        let sidecar = assets.join(format!("{name}.rotmeta"));
+        move |editor: &ComponentWorkspace| {
+            let issues = &editor.asset_browser.issues;
+            sidecar.exists() || issues.contains_key(&format!("Assets/{name}"))
+        }
+    };
+    std::fs::write(assets.join("first.lua"), "return {}").unwrap();
+    wait_for(&mut editor, "the first file", seen("first.lua"));
+
+    let workspace = editor.take_workspace();
+    editor.poll_assets(&egui::Context::default());
+    std::fs::write(assets.join("second.lua"), "return {}").unwrap();
+    wait_for(&mut editor, "the second file", seen("second.lua"));
+    assert!(!assets.join("first.lua.rotmeta").exists());
+    assert!(!assets.join("second.lua.rotmeta").exists());
+
+    // The scene stays when the other one cannot be opened: the answer counts
+    // again, also a new one.
+    editor.adopt_workspace(workspace);
+    editor.answer_project_scripts(false);
+    wait_for(&mut editor, "the defaults", |_| {
+        assets.join("first.lua.rotmeta").exists()
+    });
+}
+
+/// Nobody knows what a file the system refuses to read declares. Once the
+/// project's scripts are allowed, it keeps new files out as a broken import
+/// script does; before that it asks nothing.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_allowed_project_keeps_new_files_out_while_a_script_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let good = r#"return { name = "G", import = function() return { labels = { "ruled" } } end }"#;
+    let (folder, mut editor) = project(&[("locked.lua", good)]);
+    let script = folder.path().join("Editor/locked.lua");
+    let set = |mode| std::fs::set_permissions(&script, PermissionsExt::from_mode(mode)).unwrap();
+    set(0o000);
+    assert!(
+        std::fs::read(&script).is_err(),
+        "this test needs a user the file system can refuse"
+    );
+    editor.editor_scripts = Default::default();
+    editor.load_editor_scripts();
+    assert!(!editor.editor_scripts.has_project_scripts());
+    assert!(!editor.has_import_scripts());
+
+    editor.answer_project_scripts(true);
+    let assets = folder.path().join("Assets");
+    std::fs::create_dir_all(&assets).unwrap();
+    std::fs::write(assets.join("new.lua"), "return {}").unwrap();
+    let sidecar = assets.join("new.lua.rotmeta");
+    wait_for(&mut editor, "the file", |editor| {
+        sidecar.exists() || editor.asset_browser.issues.contains_key("Assets/new.lua")
+    });
+    assert!(!sidecar.exists(), "imported without its script");
+    let issue = &editor.asset_browser.issues["Assets/new.lua"];
+    let message = issue.diagnostic.as_deref().unwrap_or_default();
+    assert!(message.contains("Editor/locked.lua"), "{message}");
+
+    set(0o644);
+    editor.load_editor_scripts();
+    wait_for(&mut editor, "the import", |_| sidecar.exists());
+    let kept = std::fs::read_to_string(&sidecar).unwrap();
+    assert!(kept.contains("ruled"), "{kept}");
+}
