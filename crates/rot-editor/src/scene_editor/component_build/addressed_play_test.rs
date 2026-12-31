@@ -37,7 +37,7 @@ return { on_update = function(_, _, _, host)
 end }"#;
 
 /// What one tick shows: the logs, the names, and what is loaded.
-type Tick = (Vec<String>, Vec<String>, Vec<(String, LoadedState)>);
+pub(super) type Tick = (Vec<String>, Vec<String>, Vec<(String, LoadedState)>);
 
 /// Each tick, and the most bytes that were loaded at a time.
 fn play(mut engine: Engine, scene: &ComponentScene, ticks: usize) -> (Vec<Tick>, u64) {
@@ -58,7 +58,11 @@ fn play(mut engine: Engine, scene: &ComponentScene, ticks: usize) -> (Vec<Tick>,
 }
 
 /// As the editor's worker starts Play.
-fn in_the_editor(scene: &ComponentScene, store: &AssetStore, ticks: usize) -> (Vec<Tick>, u64) {
+pub(super) fn in_the_editor(
+    scene: &ComponentScene,
+    store: &AssetStore,
+    ticks: usize,
+) -> (Vec<Tick>, u64) {
     let addressed = PlayAddressed::capture(store).unwrap().unwrap();
     let (scene, _) = script_assets::resolved_with_open_scenes(scene, &[], Some(store)).unwrap();
     let mut engine = Engine::new(Limits::default()).unwrap();
@@ -68,7 +72,7 @@ fn in_the_editor(scene: &ComponentScene, store: &AssetStore, ticks: usize) -> (V
 }
 
 /// As the player starts the build at `folder`.
-fn in_a_build(folder: &Path, ticks: usize) -> (Vec<Tick>, u64) {
+pub(super) fn in_a_build(folder: &Path, ticks: usize) -> (Vec<Tick>, u64) {
     let resources = rot_app::ResourceRoot::new(folder).unwrap();
     let manifest = CreationManifest::load(&resources).unwrap();
     let scene = manifest.load_runtime_scene(&resources).unwrap();
@@ -85,7 +89,7 @@ fn in_a_build(folder: &Path, ticks: usize) -> (Vec<Tick>, u64) {
 }
 
 /// The project's build, made as `rot-editor build` makes it.
-fn build(root: &Path) -> PathBuf {
+pub(super) fn build(root: &Path) -> PathBuf {
     let output = root.with_extension("built");
     let player = player_fixture(root.parent().unwrap());
     headless(root, &output, false, &player).unwrap();
@@ -215,6 +219,13 @@ fn model_gallery_sample_shows_twenty_models_with_two_in_memory() {
 /// Build, and the build's own copy knows when an addressed file changed.
 #[test]
 fn a_play_check_is_told_on_the_same_tick_in_the_editor_and_in_a_build() {
+    // The floor is loaded, released and loaded again. When the scene shows
+    // it too, it is still there.
+    play_check_of(&[], [35.0, 70.0]);
+    play_check_of(&super::addressed_same_test::standing(), [35.0, 41.0]);
+}
+
+fn play_check_of(standing: &[rot_scene::component_scene::ObjectNode], told: [f64; 2]) {
     use rot_app::creation::component_play_check::{self, STAMP_PATH};
     use rot_behavior::play_check::{
         self, Comparison, Expectation, PlayCheck, Selection, Status, PACKAGED_PATH,
@@ -222,20 +233,26 @@ fn a_play_check_is_told_on_the_same_tick_in_the_editor_and_in_a_build() {
     let scratch = tempfile::tempdir().unwrap();
     let root = scratch.path().join("Ogres");
     ogre_project(&root);
-    let arrives = r#"local came
+    let arrives = r#"local came, again = 0, 0
         return { on_update = function(pose, _, _, host)
             if host.frame() == 5 then
                 host.assets.load("enemies/ogre", function() came = host.frame() end)
+                host.assets.load("room/floor", function(floor) floor:release() end)
             end
-            if came then pose.translation[1] = came end
+            if host.frame() == 40 then
+                host.assets.load("room/floor", function() again = host.frame() end)
+            end
+            pose.translation[1], pose.translation[2] = came, again
         end }"#;
     fs::write(root.join("Assets/Arrives.lua"), arrives).unwrap();
     let sidecar = root.join("Assets/Arrives.lua.rotmeta");
     fs::write(sidecar, r#"{"id":"arrives"}"#).unwrap();
     set_address(&root, "Ogre.prefab", "enemies/ogre");
+    set_address(&root, "Floor.obj", "room/floor");
     let mut stage = empty("stage");
     let waits = script("waits", "arrives", BTreeMap::new());
     stage.objects.push(object("waits", "Waits", vec![waits]));
+    stage.objects.extend_from_slice(standing);
     let path = root.join("scene.json");
     fs::remove_file(&path).unwrap();
     stage.save_new(&path).unwrap();
@@ -250,13 +267,13 @@ fn a_play_check_is_told_on_the_same_tick_in_the_editor_and_in_a_build() {
         version: play_check::VERSION,
         name: "The ogre comes".into(),
         identity: identity.clone(),
-        frames: vec![Default::default(); 50],
+        frames: vec![Default::default(); 80],
         expectations: vec![Expectation {
             select: Selection::Translation {
                 object_id: "waits".into(),
             },
             comparison: Comparison::Equals {
-                expected: rot_scene::StateValue::Vec3([35.0, 0.0, 0.0]),
+                expected: rot_scene::StateValue::Vec3([told[0], told[1], 0.0]),
                 tolerance: None,
             },
         }],
@@ -293,7 +310,9 @@ fn a_play_check_is_told_on_the_same_tick_in_the_editor_and_in_a_build() {
     let run = || component_play_check::run(&packaged, &bytes, &stamp, Arc::default()).unwrap();
     let report = run();
     assert_eq!(report.status, Status::Passed, "{report:?}");
-    let rock = folder.join("addressed/rock-mesh.rotmesh");
-    fs::copy(folder.join("addressed/ogre-mesh.rotmesh"), rock).unwrap();
-    assert_eq!(run().status, Status::Stale);
+    if standing.is_empty() {
+        let rock = folder.join("addressed/rock-mesh.rotmesh");
+        fs::copy(folder.join("addressed/ogre-mesh.rotmesh"), rock).unwrap();
+        assert_eq!(run().status, Status::Stale);
+    }
 }

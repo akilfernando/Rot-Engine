@@ -1510,3 +1510,4 @@ Post-processing,flaw,"A custom surface function draws in the Screen Reflections 
 Post-processing,not verified,"Screen Reflections' graphics probes, cost at 1080p and the measured choice of its input wait for the night's runs on the Intel adapter",P5B-303,small,open
 Post-processing,not verified,"Nobody has looked at Screen Reflections: open the screen reflections sample, press Play, change Mirror Quality and Thickness, and judge the floor",P5B-303,user,open
 Post-processing,not verified,"Screen Reflections were not tried on a discrete, AMD or NVIDIA graphics card",P5B-303,hardware,open
+Assets and import,left out,"The files of a World Part inside an addressed prefab stay in memory while the prefab stands, also when the part is far away; a World Part of a scene gives them back",P5B-307,small,open

@@ -1,7 +1,7 @@
 //! The assets a scene loads by address, as its ticks see them: a tick has
 //! what it tells the scripts of, and lets go of what nothing uses.
 use super::*;
-use crate::addressed::{named_by, Addressed, Joined};
+use crate::addressed::{Addressed, Joined};
 use crate::asset_loads::LoadedAsset;
 use crate::part_assets::HeldAssets;
 
@@ -77,9 +77,9 @@ impl Engine {
         let Some(world) = runtime.component_world.as_mut() else {
             return;
         };
-        if assets.all.is_none() {
+        let Some(all) = assets.all.clone() else {
             return;
-        }
+        };
         let session = world.part_session();
         let session = session.as_ref().map(|session| &session.assets);
         let waiting = || {
@@ -89,10 +89,8 @@ impl Engine {
         };
         let named = || {
             let swapped = world.visual_overrides.meshes.values();
-            named_by(
-                &world.scene,
-                swapped.filter_map(|mesh| mesh.material.as_ref()),
-            )
+            let given = swapped.filter_map(|mesh| mesh.material.as_ref());
+            all.needed_by(&world.scene, given)
         };
         if assets.settle(session, waiting, named) {
             world.let_go(&assets.loads);

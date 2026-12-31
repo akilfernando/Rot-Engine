@@ -410,6 +410,15 @@ pub(super) fn add_fields<F: UserDataFields<MeshRendererHandle>>(fields: &mut F) 
     });
 }
 
+/// Whether a material comes with an address, is not loaded, and no object
+/// has it.
+pub(super) fn waits_for(snapshot: &CallbackSnapshot, material: &str) -> bool {
+    let given = snapshot.visual_overrides.meshes.values();
+    let given = given.filter_map(|mesh| mesh.material.as_ref());
+    let assets = &snapshot.lookup.session.assets;
+    assets.waits_for(material, &snapshot.lookup.scene, given)
+}
+
 pub(super) fn add_methods<M: UserDataMethods<MeshRendererHandle>>(methods: &mut M) {
     methods.add_method(
         "set_material",
@@ -430,7 +439,7 @@ pub(super) fn add_methods<M: UserDataMethods<MeshRendererHandle>>(methods: &mut 
                     "set_material(material): \"{id}\" is not a material in this game; assign it to an \"asset\" script property so Play and the build include it"
                 )));
             }
-            if snapshot.lookup.session.assets.waits_for(&id) {
+            if waits_for(&snapshot, &id) {
                 return Err(mlua::Error::runtime(format!(
                     "set_material(material): \"{id}\" is not loaded; load it with host.assets.load first"
                 )));

@@ -17,7 +17,7 @@ use crate::{Engine, Limits, LoadedState, Runtime, SceneSession};
 /// Stands for a host that reads files: counts the reads, takes its time and
 /// knows which files are in memory.
 #[derive(Default)]
-struct Disk {
+pub(super) struct Disk {
     delay: Duration,
     damaged: BTreeSet<String>,
     held: Mutex<BTreeMap<String, Weak<Mesh>>>,
@@ -25,20 +25,28 @@ struct Disk {
 }
 
 impl Disk {
-    fn slow(milliseconds: u64) -> Self {
+    pub(super) fn slow(milliseconds: u64) -> Self {
         Self {
             delay: Duration::from_millis(milliseconds),
             ..Self::default()
         }
     }
 
-    fn in_memory(&self) -> Vec<String> {
+    /// With one file that cannot be read.
+    pub(super) fn damaged(id: &str) -> Self {
+        Self {
+            damaged: BTreeSet::from([id.to_owned()]),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn in_memory(&self) -> Vec<String> {
         let held = self.held.lock().unwrap();
         let held = held.iter().filter(|(_, mesh)| mesh.strong_count() > 0);
         held.map(|(id, _)| id.clone()).collect()
     }
 
-    fn reads(&self) -> Vec<String> {
+    pub(super) fn reads(&self) -> Vec<String> {
         std::mem::take(&mut *self.reads.lock().unwrap())
     }
 }
@@ -134,7 +142,7 @@ fn addressed(disk: &Arc<Disk>) -> Arc<Addressed> {
 }
 
 /// A scene whose one script runs `code` as `tick(host, frame)`.
-fn stage(id: &str, code: &str) -> ComponentScene {
+pub(super) fn stage(id: &str, code: &str) -> ComponentScene {
     let mut scene = base_scene();
     scene.id = id.into();
     scene.gravity = Some([0.0, -9.81, 0.0]);
@@ -168,10 +176,11 @@ fn stage(id: &str, code: &str) -> ComponentScene {
     scene
 }
 
-struct Game {
-    engine: Engine,
-    run: Runtime,
-    disk: Arc<Disk>,
+pub(super) struct Game {
+    pub(super) engine: Engine,
+    pub(super) run: Runtime,
+    pub(super) disk: Arc<Disk>,
+    all: fn(&Arc<Disk>) -> Arc<Addressed>,
 }
 
 impl Game {
@@ -179,10 +188,20 @@ impl Game {
         Self::with(&stage("stage", code), Disk::default(), None)
     }
 
-    fn with(scene: &ComponentScene, disk: Disk, store: Option<&SaveStore>) -> Self {
+    pub(super) fn with(scene: &ComponentScene, disk: Disk, store: Option<&SaveStore>) -> Self {
+        Self::of(scene, disk, store, addressed)
+    }
+
+    /// With the assets that `all` gives.
+    pub(super) fn of(
+        scene: &ComponentScene,
+        disk: Disk,
+        store: Option<&SaveStore>,
+        all: fn(&Arc<Disk>) -> Arc<Addressed>,
+    ) -> Self {
         let disk = Arc::new(disk);
         let mut engine = Engine::new(Limits::default()).unwrap();
-        engine.set_addressed(Some(addressed(&disk)));
+        engine.set_addressed(Some(all(&disk)));
         let entries = ["stage", "next"].map(|id| (format!("{id}.scene.json"), id.to_owned()));
         let mut session = SceneSession::new(entries.into(), "stage.scene.json".into());
         if let Some(store) = store {
@@ -190,25 +209,30 @@ impl Game {
         }
         let run = engine.reset_component_with_session(scene, 0, false, session);
         let run = run.unwrap();
-        Self { engine, run, disk }
+        Self {
+            engine,
+            run,
+            disk,
+            all,
+        }
     }
 
     /// The next scene, as a host starts it.
-    fn change_to(&mut self, scene: &ComponentScene) {
+    pub(super) fn change_to(&mut self, scene: &ComponentScene) {
         let kept = self.run.kept_objects().unwrap();
         let mut scene = scene.clone();
         let arrival = kept.map(|kept| kept.carry_into(&mut scene).unwrap());
         let session = self.run.scene_session_for("next.scene.json".into());
         let session = session.with_kept(arrival);
         let mut engine = Engine::new(Limits::default()).unwrap();
-        engine.set_addressed(Some(addressed(&self.disk)));
+        engine.set_addressed(Some((self.all)(&self.disk)));
         self.run = engine
             .reset_component_with_session(&scene, 0, false, session)
             .unwrap();
         self.engine = engine;
     }
 
-    fn steps(&mut self, count: u64) -> Vec<String> {
+    pub(super) fn steps(&mut self, count: u64) -> Vec<String> {
         let mut logs = Vec::new();
         for _ in 0..count {
             self.engine.step(&mut self.run).unwrap();
@@ -217,7 +241,7 @@ impl Game {
         logs.into_iter().map(|log| log.message).collect()
     }
 
-    fn objects(&self) -> usize {
+    pub(super) fn objects(&self) -> usize {
         self.run.component_scene().unwrap().objects.len()
     }
 
@@ -230,7 +254,7 @@ impl Game {
             .to_array()
     }
 
-    fn loaded(&self) -> Vec<(String, LoadedState, u64)> {
+    pub(super) fn loaded(&self) -> Vec<(String, LoadedState, u64)> {
         let loaded = self.run.loaded_assets().into_iter();
         loaded.map(|a| (a.address, a.state, a.bytes)).collect()
     }
@@ -297,10 +321,7 @@ fn a_load_can_come_sooner_and_one_that_is_there_comes_with_the_next_tick() {
 
 #[test]
 fn a_missing_address_and_a_damaged_file_are_told_to_the_script() {
-    let disk = Disk {
-        damaged: BTreeSet::from(["rat-mesh".to_owned()]),
-        ..Disk::default()
-    };
+    let disk = Disk::damaged("rat-mesh");
     let scene = stage(
         "stage",
         "function tick(host, f)
@@ -632,10 +653,7 @@ fn a_spawn_from_another_player_brings_its_files() {
         end",
     );
     let watches = stage("stage", "function tick() end");
-    let damaged = Disk {
-        damaged: BTreeSet::from(["rat-mesh".to_owned()]),
-        ..Disk::default()
-    };
+    let damaged = Disk::damaged("rat-mesh");
     let disks = [Disk::default(), damaged].map(Arc::new);
     let mut players = [(1, &spawns), (2, &watches)].map(|(id, scene)| {
         let mut player = Player::new(&base_scene(), id);

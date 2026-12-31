@@ -153,6 +153,10 @@ fn everything_that_cannot_be_repeated_is_refused_by_name() {
         ),
         ("host.emit('x')", "host.emit cannot be used in on_predict"),
         (
+            "host.assets.load('x', print)",
+            "host.assets cannot be used in on_predict",
+        ),
+        (
             "host.globals.x = 1",
             "host.globals cannot be used in on_predict",
         ),

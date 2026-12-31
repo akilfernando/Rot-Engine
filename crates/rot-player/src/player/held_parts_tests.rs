@@ -234,9 +234,23 @@ fn an_object_that_stays_when_its_part_leaves_keeps_its_mesh_and_sound() {
     );
 }
 
+/// What stands on the stage of [`stage_of`], and where the bell is.
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    Empty,
+    /// The stage has a yard too, so its files are the scene's own.
+    WithYard,
+    /// The addressed prefab brings the yard as a World Part.
+    YardInPart,
+}
+
 /// A build whose stage names nothing, with the yard under an address.
 /// `code` runs on the stage as `tick(host, frame)`.
 fn stage(code: &str) -> (tempfile::TempDir, rot_app::Runtime<PlayerApp>) {
+    stage_of(code, Stage::Empty)
+}
+
+fn stage_of(code: &str, kind: Stage) -> (tempfile::TempDir, rot_app::Runtime<PlayerApp>) {
     use rot_app::creation::{AddressedGame, AddressedList, ADDRESSED_DIRECTORY, ADDRESSED_LIST};
     use rot_behavior::addressed::AddressedAsset;
     let folder = tempfile::tempdir().unwrap();
@@ -246,6 +260,21 @@ fn stage(code: &str) -> (tempfile::TempDir, rot_app::Runtime<PlayerApp>) {
     let mut root = object("yard", &[]);
     root.name = "Yard".into();
     let mut prefab = yard();
+    let part = scene_part_key(FILE);
+    if kind == Stage::YardInPart {
+        // Measured from itself, so it comes with the tick after.
+        root = object(
+            "yard",
+            &[
+                serde_json::json!({"id": "yard-part", "enabled": true, "type": "world_part",
+                "scene": FILE, "size": [10.0, 10.0, 10.0], "load_distance": 10.0,
+                "unload_distance": 20.0, "from": "yard"}),
+            ],
+        );
+        let scene = scene_part_document(FILE, std::mem::replace(&mut prefab, empty("yard")));
+        let scene = RuntimePrefab::new(&part, scene.unwrap()).unwrap();
+        documents.runtime_prefabs.insert(part.clone(), scene);
+    }
     for object in &mut prefab.objects {
         object.parent.get_or_insert_with(|| "yard".into());
     }
@@ -255,9 +284,12 @@ fn stage(code: &str) -> (tempfile::TempDir, rot_app::Runtime<PlayerApp>) {
     let mut text = Vec::new();
     documents.write_json(&mut text).unwrap();
     fs::write(folder.path().join("documents.scene.json"), text).unwrap();
-    let kind = rot_assets::AddressKind::Prefab;
-    let mut asset = AddressedAsset::new("places/yard".into(), kind, "yard".into());
+    let address = rot_assets::AddressKind::Prefab;
+    let mut asset = AddressedAsset::new("places/yard".into(), address, "yard".into());
     asset.prefabs.insert("yard".into());
+    asset
+        .prefabs
+        .extend((kind == Stage::YardInPart).then_some(part));
     asset.files.meshes.insert("plate".into());
     asset.files.sounds.insert("hum".into());
     asset.files.clips.insert("lift".into());
@@ -288,15 +320,25 @@ fn stage(code: &str) -> (tempfile::TempDir, rot_app::Runtime<PlayerApp>) {
     world
         .bake_script_assets(BTreeMap::from([("direct".to_owned(), file)]))
         .unwrap();
+    let (mut meshes, mut sounds, mut clips) = Default::default();
+    if kind == Stage::WithYard {
+        world.objects.extend(yard().objects);
+        let own = manifest("stage.scene.json");
+        meshes = own.load_meshes(&root).unwrap();
+        sounds = own.load_sounds(&root).unwrap();
+        clips = own.load_clips(&root, &Default::default()).unwrap();
+    }
     let mut app = PlayerApp::from_component_scene(
         "stage".into(),
         Box::new(world),
-        BTreeMap::new(),
+        meshes,
         BTreeMap::new(),
         DT,
     )
     .unwrap();
     app.audio = AudioOutput::offline(Default::default());
+    app.set_sounds(sounds);
+    app.set_clips(clips);
     app.set_addressed(AddressedGame::load(&root).unwrap())
         .unwrap();
     let mut run = rot_app::Runtime::new(app, DT).unwrap();
@@ -404,4 +446,67 @@ fn an_object_can_name_the_sound_of_a_loaded_asset_after_its_release() {
     assert_eq!(loaded(&run), [false, true, false, true]);
     steps(&mut run, 40);
     assert_eq!(loaded(&run), [false; 4]);
+}
+
+const SPAWN_AND_RELEASE: &str = "function spawned(host, asset, problem)
+            assert(not problem, problem)
+            yard = host.spawn(asset.prefab,
+                { translation = { 0, 0, 0 }, rotation = { 0, 0, 0 }, scale = { 1, 1, 1 } })
+            asset:release()
+        end";
+
+/// The scene of the part is in no scene of the build. Its files stay with
+/// the prefab that can place it.
+#[test]
+fn a_world_part_of_a_released_prefab_is_drawn_and_heard() {
+    let code = format!(
+        "{SPAWN_AND_RELEASE}
+        function tick(host, f)
+            if f == 5 then
+                host.assets.load('places/yard', function(...) spawned(host, ...) end, {{ ticks = 1 }})
+            end
+            if f == 100 then host.destroy(yard) end
+        end"
+    );
+    let (_folder, mut run) = stage_of(&code, Stage::YardInPart);
+    steps(&mut run, 60);
+    let runtime = run.app().runtime.as_ref().unwrap();
+    assert_eq!(runtime.world_parts()[0].1, WorldPartState::Placed);
+    assert_eq!(loaded(&run), [true; 4]);
+    steps(&mut run, 70);
+    assert_eq!(loaded(&run), [false; 4]);
+}
+
+/// A scene that has the files itself still names them when the script lets
+/// the asset go. So the next load is told with the next tick, as in the
+/// editor's Play, though the build read none of them for the load.
+#[test]
+fn a_load_of_what_the_scene_has_itself_is_told_as_in_the_editor() {
+    let code = format!(
+        "{SPAWN_AND_RELEASE}
+        local function say(host)
+            return function() host.log('told on ' .. host.frame()) end
+        end
+        function tick(host, f)
+            if f == 5 then
+                host.assets.load('places/yard', function(...) spawned(host, ...) end, {{ ticks = 1 }})
+            end
+            if f == 20 then host.destroy(yard) end
+            if f == 40 then host.assets.load('places/yard', say(host)) end
+        end"
+    );
+    for (kind, tick) in [(Stage::Empty, 70), (Stage::WithYard, 41)] {
+        let (_folder, mut run) = stage_of(&code, kind);
+        let mut told = Vec::new();
+        for _ in 0..80 {
+            steps(&mut run, 1);
+            let runtime = run.app().runtime.as_ref().unwrap();
+            told.extend(runtime.script_logs().iter().map(|log| log.message.clone()));
+        }
+        told.dedup();
+        assert_eq!(told, [format!("told on {tick}")]);
+        let own = kind == Stage::WithYard;
+        let read = run.app().runtime.as_ref().unwrap().loaded_assets();
+        assert_eq!(read[0].bytes == 0, own, "it reads no file twice");
+    }
 }

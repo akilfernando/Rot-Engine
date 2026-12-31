@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rot_assets::AddressKind;
+use rot_scene::asset_needs::{Languages, PlacedNeeds};
 use rot_scene::component_edit::CarriedAssets;
 use rot_scene::component_scene::ComponentScene;
 use serde::{Deserialize, Serialize};
@@ -46,10 +47,11 @@ impl AddressedAsset {
 
 /// Reads the files of addressed assets.
 pub trait AddressedFiles: Send + Sync {
-    /// Read and decode `files`, but for those the running scene has at all
-    /// times. Called on another thread, and the tick that needs them waits.
-    /// Files that are in memory are shared, not read again. `Err` is what a
-    /// script is told.
+    /// Read and decode `files`. Called on another thread, and the tick that
+    /// needs them waits. Files that are in memory are shared, not read again,
+    /// and those the running scene has at all times may be left out. The
+    /// content still names every one in its `files`: that a scene has some
+    /// itself changes nothing a script sees. `Err` is what a script is told.
     fn load(&self, files: &AssetFiles) -> Result<Arc<PartContent>, String>;
 }
 
@@ -61,6 +63,10 @@ pub struct Addressed {
     problems: BTreeMap<String, String>,
     /// Holds the prefabs, materials and Animation Clips.
     documents: Arc<ComponentScene>,
+    /// What each prefab and scene of the documents needs.
+    needs: Arc<PlacedNeeds>,
+    /// By prefab or scene, the key of the asset that brings it.
+    bringing: Arc<BTreeMap<String, String>>,
     files: Arc<dyn AddressedFiles>,
 }
 
@@ -122,14 +128,41 @@ impl Addressed {
         files: Arc<dyn AddressedFiles>,
     ) -> Self {
         let assets = assets.into_iter();
+        let assets: BTreeMap<_, _> = assets
+            .map(|asset| (rot_assets::address_key(&asset.address), asset))
+            .collect();
+        // A prefab with an address of its own is brought by that.
+        let mut bringing = BTreeMap::new();
+        for (key, asset) in &assets {
+            for prefab in &asset.prefabs {
+                let bringing = bringing.entry(prefab.clone());
+                let first = bringing.or_insert_with(|| key.clone());
+                if asset.id == *prefab {
+                    first.clone_from(key);
+                }
+            }
+        }
         Self {
-            assets: assets
-                .map(|asset| (rot_assets::address_key(&asset.address), asset))
-                .collect(),
+            assets,
             problems,
+            needs: Arc::new(PlacedNeeds::of(
+                &documents.runtime_prefabs,
+                Languages::new(),
+            )),
+            bringing: Arc::new(bringing),
             documents,
             files,
         }
+    }
+
+    /// With the pictures and sounds that other languages have in place of
+    /// those here. The files of each asset name them already.
+    pub fn with_languages(mut self, languages: Languages) -> Self {
+        if !languages.is_empty() {
+            let needs = PlacedNeeds::of(&self.documents.runtime_prefabs, languages);
+            self.needs = Arc::new(needs);
+        }
+        self
     }
 
     /// The same assets for another scene, whose files `files` reads.
@@ -138,6 +171,8 @@ impl Addressed {
             assets: self.assets.clone(),
             problems: self.problems.clone(),
             documents: Arc::clone(&self.documents),
+            needs: Arc::clone(&self.needs),
+            bringing: Arc::clone(&self.bringing),
             files,
         }
     }
@@ -211,13 +246,32 @@ impl Addressed {
             .collect()
     }
 
-    /// The key of the asset that brings a prefab: the prefab itself when it
-    /// has an address, or one whose scripts place it.
-    pub(crate) fn bringing(&self, prefab: &str) -> Option<(&str, &AddressedAsset)> {
-        let assets = || self.assets.iter();
-        let own = assets().find(|(_, asset)| asset.id == prefab);
-        let found = own.or_else(|| assets().find(|(_, asset)| asset.prefabs.contains(prefab)));
-        found.map(|(key, asset)| (key.as_str(), asset))
+    /// The asset to read before `prefab` is placed: the one that brings it,
+    /// unless `held` has all that the prefab needs of it.
+    pub(crate) fn missing_for<'a>(
+        &self,
+        prefab: &str,
+        held: impl Iterator<Item = &'a Arc<PartContent>>,
+    ) -> Option<(&str, &AddressedAsset)> {
+        let (key, asset) = self.assets.get_key_value(self.bringing.get(prefab)?)?;
+        let mut needed = self.needs.get(prefab)?.within(&asset.files);
+        for content in held {
+            if needed.is_empty() {
+                break;
+            }
+            needed = needed.without(&content.files);
+        }
+        (!needed.is_empty()).then_some((key.as_str(), asset))
+    }
+
+    /// The files that the objects of a running scene need, with those of all
+    /// they can place. `given` are materials that scripts gave to them.
+    pub(crate) fn needed_by<'a>(
+        &self,
+        scene: &'a ComponentScene,
+        given: impl Iterator<Item = &'a String>,
+    ) -> AssetFiles {
+        self.needs.of_objects(scene, given)
     }
 
     pub(crate) fn files(&self) -> Arc<dyn AddressedFiles> {
@@ -260,29 +314,5 @@ impl crate::Engine {
     /// The assets every later scene can load by address.
     pub fn set_addressed(&mut self, addressed: Option<Arc<Addressed>>) {
         self.addressed = addressed;
-    }
-}
-
-/// The files the objects of a running scene name. `materials` are those that
-/// scripts gave to Mesh Renderers.
-pub(crate) fn named_by<'a>(
-    scene: &'a ComponentScene,
-    materials: impl Iterator<Item = &'a String>,
-) -> AssetFiles {
-    let mut carried = CarriedAssets::of_objects(scene);
-    carried.materials.extend(materials.cloned());
-    let drawn = carried.materials.iter();
-    let drawn = drawn.filter_map(|id| scene.materials.get(id));
-    let mut textures: BTreeSet<String> = drawn
-        .flat_map(|material| material.texture_ids().cloned())
-        .collect();
-    textures.extend(carried.pictures);
-    textures.extend(carried.normal_maps);
-    let clips = scene.object_animation_clip_ids().into_iter();
-    AssetFiles {
-        meshes: carried.meshes,
-        textures,
-        sounds: carried.sounds,
-        clips: clips.map(str::to_owned).collect(),
     }
 }

@@ -361,8 +361,9 @@ fn run_verified(
     }
     let own = AssetFiles {
         meshes: meshes.keys().cloned().collect(),
+        textures: manifest.textures.keys().cloned().collect(),
+        sounds: sounds.keys().cloned().collect(),
         clips: clips.keys().cloned().collect(),
-        ..AssetFiles::default()
     };
     Ok(play_check::run_component_with_resources(
         scene,
