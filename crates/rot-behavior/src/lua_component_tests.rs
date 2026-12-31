@@ -587,6 +587,90 @@ fn input_field_lua_reads_its_modes_and_sets_only_valid_text() {
 }
 
 #[test]
+fn input_field_live_patch_replaces_only_text_the_new_mode_refuses() {
+    use rot_scene::game_ui::{
+        UiCanvas, UiInput, UiInputContentType as Content, UiInputField, UiInputLineType as Line,
+        UiRect,
+    };
+
+    let mut scene = empty_component_scene("input-live-modes");
+    let mut canvas = simple_object("canvas", None);
+    canvas.components.push(ComponentInstance {
+        id: "canvas-component".into(),
+        enabled: true,
+        kind: Component::UiCanvas(UiCanvas::default()),
+    });
+    let mut object = simple_object("field", Some("canvas"));
+    object.components.extend([
+        ComponentInstance {
+            id: "field-rect".into(),
+            enabled: true,
+            kind: Component::UiRect(UiRect::default()),
+        },
+        ComponentInstance {
+            id: "field-input".into(),
+            enabled: true,
+            kind: Component::UiInputField(UiInputField {
+                line_type: Line::MultiLineNewline,
+                ..UiInputField::default()
+            }),
+        },
+    ]);
+    scene.objects.extend([canvas, object]);
+    attach_file_script(
+        &mut scene,
+        "field",
+        "live-input",
+        "live-input-file",
+        "Assets/LiveInput.lua",
+        r#"return { on_value_changed = function(_, _, host)
+            host.log(host.self:component("UiInputField").text)
+        end }"#,
+        BTreeMap::new(),
+    );
+
+    let shown = |runtime: &crate::Runtime| {
+        let ui = runtime.draw_frame().ui().unwrap();
+        let (entry, _) = ui.input_field("field").unwrap();
+        ui.input_text(entry).unwrap().to_owned()
+    };
+    let typed = |text: &str| UiInput::TextChanged("field".into(), text.into());
+    let devices = rot_scene::input::InputDevices::default();
+    for (line_type, content_type, text, expected) in [
+        (Line::SingleLine, Content::Standard, "a\nb", ""),
+        (Line::SingleLine, Content::Password, "a\nb", ""),
+        (Line::SingleLine, Content::Password, "ab", "ab"),
+        (Line::MultiLineSubmit, Content::Standard, "a\nb", "a\nb"),
+    ] {
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        assert!(engine
+            .dispatch_game_ui(&mut runtime, &typed(text), &devices)
+            .unwrap());
+        assert_eq!(shown(&runtime), text);
+
+        let mut edited = scene.clone();
+        let Component::UiInputField(field) = &mut edited.objects[1].components[1].kind else {
+            panic!("input field");
+        };
+        field.line_type = line_type;
+        field.content_type = content_type;
+        let patch = LiveComponentPatch::from_scene_diff(&scene, &edited).unwrap();
+        assert!(engine.apply_live_patch(&mut runtime, &patch).unwrap());
+        assert_eq!(shown(&runtime), expected, "{line_type:?} {content_type:?}");
+
+        let next = format!("{expected}c");
+        assert!(engine
+            .dispatch_game_ui(&mut runtime, &typed(&next), &devices)
+            .unwrap());
+        assert_eq!(shown(&runtime), next);
+        assert_eq!(runtime.script_logs().len(), 1);
+        assert_eq!(runtime.script_logs()[0].message, next);
+        assert_eq!(runtime.tick(), 0);
+    }
+}
+
+#[test]
 fn a_player_scroll_is_stored_and_emitted_and_a_script_sets_it_within_range() {
     use rot_scene::game_ui::{UiCanvas, UiInput, UiLayout, UiRect};
 

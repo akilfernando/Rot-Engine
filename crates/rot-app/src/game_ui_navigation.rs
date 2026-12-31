@@ -176,6 +176,8 @@ struct Typing {
     sent: VecDeque<String>,
     /// The runtime's text when last looked at.
     seen: String,
+    /// Maximum length and whether the field accepts line breaks.
+    limits: (u32, bool),
     /// The caret and the selection in `text`.
     selection: caret::Selection,
     /// Where a vertical move began, in layout points.
@@ -745,47 +747,56 @@ impl GameUiNavigation {
     }
 
     /// Keep the typed text for the focused field in step with the runtime:
-    /// its echoes of what was sent are expected, any other change is a
-    /// script's and replaces the typed text.
+    /// Its echoes of what was sent are expected. An authored or scripted
+    /// replacement, or a tighter limit that invalidates the draft, takes over.
     fn sync_typing(&mut self) {
         let typed = self.focus.as_deref().filter(|_| !self.world);
-        let shown = typed.and_then(|owner| {
+        let focused = typed.and_then(|owner| {
             let hit = self
                 .hits
                 .iter()
                 .find(|hit| hit.enabled && hit.owner == owner)?;
-            Some((owner.to_owned(), hit.input.as_ref()?.shown.clone()))
+            Some((owner, hit.input.as_ref()?))
         });
-        let Some((owner, shown)) = shown else {
+        let Some((owner, field)) = focused else {
             self.typing = None;
             return;
         };
+        let shown = &field.shown;
+        let limits = (field.field.max_length, field.field.allows_newlines());
         match &mut self.typing {
             Some(typing) if typing.owner == owner => {
-                if shown != typing.seen {
-                    if let Some(index) = typing.sent.iter().position(|sent| *sent == shown) {
-                        typing.sent.drain(..=index);
-                    } else {
-                        // A script set it: the caret goes to the end of the
-                        // new text, so typing goes on after it, and the
-                        // selection clears.
-                        typing.sent.clear();
-                        typing.text = shown.clone();
-                        typing.selection = caret::Selection::end(&typing.text);
-                        typing.column = None;
+                let changed_limits = typing.limits != limits;
+                let invalid = changed_limits && !field.field.accepts(&typing.text);
+                if changed_limits {
+                    typing.limits = limits;
+                    typing.sent.retain(|sent| field.field.accepts(sent));
+                }
+                if invalid || shown != &typing.seen {
+                    match typing.sent.iter().position(|sent| sent == shown) {
+                        Some(index) if !invalid => {
+                            typing.sent.drain(..=index);
+                        }
+                        _ => {
+                            typing.sent.clear();
+                            typing.text.clone_from(shown);
+                            typing.selection = caret::Selection::end(shown);
+                            typing.column = None;
+                        }
                     }
-                    typing.seen = shown;
+                    typing.seen.clone_from(shown);
                 }
             }
             _ => {
                 self.selecting = false;
                 self.typing = Some(Typing {
-                    owner,
-                    selection: caret::Selection::end(&shown),
+                    owner: owner.to_owned(),
+                    selection: caret::Selection::end(shown),
                     column: None,
                     text: shown.clone(),
                     sent: VecDeque::new(),
-                    seen: shown,
+                    seen: shown.clone(),
+                    limits,
                     lit_at: self.tick,
                 });
             }

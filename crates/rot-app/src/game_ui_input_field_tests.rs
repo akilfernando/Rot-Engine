@@ -1060,6 +1060,33 @@ fn caret_keys_stay_out_of_gameplay_only_while_a_field_has_focus() {
 }
 
 #[test]
+fn input_field_live_patch_clears_invalid_pending_text_before_the_next_letter() {
+    for content_type in [UiInputContentType::Standard, UiInputContentType::Password] {
+        for (draft, next) in [("a\nb", "c"), ("ab", "ac")] {
+            let mut rig = Rig::new(UiInputField {
+                line_type: UiInputLineType::MultiLineNewline,
+                ..UiInputField::default()
+            });
+            let started = rig.pass(vec![text(draft), press(egui::Key::ArrowLeft, SHIFT)]);
+            assert_eq!(started.input.events, [changed(draft)]);
+            assert_eq!(rig.caret(), (draft.len() - 1, "b"));
+            // The runtime publishes the new type before this view has seen
+            // the typed text. The authored value is still empty.
+            rig.frame = entry(
+                UiInputField {
+                    content_type,
+                    ..UiInputField::default()
+                },
+                None,
+            );
+            let typed = rig.pass(vec![text("c")]);
+            assert_eq!(typed.input.events, [changed(next)]);
+            assert_eq!(rig.caret(), (next.len(), ""));
+        }
+    }
+}
+
+#[test]
 fn a_script_setting_the_text_mid_edit_leaves_the_caret_inside_it() {
     let field = UiInputField::default();
     let mut rig = Rig::new(field.clone());
