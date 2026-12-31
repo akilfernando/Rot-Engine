@@ -102,6 +102,7 @@ pub(crate) fn start_next_scene(
     engine.set_collision_meshes(meshes);
     engine.set_sound_durations(sound_durations);
     engine.set_sound_beats(sound_beats);
+    engine.set_addressed(source_engine.addressed.clone());
     let next = engine.reset_component_with_session(&scene, 0, false, session)?;
     Ok((engine, next))
 }

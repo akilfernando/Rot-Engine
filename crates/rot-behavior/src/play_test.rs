@@ -22,6 +22,7 @@ use rot_scene::component_scene::ComponentScene;
 use rot_scene::input::ActionValue;
 use serde::Serialize;
 
+use crate::addressed::Addressed;
 use crate::play_check::ScriptLocation;
 use crate::scene_change::{start_next_scene, NextScene};
 use crate::{
@@ -97,6 +98,8 @@ pub struct PlayTestStart {
     /// The session Play would start with, listing Scenes in Build. Give it no
     /// save store: a test's saves stay in memory.
     pub session: SceneSession,
+    /// What scripts can load by address, in every scene of the game.
+    pub addressed: Option<Arc<Addressed>>,
     /// Followed as Play follows it, whichever scene the test starts in.
     pub start_button: Option<StartButton>,
     pub tick_nanos: u64,
@@ -285,6 +288,7 @@ impl Game {
         engine.set_collision_meshes(Arc::clone(&start.assets.meshes));
         engine.set_sound_durations(start.assets.sound_durations.clone());
         engine.set_sound_beats(start.assets.sound_beats.clone());
+        engine.set_addressed(start.addressed.clone());
         let runtime =
             engine.reset_component_with_session(&start.scene, 0, false, start.session.clone())?;
         Ok(Self {
@@ -367,7 +371,7 @@ fn follow(
     };
     if next.kept.is_some() {
         // The clips kept objects play come with them, as in Play.
-        for (id, clip) in &game.engine.clips {
+        for (id, clip) in game.engine.clips.iter() {
             let clips = &mut assets.clips;
             clips.entry(id.clone()).or_insert_with(|| Arc::clone(clip));
         }

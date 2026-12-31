@@ -141,6 +141,7 @@ fn room() -> PlayTestStart {
                 GameValue::Text("Ada".into()),
             ),
         ]),
+        addressed: None,
         start_button: None,
         tick_nanos: 16_666_667,
     }

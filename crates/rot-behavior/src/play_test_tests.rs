@@ -60,6 +60,7 @@ fn start(game: &str) -> PlayTestStart {
             vec![("level.scene.json".into(), "level".into())],
             "level.scene.json".into(),
         ),
+        addressed: None,
         start_button: None,
         tick_nanos: 16_666_667,
     }

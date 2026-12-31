@@ -512,3 +512,42 @@ fn a_cancel_during_the_copy_of_the_tests_scenes_leaves_out_the_rest() {
         assert!(!target.join(rest).exists(), "{rest}");
     }
 }
+
+#[test]
+fn a_game_in_a_test_loads_assets_by_address_in_every_scene() {
+    let project = project();
+    std::fs::write(
+        project.root.join("Assets/Floor.obj"),
+        "v 0 0 0\nv 1 0 0\nv 0 0 1\nf 1 3 2\n",
+    )
+    .unwrap();
+    let load = |then: &str| {
+        format!(
+            "return {{on_start = function(_, _, host)
+                host.assets.load('room/floor', function(asset, problem)
+                    if problem then error(problem) end
+                    host.vars.set('floors', host.vars.get('floors') + 1)
+                    {then}
+                end, {{ticks = 2}})
+            end}}"
+        )
+    };
+    std::fs::write(
+        project.root.join("Assets/lift.lua"),
+        load("host.load_scene('end')"),
+    )
+    .unwrap();
+    project.scene("loads", Some(&load("")));
+    let end = project.root.join("end.scene.json");
+    std::fs::rename(project.root.join("loads.scene.json"), &end).unwrap();
+    edit(&end, |scene| scene["scene"]["id"] = json!("last"));
+    // The Inspector writes an address into the asset's sidecar.
+    edit(&project.root.join("Assets/Floor.obj.rotmeta"), |entry| {
+        entry["address"] = json!("room/floor")
+    });
+    let test = "[\"Loads\"] = function(t)\nt:wait_ticks(9)\nt:expect_equal(t:scene(), \"end.scene.json\")\nt:expect_equal(t:variable(\"floors\"), 4)\nend,";
+    write(&project, "a.lua", &file("lift", test));
+    let suite = project.run(None);
+    assert!(!suite.failed(), "{}", suite.text());
+    assert_eq!(suite.tests[0].status, Outcome::Passed);
+}

@@ -74,6 +74,7 @@ fn started_in(levels: &[ComponentScene]) -> PlayTestStart {
         },
         session: SceneSession::new(entries.collect(), file(&levels[0]))
             .with_game_variables(&variables),
+        addressed: None,
         start_button: None,
         tick_nanos: 16_666_667,
     }

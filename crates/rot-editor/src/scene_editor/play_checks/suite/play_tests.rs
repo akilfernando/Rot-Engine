@@ -7,6 +7,7 @@ use crate::behavior_ui::prepare_start_target;
 use crate::console::Location;
 use crate::scene_editor::project_startup::{Observation, ProjectDirectory};
 use crate::scene_editor::script_assets::ProjectSources;
+use crate::scene_editor::PlayAddressed;
 use crate::strings::Text;
 use rot_behavior::play_test::{
     inspect_play_tests, run_play_test, PlayTestAssets, PlayTestReport, PlayTestStart,
@@ -374,10 +375,13 @@ impl Plan {
             }
         };
         let start_button = stage.start_button();
+        let addressed = stage.addressed.as_ref();
+        let addressed = addressed.map(|all| Arc::clone(&all.assets));
         let start = PlayTestStart {
             scene,
             assets,
             session,
+            addressed,
             start_button: start_button.clone(),
             tick_nanos: rot_behavior::DEFAULT_FIXED_TICK.as_nanos() as u64,
         };
@@ -397,6 +401,8 @@ pub(super) struct Stage<'a> {
     project: &'a ProjectDirectory,
     assets: &'a rot_assets::AssetStore,
     settings: Option<Result<Settings, String>>,
+    /// What scripts can load by address, read with the first scene.
+    addressed: Option<PlayAddressed>,
     ready: BTreeMap<String, Ready>,
 }
 
@@ -427,6 +433,7 @@ impl<'a> Stage<'a> {
             project,
             assets,
             settings: None,
+            addressed: None,
             ready: BTreeMap::new(),
         }
     }
@@ -478,12 +485,26 @@ impl<'a> Stage<'a> {
             if id.is_some_and(|id| id != scene.id) {
                 return Err(Text::PlayTestsSceneReplaced.plain().into());
             }
-            let (target, sources) = prepare_start_target(scene, &[], &actions, Some(self.assets))?;
+            let (target, mut sources) =
+                prepare_start_target(scene, &[], &actions, Some(self.assets))?;
+            if self.ready.is_empty() {
+                self.addressed = PlayAddressed::capture(self.assets)?;
+            }
+            let mut sounds = target.sounds;
+            if let Some(all) = &self.addressed {
+                for (id, sound) in &all.sounds {
+                    sounds.entry(id.clone()).or_insert_with(|| sound.clone());
+                }
+                for (key, source) in &all.sources {
+                    let source = || source.clone();
+                    sources.entry(key.clone()).or_insert_with(source);
+                }
+            }
             let assets = PlayTestAssets {
                 clips: target.clips,
                 meshes: target.meshes,
-                sound_durations: rot_app::audio::sound_durations(&target.sounds),
-                sound_beats: rot_app::audio::sound_beats(&target.sounds),
+                sound_durations: rot_app::audio::sound_durations(&sounds),
+                sound_beats: rot_app::audio::sound_beats(&sounds),
             };
             let ready = Ready {
                 scene: Arc::new(*target.runtime.into_scene()),
