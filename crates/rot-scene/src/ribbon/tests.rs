@@ -327,50 +327,25 @@ fn lines_without_options_save_and_draw_as_before() {
     );
 }
 
-/// Every scene in `examples/` with a line or a trail: what it saves and draws.
+/// The ribbons sample as it was before ribbons had any of the later options.
+/// The digests are from the code of that time.
 #[test]
-fn example_scenes_with_ribbons_save_and_draw_as_recorded() {
+fn a_scene_from_before_the_options_saves_and_draws_as_recorded() {
     use sha2::{Digest, Sha256};
-    fn scenes(folder: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(folder).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                scenes(&path, found);
-            } else if path
-                .extension()
-                .is_some_and(|extension| extension == "json")
-                && std::fs::read_to_string(&path).is_ok_and(|text| {
-                    text.contains("\"line_renderer\"") || text.contains("\"trail_renderer\"")
-                })
-            {
-                found.push(path);
-            }
-        }
-    }
-    let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
-    let mut found = Vec::new();
-    scenes(&examples, &mut found);
-    found.sort();
-    let recorded: Vec<_> = found
-        .iter()
-        .map(|path| {
-            let scene = ComponentScene::read_project_scene(path).unwrap();
-            let mut saved = Vec::new();
-            scene.write_json(&mut saved).unwrap();
-            (
-                path.file_name().unwrap().to_str().unwrap().to_owned(),
-                format!("{:x}", Sha256::digest(&saved)),
-                drawn_digest(&authored_lines(&scene).unwrap()),
-            )
-        })
-        .collect();
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ribbon");
+    let scene =
+        ComponentScene::read_project_scene(&folder.join("plain-ribbons.scene.json")).unwrap();
+    let mut saved = Vec::new();
+    scene.write_json(&mut saved).unwrap();
     assert_eq!(
-        recorded,
-        [(
-            "ribbons.scene.json".to_owned(),
-            "f101885c9602017320d88716ddb7284d4d2b11cd0f99d9f3f90b1c8a4efacfeb".to_owned(),
-            "3095c78e15687b920df66c4253acf8b94f43a1a4d085e22ce3aafe196b62dbd2".to_owned()
-        )]
+        format!("{:x}", Sha256::digest(&saved)),
+        "f101885c9602017320d88716ddb7284d4d2b11cd0f99d9f3f90b1c8a4efacfeb"
+    );
+    let drawn = authored_lines(&scene).unwrap();
+    assert!(drawn.trail_alongs.is_empty());
+    assert_eq!(
+        drawn_digest(&drawn),
+        "3095c78e15687b920df66c4253acf8b94f43a1a4d085e22ce3aafe196b62dbd2"
     );
 }
 

@@ -4024,6 +4024,9 @@ mod addressed_test;
 #[path = "component_build/open_scenes_play_test.rs"]
 mod open_scenes_play_test;
 #[cfg(test)]
+#[path = "component_build/ribbons_test.rs"]
+mod ribbons_test;
+#[cfg(test)]
 #[path = "component_build/scene_part_test.rs"]
 mod scene_part_test;
 

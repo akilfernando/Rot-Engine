@@ -1,8 +1,10 @@
 //! The ribbons sample in the player: a beam between posts that a script
-//! retargets, and a runner on a script path that leaves a trail.
+//! retargets, a runner on a script path that leaves a trail, and the loop it
+//! runs on.
 use super::PlayerApp;
 use rot_scene::component_scene::{ComponentScene, ScriptFile};
 use rot_scene::particles::ParticleFrame;
+use rot_scene::ribbon::CAP_POINTS;
 use std::{fs, path::Path, sync::Arc};
 
 fn start() -> rot_app::Runtime<PlayerApp> {
@@ -77,8 +79,14 @@ fn ribbons_sample_draws_the_retargeted_beam_and_the_runner_trail() {
         runtime.step().unwrap();
     }
     let early = frame(&runtime);
-    assert_eq!(early.systems.len(), 2, "the beam and the trail");
-    let beam = ribbon(&early, "beam");
+    assert_eq!(early.systems.len(), 3, "the beam, the trail and the loop");
+    // Between its round ends.
+    let path = |frame: &ParticleFrame| {
+        let beam = ribbon(frame, "beam");
+        assert_eq!(beam.len(), 2 + 2 * CAP_POINTS);
+        [beam[CAP_POINTS], beam[CAP_POINTS + 1]]
+    };
+    let beam = path(&early);
     // From the left post's top to near the right post's.
     assert_eq!(beam[0], [-4.0, 2.0, -2.0]);
     assert!(beam[1][0] > 3.0, "{beam:?}");
@@ -90,9 +98,21 @@ fn ribbons_sample_draws_the_retargeted_beam_and_the_runner_trail() {
         runtime.step().unwrap();
     }
     let later = frame(&runtime);
-    let swept = ribbon(&later, "beam");
+    let swept = path(&later);
     assert_eq!(swept[0], [-4.0, 2.0, -2.0]);
     assert!(swept[1][2] < beam[1][2] - 1.0, "{beam:?} {swept:?}");
     let moved = ribbon(&later, "runner");
     assert_ne!(moved[0], trail[0], "the trail follows the runner");
+
+    // The beam's picture is there and moves; the loop meets where it began.
+    let shown = |frame: &ParticleFrame| {
+        let system = &frame.systems[0];
+        let id = system.texture.as_deref().expect("the beam has a picture");
+        let textures = runtime.app().content.loaded_textures();
+        assert!(textures.contains_key(id), "{id} is loaded");
+        frame.trail_alongs[system.trail_picture.unwrap().first]
+    };
+    assert_ne!(shown(&early), shown(&later));
+    let track = ribbon(&later, "track");
+    assert_eq!((track.len(), track[0]), (33, track[32]));
 }

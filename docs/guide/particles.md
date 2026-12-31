@@ -220,11 +220,12 @@ covers about 7 seconds of a particle's life.
 
 A **Line Renderer** draws a ribbon through a list of points, such as a beam,
 a rope or a path. A **Trail Renderer** leaves a ribbon behind a moving
-object. Both always face the camera, are untextured, and draw with other
-blended surfaces in Alpha or Additive **Blend**. The
+object. Both always face the camera and draw with other blended surfaces in
+Alpha or Additive **Blend**. The
 [ribbons sample](../../examples/content/ribbons/ribbons.scene.json) has a
-beam between two posts that a script retargets, and a runner on a script
-path with a trail.
+beam between two posts that a script retargets, with a scrolling texture and
+round ends; a runner on a script path, whose trail has a gradient; and a
+looped line that marks the runner's path on the ground.
 
 1. Select an object and choose **Add Component → Line Renderer**. Under
    **Points**, each row is one point in the object's space; **Add Point**
@@ -243,13 +244,37 @@ path with a trail.
    its trail shortens to nothing; turn **Emitting** off to let it do so
    while the object moves.
 
-A script can move a line's points in Play with the
-[Line Renderer API](../LUA-API.md#line-renderer):
+These settings are on both components, unless a line or a trail is named:
+
+- **Width Curve** shapes the width from the start (time 0) to the end
+  (time 1). Its values multiply **Start Width**, and it replaces **End
+  Width**.
+- **Use Gradient** replaces the two colors with a gradient of 2 to 8 color
+  stops and 2 to 8 alpha stops. Click the bar to edit it.
+- **Texture** shows a Base Color texture along the ribbon, with the
+  texture's height across it. Its alpha shapes the edges, which are
+  otherwise soft, and the colors multiply it. **Texture Mode** **Stretch**
+  shows it once over the whole length. **Tile** repeats it every **Tile
+  Length** scene units; on a trail the copies stay where they are on the
+  ground. **Scroll** moves it from the start to the end in Play, by so many
+  of its own lengths a second of game time.
+- **Loop**, on a line, joins the last point to the first. It needs three
+  points. A tiled texture then repeats a whole number of times, so it meets
+  itself. Give both ends the same width and color to hide where they join.
+- **End Cap** cuts the ends straight with **Flat**, or adds a half circle
+  past each with **Round**.
+
+A script can move a line's points in Play, and change the width, color and
+texture position of a line or a trail, with the
+[Line Renderer](../LUA-API.md#line-renderer) and
+[Trail Renderer](../LUA-API.md#trail-renderer) API:
 
 ```lua
 local beam = host.self:component("LineRenderer")
--- Move the second point; the change lasts until Play stops.
+-- Each change lasts until Play stops.
 beam:set_point(2, {0, 3, 4})
+beam:set_width_scale(1.5)
+beam:set_color({1, 0.5, 0.5})
 ```
 
 ## Emit from a script
@@ -289,5 +314,6 @@ landing_dust:emit(14)
 - **Color over Lifetime** holds two to four keys.
 - A scene draws at most 256 Line and Trail Renderers, the first in the
   scene's object order; the Console says how many more were left out.
-- Lines and trails have no texture, width curve, colour gradient or end
-  caps.
+- Lines and trails are not lit and cast no shadows, their colors end at 1,
+  and their corners are not rounded. The trails of particles have no
+  texture, curve or gradient.

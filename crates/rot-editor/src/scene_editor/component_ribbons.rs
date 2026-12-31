@@ -492,14 +492,18 @@ mod tests {
                 Component::TrailRenderer(TrailRenderer::default()),
             ]
         );
-        let replaced = edit(
-            &mut editor,
-            "replace",
-            json!({"id":"beam-line", "enabled":true, "type":"line_renderer",
-                   "points":[[0,0,0],[0,2,0],[3,2,0]], "use_world_space":true,
-                   "end_width":0.1, "blend":"additive"}),
-        );
+        let mut line = json!({"id":"beam-line", "enabled":true, "type":"line_renderer",
+            "points":[[0,0,0],[0,2,0],[3,2,0]], "use_world_space":true,
+            "end_width":0.1, "blend":"additive", "loop":true, "end_cap":"round",
+            "texture_mode":"tile", "tile_length":2.0, "scroll":-0.5,
+            "gradient":{"alphas":[{"time":0.0,"alpha":1.0},{"time":1.0,"alpha":0.5}]}});
+        let replaced = edit(&mut editor, "replace", line.clone());
         assert_eq!(replaced["ok"], true, "{replaced}");
+        // The texture is an asset: its edit names the asset revision it saw.
+        line["texture"] = json!("rope");
+        let refused = edit(&mut editor, "replace", line);
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert_eq!(refused["error"]["code"], "asset_revision_required");
         let replaced = edit(
             &mut editor,
             "replace",
@@ -512,6 +516,11 @@ mod tests {
                 assert_eq!(line.points.len(), 3);
                 assert!(line.use_world_space);
                 assert_eq!(line.blend, ParticleBlend::Additive);
+                assert!(line.looped);
+                assert_eq!(line.end_cap, EndCap::Round);
+                assert_eq!(line.gradient.as_ref().unwrap().alphas[1].alpha, 0.5);
+                assert_eq!(line.texture_mode, TextureMode::Tile);
+                assert_eq!((line.tile_length, line.scroll), (2.0, -0.5));
             }
             other => panic!("{other:?}"),
         }

@@ -465,7 +465,7 @@ Input,left out,"Project Settings action list shows no summary of an action's int
 Input,not verified,"behavior_action_set with interaction and processors was not tried from a real AI client (claude -p); only the editor command path and adapter validator were tested",P5B-164,small,open
 AI workflow,flaw,"Explicit unlock fixes contention reproduced with a retained directory descriptor. PRs 148 and 182 passed on retry. Their failed assertions omitted the errors.",P5B-159,small,done
 Editor shell,flaw,"Two component_recovery_tests hit a worker Timeout in a full gate at load average 13 and passed alone; the wait in recovery_ui.rs wait_idle has a fixed limit",P5B-162,small,open
-Particles and effects,left out,"Line and Trail Renderer textures, width curves, colour gradients, loops, end caps, corner vertices and HDR colours",P5B-163,package,open
+Particles and effects,left out,"Line and Trail Renderer textures, width curves, colour gradients, loops, end caps, corner vertices and HDR colours",P5B-163,package,done
 Particles and effects,left out,Scene view handles to drag Line Renderer points; points are edited as Inspector rows only,P5B-163,small,open
 Particles and effects,left out,Timeline keys and multi-object editing for Line and Trail Renderer fields,P5B-163,small,open
 Particles and effects,left out,Trail teleport detection: an object moved far in one tick draws one long trail segment,P5B-163,small,open
@@ -1500,3 +1500,7 @@ Assets and import,left out,"Editor Play has every asset of the project in memory
 Assets and import,flaw,"A loaded asset larger than its 30 ticks holds the game still until it is read; no progress is told to the script",P5B-307,small,open
 Assets and import,left out,"The files of a World Part inside an addressed prefab stay in memory while the prefab stands, also when the part is far away; a World Part of a scene gives them back",P5B-307,small,open
 Particles and effects,left out,"host.save.objects holds no script changes to Line and Trail Renderers: points, emitting, width scale, color and texture offset",P5B-311,small,open
+Particles and effects,left out,"Line and Trail Renderer corner vertices, HDR colours, lighting and material shaders, and ribbons that lie flat",P5B-311,package,open
+Particles and effects,left out,"Particle trails have no texture, width curve or gradient; Line and Trail Renderers do",P5B-311,small,open
+Particles and effects,not verified,"256 lines of 256 points with every option were not timed in a release build; run full_ribbons_timing in rot-behavior",P5B-311,small,open
+Particles and effects,not verified,"Ribbon textures, loops and round ends were not seen in pixels; run ribbon_picture_gpu_probe and ribbon_shape_gpu_probe",P5B-311,small,open

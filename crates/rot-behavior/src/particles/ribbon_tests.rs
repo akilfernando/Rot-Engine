@@ -1025,3 +1025,54 @@ fn bad_ribbon_looks_are_refused_by_name() {
         }
     }
 }
+
+/// 256 lines of 256 points that a script-moved camera would redraw each tick,
+/// plain and with every option. Run it in a release build.
+#[test]
+#[ignore = "benchmark: 256 ribbons of 256 points; run in a release build"]
+fn full_ribbons_timing() {
+    let points: Vec<_> = (0..256)
+        .map(|at| {
+            let turn = at as f32 * 0.1;
+            [turn.cos() * 4.0, at as f32 * 0.01, turn.sin() * 4.0]
+        })
+        .collect();
+    let plain = LineRenderer {
+        points,
+        ..Default::default()
+    };
+    let mut full: LineRenderer = styled(serde_json::json!({
+        "texture": "rope", "texture_mode": "tile", "scroll": 0.5, "end_cap": "round",
+    }));
+    full.points = plain.points.clone();
+    let looped = LineRenderer {
+        looped: true,
+        ..full.clone()
+    };
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    for (name, line) in [("plain", plain), ("full", full), ("full, looped", looped)] {
+        let mut scene = empty_component_scene("full-ribbons");
+        for index in 0..rot_scene::ribbon::MAX_RIBBONS {
+            let mut object = simple_object(&format!("line-{index:03}"), None);
+            object.components.push(ComponentInstance {
+                id: format!("ribbon-{index:03}"),
+                enabled: true,
+                kind: Component::LineRenderer(line.clone()),
+            });
+            scene.objects.push(object);
+        }
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        steps(&mut engine, &mut runtime, 5);
+        let mut times: Vec<_> = (0..60)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                engine.step(&mut runtime).unwrap();
+                start.elapsed()
+            })
+            .collect();
+        times.sort_unstable();
+        let points = ribbon_points(&runtime).len();
+        assert!(points >= 256 * 256);
+        println!("{name}: {points} points, median tick {:?}", times[30]);
+    }
+}
