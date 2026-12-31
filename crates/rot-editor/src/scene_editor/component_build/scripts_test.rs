@@ -5,7 +5,7 @@ use super::play_players_test::net_session_copy;
 use super::project_request::{load_startup, CapturePurpose};
 use super::scripts::{take_lines, BuildScripts, ScriptLog};
 use super::*;
-use crate::scene_editor::component_workspace::editor_scripts::build_scripts;
+use crate::scene_editor::component_workspace::editor_scripts::ProjectScripts;
 use crate::scene_editor::project_startup::ProjectDirectory;
 
 struct Fixture {
@@ -70,7 +70,7 @@ impl Fixture {
             .capture_request(&session, Some(&assets), CapturePurpose::Export)
             .unwrap();
         request.player.product_version = Some("1.4".into());
-        let scripts = build_scripts(&self.project);
+        let scripts = ProjectScripts::read(&self.project).build;
         if !scripts.is_empty() {
             request.scripts = Some(BuildScripts::new(
                 scripts,
@@ -122,7 +122,7 @@ fn projects_without_hooks_build_the_same_bytes() {
         "return { name = \"Tool\", run = function() end }",
     );
     fixture.script("broken.lua", "-- rebuild\nlocal prebuild = 1 return {");
-    assert!(build_scripts(&fixture.project).is_empty());
+    assert!(ProjectScripts::read(&fixture.project).build.is_empty());
     assert!(tree(&fixture.build("tools").unwrap()) == plain);
     // A check that passes changes nothing either.
     fixture.script(
@@ -382,7 +382,11 @@ fn play_with_players_runs_no_build_hook() {
             after = function(build) build.write_file(\"after.txt\", \"\") end } }",
     )
     .unwrap();
-    assert_eq!(build_scripts(&root).len(), 1, "an export would run it");
+    assert_eq!(
+        ProjectScripts::read(&root).build.len(),
+        1,
+        "an export would run it"
+    );
     let directory = ProjectDirectory::capture(&root).unwrap();
     let (assets, _) = AssetStore::open_project(&root).unwrap();
     let file = "session.scene.json";
@@ -393,4 +397,152 @@ fn play_with_players_runs_no_build_hook() {
         .unwrap();
     assert!(cooked.descriptor.is_file());
     assert!(!cooked.descriptor.with_file_name("after.txt").exists());
+}
+
+/// The command line, with what it wrote to standard error.
+fn command_line(
+    fixture: &Fixture,
+    name: &str,
+    scripts: Option<bool>,
+) -> (Result<ProjectBuild, ProjectBuildError>, String) {
+    let run = BuildRun {
+        cancel: fixture.cancel.clone(),
+        scripts,
+    };
+    let mut lines = String::new();
+    let destination = fixture.output(name);
+    let built = build_project_with(
+        &fixture.project,
+        &destination,
+        false,
+        false,
+        &fixture.player,
+        &run,
+        |line| lines.push_str(&format!("{line}\n")),
+    );
+    (built, lines)
+}
+
+const LABELS: &str = "return { name = \"Labels\", import = function(asset)
+    print(\"asked\", asset.name) return { labels = { \"scripted\" } } end }";
+
+#[test]
+fn cli_build_with_hooks_needs_scripts_flag() {
+    let fixture = Fixture::new();
+    let sidecar = |name: &str| {
+        let file = fixture.project.join(format!("Assets/{name}.lua.rotmeta"));
+        fs::read(file)
+            .ok()
+            .map(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).unwrap())
+    };
+    let add = |name: &str| {
+        let file = fixture.project.join(format!("Assets/{name}.lua"));
+        fs::write(file, "return {}").unwrap();
+    };
+    // Without such functions no flag is needed, and one changes nothing.
+    let (built, _) = command_line(&fixture, "plain", None);
+    assert_eq!(built.unwrap().warnings(), Vec::<String>::new());
+    let (built, _) = command_line(&fixture, "plain-run", Some(true));
+    assert_eq!(built.unwrap().warnings(), Vec::<String>::new());
+    assert!(tree(&fixture.output("plain")) == tree(&fixture.output("plain-run")));
+
+    // Import scripts alone need it as well, and nothing is written first.
+    add("one");
+    let before = tree(&fixture.project);
+    for (file, text) in [("labels.lua", LABELS), ("broken.lua", "return { build = {")] {
+        fixture.script(file, text);
+        let (built, _) = command_line(&fixture, "asked", None);
+        let error = built.unwrap_err();
+        assert_eq!((error.exit, error.code), (2, "scripts_flag_missing"));
+        assert!(error.message.contains(&format!("Editor/{file}")));
+        assert!(error.message.contains("--scripts run"), "{}", error.message);
+        let script = fixture.project.join("Editor").join(file);
+        fs::remove_file(script).unwrap();
+        assert!(tree(&fixture.project) == before);
+        assert!(!fixture.output("asked").exists());
+    }
+
+    // skip builds without them, and says so.
+    fixture.script("labels.lua", LABELS);
+    fixture.after("print(build.configuration) build.write_file('version.txt', '1')");
+    let (built, lines) = command_line(&fixture, "skipped", Some(false));
+    assert_eq!(
+        built.unwrap().warnings(),
+        [Text::BuildScriptsSkipped.plain()]
+    );
+    assert!(!lines.contains("asked"), "{lines}");
+    assert!(!fixture.output("skipped/version.txt").exists());
+    assert!(sidecar("one").unwrap().get("labels").is_none());
+
+    // run covers the imports of this build too.
+    add("two");
+    let (built, lines) = command_line(&fixture, "run", Some(true));
+    assert_eq!(built.unwrap().warnings(), Vec::<String>::new());
+    assert!(lines.contains("Editor/labels.lua: asked\ttwo\n"), "{lines}");
+    assert!(lines.contains("Editor/rules.lua: Default\n"), "{lines}");
+    assert!(fixture.output("run/version.txt").is_file());
+    assert_eq!(sidecar("two").unwrap()["labels"][0], "scripted");
+    assert!(!lines.contains("asked\tone"), "only new files ask");
+
+    // What a script printed before it stopped the build is not lost.
+    fixture.after("print('looking') build.stop('no licence')");
+    let (built, lines) = command_line(&fixture, "stopped", Some(true));
+    let error = built.unwrap_err();
+    assert_eq!((error.exit, error.code), (1, "build_script"));
+    assert!(error.message.contains("Editor/rules.lua:2: no licence"));
+    assert!(lines.contains("Editor/rules.lua: looking\n"), "{lines}");
+    assert!(!fixture.output("stopped").exists());
+}
+
+#[test]
+fn a_named_configuration_needs_the_flag_too() {
+    let fixture = Fixture::new();
+    fixture.after("print(build.configuration)");
+    let build = |scripts| {
+        ConfiguredProject::open(&fixture.project, "Default")
+            .unwrap()
+            .build(
+                &fixture.output("configured"),
+                false,
+                false,
+                &fixture.player,
+                &BuildRun {
+                    cancel: Arc::default(),
+                    scripts,
+                },
+                |_| {},
+            )
+    };
+    assert_eq!(build(None).unwrap_err().exit, 2);
+    assert!(build(Some(true)).is_ok());
+}
+
+#[test]
+fn a_cancelled_command_line_build_imports_nothing() {
+    let fixture = Fixture::new();
+    fs::write(fixture.project.join("Assets/new.lua"), "return {}").unwrap();
+    fixture.script(
+        "loop.lua",
+        "return { name = \"Loop\", import = function() while true do end end }",
+    );
+    fixture.cancel.store(true, Ordering::Relaxed);
+    let (built, _) = command_line(&fixture, "cancelled", Some(true));
+    assert_eq!(built.unwrap_err().code, "cancelled");
+    assert!(!fixture.project.join("Assets/new.lua.rotmeta").exists());
+    assert!(!fixture.output("cancelled").exists());
+}
+
+/// A file the editor cannot read may hold a check, so the build names it.
+#[test]
+fn a_command_line_build_names_scripts_it_could_not_read() {
+    let fixture = Fixture::new();
+    fs::write(fixture.project.join("Editor/latin.lua"), b"-- caf\xe9\n").unwrap();
+    fixture.script("large.lua", &"-".repeat(64 * 1024 + 1));
+    // Its error is the Console's concern: it was read and declares neither.
+    fixture.script("tool.lua", "return {");
+    let (built, _) = command_line(&fixture, "built", None);
+    let warnings = built.unwrap().warnings();
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert!(warnings.iter().any(|line| line.contains("latin.lua")));
+    assert!(warnings.iter().any(|line| line.contains("large.lua")));
 }

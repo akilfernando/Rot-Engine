@@ -651,8 +651,22 @@ If you have not allowed the project's scripts, the **Build** dialog asks.
 finished build has a warning. **Cancel** goes back to the dialog. When an AI
 app requests a build, you answer the same question.
 
-**Play** never runs these functions, with one player or several. A build from
-the command line does not run them yet.
+**Play** never runs these functions, with one player or several.
+
+A build [from the command line](play-and-build.md#build-from-the-command-line)
+has nobody to ask. If a script in `Editor/` declares `import` or `build`, say
+what to do:
+
+```sh
+rot-editor --build ~/Games/Canopy --out ~/Releases/canopy --scripts run
+rot-editor --build ~/Games/Canopy --out ~/Releases/canopy --scripts skip
+```
+
+`run` allows the scripts for that build only, including `import` for new
+files the build finds. `skip` builds without them, with a warning. New files
+then get the default settings and keep them. Without the flag the command
+stops with exit code 2, names the scripts and changes nothing. Your answer in
+the editor does not count here, and the flag does not change it.
 
 ## Run a script from the command line
 
@@ -712,9 +726,10 @@ missing `.rotmeta` files for new assets and leaves small hidden lock files.
 
 Only your own command calls `run`. Opening, building, testing or importing
 a project does not, a build configuration can't name a script, and AI apps
-have no tool for it. Two parts run by themselves, in the editor and once you
-allow them: [`import`](#choose-settings-for-new-files) for a new file and
-[`build`](#check-a-build-and-add-files) for a build.
+have no tool for it. Two parts run by themselves once you allow them:
+[`import`](#choose-settings-for-new-files) for a new file and
+[`build`](#check-a-build-and-add-files) for a build. `--run` and `--test`
+run neither.
 
 This script tidies the project, then builds two configurations in turn (see
 [Several builds of one project](play-and-build.md#package-the-game-on-linux-or-windows)).

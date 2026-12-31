@@ -5,6 +5,8 @@ use super::super::project_startup::{
     configurations::DEFAULT_CONFIGURATION, BuildFormat, Observation, ProjectDirectory,
 };
 use super::*;
+use crate::scene_editor::component_workspace::editor_scripts::ProjectScripts;
+use crate::scene_editor::import_scripts::{ImportLog, ImportScripts};
 use rot_scene::component_scene::{Component, ComponentScene};
 
 /// Read the Startup Scene, its Start Transition target and Scenes in Build
@@ -177,6 +179,15 @@ impl BuildStartup {
     }
 }
 
+/// How a command line runs its build.
+#[derive(Default)]
+pub(crate) struct BuildRun {
+    pub(crate) cancel: Arc<AtomicBool>,
+    /// `--scripts run` or `skip`: whether the project's import and build
+    /// scripts run, for this build only. The editor's answer is not read.
+    pub(crate) scripts: Option<bool>,
+}
+
 /// A finished command-line build.
 #[derive(Debug)]
 pub(crate) struct ProjectBuild {
@@ -191,6 +202,8 @@ pub(crate) struct ProjectBuild {
     /// Missing inner prefabs, one line each, naming the scene.
     pub(crate) missing_prefabs: Vec<String>,
     pub(crate) check_warning: Option<String>,
+    /// Project scripts that did not run or could not be read.
+    pub(crate) script_warnings: Vec<String>,
 }
 
 impl ProjectBuild {
@@ -198,6 +211,7 @@ impl ProjectBuild {
     pub(crate) fn warnings(&self) -> Vec<String> {
         let mut warnings = build_warnings(&self.left_out, &self.missing_prefabs);
         warnings.extend(self.check_warning.iter().cloned());
+        warnings.extend(self.script_warnings.iter().cloned());
         warnings
     }
 }
@@ -352,6 +366,14 @@ impl ProjectBuildError {
         }
     }
 
+    fn cancelled() -> Self {
+        Self {
+            code: "cancelled",
+            exit: EXIT_INTERRUPTED,
+            message: Text::BuildCancelled.plain().into(),
+        }
+    }
+
     fn arguments(code: &'static str, message: impl Into<String>) -> Self {
         Self {
             code,
@@ -393,15 +415,11 @@ pub(crate) fn build_project(
     cancel: &AtomicBool,
     progress: impl FnMut(&str),
 ) -> Result<ProjectBuild, ProjectBuildError> {
-    build_project_with(
-        project,
-        destination,
-        archive,
-        false,
-        player,
-        cancel,
-        progress,
-    )
+    let run = BuildRun {
+        cancel: Arc::new(AtomicBool::new(cancel.load(Ordering::Relaxed))),
+        scripts: None,
+    };
+    build_project_with(project, destination, archive, false, player, &run, progress)
 }
 
 /// Build the project folder's saved game to `destination` without a window,
@@ -415,7 +433,7 @@ pub(crate) fn build_project_with(
     archive: bool,
     development: bool,
     player: &Path,
-    cancel: &AtomicBool,
+    run: &BuildRun,
     progress: impl FnMut(&str),
 ) -> Result<ProjectBuild, ProjectBuildError> {
     let observed = observe_project(project)?;
@@ -425,7 +443,7 @@ pub(crate) fn build_project_with(
         archive,
         development,
         player,
-        cancel,
+        run,
         progress,
     )
 }
@@ -495,7 +513,7 @@ impl ConfiguredProject {
         archive: bool,
         development: bool,
         player: &Path,
-        cancel: &AtomicBool,
+        run: &BuildRun,
         progress: impl FnMut(&str),
     ) -> Result<ProjectBuild, ProjectBuildError> {
         if archive && !cfg!(target_os = "linux") {
@@ -513,7 +531,7 @@ impl ConfiguredProject {
             archive,
             development,
             player,
-            cancel,
+            run,
             progress,
         )?;
         built.configuration = Some(self.name);
@@ -527,10 +545,26 @@ fn build_observed(
     archive: bool,
     development: bool,
     player: &Path,
-    cancel: &AtomicBool,
+    run: &BuildRun,
     mut progress: impl FnMut(&str),
 ) -> Result<ProjectBuild, ProjectBuildError> {
     let root = observed.project_root().to_owned();
+    // Before the import below, which may write files.
+    let scripts = ProjectScripts::read(&root);
+    let mut script_warnings = scripts.unread.clone();
+    let files = scripts.files();
+    let run_scripts = !files.is_empty()
+        && run.scripts.ok_or_else(|| {
+            ProjectBuildError::arguments(
+                "scripts_flag_missing",
+                Text::BuildScriptsFlag
+                    .plain()
+                    .replace("{files}", &files.join(", ")),
+            )
+        })?;
+    if !files.is_empty() && !run_scripts {
+        script_warnings.push(Text::BuildScriptsSkipped.plain().to_owned());
+    }
     refuse_destination_in_assets(&root, destination).map_err(ProjectBuildError::from)?;
     observed
         .player_window()
@@ -541,6 +575,10 @@ fn build_observed(
     if observed.game_identity().is_none() {
         return Err(ProjectBuildError::project(Text::GameIdRequired.plain()));
     }
+    let configuration = observed
+        .configuration()
+        .map_or(DEFAULT_CONFIGURATION, |one| one.name())
+        .to_owned();
     let startup = load_startup(observed).map_err(ProjectBuildError::project)?;
     let opened;
     let session = match startup.saved.as_deref() {
@@ -553,19 +591,16 @@ fn build_observed(
             &opened
         }
     };
-    let (assets, issues) = AssetStore::open_project(&root)
-        .map_err(|error| ProjectBuildError::project(format!("Assets: {error}")))?;
-    for issue in issues {
-        progress(&format!("warning: {issue}"));
-    }
+    let import = if run_scripts {
+        scripts.import
+    } else {
+        Vec::new()
+    };
+    let assets = open_assets(&root, import, run, &mut progress)?;
     let mut request = startup.capture_request(session, Some(&assets), CapturePurpose::Export)?;
     let left_out = startup.scenes_left_out(Some("scene.json"), &request);
     let missing_prefabs = request.prefab_warnings();
     request.prepare_development(development, Some(&assets));
-    let scenes = match &request.catalog {
-        Some((catalog, _)) => catalog.scenes.len(),
-        None => 1 + usize::from(request.transition.is_some()),
-    };
     #[cfg(target_os = "linux")]
     let format = if archive {
         OutputFormat::LinuxArchive
@@ -577,18 +612,35 @@ fn build_observed(
         debug_assert!(!archive, "archive builds are Linux only");
         OutputFormat::Folder
     };
-    let mut artifact = request
-        .publish_output(destination, player, cancel, format, |stage| {
-            progress(stage.text().plain())
-        })
-        .map_err(|error| match error {
-            PublishError::Cancelled => ProjectBuildError {
-                code: "cancelled",
-                exit: EXIT_INTERRUPTED,
-                message: Text::BuildCancelled.plain().into(),
-            },
-            PublishError::Failed(failure) => failure.into(),
-        })?;
+    let log = scripts::ScriptLog::default();
+    if run_scripts && !scripts.build.is_empty() {
+        request.scripts = Some(scripts::BuildScripts::new(
+            scripts.build,
+            &configuration,
+            format,
+            &request,
+            run.cancel.clone(),
+            log.clone(),
+        ));
+    }
+    let scenes = match &request.catalog {
+        Some((catalog, _)) => catalog.scenes.len(),
+        None => 1 + usize::from(request.transition.is_some()),
+    };
+    let published = request.publish_output(destination, player, &run.cancel, format, |stage| {
+        for line in scripts::take_lines(&log) {
+            progress(&line);
+        }
+        progress(stage.text().plain());
+    });
+    // Also what a script printed before it stopped the build.
+    for line in scripts::take_lines(&log) {
+        progress(&line);
+    }
+    let mut artifact = published.map_err(|error| match error {
+        PublishError::Cancelled => ProjectBuildError::cancelled(),
+        PublishError::Failed(failure) => failure.into(),
+    })?;
     let check_warning = artifact.take_check_warning();
     let path = match artifact {
         BuildArtifact::Folder(folder) => folder.path,
@@ -604,7 +656,44 @@ fn build_observed(
         left_out,
         missing_prefabs,
         check_warning,
+        script_warnings,
     })
+}
+
+/// The project's assets, new files imported with `import` scripts when there
+/// are any to run.
+fn open_assets(
+    root: &Path,
+    import: Vec<(String, String)>,
+    run: &BuildRun,
+    progress: &mut impl FnMut(&str),
+) -> Result<AssetStore, ProjectBuildError> {
+    let unreadable = |error| ProjectBuildError::project(format!("Assets: {error}"));
+    if import.is_empty() {
+        let (assets, issues) = AssetStore::open_project(root).map_err(unreadable)?;
+        for issue in issues {
+            progress(&format!("warning: {issue}"));
+        }
+        return Ok(assets);
+    }
+    let log = Arc::new(ImportLog::default());
+    let rules = ImportScripts::new(import, run.cancel.clone(), log.clone());
+    let mut first = rot_assets::FirstImports::new(Some(Arc::new(rules)));
+    let mut assets = AssetStore::open(root).map_err(unreadable)?;
+    let issues =
+        assets.reconcile_project_files_with_rules(&BTreeSet::new(), None, &mut first, || {
+            !run.cancel.load(Ordering::Relaxed)
+        });
+    for line in log.take() {
+        progress(&line);
+    }
+    if run.cancel.load(Ordering::Relaxed) {
+        return Err(ProjectBuildError::cancelled());
+    }
+    for issue in issues {
+        progress(&format!("warning: {issue}"));
+    }
+    Ok(assets)
 }
 
 /// A build inside `Assets` would be imported back into the project as

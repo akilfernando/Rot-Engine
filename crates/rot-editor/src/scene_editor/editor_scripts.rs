@@ -45,7 +45,8 @@ mod reload;
 mod shortcuts;
 
 pub(in crate::scene_editor) use files::{plain_names, shown as shown_path};
-pub(in crate::scene_editor) use permission::build_scripts;
+#[cfg(any(target_os = "linux", windows))]
+pub(in crate::scene_editor) use permission::ProjectScripts;
 
 const FOLDER: &str = "Editor";
 const MAX_FILES: usize = 64;

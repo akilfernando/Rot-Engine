@@ -9,6 +9,9 @@ use super::{ComponentWorkspace, EditorScripts, FOLDER};
 use crate::console::Level;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
+#[cfg(any(target_os = "linux", windows))]
+use rot_behavior::EditorScriptDeclaration;
+#[cfg(any(target_os = "linux", windows))]
 use std::path::Path;
 
 /// The open question.
@@ -56,29 +59,73 @@ impl Question {
     }
 }
 
-/// The files in a project's `Editor/` with a `build` function and their
-/// text, in name order, as they are on disk. A file that does not load but
-/// assigns `build` counts: running it fails the build with its error, where
-/// leaving it out would pass for a check that found nothing.
+/// A project's `Editor/` files that run by themselves, each with its text,
+/// in name order, as they are on disk now.
 #[cfg(any(target_os = "linux", windows))]
-pub(in crate::scene_editor) fn build_scripts(project: &Path) -> Vec<(String, String)> {
-    let mut scripts = EditorScripts::default();
-    // The Console has these messages from the editor's own scan.
-    let _ = scripts.scan(project, false);
-    scripts
-        .entries
-        .into_iter()
-        .filter(|entry| match &entry.declaration {
-            Ok(declaration) => declaration.hooks.before_build || declaration.hooks.after_build,
-            Err(_) => assigns_build(&entry.text),
-        })
-        .map(|entry| (entry.file, entry.text))
-        .collect()
+#[derive(Default)]
+pub(in crate::scene_editor) struct ProjectScripts {
+    pub(in crate::scene_editor) import: Vec<(String, String)>,
+    pub(in crate::scene_editor) build: Vec<(String, String)>,
+    /// Why files were left out unread, which may hold such functions too.
+    pub(in crate::scene_editor) unread: Vec<String>,
 }
 
-/// Whether the text has `build =`, for a file Lua cannot read.
-fn assigns_build(text: &str) -> bool {
-    text.match_indices("build").any(|(at, word)| {
+#[cfg(any(target_os = "linux", windows))]
+impl ProjectScripts {
+    /// A file that does not load but assigns `build` or `import` counts:
+    /// running it gives its error, where leaving it out would pass for a
+    /// check that found nothing.
+    pub(in crate::scene_editor) fn read(project: &Path) -> Self {
+        let mut scripts = EditorScripts::default();
+        let messages = scripts.scan(project, false);
+        let mut found = Self::default();
+        for entry in &scripts.entries {
+            let (import, build) = match &entry.declaration {
+                Ok(EditorScriptDeclaration { hooks, .. }) => {
+                    (hooks.import, hooks.before_build || hooks.after_build)
+                }
+                Err(_) => (
+                    assigns("import", &entry.text),
+                    assigns("build", &entry.text),
+                ),
+            };
+            let file = || (entry.file.clone(), entry.text.clone());
+            if import {
+                found.import.push(file());
+            }
+            if build {
+                found.build.push(file());
+            }
+        }
+        // A file that was read has its text; what is wrong with it is not
+        // this project's build's concern.
+        found.unread = messages
+            .into_iter()
+            .filter(|message| {
+                !scripts.entries.iter().any(|entry| {
+                    !entry.text.is_empty() && message.contains(&format!("{FOLDER}/{}", entry.file))
+                })
+            })
+            .collect();
+        found
+    }
+
+    /// The files' names, each once.
+    pub(in crate::scene_editor) fn files(&self) -> Vec<String> {
+        let files: std::collections::BTreeSet<_> = self
+            .import
+            .iter()
+            .chain(&self.build)
+            .map(|(file, _)| format!("{FOLDER}/{file}"))
+            .collect();
+        files.into_iter().collect()
+    }
+}
+
+/// Whether the text has `name =`, for a file Lua cannot read.
+#[cfg(any(target_os = "linux", windows))]
+fn assigns(name: &str, text: &str) -> bool {
+    text.match_indices(name).any(|(at, word)| {
         let before = text[..at].chars().next_back();
         let after = text[at + word.len()..].trim_start();
         !before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))

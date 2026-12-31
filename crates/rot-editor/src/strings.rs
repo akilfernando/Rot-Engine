@@ -1294,6 +1294,8 @@ editor_text! {
     BuildScriptStopped => "A build script stopped the build.",
     BuildScriptRecovery => "Read the script's message, fix the project or the script, and retry.",
     BuildScriptsOff => "Build scripts did not run. Allow them in Preferences, General.",
+    BuildScriptsFlag => "Add --scripts run or --scripts skip for this project's scripts: {files}",
+    BuildScriptsSkipped => "Import and build scripts did not run (--scripts skip).",
     BuildScriptsNotNow => "Not Now builds the game without its build scripts.",
     BuildFilePathEmpty => "needs a path, such as \"version.txt\"",
     BuildFilePathAbsolute => "{path} must be relative, not start with / or a drive",

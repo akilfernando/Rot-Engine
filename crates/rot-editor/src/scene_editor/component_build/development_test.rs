@@ -34,7 +34,7 @@ pub(super) fn build(
         false,
         development,
         player,
-        &AtomicBool::new(false),
+        &BuildRun::default(),
         |_| {},
     )
     .unwrap()

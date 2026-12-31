@@ -488,7 +488,8 @@ A file's `build.before` and `build.after` run once for each build.
 `rot-behavior/src/editor_script_build.rs` calls them and
 `component_build/scripts.rs` holds the rules for the files `after` adds.
 `publish_output` runs `before` ahead of staging and `after` when every file
-of the build is staged. Play's players use `cook` alone, so they run neither.
+of the build is staged. Play's players use `cook` alone, so they run neither. A command-line build
+(`build_observed`) runs these and `import` only with `--scripts run`.
 See [the decision](decisions/2026-12-31-import-and-build-scripts.md).
 
 ### 4.3b Run a hosted agent turn

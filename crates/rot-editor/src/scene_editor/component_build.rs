@@ -51,7 +51,8 @@ pub(crate) use project_request::build_project;
 #[cfg(test)]
 pub(crate) use project_request::left_out_warning;
 pub(crate) use project_request::{
-    build_project_with, installed_player, ConfiguredProject, ProjectBuild, ProjectBuildError,
+    build_project_with, installed_player, BuildRun, ConfiguredProject, ProjectBuild,
+    ProjectBuildError,
 };
 pub(super) use requested::RequestedBuild;
 
@@ -1693,9 +1694,10 @@ impl BuildUi {
     fn project_build_scripts(&self) -> Vec<(String, String)> {
         match &self.startup {
             Some(StartupSelection::Ready(Ok(startup))) => {
-                super::component_workspace::editor_scripts::build_scripts(
+                super::component_workspace::editor_scripts::ProjectScripts::read(
                     startup.observed.project_root(),
                 )
+                .build
             }
             _ => Vec::new(),
         }

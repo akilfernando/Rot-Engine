@@ -69,6 +69,12 @@ A file Lua cannot read counts as a build script when its text assigns `build`.
 case of the name. The limits are 256 files, 256 MiB in all, 64 MiB a copied
 file, 1 MiB a text and 6 folders, which is what an archive can hold.
 
+**A command-line build must be told.** `--scripts run` or `skip` is needed as
+soon as a file declares `import` or `build`; nothing is written before that is
+checked. The answer kept for the editor is not used: it belongs to a person at
+the screen, and a build server has another home folder. Files that cannot be
+read are named as warnings, as one of them may have held a check.
+
 **A misspelled name is an error.** `build` takes `before` and `after` only.
 A check that never ran because it was called `befor` would look like one
 that passed.

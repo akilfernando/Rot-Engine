@@ -25,7 +25,8 @@ mod component_behavior_tree;
 mod component_build;
 #[cfg(any(target_os = "linux", windows))]
 pub(crate) use component_build::{
-    build_project_with, installed_player, ConfiguredProject, ProjectBuild, ProjectBuildError,
+    build_project_with, installed_player, BuildRun, ConfiguredProject, ProjectBuild,
+    ProjectBuildError,
 };
 mod component_breakable;
 mod component_camera_area;
