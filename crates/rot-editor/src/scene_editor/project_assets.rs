@@ -1,11 +1,12 @@
 //! Watch the open project's Assets tree without polling the filesystem.
+use super::import_scripts::{ImportLog, ImportScripts};
 #[cfg(target_os = "linux")]
 use crate::behavior_files::LaunchSpec;
 use crate::platform::watcher::{wake_channel, AssetWatcher, WakeReceiver, WakeSender};
 use eframe::egui::Context;
 use rot_assets::MATERIAL_EXTENSION;
 use rot_assets::{AnimationClipFile, AssetStore, MaterialFile, PrefabFile, ProjectFileIssue};
-use rot_assets::{AssetKind, AssetStatus};
+use rot_assets::{AssetKind, AssetStatus, FirstImports};
 #[cfg(target_os = "linux")]
 use rustix::fd::OwnedFd;
 #[cfg(target_os = "linux")]
@@ -355,10 +356,43 @@ pub(super) struct ProjectAssets {
     worker: Option<JoinHandle<()>>,
     /// How many times `Editor/*.lua` changed on disk since the start.
     editor_changes: Arc<AtomicU64>,
+    /// The scripts the worker has, or will have before its next scan.
+    import_scripts: Option<Arc<ImportScripts>>,
+    first_imports: Arc<FirstImportState>,
+    /// Whether the Console has said that new files got no import scripts.
+    pub(super) import_scripts_off_told: bool,
+    /// `imported_without_scripts` when the project last had no import
+    /// scripts that were off.
+    pub(super) imported_before_scripts: u64,
+}
+
+/// What the editor and the worker share about first imports.
+#[derive(Default)]
+struct FirstImportState {
+    /// Scripts the worker has not taken yet. The inner None means none.
+    changed: Mutex<Option<Option<Arc<ImportScripts>>>>,
+    /// Files imported for the first time with no scripts, since the start.
+    without_scripts: AtomicU64,
+    log: Arc<ImportLog>,
 }
 
 impl ProjectAssets {
+    #[cfg(test)]
     pub(super) fn start(root: PathBuf, context: &Context) -> io::Result<Self> {
+        Self::start_with(root, context, &[])
+    }
+
+    /// Start with the scripts that choose settings for new files, so that
+    /// the first scan already has them.
+    pub(super) fn start_with(
+        root: PathBuf,
+        context: &Context,
+        import_scripts: &[(&str, &str)],
+    ) -> io::Result<Self> {
+        let first_imports = Arc::new(FirstImportState::default());
+        let import_scripts = first_imports.scripts(import_scripts);
+        first_imports.send(import_scripts.clone());
+        let worker_first_imports = first_imports.clone();
         let (signal, wake) = wake_channel()?;
         let (jobs, queued) = mpsc::sync_channel(1);
         let active = Arc::new(AtomicBool::new(true));
@@ -377,7 +411,7 @@ impl ProjectAssets {
                         ctx.request_repaint();
                     }
                 };
-                let editor = (&*worker_editor_changes, &ctx);
+                let editor = (&*worker_editor_changes, &*worker_first_imports, &ctx);
                 if let Err(err) = run(&root, &wake, &worker_active, &queued, editor, &mut send) {
                     send(Err(err));
                 }
@@ -389,7 +423,42 @@ impl ProjectAssets {
             latest,
             worker: Some(worker),
             editor_changes,
+            import_scripts,
+            first_imports,
+            import_scripts_off_told: false,
+            imported_before_scripts: 0,
         })
+    }
+
+    /// Use these scripts for files that are new from now on, and ask them
+    /// about the files the last ones refused. Does nothing when they are the
+    /// ones in use.
+    pub(super) fn set_import_scripts(&mut self, scripts: &[(&str, &str)]) {
+        let same = match &self.import_scripts {
+            Some(current) => current.same(scripts),
+            None => scripts.is_empty(),
+        };
+        if same {
+            return;
+        }
+        let next = self.first_imports.scripts(scripts);
+        // The worker must find the new ones when the old ones stop.
+        self.first_imports.send(next.clone());
+        if let Some(old) = std::mem::replace(&mut self.import_scripts, next) {
+            old.stop();
+        }
+        // A worker that is gone imports nothing either.
+        let _ = self.signal.signal();
+    }
+
+    /// What import scripts printed since the last call.
+    pub(super) fn take_import_log(&self) -> Vec<String> {
+        self.first_imports.log.take()
+    }
+
+    /// How many files were imported for the first time with no scripts.
+    pub(super) fn imported_without_scripts(&self) -> u64 {
+        self.first_imports.without_scripts.load(Ordering::Acquire)
     }
 
     /// How many times a script in `Editor/` changed on disk. Each change
@@ -619,6 +688,48 @@ impl ProjectAssets {
     }
 }
 
+impl FirstImportState {
+    fn scripts(&self, scripts: &[(&str, &str)]) -> Option<Arc<ImportScripts>> {
+        let scripts: Vec<_> = scripts
+            .iter()
+            .map(|(file, text)| (file.to_string(), text.to_string()))
+            .collect();
+        (!scripts.is_empty()).then(|| {
+            Arc::new(ImportScripts::new(
+                scripts,
+                Arc::default(),
+                self.log.clone(),
+            ))
+        })
+    }
+
+    fn send(&self, scripts: Option<Arc<ImportScripts>>) {
+        *self.changed.lock().unwrap_or_else(|err| err.into_inner()) = Some(scripts);
+    }
+
+    /// In the worker, before a scan: take changed scripts. Returns the
+    /// files to look at again because the last ones refused them.
+    fn update(&self, first: &mut FirstImports) -> BTreeSet<PathBuf> {
+        let changed = self
+            .changed
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .take();
+        changed.map_or_else(BTreeSet::new, |scripts| {
+            first.set_rules(scripts.map(|scripts| scripts as Arc<dyn rot_assets::ImportRules>))
+        })
+    }
+
+    /// In the worker, after a scan: let the editor see what it did.
+    fn scanned(&self, first: &FirstImports, context: &Context) {
+        self.without_scripts
+            .store(first.without_rules as u64, Ordering::Release);
+        if !self.log.is_empty() {
+            context.request_repaint();
+        }
+    }
+}
+
 impl Drop for ProjectAssets {
     fn drop(&mut self) {
         self.stop();
@@ -628,6 +739,9 @@ impl Drop for ProjectAssets {
 impl ProjectAssets {
     fn stop(&mut self) {
         self.active.store(false, Ordering::Release);
+        if let Some(scripts) = &self.import_scripts {
+            scripts.stop();
+        }
         let _ = self.signal.signal();
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
@@ -699,7 +813,7 @@ fn run(
     wake: &WakeReceiver,
     active: &AtomicBool,
     queued: &Receiver<Job>,
-    (editor_changes, _context): (&AtomicU64, &Context),
+    (editor_changes, first_imports, _context): (&AtomicU64, &FirstImportState, &Context),
     send: &mut impl FnMut(Update),
 ) -> Result<(), String> {
     let root = fs::canonicalize(root).map_err(|err| err.to_string())?;
@@ -721,7 +835,8 @@ fn run(
     let attached = || active.load(Ordering::Acquire);
     let active = || attached() && same_root();
     let mut store = AssetStore::open(&root).map_err(|err| err.to_string())?;
-    let mut paths = BTreeSet::new();
+    let mut first = FirstImports::default();
+    let mut paths = first_imports.update(&mut first);
     let mut delivered = None;
     let mut read_at = Instant::now();
     let mut notes = (AssetLabels::default(), AssetAddresses::default());
@@ -731,7 +846,9 @@ fn run(
     let mut watcher = match watcher {
         Ok(watcher) => watcher,
         Err(error) => {
-            let mut issues = store.reconcile_project_files(&paths, active);
+            let mut issues =
+                store.reconcile_project_files_with_rules(&paths, None, &mut first, active);
+            first_imports.scanned(&first, _context);
             let (prefabs, prefab_issues) = store.read_project_prefabs();
             issues.extend(prefab_issues);
             let (materials, material_issues) = store.read_project_materials();
@@ -758,6 +875,7 @@ fn run(
         }
     };
     while active() {
+        paths.extend(first_imports.update(&mut first));
         let mut warning = None;
         if paths.remove(Path::new(".rot-assets.json"))
             && store.with_current_catalog(|| Ok(())).is_err()
@@ -974,7 +1092,7 @@ fn run(
             #[cfg(windows)]
             Ok(Job::CreateScriptStarter(job, result)) => {
                 if !paths.is_empty() {
-                    store.reconcile_project_files(&paths, active);
+                    store.reconcile_project_files_with_rules(&paths, None, &mut first, active);
                 }
                 let outcome = script_starter::publish(&store, job, active, |held_id| {
                     project
@@ -1001,7 +1119,7 @@ fn run(
             #[cfg(windows)]
             Ok(Job::CreateMaterial(job, result)) => {
                 if !paths.is_empty() {
-                    store.reconcile_project_files(&paths, active);
+                    store.reconcile_project_files_with_rules(&paths, None, &mut first, active);
                 }
                 let new_root = job.request.create_assets && job.folder_id.is_none();
                 let outcome =
@@ -1035,7 +1153,7 @@ fn run(
                 // A queued disk event may have arrived while the GPU was busy.
                 // Reconcile it before trusting the pinned accepted inputs.
                 if !paths.is_empty() {
-                    store.reconcile_project_files_with_reimport(&paths, None, active);
+                    store.reconcile_project_files_with_rules(&paths, None, &mut first, active);
                 }
                 let outcome = if store.matches_identity(&catalog) {
                     if lighting {
@@ -1103,8 +1221,13 @@ fn run(
             Vec<MaterialFile>,
             Vec<AnimationClipFile>,
         ) = if !paths.is_empty() || delivered.is_none() || write_succeeded {
-            let mut issues =
-                store.reconcile_project_files_with_reimport(&paths, reimport.as_deref(), active);
+            let mut issues = store.reconcile_project_files_with_rules(
+                &paths,
+                reimport.as_deref(),
+                &mut first,
+                active,
+            );
+            first_imports.scanned(&first, _context);
             read_at = Instant::now();
             let (prefabs, prefab_issues) = store.read_project_prefabs();
             issues.extend(prefab_issues);

@@ -86,6 +86,8 @@ pub(crate) use component_workspace::editor_scripts::headless::{
 };
 pub(crate) use play_checks::suite as play_check_suite;
 mod addressed_assets;
+#[cfg(any(target_os = "linux", windows))]
+mod import_scripts;
 mod player_view;
 mod profiler;
 #[cfg(any(target_os = "linux", windows))]

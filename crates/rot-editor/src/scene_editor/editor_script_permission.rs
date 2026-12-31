@@ -39,6 +39,14 @@ impl EditorScripts {
             .collect()
     }
 
+    /// The files in `Editor/` with an `import` function, and their text.
+    fn import_scripts(&self) -> Vec<(&str, &str)> {
+        self.listed()
+            .filter(|(_, declaration)| declaration.hooks.import)
+            .map(|(entry, _)| (entry.file.as_str(), entry.text.as_str()))
+            .collect()
+    }
+
     fn has_project_scripts(&self) -> bool {
         self.listed()
             .any(|(_, declaration)| declaration.hooks.any())
@@ -50,6 +58,43 @@ impl ComponentWorkspace {
     pub(in crate::scene_editor) fn project_scripts_answer(&self) -> Option<bool> {
         let project = self.startup_project.as_ref().ok()?;
         self.workspace.project_scripts(project.root())
+    }
+
+    /// The import scripts that may run: none before the person allows them.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(in crate::scene_editor) fn allowed_import_scripts(&self) -> Vec<(&str, &str)> {
+        let scripts = self.editor_scripts.import_scripts();
+        if scripts.is_empty() || self.project_scripts_answer() != Some(true) {
+            return Vec::new();
+        }
+        scripts
+    }
+
+    /// Give the asset worker the scripts and the answer as they are now,
+    /// show what the scripts printed, and say once when new files were
+    /// imported while the project's import scripts were off.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(in crate::scene_editor) fn update_import_scripts(&mut self) {
+        let Some(mut worker) = self.asset_watcher.take() else {
+            return;
+        };
+        let scripts = self.allowed_import_scripts();
+        let off = scripts.is_empty() && !self.editor_scripts.import_scripts().is_empty();
+        worker.set_import_scripts(&scripts);
+        let source = Text::EditorScriptSource.plain();
+        for line in worker.take_import_log() {
+            self.console.push(Level::Info, source, line);
+        }
+        let count = worker.imported_without_scripts();
+        if off && !worker.import_scripts_off_told && count > worker.imported_before_scripts {
+            worker.import_scripts_off_told = true;
+            self.console
+                .push(Level::Info, source, Text::ImportScriptsOff.plain());
+        }
+        if !off {
+            worker.imported_before_scripts = count;
+        }
+        self.asset_watcher = Some(worker);
     }
 
     pub(in crate::scene_editor) fn project_scripts_question_open(&self) -> bool {

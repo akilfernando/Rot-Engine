@@ -151,7 +151,7 @@ impl EditorScriptReportLine {
     }
 }
 
-fn limits() -> Limits {
+pub(crate) fn limits() -> Limits {
     Limits {
         binding_instructions: INSTRUCTIONS,
         tick_instructions: INSTRUCTIONS,

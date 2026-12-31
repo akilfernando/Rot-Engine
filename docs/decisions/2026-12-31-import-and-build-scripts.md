@@ -36,6 +36,18 @@ editor evaluates it in the sandbox when the project opens, as it has since
 P5B-81. That happens before the question, with no `editor` table and no
 function called.
 
+**Files imported before Allow keep their defaults.** Allow does not go back
+over them: they may have been changed by hand since. Turning the scripts off
+imports the files they had refused, with defaults.
+
+**A script that reaches its limit stops for all files.** Its message goes to
+every new file until an import script changes. Otherwise one endless loop
+would hold up the import of a large folder file by file.
+
+**Saved scripts apply once they reload.** A file that arrives in the same
+moment as a changed script may still get the last version, as may one that
+arrives during Play, when scripts do not reload.
+
 **A misspelled name is an error.** `build` takes `before` and `after` only.
 A check that never ran because it was called `befor` would look like one
 that passed.

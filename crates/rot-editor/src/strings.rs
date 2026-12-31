@@ -5440,6 +5440,7 @@ editor_text! {
     ProjectScriptsBefore => "before a build",
     ProjectScriptsAfter => "after a build",
     ProjectScriptsOff => "Import and build scripts are off. Turn them on in Preferences, General.",
+    ImportScriptsOff => "New files were imported without scripts. See Preferences, General.",
     ProjectScriptsNotKept => "The answer holds until the editor closes. {error}",
     ReloadEditorScriptsOnSave => "Reload Editor Scripts When Saved",
     ReloadEditorScriptsOnSaveHint => "Read a script in Editor/ again when it is saved outside Rot.",

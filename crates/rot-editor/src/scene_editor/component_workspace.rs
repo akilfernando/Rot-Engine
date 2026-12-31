@@ -2253,14 +2253,16 @@ impl ComponentWorkspace {
     #[cfg(any(target_os = "linux", windows))]
     fn poll_assets(&mut self, ctx: &egui::Context) {
         if self.asset_watcher.is_none() && self.asset_error.is_none() {
-            match super::project_assets::ProjectAssets::start(
+            match super::project_assets::ProjectAssets::start_with(
                 project_directory(&self.path).to_path_buf(),
                 ctx,
+                &self.allowed_import_scripts(),
             ) {
                 Ok(watcher) => self.asset_watcher = Some(watcher),
                 Err(error) => self.asset_error = Some(error.to_string()),
             }
         }
+        self.update_import_scripts();
         if let Some(update) = self
             .asset_watcher
             .as_ref()

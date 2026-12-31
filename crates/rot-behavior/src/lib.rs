@@ -98,6 +98,7 @@ mod editor_canvas;
 mod editor_gizmos;
 mod editor_script;
 mod editor_script_hooks;
+mod editor_script_import;
 mod editor_script_shortcut;
 pub use editor_canvas::{
     draw_editor_inspector, draw_editor_panel, CanvasAlign, CanvasColor, CanvasShape, EditorDrawing,
@@ -116,6 +117,7 @@ pub use editor_script::{
     EditorScriptReportKind, EditorScriptReportLine, EditorScriptShortcut, EDITOR_SCRIPT_OPERATIONS,
     MAX_EDITOR_SCRIPT_ARGUMENTS, MAX_EDITOR_SCRIPT_BUTTONS, MAX_EDITOR_SCRIPT_REPORT_LINES,
 };
+pub use editor_script_import::{run_import_script, ImportScriptAsset, ImportScriptError};
 pub mod addressed;
 mod asset_loads;
 pub use asset_loads::{LoadedAsset, LoadedState};

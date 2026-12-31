@@ -521,6 +521,61 @@ through a temporary file and a rename, or in several writes.
 - **Edit → Preferences… → General → Reload Editor Scripts When Saved** turns
   this off. **Tools → Reload Editor Scripts** works either way.
 
+## Choose settings for new files
+
+A script with an `import` function chooses the import settings of files that
+are new in `Assets/`. This one treats every texture in a `Pixel` folder as
+pixel art, and keeps out names with spaces:
+
+```lua
+return {
+    name = "Import Rules",
+    import = function(asset)
+        if asset.name:find(" ") then
+            asset.refuse("Use a name without spaces.")
+        end
+        if asset.kind == "texture" and asset.folder:find("/Pixel") then
+            return { texture_filter = "pixel", texture_max_size = 512 }
+        end
+    end,
+}
+```
+
+The editor asks once per project whether its scripts may run by themselves.
+Until you choose **Allow**, new files get the default settings and the
+Console says so. The answer is a switch in **Preferences, General**.
+
+| `asset` | For `Assets/Pixel/brick.png` |
+| --- | --- |
+| `path` | `Assets/Pixel/brick.png` |
+| `folder` | `Assets/Pixel` |
+| `name` | `brick` |
+| `extension` | `png` |
+| `kind` | `texture`; or `mesh`, `model`, `sound`, `script` |
+
+Return a table of settings, or nothing to keep the defaults. The names are
+the ones in the file's `.rotmeta`:
+
+| Kind | Settings |
+| --- | --- |
+| `texture` | `texture_role`, `texture_max_size`, `texture_filter`, `texture_edges`, `texture_compression` |
+| `mesh` | `mesh_normal_policy`; for an `.obj` also `import_scale` |
+| `model` | `import_scale`, `lods`, `retarget_from`, `humanoid` |
+| `sound` | `sound_load_type`, `sound_encoding`, `sound_beat` |
+| All | `labels`; `address` where the Inspector has one |
+
+- Files with an `import` function run in name order. A later file wins for
+  each setting it returns.
+- `asset.refuse(message)` keeps the file out, whatever the other scripts
+  return. So does an error or a setting the kind does not have. **Assets**
+  shows the message with the script, and with the line where Lua knows it.
+  The file is tried again when it or an import script changes.
+- Only a file's first import asks. Settings you change later stay, and a
+  changed script does not touch files that are already imported.
+- `import` has `print` but no `editor` table. It can't read files or change
+  the scene. A script that reaches [its limits](#what-a-run-can-do) runs
+  again when an import script changes.
+
 ## Run a script from the command line
 
 For a nightly job, a terminal or CI, run one script on a saved scene with
@@ -577,9 +632,11 @@ Every code but 0 leaves the scene and `Assets/` as they were. The limits are
 the ones **Tools** uses. As when you open a project, loading it may write
 missing `.rotmeta` files for new assets and leaves small hidden lock files.
 
-Only your own command runs a script. Opening, building, testing or importing
-a project runs none, a build configuration can't name one, and AI apps have
-no tool for it.
+Only your own command calls `run`. Opening, building, testing or importing
+a project does not, a build configuration can't name a script, and AI apps
+have no tool for it. The one part that runs by itself is
+[`import`](#choose-settings-for-new-files), in the editor and once you allow
+it.
 
 This script tidies the project, then builds two configurations in turn (see
 [Several builds of one project](play-and-build.md#package-the-game-on-linux-or-windows)).

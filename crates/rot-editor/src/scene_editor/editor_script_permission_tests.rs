@@ -290,3 +290,61 @@ fn the_question_follows_the_style_chooser_of_a_first_launch() {
     frames.settle(&mut editor);
     assert!(editor.project_scripts_question_open());
 }
+
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+fn opening_a_project_runs_no_hook_before_allow() {
+    use std::time::{Duration, Instant};
+    let rules = r#"return { name = "Rules", import = function(asset)
+        print("ran for " .. asset.path)
+        return { labels = { "ruled" } }
+    end }"#;
+    let (folder, mut editor) = project(&[("rules.lua", rules)]);
+    let assets = folder.path().join("Assets");
+    std::fs::create_dir_all(&assets).unwrap();
+    let ctx = egui::Context::default();
+    let import = |editor: &mut ComponentWorkspace, file: &str| {
+        std::fs::write(assets.join(file), "return {}\n").unwrap();
+        let limit = Instant::now() + Duration::from_secs(60);
+        let source = format!("Assets/{file}");
+        loop {
+            editor.poll_assets(&ctx);
+            let known = editor
+                .assets
+                .as_ref()
+                .is_some_and(|store| store.infos().any(|info| info.source == source));
+            if known {
+                break;
+            }
+            assert!(Instant::now() < limit, "waiting for {file}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        // What the worker did before the snapshot is in the Console now.
+        editor.poll_assets(&ctx);
+        std::fs::read_to_string(assets.join(format!("{file}.rotmeta"))).unwrap()
+    };
+    let said = |editor: &ComponentWorkspace, text: &str| {
+        let entries = editor.console.entries();
+        entries.filter(|entry| entry.text.contains(text)).count()
+    };
+    let off = Text::ImportScriptsOff.plain();
+
+    assert_eq!(editor.project_scripts_answer(), None);
+    let first = import(&mut editor, "first.lua");
+    assert!(!first.contains("ruled"), "{first}");
+    assert_eq!((said(&editor, "ran for"), said(&editor, off)), (0, 1));
+    editor.answer_project_scripts(false);
+    assert!(!import(&mut editor, "second.lua").contains("ruled"));
+    // Said once, not for every file.
+    assert_eq!((said(&editor, "ran for"), said(&editor, off)), (0, 1));
+
+    editor.answer_project_scripts(true);
+    assert!(import(&mut editor, "third.lua").contains("ruled"));
+    assert_eq!(said(&editor, "ran for Assets/third.lua"), 1);
+    // Files that were already imported keep their settings.
+    let kept = std::fs::read_to_string(assets.join("first.lua.rotmeta")).unwrap();
+    assert_eq!(kept, first);
+    editor.answer_project_scripts(false);
+    assert!(!import(&mut editor, "fourth.lua").contains("ruled"));
+    assert_eq!(said(&editor, "ran for"), 1);
+}

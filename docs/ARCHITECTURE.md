@@ -471,6 +471,15 @@ stage in `editor_script_file_moves.rs`, a child of `editor_script_files.rs`,
 and commit after the text files with no-replace renames. See
 [the decision](decisions/2026-12-02-editor-scripts.md).
 
+A file's `import(asset)` chooses settings for new files.
+`rot-behavior/src/editor_script_import.rs` calls it,
+`scene_editor/import_scripts.rs` runs the project's scripts in order, and
+`rot-assets/src/project_first_import.rs` (the `ImportRules` trait) checks
+what they chose before a sidecar is written and remembers refused files.
+They run on the asset worker (`project_assets.rs`), which gets the scripts
+only once a person allowed them (`editor_script_permission.rs`). See
+[the decision](decisions/2026-12-31-import-and-build-scripts.md).
+
 ### 4.3b Run a hosted agent turn
 
 On Linux, `scene_editor/agent_panel.rs` owns the docked conversation and

@@ -40,6 +40,8 @@ mod addresses;
 mod clips;
 #[path = "project_edits.rs"]
 mod edits;
+#[path = "project_first_import.rs"]
+mod first_import;
 #[path = "project_materials.rs"]
 mod materials;
 #[path = "project_prefabs.rs"]
@@ -61,6 +63,7 @@ pub use edits::{
     label_key, normalize_labels, ImportEdit, ImportValue, PublishedImports, MAX_IMPORT_EDITS,
     MAX_LABELS, MAX_LABEL_BYTES,
 };
+pub use first_import::{ChosenSettings, FirstImports, ImportRefusal, ImportRules, NewSource};
 pub use materials::{
     publish_project_material, verify_project_material, verify_project_material_sidecar,
     MaterialFile, MATERIAL_EXTENSION,
@@ -744,6 +747,20 @@ impl AssetStore {
         reimport: Option<&Path>,
         active: impl Fn() -> bool,
     ) -> Vec<ProjectFileIssue> {
+        let mut first = FirstImports::default();
+        self.reconcile_project_files_with_rules(changed, reimport, &mut first, active)
+    }
+
+    /// As above, asking `first` for the settings of new sources. The caller
+    /// keeps `first` between scans: it remembers which files were refused.
+    pub fn reconcile_project_files_with_rules(
+        &mut self,
+        changed: &BTreeSet<PathBuf>,
+        reimport: Option<&Path>,
+        first: &mut FirstImports,
+        active: impl Fn() -> bool,
+    ) -> Vec<ProjectFileIssue> {
+        first.begin_scan();
         let changed = |source: &str| {
             let source = Path::new(source);
             changed.iter().any(|path| source.starts_with(path))
@@ -888,11 +905,21 @@ impl AssetStore {
             } else {
                 Reconcile::Discover
             };
-            match self.reconcile_source(&source, importer, metadata, &sidecar_ids, mode, &active) {
+            let outcome = self.reconcile_source(
+                &source,
+                importer,
+                metadata,
+                &sidecar_ids,
+                mode,
+                first,
+                &active,
+            );
+            match outcome {
                 Ok(issues) => diagnostics.extend(issues),
                 Err(err) => diagnostics.push(ProjectFileIssue::invalid(source, err)),
             }
         }
+        first.end_scan(&self.root);
         let missing: Vec<_> = self
             .registry
             .assets
@@ -932,6 +959,7 @@ impl AssetStore {
         diagnostics
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn reconcile_source(
         &mut self,
         source: &str,
@@ -939,6 +967,7 @@ impl AssetStore {
         metadata: Option<Vec<Metadata>>,
         sidecar_ids: &BTreeMap<String, usize>,
         mode: Reconcile,
+        first: &mut FirstImports,
         active: &impl Fn() -> bool,
     ) -> Result<Vec<ProjectFileIssue>, AssetError> {
         let registered = self.registered_interpretations(source);
@@ -952,7 +981,8 @@ impl AssetStore {
                 metadata.push(entry);
             }
         }
-        if metadata.is_empty() {
+        let is_new = metadata.is_empty();
+        if is_new {
             if self.awaiting_moved_sidecar(source, importer)? {
                 return Err(error("Move the asset's sidecar next to the source."));
             }
@@ -973,7 +1003,7 @@ impl AssetStore {
                 let path = confined_path(&self.root, source, false)?;
                 entry.sound_beat = crate::music::rendered_beat(&self.root, &path);
             }
-            metadata.push(entry);
+            metadata.push(first.choose(self, source, importer, entry)?);
         }
         let previous = self.verify_sidecar(source, importer, &metadata, sidecar_ids)?;
         let path = confined_path(&self.root, source, false)?;
@@ -990,6 +1020,7 @@ impl AssetStore {
                 }
                 write_metadata(&sidecar, old_metadata.as_deref(), &metadata)
             })?;
+            first.count(is_new);
         }
         let mode = if let Some(previous) = previous {
             self.relocate_source(&previous, source, importer, &metadata, active)?;
