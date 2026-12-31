@@ -171,11 +171,11 @@ struct Typing {
 /// Where the painter last drew the focused field's text, so a press can
 /// find the gap under the pointer and the view can keep the caret in sight.
 pub(crate) struct FieldView {
-    /// The text, laid out in one row.
+    /// The text, laid out as the player sees it.
     pub laid: crate::bidi_text::LaidText,
     /// Where the galley's top left was drawn.
     pub origin: Pos2,
-    /// How far the text is shifted left to show the caret, in points.
+    /// How far the text is shifted left or up to show the caret, in points.
     pub scroll: f32,
 }
 
@@ -613,7 +613,7 @@ impl GameUiNavigation {
         let found = view.laid.caret_at(pos - view.origin);
         let plain = |at| Caret { at, before: false };
         let after = caret::snap(text, found.at);
-        // Reordered text is placed by whole characters already.
+        // Text with its own caret map is placed by whole characters already.
         if after == found.at || view.laid.is_reordered() {
             return Some(found);
         }

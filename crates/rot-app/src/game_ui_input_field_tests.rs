@@ -394,6 +394,107 @@ fn a_multiline_paste_counts_each_line_ending_once() {
 }
 
 #[test]
+fn multiline_text_wraps_at_words_and_starts_at_the_top() {
+    let mut rig = Rig::new(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        font_size: 14.0,
+        text: "Alpha beta gamma delta epsilon zeta".into(),
+        ..UiInputField::default()
+    });
+    rig.pass(vec![press(egui::Key::Home, CTRL)]);
+    let views = rig.nav.field_views.borrow();
+    let view = &views["name"];
+    assert!(view.laid.galley.rows.len() > 1);
+    let first: String = view.laid.galley.rows[0]
+        .glyphs
+        .iter()
+        .map(|g| g.chr)
+        .collect();
+    assert!(["Alpha", "beta", "gamma", "delta", "epsilon", "zeta"]
+        .contains(&first.split_whitespace().last().unwrap()));
+    assert_eq!(view.origin.y, 85.0);
+    // Both sides of a soft wrap share one byte offset. The caret stays
+    // with the character it touches, whichever row it was on.
+    for (index, before) in [(0, false), (1, true)] {
+        let caret = view.laid.field_caret_rect(Caret {
+            at: first.len(),
+            before,
+        });
+        assert_eq!(caret.top(), view.laid.galley.rows[index].rect().top());
+    }
+}
+
+#[test]
+fn multiline_scroll_follows_the_caret_to_the_empty_last_row_and_back() {
+    let mut rig = Rig::new(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        font_size: 14.0,
+        ..UiInputField::default()
+    });
+    let caret_box = |pass: Pass| {
+        pass.fills
+            .into_iter()
+            .find(|(rect, color)| {
+                *color == rgba(UiInputField::default().text_color) && rect.width() == 2.0
+            })
+            .unwrap()
+            .0
+    };
+    let last = caret_box(rig.pass(vec![text("a\nb\nc\n")]));
+    assert!(rig.nav.field_scroll("name") > 0.0);
+    assert_eq!(last.left(), 26.0);
+    assert!(last.top() > 85.0 && last.bottom() <= 115.0);
+    let first = caret_box(rig.pass(vec![press(egui::Key::Home, CTRL)]));
+    assert_eq!(rig.nav.field_scroll("name"), 0.0);
+    assert_eq!(first.top(), 85.0);
+}
+
+#[test]
+fn multiline_drag_highlights_three_rows_including_an_empty_line() {
+    let mut rig = mixed_rig(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        font_size: 14.0,
+        ..UiInputField::default()
+    });
+    let field = Arc::make_mut(&mut rig.frame.plan).layers[0].rows[0]
+        .rect
+        .as_mut()
+        .unwrap();
+    field.offset_min[1] = -42.0;
+    field.offset_max[1] = 42.0;
+    let value = "ab\n\nשלום";
+    rig.pass(vec![text(value)]);
+    let (from, to) = {
+        let views = rig.nav.field_views.borrow();
+        let view = &views["name"];
+        let row_y = |index: usize| view.laid.galley.rows[index].rect().center().y;
+        (
+            view.origin + Vec2::new(0.0, row_y(0)),
+            view.origin + Vec2::new(0.0, row_y(2)),
+        )
+    };
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    rig.pass(vec![egui::Event::PointerMoved(from), button(from, true)]);
+    assert_eq!(rig.caret(), (0, ""));
+    rig.pass(vec![egui::Event::PointerMoved(to)]);
+    let selected = rig.pass(vec![button(to, false)]);
+    assert_eq!(rig.caret(), (value.len(), value));
+    let mut rows: Vec<_> = selected
+        .fills
+        .iter()
+        .filter(|(_, color)| *color == rgba(SELECTION))
+        .map(|(rect, _)| rect.top())
+        .collect();
+    rows.dedup();
+    assert_eq!(rows.len(), 3, "{rows:?}");
+}
+
+#[test]
 fn a_combined_character_and_an_emoji_are_moved_over_and_removed_whole() {
     let mut rig = Rig::new(UiInputField::default());
     // e with a combining accent, a thumbs-up with a skin tone, then x.

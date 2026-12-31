@@ -14,8 +14,8 @@ use unicode_segmentation::UnicodeSegmentation;
 pub(crate) struct Selection {
     pub caret: usize,
     pub anchor: usize,
-    /// In text with right-to-left letters: the caret is drawn at the
-    /// character after it, not at the one before.
+    /// Draw the caret with the following character. This matters at a
+    /// change in direction or a soft wrap.
     pub before: bool,
 }
 

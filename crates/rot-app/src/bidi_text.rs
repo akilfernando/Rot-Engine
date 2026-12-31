@@ -10,8 +10,8 @@
 //! [`Galley`] whose glyphs run from left to right, and a [`TextMap`] that
 //! says which character is where.
 //!
-//! Text without such letters never comes here: [`lay_out`] reads it once
-//! and hands it to egui as it always was.
+//! [`lay_out`] hands text without those letters straight to egui.
+//! Multiline fields use the character map in either direction.
 use eframe::egui;
 use egui::emath::GuiRounding;
 use egui::epaint::text::{Galley, LayoutJob, PlacedRow};
@@ -25,6 +25,8 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 use unicode_bidi::ParagraphBidiInfo;
 
+#[path = "bidi_text/field_rows.rs"]
+mod field_rows;
 #[path = "bidi_text/mirror.rs"]
 mod mirror;
 #[path = "bidi_text/order.rs"]
@@ -37,8 +39,8 @@ pub use order::{Caret, VisualOrder};
 #[derive(Clone, Debug)]
 pub struct LaidText {
     pub galley: Arc<Galley>,
-    /// Present for text with right-to-left letters, whose galley must not
-    /// be asked for a character: its glyphs are in the order they are seen.
+    /// Character positions for text laid out here. Its galley holds glyphs
+    /// in the order they are seen, so it cannot map them back to characters.
     map: Option<Arc<TextMap>>,
 }
 
@@ -111,8 +113,7 @@ impl MapRow {
 }
 
 impl LaidText {
-    /// Whether it holds right-to-left letters, and so is not in the order
-    /// egui would show it.
+    /// Whether it uses the character map instead of egui's cursor mapping.
     pub fn is_reordered(&self) -> bool {
         self.map.is_some()
     }
@@ -164,17 +165,9 @@ impl LaidText {
             let edge = |at| self.caret_x(Caret { at, before: false });
             return vec![[edge(range.start), edge(range.end)]];
         };
-        let mut parts: Vec<[f32; 2]> = Vec::new();
-        for (bytes, _, x) in map.rows.first().iter().flat_map(|row| &row.cells) {
-            if bytes.start >= range.end || bytes.end <= range.start {
-                continue;
-            }
-            match parts.last_mut() {
-                Some(last) if (last[1] - x[0]).abs() < 0.01 => last[1] = x[1],
-                _ => parts.push(*x),
-            }
-        }
-        parts
+        map.rows
+            .first()
+            .map_or_else(Vec::new, |row| row.selected(&range))
     }
 }
 
@@ -188,6 +181,19 @@ pub fn lay_out(ctx: &egui::Context, job: LayoutJob, direction: TextDirection) ->
             map: None,
         };
     }
+    lay_out_mapped(ctx, job, direction)
+}
+
+/// A wrapped Input Field needs a row map even for left-to-right text.
+/// Break long words only between whole characters and keep trailing spaces
+/// available to the caret. The rounded width is also the cache's width.
+pub(crate) fn lay_out_field(ctx: &egui::Context, mut job: LayoutJob) -> LaidText {
+    job.keep_trailing_whitespace = true;
+    job.wrap.max_width = job.wrap.max_width.floor();
+    lay_out_mapped(ctx, job, TextDirection::Automatic)
+}
+
+fn lay_out_mapped(ctx: &egui::Context, job: LayoutJob, direction: TextDirection) -> LaidText {
     let cache = ctx.data_mut(|data| {
         Arc::clone(
             data.get_temp_mut_or_default::<Arc<Mutex<Cache>>>(egui::Id::unique("rot-bidi-text")),
@@ -337,19 +343,21 @@ fn compose(ctx: &egui::Context, job: LayoutJob, direction: TextDirection) -> Lai
                 (Some(first), Some(last)) => first.bytes.start - start..last.bytes.end - start,
                 _ => 0..0,
             };
-            let (levels, runs) = info.visual_runs(bytes);
             let mut order: Vec<usize> = Vec::with_capacity(line.cells.len());
-            for run in runs {
-                let first = order.len();
-                let from = line.cells.start
-                    + shaped.cells[line.cells.clone()]
-                        .partition_point(|cell| cell.bytes.start - start < run.start);
-                order.extend(
-                    (from..line.cells.end)
-                        .take_while(|cell| shaped.cells[*cell].bytes.start - start < run.end),
-                );
-                if levels[run.start].is_rtl() {
-                    order[first..].reverse();
+            if !bytes.is_empty() {
+                let (levels, runs) = info.visual_runs(bytes);
+                for run in runs {
+                    let first = order.len();
+                    let from = line.cells.start
+                        + shaped.cells[line.cells.clone()]
+                            .partition_point(|cell| cell.bytes.start - start < run.start);
+                    order.extend(
+                        (from..line.cells.end)
+                            .take_while(|cell| shaped.cells[*cell].bytes.start - start < run.end),
+                    );
+                    if levels[run.start].is_rtl() {
+                        order[first..].reverse();
+                    }
                 }
             }
             let ends = index + 1 == count && more && !elided;

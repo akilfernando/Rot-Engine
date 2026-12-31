@@ -554,11 +554,57 @@ impl GameUiPainter {
                 let inner = rect.shrink2(vec2(6.0 * scale, 0.0));
                 let family = self.font_family(painter.ctx(), &button.id, &field.font, &family);
                 let font = FontId::new(field.font_size * scale, family);
+                let caret = 2.0 * scale;
+                let room = inner.width() - caret;
+                if field.allows_newlines() {
+                    let job = LayoutJob::simple(shown.to_owned(), font, rgba(color), room.max(1.0));
+                    let laid = bidi_text::lay_out_field(painter.ctx(), job);
+                    let selection =
+                        typing.map_or_else(Default::default, |(_, (selection, _))| selection);
+                    let mark = laid.field_caret_rect(selection.place());
+                    let scroll = typing.filter(|_| !empty).map_or(0.0, |(navigation, _)| {
+                        let limit = (laid.galley.rect.bottom() - inner.height()).max(0.0);
+                        let previous = navigation.field_scroll(&button.owner);
+                        previous
+                            .max(mark.bottom() - inner.height())
+                            .min(mark.top())
+                            .clamp(0.0, limit)
+                    });
+                    let origin = inner.left_top() - vec2(0.0, scroll);
+                    let clipped = painter.with_clip_rect(inner.intersect(painter.clip_rect()));
+                    if !selection.is_empty() {
+                        for part in laid.field_selection(selection.range(), caret) {
+                            clipped.rect_filled(
+                                part.translate(origin.to_vec2()),
+                                0.0,
+                                rgba(fade(SELECTION, *opacity)),
+                            );
+                        }
+                    }
+                    clipped.galley(origin, Arc::clone(&laid.galley), rgba(color));
+                    if typing.is_some_and(|(_, (_, lit))| lit) {
+                        let start = vec2(mark.left().clamp(0.0, room.max(0.0)), mark.top());
+                        clipped.rect_filled(
+                            Rect::from_min_size(origin + start, vec2(caret, mark.height())),
+                            0.0,
+                            rgba(fade(field.text_color, *opacity)),
+                        );
+                    }
+                    if let Some(navigation) = navigation {
+                        navigation.place_field(
+                            &button.owner,
+                            crate::game_ui_navigation::FieldView {
+                                laid,
+                                origin,
+                                scroll,
+                            },
+                        );
+                    }
+                    continue;
+                }
                 let job = LayoutJob::simple(shown.to_owned(), font, rgba(color), f32::INFINITY);
                 let laid = bidi_text::lay_out_line(painter.ctx(), job);
                 let size = laid.galley.size();
-                let caret = 2.0 * scale;
-                let room = inner.width() - caret;
                 let x_of = |at| laid.caret_x(at);
                 // A right-to-left language, or text, starts at the right.
                 let slack = if ui.direction.right_to_left || laid.is_right_to_left() {
