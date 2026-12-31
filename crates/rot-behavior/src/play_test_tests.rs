@@ -86,11 +86,16 @@ const LONG: Budget = Budget {
     time: Duration::from_secs(1_000_000),
 };
 
+/// Play `body` from `start`, with ticks as its only limit.
+pub(super) fn run_at(start: &PlayTestStart, body: &str) -> PlayTestReport {
+    run_within(FILE, &file(body), "one", start, &Arc::default(), LONG).0
+}
+
 fn run(game: &str, body: &str) -> PlayTestReport {
     within(game, body, &Arc::default(), LONG).0
 }
 
-fn message(report: &PlayTestReport) -> &str {
+pub(super) fn message(report: &PlayTestReport) -> &str {
     report.message.as_deref().unwrap_or_default()
 }
 

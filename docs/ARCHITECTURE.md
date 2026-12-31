@@ -57,7 +57,9 @@ The editor's Play and the shipped player run the same runtime.
   a project's `Tests/` folder. The test is a coroutine in a Lua state of its
   own (`play_test/script.rs`), with an editor script's globals and limits;
   each wait gives back the ticks to step, with the input the test holds
-  (`play_test/input.rs`). It never runs inside a tick.
+  (`play_test/input.rs`). It never runs inside a tick, so what it reads
+  (`play_test/read.rs`) is committed. A component's field is read through the
+  getter a game script uses (`component_read.rs`), for `RUNTIME_FIELDS` only.
 - **Several scenes open:** `ComponentWorkspace::session` is always the active
   scene. `scene_editor/open_scenes.rs` holds the others as parked documents,
   the same type Prefab Mode parks (`parked_document.rs`), and

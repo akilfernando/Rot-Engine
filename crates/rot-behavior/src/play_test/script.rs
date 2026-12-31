@@ -10,7 +10,7 @@ use mlua::{Function, MultiValue, Table, Thread, Value};
 use rot_scene::input::{ActionFrame, ActionMap};
 
 use super::input::{Given, Input};
-use super::{End, PlayTestStart, PlayTestStatus};
+use super::{check, read, End, Game, PlayTestStart, PlayTestStatus};
 use crate::editor_script::{self as editor, short, truncate};
 use crate::lua_component::script_location;
 use crate::lua_debug_draw::number;
@@ -180,7 +180,9 @@ pub(super) enum Turn {
 
 /// What the test's Lua functions and the runner share. It holds no Lua
 /// value, which would keep the state alive from inside itself.
-struct Shared {
+pub(super) struct Shared {
+    /// The game, while there is one. The test reads it between its ticks.
+    game: Rc<RefCell<Option<Game>>>,
     actions: ActionMap,
     fixed_dt: f64,
     input: RefCell<Input>,
@@ -232,15 +234,55 @@ impl Shared {
         mlua::Error::runtime(message)
     }
 
-    fn misuse(&self, lua: &mlua::Lua, message: impl Into<String>) -> mlua::Error {
+    pub(super) fn misuse(&self, lua: &mlua::Lua, message: impl Into<String>) -> mlua::Error {
         self.end(lua, PlayTestStatus::ScriptError, message)
     }
 
     /// Refuse `t.wait(1)`, which leaves out the `t` of `t:wait(1)`.
-    fn check_self(&self, lua: &mlua::Lua, this: &Value, name: &str) -> mlua::Result<()> {
+    pub(super) fn check_self(&self, lua: &mlua::Lua, this: &Value, name: &str) -> mlua::Result<()> {
         match this {
             Value::Table(table) if table.to_pointer() as usize == self.table.get() => Ok(()),
             _ => Err(self.misuse(lua, format!("write t:{name}(...) with a colon"))),
+        }
+    }
+
+    /// A check that was not true, with both values as text.
+    pub(super) fn unequal(
+        &self,
+        lua: &mlua::Lua,
+        label: Option<String>,
+        expected: String,
+        actual: String,
+    ) -> mlua::Error {
+        let values = format!("expected {expected}, got {actual}");
+        let message = match label {
+            Some(label) => format!("{label}: {values}"),
+            None => values,
+        };
+        let error = self.end(lua, PlayTestStatus::Failed, message);
+        if let Some(end) = self.failure.borrow_mut().as_mut() {
+            end.values.get_or_insert(Box::new((expected, actual)));
+        }
+        error
+    }
+
+    /// Read or refuse with the message `read` gives.
+    pub(super) fn game<T>(
+        &self,
+        lua: &mlua::Lua,
+        read: impl FnOnce(&mut Game) -> Result<T, String>,
+    ) -> mlua::Result<T> {
+        let result = match self.game.borrow_mut().as_mut() {
+            Some(game) => read(game),
+            None => Err("the game is not running".into()),
+        };
+        result.map_err(|message| self.misuse(lua, message))
+    }
+
+    pub(super) fn text(&self, lua: &mlua::Lua, value: &Value, needs: &str) -> mlua::Result<String> {
+        match value {
+            Value::String(text) => Ok(text.to_string_lossy()),
+            _ => Err(self.misuse(lua, needs)),
         }
     }
 
@@ -331,11 +373,13 @@ impl Test {
         source: &str,
         name: &str,
         start: &PlayTestStart,
+        game: &Rc<RefCell<Option<Game>>>,
         cancel: &Arc<AtomicBool>,
     ) -> Result<Self, End> {
         let mut engine = Engine::with_cancellation(editor::limits(), Arc::clone(cancel))
             .map_err(|error| End::new(PlayTestStatus::ScriptError, None, error.message))?;
         let shared = Rc::new(Shared {
+            game: Rc::clone(game),
             actions: start.scene.actions.clone(),
             fixed_dt: std::time::Duration::from_nanos(start.tick_nanos).as_secs_f64(),
             input: RefCell::default(),
@@ -451,6 +495,8 @@ fn ended(engine: &Engine, chunk: &str, error: &crate::Diagnostic) -> End {
 /// The table a test gets as `t`.
 fn calls(lua: &mlua::Lua, shared: &Rc<Shared>) -> mlua::Result<Table> {
     let t = lua.create_table()?;
+    read::register(lua, &t, shared)?;
+    check::register(lua, &t, shared)?;
     let with = || Rc::clone(shared);
     for (name, tap) in [("press", false), ("tap", true)] {
         let shared = with();

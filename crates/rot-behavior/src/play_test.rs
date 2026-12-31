@@ -5,6 +5,8 @@
 //! test. The test never runs inside a tick, so it sees committed state only.
 //!
 //! Ticks decide every result. Clock time only ends a test that takes too long.
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -20,7 +22,9 @@ use crate::{
     SceneSession, SoundBeats, SoundDurations,
 };
 
+mod check;
 mod input;
+mod read;
 mod script;
 pub use script::{inspect_play_tests, PlayTestError, PlayTestFile};
 use script::{Turn, Wait};
@@ -54,6 +58,11 @@ pub struct PlayTestReport {
     pub line: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// Both values of a check that was not true.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actual: Option<String>,
     /// The game script and line of a script error in the game.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub script: Option<ScriptLocation>,
@@ -119,17 +128,21 @@ fn run_within(
         tick: 0,
         line: None,
         message: None,
+        expected: None,
+        actual: None,
         script: None,
         output: Vec::new(),
     };
-    let mut game = None;
-    let ended = play(&mut report, &mut game, chunk, source, start, cancel, budget);
+    let game = Rc::default();
+    let ended = play(&mut report, &game, chunk, source, start, cancel, budget);
     if let Err(end) = ended {
         report.status = end.status;
         report.line = end.line;
         report.message = Some(end.message);
-        report.script = end.script;
+        report.script = end.script.map(|script| *script);
+        (report.expected, report.actual) = end.values.map(|values| *values).unzip();
     }
+    let game = game.take();
     (report, game.map(|game| game.runtime))
 }
 
@@ -138,7 +151,9 @@ struct End {
     status: PlayTestStatus,
     line: Option<u32>,
     message: String,
-    script: Option<ScriptLocation>,
+    /// The expected and the actual value of a check, as text.
+    values: Option<Box<(String, String)>>,
+    script: Option<Box<ScriptLocation>>,
 }
 
 impl End {
@@ -147,6 +162,7 @@ impl End {
             status,
             line,
             message: message.into(),
+            values: None,
             script: None,
         }
     }
@@ -169,7 +185,7 @@ impl End {
                 scene_file: None,
             });
         Self {
-            script,
+            script: script.map(Box::new),
             ..Self::new(PlayTestStatus::ScriptError, line, failure.to_string())
         }
     }
@@ -178,6 +194,8 @@ impl End {
 struct Game {
     engine: Engine,
     runtime: Runtime,
+    /// Counts the scenes the game has been in; an object belongs to one.
+    visit: u64,
 }
 
 impl Game {
@@ -195,13 +213,17 @@ impl Game {
         engine.set_sound_beats(start.assets.sound_beats.clone());
         let runtime =
             engine.reset_component_with_session(&start.scene, 0, false, start.session.clone())?;
-        Ok(Self { engine, runtime })
+        Ok(Self {
+            engine,
+            runtime,
+            visit: 0,
+        })
     }
 }
 
 fn play(
     report: &mut PlayTestReport,
-    left: &mut Option<Game>,
+    shared: &Rc<RefCell<Option<Game>>>,
     chunk: &str,
     source: &str,
     start: &PlayTestStart,
@@ -209,15 +231,21 @@ fn play(
     budget: Budget,
 ) -> Result<(), End> {
     let deadline = Instant::now() + budget.time;
-    let mut test = script::Test::load(chunk, source, &report.name, start, cancel)?;
-    let game = left.insert(Game::start(start, cancel).map_err(|error| End::game(error, None))?);
+    let mut test = script::Test::load(chunk, source, &report.name, start, shared, cancel)?;
+    *shared.borrow_mut() =
+        Some(Game::start(start, cancel).map_err(|error| End::game(error, None))?);
     loop {
         let turn = test.resume();
         report.output.append(&mut test.take_output());
-        let wait = match turn? {
-            Turn::Done => return Ok(()),
-            Turn::Wait(wait) => wait,
+        let wait = match turn {
+            Ok(Turn::Done) => return Ok(()),
+            Ok(Turn::Wait(wait)) => wait,
+            // A cancel can also show as a read that was refused.
+            Err(end) if cancel.load(Ordering::Acquire) => return Err(End::cancelled(end.line)),
+            Err(end) => return Err(end),
         };
+        let mut game = shared.borrow_mut();
+        let game = game.as_mut().expect("the game started");
         for _ in 0..wait.ticks {
             if cancel.load(Ordering::Acquire) {
                 return Err(End::cancelled(wait.line));
@@ -266,6 +294,9 @@ fn unsupported(request: &SceneRequest) -> String {
     }
 }
 
+#[cfg(test)]
+#[path = "play_test_read_tests.rs"]
+mod read_tests;
 #[cfg(test)]
 #[path = "play_test_tests.rs"]
 mod tests;

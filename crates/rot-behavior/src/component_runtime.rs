@@ -1011,6 +1011,9 @@ mod component_object_loads;
 mod component_particle_hits;
 #[path = "component_predict.rs"]
 pub(crate) mod component_predict;
+#[path = "component_read.rs"]
+mod component_read;
+pub(crate) use component_read::Reading;
 #[path = "component_save_edits.rs"]
 mod component_save_edits;
 #[path = "component_tree_scripts.rs"]

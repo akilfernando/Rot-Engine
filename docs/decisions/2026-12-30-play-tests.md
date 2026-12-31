@@ -17,3 +17,14 @@ choice open. The user has not reviewed these.
   one editor script run has. 36,000 ticks and 60 seconds hold for the test.
 - **One bad entry in a file's `tests`** is reported by itself; the other
   tests of the file still run.
+- **`position` is the world position**, in a table of three numbers.
+- **`text` is what the player sees**: the shown language's string with its
+  values and prompts filled in, also on a Canvas that is off. For an Input
+  Field it is what the field holds.
+- **`t:object(name)` takes the whole name and no ID.** `nil` means there is
+  none. An object kept after it was removed is an error when it is used; to
+  ask whether it is gone, call `t:object` again.
+- **`state(field)` reads declared state fields**, as a Play Check does. Values
+  a script keeps in its own locals cannot be read; Game Variables can.
+- **`get` gives `nil`** where the object lacks the component or its kind lacks
+  the field, such as the width of a point light. An unknown name is an error.
