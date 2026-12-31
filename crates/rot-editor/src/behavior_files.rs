@@ -8,7 +8,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
 };
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", windows, test))]
 use std::{path::Path, process::Command};
 
 #[cfg(test)]
@@ -1445,7 +1445,7 @@ impl LaunchSpec {
     }
 
     /// The project asset worker verifies source identity before calling this.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(crate) fn project_command(
         &self,
         project: &Path,

@@ -1449,6 +1449,10 @@ Hierarchy,left out,"An asset dropped on a folder row does nothing; drop it in th
 Hierarchy,left out,"Editor scripts and script panels cannot read or change folders; MCP can, with scene_folder_edit",P5B-305,small,open
 Hierarchy,flaw,"An older editor refuses a scene with folders by naming the unknown field, not the version that is needed",P5B-305,small,open
 Networking,flaw,a_loopback_host_answers_only_loopback_and_at_most_20_a_second failed once in a loaded full run and passed 3 of 3 alone,P5B-305,small,done
+Game view and Play,left out,"A Play Check does not follow the Start Button of Project Settings to its scene, as Play, a built game and a play test do",P5B-310,small,open
+Scripting,left out,"The completion files for a code editor do not know the t of a play test in Tests/",P5B-310,small,open
+Editor shell,left out,"On Windows, a Lua error in a game script names its file and line but does not open it in the code editor",P5B-310,small,open
+Game view and Play,left out,"A Play Check of a kept object ends in an error when only the scene it leaves has the clip it plays; Play and a play test go on",P5B-310,small,open
 Editor shell,not verified,"Nobody has used the Version Control pane by hand: a commit, a hook question, a discard and Put Back in a real project",P5B-304,user,open
 Editor shell,not verified,"The Version Control pane on Windows and macOS: hooks in Git's own shell, waiting for a stopped hook, file exchange, a missing Git",P5B-304,small,open
 Editor shell,left out,"Perforce, file locking, push, pull, branches, merging and stashes in the Version Control pane",P5B-304,package,open

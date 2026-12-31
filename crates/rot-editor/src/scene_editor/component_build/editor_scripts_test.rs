@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicBool;
 
 const GAME_MARKER: &str = "game_script_marker_6d1f";
 const EDITOR_MARKER: &str = "editor_script_marker_93ab";
+const TEST_MARKER: &str = "play_test_marker_27c4";
 
 fn files(root: &Path, found: &mut Vec<(PathBuf, Vec<u8>)>) {
     for entry in fs::read_dir(root).unwrap() {
@@ -25,10 +26,10 @@ fn contains(bytes: &[u8], marker: &str) -> bool {
         .any(|window| window == marker.as_bytes())
 }
 
-/// Editor scripts are project tools. A build packages the game's Lua from
-/// `Assets/` and nothing from `Editor/`.
+/// Editor scripts and play tests are project tools. A build packages the
+/// game's Lua from `Assets/` and nothing from `Editor/` or `Tests/`.
 #[test]
-fn a_build_leaves_out_the_projects_editor_scripts() {
+fn a_build_leaves_out_the_projects_editor_scripts_and_play_tests() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     fs::create_dir(root.join("Assets")).unwrap();
@@ -41,6 +42,12 @@ fn a_build_leaves_out_the_projects_editor_scripts() {
     fs::write(
         root.join("Editor/scatter_copies.lua"),
         format!("-- {EDITOR_MARKER}\nreturn {{ name = \"Scatter\", run = function() end }}\n"),
+    )
+    .unwrap();
+    fs::create_dir(root.join("Tests")).unwrap();
+    fs::write(
+        root.join("Tests/crossing.lua"),
+        format!("-- {TEST_MARKER}\nreturn {{ scene = \"scene.json\", tests = {{}} }}\n"),
     )
     .unwrap();
     let (assets, issues) = AssetStore::open_project(root).unwrap();
@@ -109,9 +116,14 @@ fn a_build_leaves_out_the_projects_editor_scripts() {
             path.display()
         );
         assert!(
-            !path.to_string_lossy().contains("scatter_copies"),
-            "{}",
+            !contains(bytes, TEST_MARKER),
+            "{} holds a play test",
             path.display()
+        );
+        let name = path.to_string_lossy();
+        assert!(
+            !name.contains("scatter_copies") && !name.contains("crossing"),
+            "{name}"
         );
     }
 }

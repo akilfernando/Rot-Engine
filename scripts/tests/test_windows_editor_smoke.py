@@ -132,7 +132,7 @@ class SmokeFixtures(unittest.TestCase):
         self.write_zip()
         original = smoke.digest(self.archive)
         kit, manifest = self.audit()
-        self.assertEqual(len(manifest["files"]), 20)
+        self.assertEqual(len(manifest["files"]), 21)
         self.assertEqual({p.relative_to(kit).as_posix() for p in kit.rglob("*") if p.is_file()},
                          smoke.KIT_FILES | {"manifest.json"})
         self.assertEqual(smoke.digest(self.archive), original)

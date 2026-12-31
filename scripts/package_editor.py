@@ -60,6 +60,7 @@ SAMPLE_FILES = (
     "Assets/Tally.vscript.rotmeta",
     "Assets/Marker.lua",
     "Assets/Marker.lua.rotmeta",
+    "Tests/counter.lua",
 )
 DOCUMENTS = {
     "README.txt": "packaging/EDITOR-BINARY-README.txt",

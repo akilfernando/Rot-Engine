@@ -157,6 +157,18 @@ impl ComponentWorkspace {
                                     self.asset_browser
                                         .queue_new_script(project, folder, template);
                                 }
+                                if ui
+                                    .add_enabled(
+                                        self.session.path().is_some(),
+                                        egui::Button::new(Text::PlayTest.plain()),
+                                    )
+                                    .on_hover_text(Text::PlayTestCreateTip.plain())
+                                    .on_disabled_hover_text(Text::PlayTestNeedsScene.plain())
+                                    .clicked()
+                                {
+                                    self.create_play_test();
+                                    ui.close();
+                                }
                                 if ui.button(Text::AssetNewMaterial.plain()).clicked() {
                                     self.queue_material_dialog(
                                         self.asset_browser.import_folder(),
