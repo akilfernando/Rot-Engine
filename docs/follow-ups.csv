@@ -1524,3 +1524,4 @@ Profiling and debugging,flaw,"play-and-build.md said that only a Development Bui
 Profiling and debugging,not verified,"The script debugger on a running build in a window, on Linux and Windows: stop, step, Detach, and closing the editor while stopped",P5B-313,hardware,open
 Profiling and debugging,not verified,"No test sets a breakpoint of an attached build in the script of a prefab spawned after the attach (a World Part has one)",P5B-313,small,open
 Profiling and debugging,left out,"A stop of an attached build in a Visual Script names the action in the pane but does not open the Visual Script window with its variables",P5B-313,small,open
+Profiling and debugging,flaw,"The Script Debugger says Running for an attached game that its player has paused, so a breakpoint that does not stop looks broken",P5B-313,small,open
