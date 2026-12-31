@@ -14,11 +14,15 @@ answered on the next tick.
 
 **Who owns it.** The scene that loaded it. A handle holds the asset until the
 script releases it. After that a file stays as long as an object of the scene
-names it, and goes at the next look, at most 15 ticks after the last one. Two
-loads of one address share the files and have a handle each. A scene that ends
-lets go of its handles, unless a script called `keep` on one: that asset is in
-the next scene too, until the scene after it. An object that is kept takes its
-own files along. A load is let go when its script goes before `done` ran.
+names it or can place what names it (a prefab in a script property, a World
+Part's scene), and goes at the next look, at most 15 ticks after the last one.
+One rule says what an object needs (`rot-scene/src/asset_needs.rs`), for the
+build, Play and the player. Two loads of one address share the files and have a
+handle each. A scene that ends lets go of its handles, unless a script called
+`keep` on one: that asset is in the next scene too, until the scene after it.
+An object that is kept takes its own files along. A load is let go when its
+script goes before `done` ran. A scene that has some of the files itself
+changes none of this, only what a build reads.
 
 **The documents.** Prefabs, materials and Animation Clips are small and stay in
 memory from the start of the game. Only meshes, textures, sounds and model

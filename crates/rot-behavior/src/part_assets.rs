@@ -7,65 +7,14 @@
 //! rest is the host's: it asks after each tick what to hold with
 //! [`crate::Runtime::world_part_content`].
 use std::any::Any;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use rot_scene::asset_needs::files_of_objects;
 
 use crate::{Clips, CollisionMeshes};
 
-/// The files a set of assets is in, by asset ID.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct AssetFiles {
-    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
-    pub meshes: BTreeSet<String>,
-    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
-    pub textures: BTreeSet<String>,
-    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
-    pub sounds: BTreeSet<String>,
-    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
-    pub clips: BTreeSet<String>,
-}
-
-impl AssetFiles {
-    pub fn is_empty(&self) -> bool {
-        let ids = [&self.meshes, &self.textures, &self.sounds, &self.clips];
-        ids.iter().all(|ids| ids.is_empty())
-    }
-
-    pub fn ids(&self) -> impl Iterator<Item = &String> {
-        let drawn = self.meshes.iter().chain(&self.textures);
-        drawn.chain(&self.sounds).chain(&self.clips)
-    }
-
-    /// Those that `other` does not have.
-    pub fn without(&self, other: &Self) -> Self {
-        Self {
-            meshes: &self.meshes - &other.meshes,
-            textures: &self.textures - &other.textures,
-            sounds: &self.sounds - &other.sounds,
-            clips: &self.clips - &other.clips,
-        }
-    }
-
-    /// Those that `other` has too.
-    pub fn within(&self, other: &Self) -> Self {
-        Self {
-            meshes: &self.meshes & &other.meshes,
-            textures: &self.textures & &other.textures,
-            sounds: &self.sounds & &other.sounds,
-            clips: &self.clips & &other.clips,
-        }
-    }
-
-    pub fn extend(&mut self, other: &Self) {
-        self.meshes.extend(other.meshes.iter().cloned());
-        self.textures.extend(other.textures.iter().cloned());
-        self.sounds.extend(other.sounds.iter().cloned());
-        self.clips.extend(other.clips.iter().cloned());
-    }
-}
+pub use rot_scene::asset_needs::AssetFiles;
 
 /// What a host read for one part, dropped when the part leaves.
 #[derive(Default)]
@@ -165,8 +114,8 @@ impl HeldAssets {
             all_clips.contains_key(id) || parts.iter().any(|part| part.clips.contains_key(id))
         };
         if !meshes.keys().all(mesh_stays) {
-            let named = named_meshes(scene);
-            Arc::make_mut(meshes).retain(|id, _| mesh_stays(id) || named.contains(id.as_str()));
+            let named = files_of_objects(scene, []).meshes;
+            Arc::make_mut(meshes).retain(|id, _| mesh_stays(id) || named.contains(id));
         }
         if !clips.keys().all(clip_stays) {
             let named = scene.object_animation_clip_ids();
@@ -176,25 +125,4 @@ impl HeldAssets {
             self.always = None;
         }
     }
-}
-
-/// The imported meshes the objects of a scene name.
-fn named_meshes(
-    scene: &rot_scene::component_scene::ComponentScene,
-) -> std::collections::HashSet<&str> {
-    use rot_scene::component_scene::{Component, Geometry};
-    let mut named = std::collections::HashSet::new();
-    for component in scene.objects.iter().flat_map(|object| &object.components) {
-        if let Some((geometry, _, levels)) = component.kind.render_geometry() {
-            let all = std::iter::once(geometry).chain(levels.iter().map(|level| &level.geometry));
-            named.extend(all.filter_map(|geometry| match geometry {
-                Geometry::Imported { asset } => Some(asset.as_str()),
-                _ => None,
-            }));
-        }
-        if let Component::SpriteRenderer(sprite) = &component.kind {
-            named.extend(sprite.rig.as_deref());
-        }
-    }
-    named
 }

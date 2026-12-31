@@ -3,7 +3,7 @@
 //! textures, sounds and clips they use come from the running scene when the
 //! destination's package lacks them.
 use super::{PlayerApp, StartTarget};
-use rot_app::creation::{DrawDependencies, RuntimeScene};
+use rot_app::creation::{DrawDependencies, PartMedia, RuntimeScene};
 use rot_app::Content;
 use rot_behavior::part_assets::AssetFiles;
 use rot_behavior::{KeptArrival, KeptObjects, PreparedComponentScene};
@@ -32,7 +32,7 @@ impl PlayerApp {
             .iter()
             .flat_map(|runtime| runtime.loaded_content())
         {
-            loaded.extend(&content.files);
+            loaded.extend(&PartMedia::files_in(content));
         }
         let mut needs = DrawDependencies::from_components(&own)?;
         needs.meshes.retain(|id| !loaded.meshes.contains(id));

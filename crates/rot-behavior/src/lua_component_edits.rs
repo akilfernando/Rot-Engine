@@ -650,8 +650,11 @@ fn check_assets(snapshot: &CallbackSnapshot, component: &Component) -> Result<()
     let session = &snapshot.lookup.session;
     let scene = &snapshot.lookup.scene;
     let mut carried = session.carried_assets(scene);
-    if session.assets.has_loaded() {
-        std::rc::Rc::make_mut(&mut carried).extend(&session.assets.loaded());
+    if session.assets.are_there() {
+        let carried = std::rc::Rc::make_mut(&mut carried);
+        carried.extend(&session.assets.loaded());
+        // What a living object has stays in the game with it.
+        carried.extend(&rot_scene::component_edit::CarriedAssets::of_objects(scene));
     }
     if let Some(message) = carried.missing(component) {
         return Err(if session.a_part_carries(component) {
@@ -662,9 +665,9 @@ fn check_assets(snapshot: &CallbackSnapshot, component: &Component) -> Result<()
     }
     // A Mesh Renderer, or a Particle System that Renders As Mesh.
     if let Some((geometry, Some(id), _)) = component.render_geometry() {
-        let loaded = |material: &&rot_scene::OpaqueMaterial| {
+        let loaded = |found: &&rot_scene::OpaqueMaterial| {
             carried.materials.contains(id)
-                || !material.has_any_texture() && !session.assets.waits_for(id)
+                || !found.has_any_texture() && !material::waits_for(snapshot, id)
         };
         let material = scene.materials.get(id).filter(loaded).ok_or_else(|| {
             format!(

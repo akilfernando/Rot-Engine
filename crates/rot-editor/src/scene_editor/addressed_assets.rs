@@ -1,14 +1,17 @@
 //! What the addresses of a project bring to its game: each addressed asset
 //! with the prefabs and files it uses. A build and the editor's Play both
 //! take them from here.
+use super::localized_assets;
 use super::script_assets::{self, ProjectSources};
 use super::script_prefab_assets::ScriptPrefabs;
-use rot_app::creation::{files_used_by, material_textures, DrawDependencies, PartMedia};
+use rot_app::creation::{material_textures, DrawDependencies, PartMedia};
 use rot_assets::{AddressKind, AssetStore, TextureRole};
 use rot_behavior::addressed::{Addressed, AddressedAsset, AddressedFiles};
 use rot_behavior::part_assets::{AssetFiles, PartContent};
 use rot_scene::animation_clip::AnimationClip;
+use rot_scene::asset_needs::{files_of_scene, Languages};
 use rot_scene::component_scene::{ComponentScene, RuntimePrefab};
+use rot_scene::localization::assets::LanguageAssets;
 use rot_scene::{MaterialLibrary, Scene, Session};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -24,6 +27,10 @@ pub(super) struct ProjectAddressed {
     /// are baked in with [`Self::documents`].
     own: ComponentScene,
     pub(super) roles: BTreeMap<String, TextureRole>,
+    /// By picture or sound, those that other languages have in its place.
+    pub(super) languages: Languages,
+    /// Pictures and sounds for a language that the game passes over.
+    passed_over: BTreeSet<String>,
 }
 
 impl ProjectAddressed {
@@ -47,8 +54,13 @@ impl ProjectAddressed {
             prefabs,
             own,
             roles: BTreeMap::new(),
+            languages: Languages::new(),
+            passed_over: BTreeSet::new(),
         };
-        let mut files = DocumentFiles::default();
+        let mut files = DocumentFiles {
+            table: localized_assets::table_of(store),
+            ..DocumentFiles::default()
+        };
         for (key, asset) in found.assets {
             let made = match broken.get(&asset.id) {
                 Some(problem) => Err(problem.clone()),
@@ -98,7 +110,7 @@ impl ProjectAddressed {
                         return Err(format!("{source} is not ready. Repair it in Assets."));
                     }
                 }
-                made.files = files_used_by(&scene)?;
+                made.files = files_of_scene(&scene);
                 // A missing level of detail is left out, as in a scene.
                 let drawn = DrawDependencies::from_components(&scene)?;
                 let missing = |id: &String| store.mesh(id).is_none();
@@ -120,6 +132,8 @@ impl ProjectAddressed {
             }
             AddressKind::Clip => clip = Some(files.clip(store, &asset.id)?),
         }
+        let (languages, passed_over) = files.languages(&made.files, store);
+        made.files.add_languages(&languages);
         for id in made.files.ids() {
             let source = || {
                 let info = store.asset_info(id);
@@ -136,6 +150,8 @@ impl ProjectAddressed {
             }
         }
         self.roles.extend(roles);
+        self.languages.extend(languages);
+        self.passed_over.extend(passed_over);
         self.own
             .materials
             .extend(material.map(|found| (id(), found)));
@@ -154,6 +170,11 @@ impl ProjectAddressed {
         let mut scene = self.own.clone();
         self.prefabs.bake(&mut scene, scripts)?;
         Ok(scene)
+    }
+
+    /// What a build tells of them, one line each.
+    pub(super) fn warnings(&self) -> impl Iterator<Item = &String> {
+        self.prefabs.warnings().iter().chain(&self.passed_over)
     }
 
     /// Every file and script the assets need, by asset ID.
@@ -208,9 +229,28 @@ fn capture_prefabs(
 struct DocumentFiles {
     materials: Option<MaterialLibrary>,
     clips: Option<BTreeMap<String, AnimationClip>>,
+    table: Option<Arc<LanguageAssets>>,
 }
 
 impl DocumentFiles {
+    /// What other languages have in place of `files`, and a line for each
+    /// that the game passes over.
+    fn languages(&self, files: &AssetFiles, store: &AssetStore) -> (Languages, Vec<String>) {
+        let (mut languages, mut passed_over) = (Languages::new(), Vec::new());
+        for asset in files.textures.iter().chain(&files.sounds) {
+            let table = self.table.as_ref();
+            let found = table.and_then(|table| localized_assets::usable(table, asset, store));
+            let Some((_, ids, lines)) = found else {
+                continue;
+            };
+            passed_over.extend(lines);
+            if !ids.is_empty() {
+                languages.insert(asset.clone(), ids.into_iter().cloned().collect());
+            }
+        }
+        (languages, passed_over)
+    }
+
     fn material(
         &mut self,
         store: &AssetStore,
@@ -287,13 +327,14 @@ impl PlayAddressed {
         files.sounds.retain(|id, _| used.sounds.contains(id));
         files.clips.retain(|id, _| used.clips.contains(id));
         let sounds = files.sounds.clone();
+        let assets = Addressed::new(
+            project.assets.clone(),
+            project.problems.clone(),
+            Arc::new(documents),
+            Arc::new(files),
+        );
         Ok(Self {
-            assets: Arc::new(Addressed::new(
-                project.assets.clone(),
-                project.problems.clone(),
-                Arc::new(documents),
-                Arc::new(files),
-            )),
+            assets: Arc::new(assets.with_languages(project.languages.clone())),
             sources,
             sounds,
             identity: format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(identity)),
