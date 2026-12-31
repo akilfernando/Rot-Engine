@@ -1507,7 +1507,9 @@ Post-processing,flaw,"Screen Reflections hold one mirror for each pixel: a coat'
 Post-processing,flaw,"Screen Reflections with MSAA hold one mirror for each pixel: along the edge where two mirrors meet, the other one's samples keep their baked reflection",P5B-303,small,open
 Post-processing,flaw,"Screen Reflections mirror only opaque things in the picture as they face the camera; no ray goes back to the last frame or to a second layer of depth",P5B-303,package,open
 Post-processing,flaw,"A custom surface function draws in the Screen Reflections pass again whatever its roughness, as the CPU cannot know what it returns",P5B-303,small,open
-Post-processing,not verified,"Screen Reflections' graphics probes, cost at 1080p and the measured choice of its input wait for the night's runs on the Intel adapter",P5B-303,small,open
+Post-processing,not verified,"Screen Reflections' cost at 1080p and the measured choice of its input wait for quiet runs on the Intel adapter",P5B-303,small,open
 Post-processing,not verified,"Nobody has looked at Screen Reflections: open the screen reflections sample, press Play, change Mirror Quality and Thickness, and judge the floor",P5B-303,user,open
+Post-processing,flaw,"Screen Reflections with MSAA light up a few pixels too much where a box meets a floor at a slant: there both have one depth within its last bits",P5B-303,small,open
+Lighting and shadows,not verified,"Baked reflections and light cookies now survive a frame that is encoded but never shown; whether kept shadow maps and other things drawn once do was not looked at",P5B-303,small,open
 Post-processing,not verified,"Screen Reflections were not tried on a discrete, AMD or NVIDIA graphics card",P5B-303,hardware,open
 Assets and import,left out,"The files of a World Part inside an addressed prefab stay in memory while the prefab stands, also when the part is far away; a World Part of a scene gives them back",P5B-307,small,open

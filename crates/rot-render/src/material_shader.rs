@@ -1386,6 +1386,13 @@ impl SurfaceBanks {
         self.slots.values().map(BTreeMap::len).sum()
     }
 
+    /// How many sources have finished compiling.
+    #[cfg(test)]
+    pub(crate) fn ready(&self) -> usize {
+        let slots = self.slots.values().flat_map(BTreeMap::values);
+        slots.filter(|slot| matches!(slot, Slot::Ready(_))).count()
+    }
+
     /// Promote all outstanding results. Workers may still be cleaning up.
     /// Returns whether any source was still compiling.
     #[cfg(test)]

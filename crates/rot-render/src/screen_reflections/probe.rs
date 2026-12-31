@@ -156,7 +156,7 @@ impl Stage {
         let mut glass = plain([0.2, 0.2, 0.2]);
         glass["alpha_mode"] = json!("blend");
         glass["opacity"] = json!(0.5);
-        let mut floor = json!({"response":{"type":"dielectric", "roughness":0.03},
+        let mut floor = json!({"response":{"type":"dielectric", "roughness":0.08},
             "metallic":1.0, "tint":[1.0, 1.0, 1.0], "filter":"linear", "address":"repeat"});
         for (name, value) in self.floor.as_object().unwrap() {
             floor[name] = value.clone();
@@ -199,6 +199,31 @@ fn smooth(samples: u32) -> Shot {
     }
 }
 
+/// How many materials have their pipelines, for the scene and for mirrors.
+fn ready(harness: &Harness) -> [usize; 2] {
+    let renderer = harness.render.renderer.read();
+    let resources = renderer.callback_resources.get::<Resources>();
+    resources.map_or([0; 2], |resources| {
+        let mirrors = resources.screen_reflections.surfaces.ready();
+        [resources.surface_banks.ready(), mirrors]
+    })
+}
+
+/// Wait for the pipelines a frame asked for. True when some became ready
+/// since `before`: a worker may finish between two views of one frame, and
+/// the first of them was then drawn without.
+fn waits(harness: &Harness, before: [usize; 2]) -> bool {
+    {
+        let mut renderer = harness.render.renderer.write();
+        if let Some(resources) = renderer.callback_resources.get_mut::<Resources>() {
+            resources.lod_fades.finish();
+            resources.surface_banks.finish_pending();
+            resources.screen_reflections.surfaces.finish_pending();
+        }
+    }
+    ready(harness) != before
+}
+
 /// Draw the Game view until it paints with its shaders ready.
 fn draw(harness: &Harness, scene: &ComponentScene, shot: &Shot) -> Vec<u8> {
     let mut scene = scene.clone();
@@ -213,13 +238,14 @@ fn draw(harness: &Harness, scene: &ComponentScene, shot: &Shot) -> Vec<u8> {
     frame.set_shader_time(shot.temporal.unwrap_or_default());
     let textures: BTreeMap<String, Arc<rot_assets::Texture>> = [
         ("green", reflection_probe_tests::panorama([0.0, BAKED, 0.0])),
-        ("bumps 5", kinds::bumps(5.0)),
-        ("bumps 10", kinds::bumps(10.0)),
+        ("bumps-5", kinds::bumps(5.0)),
+        ("bumps-10", kinds::bumps(10.0)),
     ]
     .map(|(name, texture)| (name.to_owned(), texture))
     .into();
     for _ in 0..200 {
         maintain_assets(&harness.render, &harness.context).unwrap();
+        let before = ready(harness);
         let mut receipt = FrameReceipt::default();
         harness.drop_next.set(shot.dropped);
         let pixels = harness.composite(shot.receipt.is_none(), |ui| {
@@ -250,12 +276,7 @@ fn draw(harness: &Harness, scene: &ComponentScene, shot: &Shot) -> Vec<u8> {
                 .receipt;
             });
         });
-        let waited = (harness.render.renderer.write().callback_resources)
-            .get_mut::<Resources>()
-            .is_some_and(|resources| {
-                let scene = resources.surface_banks.finish_pending();
-                resources.screen_reflections.surfaces.finish_pending() || scene
-            });
+        let waited = waits(harness, before);
         if shot.dropped {
             return Vec::new();
         }
@@ -429,11 +450,18 @@ fn a_floor_mirrors_where_the_rays_lead_gpu_probe() {
                 score(&stage, &picture, &plain).assert(&name, 0.96);
                 // Only the floor changes.
                 let (room, lens) = (stage.room(), stage.lens());
+                let mut glows = 0;
                 for (x, y) in (0..SIZE[1]).flat_map(|y| (0..SIZE[0]).map(move |x| (x, y))) {
                     let other = |dx: f32, dy: f32| {
                         shows(&stage, &room, &lens, x as f32 + dx, y as f32 + dy) == Shows::Other
                     };
+                    // Each pixel holds shares of the boxes, of the floor's
+                    // reflection and of nothing: more is light from nowhere.
+                    let [red, green, blue] = light(&picture, x, y);
+                    glows += usize::from(red / BOX + green / BAKED + blue / BOX > 1.06);
+                    // With samples a pixel beside a box is part floor.
                     let edges = [(0.0, 0.0), (-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)];
+                    let edges = &edges[..if samples > 1 { 5 } else { 1 }];
                     if edges.iter().all(|(dx, dy)| other(*dx, *dy)) {
                         assert_eq!(
                             light(&picture, x, y),
@@ -442,6 +470,11 @@ fn a_floor_mirrors_where_the_rays_lead_gpu_probe() {
                         );
                     }
                 }
+                // Where a box stands on the floor the two have one depth. A
+                // pixel in a few hundred there is within its last bits and
+                // cannot be told; a margin of half a pixel lit whole rows.
+                eprintln!("GPU probe: {name}: {glows} pixels too bright");
+                assert!(glows <= 1, "{name}: {glows} pixels hold light from nowhere");
             }
         }
         // The cube's corner, by the plane mirror alone.
@@ -570,30 +603,50 @@ fn a_miss_keeps_the_probe_gpu_probe() {
         let plain = draw(&harness, &off(&tall).scene(), &smooth(samples));
         let picture = draw(&harness, &tall.scene(), &smooth(samples));
         save(&format!("{samples}x edge"), &picture);
-        let column: Vec<[f32; 3]> = (0..SIZE[1])
-            .filter(|y| {
-                let (room, lens) = (tall.room(), tall.lens());
-                shows(&tall, &room, &lens, 160.0, *y as f32) != Shows::Other
-            })
-            .map(|y| {
+        let (room, lens) = (tall.room(), tall.lens());
+        let floor: Vec<u32> = (0..SIZE[1])
+            .filter(|y| shows(&tall, &room, &lens, 160.0, *y as f32) != Shows::Other)
+            .collect();
+        let column: Vec<[f32; 3]> = (floor.iter())
+            .map(|&y| {
                 let whole = light(&plain, 160, y)[1] / BAKED;
                 let [red, green, blue] = light(&picture, 160, y);
                 [red / BOX, green / BAKED, blue / BOX].map(|c| c / whole)
             })
             .collect();
+        // How sure the shader is of a ray, by where the wall it meets shows.
+        let sure = |y: u32| {
+            let (from, along) = lens.ray(Vec2::new(160.5, y as f32 + 0.5));
+            let point = from + along * (-from.y / along.y);
+            let ray = along * Vec3::new(1.0, -1.0, 1.0);
+            let (travel, _) = room.meets(point + Vec3::Y * 1e-3, ray).unwrap();
+            let uv = lens.pixel(point + ray * travel) / Vec2::from(SIZE.map(|edge| edge as f32));
+            let inside = uv.min(1.0 - uv).min_element();
+            let share = (inside / 0.08).clamp(0.0, 1.0);
+            share * share * (3.0 - 2.0 * share)
+        };
+        // With samples the first pixel is part wall.
+        let first = usize::from(samples > 1);
         let sums = column.iter().map(|[r, g, b]| (r + g + b - 1.0).abs());
-        let most = sums.skip(2).fold(0.0, f32::max);
+        let most = sums.skip(first).fold(0.0, f32::max);
         let last = column.last().unwrap();
-        let steps = column.windows(2).skip(3).map(|w| (w[1][0] - w[0][0]).abs());
-        let jump = steps.fold(0.0, f32::max);
+        let fade = floor.iter().zip(&column).skip(first);
+        let fade = fade.map(|(y, shares)| (shares[0] - sure(*y)).abs());
+        let fade = fade.fold(0.0, f32::max);
+        let between = column.iter().filter(|c| c[0] > 0.02 && c[0] < 0.98).count();
         eprintln!(
-            "GPU probe: {samples}x to the edge: shares off by {most:.3}, largest step {jump:.3}, \
-             at the bottom {last:?}"
+            "GPU probe: {samples}x to the edge: shares off by {most:.3}, the fade over {between} \
+             pixels by {fade:.3}, at the bottom {last:?}"
         );
         assert!(most < 0.06, "replaced, not added");
-        assert!(column[6][0] > 0.9, "the wall's foot: {:?}", column[6]);
+        assert!(
+            column[first][0] > 0.9,
+            "the wall's foot: {:?}",
+            column[first]
+        );
         assert!(last[1] > 0.95, "past the picture the probe stays");
-        assert!(jump < 0.15, "no hard line where the picture ends");
+        // A hard line would be off by a half or more where it falls.
+        assert!(between >= 6 && fade < 0.1, "fades to the picture's end");
 
         // A thin rail in front of the wall. (Rays off a level floor stay in
         // the upright plane through the camera: a post never crosses them.)
@@ -651,7 +704,7 @@ fn a_rough_floor_mirrors_softly_gpu_probe() {
         let plain = draw(&harness, &off(&stage).scene(), &smooth(1));
         (draw(&harness, &stage.scene(), &smooth(1)), plain, stage)
     };
-    let rough = |roughness: f32| json!({"response":{"type":"dielectric", "roughness":roughness}});
+    let rough = |roughness: f64| json!({"response":{"type":"dielectric", "roughness":roughness}});
     // Across the cube's left edge, a little above its foot in the mirror.
     let at = mirrored_pixel(
         &stage().lens(),
@@ -668,7 +721,7 @@ fn a_rough_floor_mirrors_softly_gpu_probe() {
         (most, part.count())
     };
     let mut shown = Vec::new();
-    for roughness in [0.03, 0.2, 0.28] {
+    for roughness in [0.08, 0.2, 0.28] {
         let (picture, ..) = look(rough(roughness), json!({}));
         save(&format!("rough {roughness}"), &picture);
         shown.push(across(&picture));
@@ -681,7 +734,7 @@ fn a_rough_floor_mirrors_softly_gpu_probe() {
     eprintln!("GPU probe: at roughness 0.42: {weak:.3}, with a limit of 1 {strong:.3}");
     assert!(weak < 0.8 * strong && weak > 0.0);
     // Half the intensity leaves half of the baked reflection.
-    let (half, plain, _) = look(rough(0.03), json!({"intensity":0.5}));
+    let (half, plain, _) = look(rough(0.08), json!({"intensity":0.5}));
     let (x, y) = (at.x as u32 + 8, at.y as u32);
     let ([red, green, _], [_, whole, _]) = (light(&half, x, y), light(&plain, x, y));
     let (red, green) = (red / BOX / (whole / BAKED), green / whole);
@@ -691,7 +744,7 @@ fn a_rough_floor_mirrors_softly_gpu_probe() {
     );
     // A matte floor under a coat.
     let coated = json!({"response":{"type":"dielectric", "roughness":0.9}, "metallic":0.0,
-        "tint":[0.0, 0.0, 0.0], "coat":1.0, "coat_roughness":0.03});
+        "tint":[0.0, 0.0, 0.0], "coat":1.0, "coat_roughness":0.08});
     let (picture, plain, stage) = look(coated, json!({}));
     save("coat", &picture);
     let (room, lens) = (stage.room(), stage.lens());
@@ -712,7 +765,7 @@ fn a_rough_floor_mirrors_softly_gpu_probe() {
 fn a_floor_with_a_normal_map_does_not_mirror_itself_gpu_probe() {
     for samples in [1, 4] {
         let harness = Harness::new(SIZE, samples);
-        for bumps in ["bumps 5", "bumps 10"] {
+        for bumps in ["bumps-5", "bumps-10"] {
             for quality in ["low", "medium", "high"] {
                 let mut stage = stage().with(json!({"quality":quality}));
                 stage.boxes.truncate(1);
@@ -751,10 +804,10 @@ fn a_floor_with_a_normal_map_does_not_mirror_itself_gpu_probe() {
     }
 }
 
-/// A polished ball in front of a polished floor, both mirroring one wall:
-/// along the ball's edge a pixel's samples are part ball, part floor, and it
-/// holds one mirror. The other's samples keep their baked reflection; no
-/// pixel may be darker or brighter than that.
+/// A polished step on a polished floor, both mirroring one wall: along the
+/// step's edges a pixel's samples are part step, part floor, and it holds one
+/// mirror. The other's samples keep their baked reflection; no pixel may be
+/// darker or brighter than that.
 #[ignore = "requires GPU Vulkan adapter"]
 #[test]
 fn where_two_mirrors_meet_nothing_glows_gpu_probe() {
@@ -764,60 +817,62 @@ fn where_two_mirrors_meet_nothing_glows_gpu_probe() {
         [Vec3::new(-12.0, 0.0, -8.0), Vec3::new(12.0, 5.0, -7.5)],
         "red",
     )];
-    let (middle, radius) = (Vec3::new(0.4, 0.45, -3.0), 0.4);
+    // Turned a little, so that its edges cross the pixels at a slant.
+    let (middle, half, turn) = (Vec3::new(0.4, 0.15, -4.0), Vec3::new(1.2, 0.15, 0.6), 0.1);
     stage.extra = vec![node(
-        "ball",
+        "step",
         middle.to_array(),
-        [0.0; 3],
-        [2.0 * radius; 3],
-        json!({"type":"mesh_renderer", "geometry":{"type":"primitive", "shape":"sphere"},
+        [0.0, turn, 0.0],
+        (2.0 * half).to_array(),
+        json!({"type":"mesh_renderer", "geometry":{"type":"cube"},
             "material":"floor", "tint":[1.0, 1.0, 1.0, 1.0]}),
     )];
     let plain = draw(&harness, &off(&stage).scene(), &smooth(4));
     let picture = draw(&harness, &stage.scene(), &smooth(4));
     save("two mirrors", &picture);
-    let (room, lens) = (stage.room(), stage.lens());
-    // How far a pixel's ray passes from the ball's middle, in radii.
-    let past = |x: f32, y: f32| {
-        let (from, along) = lens.ray(Vec2::new(x, y) + 0.5);
-        (middle - from).cross(along).length() / radius
-    };
+    let lens = stage.lens();
     let shares = |x: u32, y: u32| {
         let [red, green, _] = light(&picture, x, y);
         let whole = light(&plain, x, y)[1] / BAKED;
         [red / BOX / whole, green / BAKED / whole]
     };
-    let (mut edge, mut baked, mut off) = (0, 0.0_f32, 0.0_f32);
+    // The top's edges but the one in front, which the step's front is under.
+    let corners = [(-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0), (1.0, 1.0)].map(|(x, z)| {
+        let corner = Vec3::new(x * half.x, half.y, z * half.z);
+        lens.pixel(middle + Quat::from_rotation_y(turn) * corner)
+    });
+    let (mut edge, mut baked, mut most, mut off) = (0, 0.0_f32, 0.0_f32, 0.0_f32);
     for (x, y) in (8..SIZE[1] - 8).flat_map(|y| (8..SIZE[0] - 8).map(move |x| (x, y))) {
-        let (dx, dy) = (x as f32, y as f32);
-        let out = (Vec2::new(dx, dy) + 0.5 - lens.pixel(middle)).normalize();
-        let here = past(dx, dy);
-        let step = (past(dx + out.x, dy + out.y) - here).abs();
-        if (here - 1.0).abs() > 0.5 * step {
-            continue;
+        let at = Vec2::new(x as f32, y as f32) + 0.5;
+        for ends in corners.windows(2) {
+            let along = (ends[1] - ends[0]).normalize();
+            let (far, length) = ((at - ends[0]).dot(along), ends[0].distance(ends[1]));
+            let out = along.perp();
+            if (at - ends[0]).dot(out).abs() > 0.5 || far < 4.0 || far > length - 4.0 {
+                continue;
+            }
+            // Both sides mirror the wall three pixels away from the edge.
+            let red = |far: f32| {
+                let at = at + out * far;
+                shares(at.x as u32, at.y as u32)[0] > 0.9
+            };
+            if !red(-3.0) || !red(3.0) {
+                continue;
+            }
+            let [red, green] = shares(x, y);
+            edge += 1;
+            baked += green;
+            most = most.max(green);
+            off = off.max((red + green - 1.0).abs());
         }
-        // Both sides mirror the wall three pixels away from the edge.
-        let beside = [-3.0, 3.0].map(|far| {
-            let at = Vec2::new(dx, dy) + out * far;
-            (at.x.round(), at.y.round())
-        });
-        let floor = shows(&stage, &room, &lens, beside[1].0, beside[1].1);
-        let red = |(x, y): (f32, f32)| shares(x as u32, y as u32)[0] > 0.8;
-        if floor != Shows::Mirror(0) || !beside.into_iter().all(red) {
-            continue;
-        }
-        let [red, green] = shares(x, y);
-        edge += 1;
-        baked += green;
-        off = off.max((red + green - 1.0).abs());
     }
     eprintln!(
-        "GPU probe: {edge} pixels on the edge of two mirrors: {:.2} of their light is baked, \
-         shares off by {off:.3}",
+        "GPU probe: {edge} pixels on the edges between two mirrors: {:.2} of their light is \
+         baked, at most {most:.2}, shares off by {off:.3}",
         baked / edge.max(1) as f32
     );
-    assert!(edge > 30, "{edge}");
-    assert!(off < 0.12, "{off}");
+    assert!(edge > 60, "{edge}");
+    assert!(off < 0.06, "{off}");
 }
 
 /// Mirrors change what auto exposure meters: turned on, changed or turned
@@ -919,17 +974,18 @@ fn every_view_and_glass_in_front_gpu_probe() {
         let behind = draw(&harness, &stage.scene(), &smooth(samples));
         let picture = draw(&harness, &scene, &smooth(samples));
         save(&format!("{samples}x glass"), &picture);
+        // How far inside the pane's front a pixel looks, in metres; there one
+        // pixel is about a centimetre.
         let lens = stage.lens();
-        let (low, high) = (
-            lens.pixel(Vec3::new(-0.2, 1.2, -2.0)),
-            lens.pixel(Vec3::new(0.6, 0.2, -2.0)),
-        );
+        let within = |x: u32, y: u32| {
+            let (from, along) = lens.ray(Vec2::new(x as f32, y as f32) + 0.5);
+            let at = from + along * ((-2.0 - from.z) / along.z);
+            (at.x + 0.2).min(0.6 - at.x).min(at.y - 0.2).min(1.2 - at.y)
+        };
         let (mut under, mut away) = (0.0f32, 0.0f32);
         let mut count = 0;
         for (x, y) in (0..SIZE[1]).flat_map(|y| (0..SIZE[0]).map(move |x| (x, y))) {
-            let at = Vec2::new(x as f32, y as f32) + 0.5;
-            let inside = at.cmpgt(low + 2.0).all() && at.cmplt(high - 2.0).all();
-            let outside = at.cmplt(low - 3.0).any() || at.cmpgt(high + 3.0).any();
+            let (inside, outside) = (within(x, y) > 0.03, within(x, y) < -0.05);
             let (seen, clear) = (light(&picture, x, y), light(&behind, x, y));
             for channel in 0..3 {
                 if inside {
@@ -987,6 +1043,8 @@ fn nothing_of_the_last_frame_is_left_gpu_probe() {
         let new = Harness::new(SIZE, samples);
         draw(&new, &there.scene(), &lost);
         let after = draw(&new, &here.scene(), &smooth(samples));
+        save(&format!("{samples}x first frame lost"), &after);
+        save(&format!("{samples}x first frame"), &first);
         assert!(after == first, "a first frame that was never shown");
     }
 }
