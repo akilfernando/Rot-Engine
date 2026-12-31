@@ -292,6 +292,8 @@ reflection, so a **Reflection Probe** in the room hides the change. Glass,
 water, particles, sprites that blend and world UI are not seen in a mirror and
 do not mirror; they are drawn over it.
 
+- A **Normal** map can lean a reflection into the surface itself. There the
+  surface keeps its baked reflection, more often far away and at a low angle.
 - **Unlit** materials, **Lit** sprites and tilemaps mirror nothing, and are
   seen in mirrors.
 - Every view has its own: split screen, render textures, the Scene view and
@@ -304,8 +306,10 @@ do not mirror; they are drawn over it.
 - A [quality level](play-and-build.md#package-the-game-on-linux-or-windows)
   can lower the **Mirror Quality** or turn mirrors off.
 
-A view with Screen Reflections off, or with nothing smooth enough in it, costs
-nothing. Read what a mirror costs as **Screen Reflections** in the Profiler's
+A view with Screen Reflections off, or with nothing in it that may be smooth
+enough, costs nothing. A material with a **Material Graph** or its own WGSL
+always counts, whatever its **Roughness**: only drawing it tells what it
+returns. Read what a mirror costs as **Screen Reflections** in the Profiler's
 [GPU Passes](play-and-build.md#gpu-passes).
 
 A script changes the settings with `host.post.set({screen_reflections = {intensity = 0.5}})`;

@@ -14,6 +14,9 @@ use rot_scene::component_scene::ComponentScene;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+#[path = "kinds_probe.rs"]
+mod kinds;
+
 const SIZE: [u32; 2] = [320, 180];
 const FOV: f32 = 60.0;
 /// The light of the boxes and of the probe, a channel each.
@@ -150,6 +153,9 @@ impl Stage {
             json!({"response":{"type":"unlit"}, "tint":tint, "filter":"linear",
                 "address":"repeat"})
         };
+        let mut glass = plain([0.2, 0.2, 0.2]);
+        glass["alpha_mode"] = json!("blend");
+        glass["opacity"] = json!(0.5);
         let mut floor = json!({"response":{"type":"dielectric", "roughness":0.03},
             "metallic":1.0, "tint":[1.0, 1.0, 1.0], "filter":"linear", "address":"repeat"});
         for (name, value) in self.floor.as_object().unwrap() {
@@ -167,7 +173,7 @@ impl Stage {
             "id":"screen-reflections-probe", "objects":objects, "background":[0.0, 0.0, 0.0],
             "ambient":{"color":[0.0, 0.0, 0.0], "intensity":0.0},
             "materials":{"red":plain([BOX, 0.0, 0.0]), "blue":plain([0.0, 0.0, BOX]),
-                "gray":plain([0.2, 0.2, 0.2]), "floor":floor},
+                "glass":glass, "floor":floor},
             "display":{"type":"surface_hdr", "exposure_stops":0.0}, "post_process":post}});
         ComponentScene::read_json(file.to_string().as_bytes()).unwrap()
     }
@@ -205,10 +211,12 @@ fn draw(harness: &Harness, scene: &ComponentScene, shot: &Shot) -> Vec<u8> {
     let mut frame =
         rot_scene::ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap();
     frame.set_shader_time(shot.temporal.unwrap_or_default());
-    let textures: BTreeMap<String, Arc<rot_assets::Texture>> = [(
-        "green".to_owned(),
-        reflection_probe_tests::panorama([0.0, BAKED, 0.0]),
-    )]
+    let textures: BTreeMap<String, Arc<rot_assets::Texture>> = [
+        ("green", reflection_probe_tests::panorama([0.0, BAKED, 0.0])),
+        ("bumps 5", kinds::bumps(5.0)),
+        ("bumps 10", kinds::bumps(10.0)),
+    ]
+    .map(|(name, texture)| (name.to_owned(), texture))
     .into();
     for _ in 0..200 {
         maintain_assets(&harness.render, &harness.context).unwrap();
@@ -476,9 +484,9 @@ fn nothing_is_made_or_drawn_while_off_gpu_probe() {
         // Glass, so that the scene is split into its two halves for it.
         let mut stage = stage();
         stage.extra = vec![cube(
-            "ball",
+            "pane",
             [Vec3::new(-2.0, 0.5, -3.0), Vec3::new(-1.5, 1.0, -2.5)],
-            "gray",
+            "glass",
         )];
         let (plain, ran) = look(&off(&stage).scene(), None);
         assert!(!ran && made(&harness).is_none());
@@ -696,6 +704,155 @@ fn a_rough_floor_mirrors_softly_gpu_probe() {
     assert!((seen[0] / BOX / share - 1.0).abs() < 0.25 && seen[1] < 0.35 * before[1]);
 }
 
+/// A Normal map leans the shaded normals of a floor whose mesh is flat: far
+/// off, such a floor would find itself in the picture. It glows blue, which
+/// its reflections of the probe and of the red cube do not.
+#[ignore = "requires GPU Vulkan adapter"]
+#[test]
+fn a_floor_with_a_normal_map_does_not_mirror_itself_gpu_probe() {
+    for samples in [1, 4] {
+        let harness = Harness::new(SIZE, samples);
+        for bumps in ["bumps 5", "bumps 10"] {
+            for quality in ["low", "medium", "high"] {
+                let mut stage = stage().with(json!({"quality":quality}));
+                stage.boxes.truncate(1);
+                stage.boxes[0].0 = [Vec3::new(-2.5, 0.0, -7.0), Vec3::new(-0.5, 2.0, -6.0)];
+                stage.eye = Vec3::new(0.0, 1.6, 0.0);
+                stage.turn = [-0.06, 0.0];
+                // A tile is twenty metres and holds 64 texels each way.
+                stage.floor = json!({"emission_color":[0.0, 0.0, 0.3], "normal_texture":bumps,
+                    "uv_tiling":[4.0, 4.0], "filter":"nearest"});
+                let plain = draw(&harness, &off(&stage).scene(), &smooth(samples));
+                let picture = draw(&harness, &stage.scene(), &smooth(samples));
+                let name = format!("{samples}x {bumps}, {quality}");
+                save(&name, &picture);
+                let (room, lens) = (stage.room(), stage.lens());
+                let (mut floor, mut itself, mut cube) = (0, 0, 0);
+                for (x, y) in (0..SIZE[1]).flat_map(|y| (0..SIZE[0]).map(move |x| (x, y))) {
+                    let around = [(0.0, 0.0), (-2.0, 0.0), (2.0, 0.0), (0.0, -2.0), (0.0, 2.0)];
+                    if around.iter().any(|(dx, dy)| {
+                        shows(&stage, &room, &lens, x as f32 + dx, y as f32 + dy) == Shows::Other
+                    }) {
+                        continue;
+                    }
+                    let (before, after) = (light(&plain, x, y), light(&picture, x, y));
+                    floor += 1;
+                    itself += usize::from(after[2] > before[2] + 0.06);
+                    cube += usize::from(after[0] > before[0] + 0.3);
+                }
+                eprintln!(
+                    "GPU probe: {name}: {itself} of {floor} floor pixels mirror the floor, \
+                     {cube} the cube"
+                );
+                assert!(floor > 10_000 && cube > 200, "{name}");
+                assert!(itself * 500 < floor, "{name}: {itself} of {floor}");
+            }
+        }
+    }
+}
+
+/// A polished ball in front of a polished floor, both mirroring one wall:
+/// along the ball's edge a pixel's samples are part ball, part floor, and it
+/// holds one mirror. The other's samples keep their baked reflection; no
+/// pixel may be darker or brighter than that.
+#[ignore = "requires GPU Vulkan adapter"]
+#[test]
+fn where_two_mirrors_meet_nothing_glows_gpu_probe() {
+    let harness = Harness::new(SIZE, 4);
+    let mut stage = stage().with(json!({"quality":"high"}));
+    stage.boxes = vec![(
+        [Vec3::new(-12.0, 0.0, -8.0), Vec3::new(12.0, 5.0, -7.5)],
+        "red",
+    )];
+    let (middle, radius) = (Vec3::new(0.4, 0.45, -3.0), 0.4);
+    stage.extra = vec![node(
+        "ball",
+        middle.to_array(),
+        [0.0; 3],
+        [2.0 * radius; 3],
+        json!({"type":"mesh_renderer", "geometry":{"type":"primitive", "shape":"sphere"},
+            "material":"floor", "tint":[1.0, 1.0, 1.0, 1.0]}),
+    )];
+    let plain = draw(&harness, &off(&stage).scene(), &smooth(4));
+    let picture = draw(&harness, &stage.scene(), &smooth(4));
+    save("two mirrors", &picture);
+    let (room, lens) = (stage.room(), stage.lens());
+    // How far a pixel's ray passes from the ball's middle, in radii.
+    let past = |x: f32, y: f32| {
+        let (from, along) = lens.ray(Vec2::new(x, y) + 0.5);
+        (middle - from).cross(along).length() / radius
+    };
+    let shares = |x: u32, y: u32| {
+        let [red, green, _] = light(&picture, x, y);
+        let whole = light(&plain, x, y)[1] / BAKED;
+        [red / BOX / whole, green / BAKED / whole]
+    };
+    let (mut edge, mut baked, mut off) = (0, 0.0_f32, 0.0_f32);
+    for (x, y) in (8..SIZE[1] - 8).flat_map(|y| (8..SIZE[0] - 8).map(move |x| (x, y))) {
+        let (dx, dy) = (x as f32, y as f32);
+        let out = (Vec2::new(dx, dy) + 0.5 - lens.pixel(middle)).normalize();
+        let here = past(dx, dy);
+        let step = (past(dx + out.x, dy + out.y) - here).abs();
+        if (here - 1.0).abs() > 0.5 * step {
+            continue;
+        }
+        // Both sides mirror the wall three pixels away from the edge.
+        let beside = [-3.0, 3.0].map(|far| {
+            let at = Vec2::new(dx, dy) + out * far;
+            (at.x.round(), at.y.round())
+        });
+        let floor = shows(&stage, &room, &lens, beside[1].0, beside[1].1);
+        let red = |(x, y): (f32, f32)| shares(x as u32, y as u32)[0] > 0.8;
+        if floor != Shows::Mirror(0) || !beside.into_iter().all(red) {
+            continue;
+        }
+        let [red, green] = shares(x, y);
+        edge += 1;
+        baked += green;
+        off = off.max((red + green - 1.0).abs());
+    }
+    eprintln!(
+        "GPU probe: {edge} pixels on the edge of two mirrors: {:.2} of their light is baked, \
+         shares off by {off:.3}",
+        baked / edge.max(1) as f32
+    );
+    assert!(edge > 30, "{edge}");
+    assert!(off < 0.12, "{off}");
+}
+
+/// Mirrors change what auto exposure meters: turned on, changed or turned
+/// off in a view that stands still, they keep it drawing until it has
+/// adapted.
+#[ignore = "requires GPU Vulkan adapter"]
+#[test]
+fn a_change_of_mirrors_lets_auto_exposure_adapt_gpu_probe() {
+    let harness = Harness::new(SIZE, 1);
+    let lit = Stage {
+        post: json!({"auto_exposure":{"enabled":true}}),
+        ..stage()
+    };
+    let until = |stage: &Stage| {
+        draw(&harness, &stage.scene(), &smooth(1));
+        let mut renderer = harness.render.renderer.write();
+        let resources = renderer.callback_resources.get_mut::<Resources>().unwrap();
+        let view = resources.views[ViewKey::Game.index()].as_mut().unwrap();
+        view.post.lens().adapts_until().expect("adapting")
+    };
+    until(&off(&lit));
+    let mut last = until(&off(&lit));
+    assert_eq!(until(&off(&lit)), last, "drawing again alone does not");
+    for (name, stage) in [
+        ("on", lit.clone()),
+        ("weaker", lit.with(json!({"intensity":0.5}))),
+        ("off", off(&lit)),
+    ] {
+        let now = until(&stage);
+        assert!(now > last, "{name}");
+        assert_eq!(until(&stage), now, "{name}, drawn again");
+        last = now;
+    }
+}
+
 /// Split screen, a smaller scene picture and glass over the floor.
 #[ignore = "requires GPU Vulkan adapter"]
 #[test]
@@ -756,12 +913,9 @@ fn every_view_and_glass_in_front_gpu_probe() {
         covered.extra = vec![cube(
             "pane",
             [Vec3::new(-0.2, 0.2, -2.02), Vec3::new(0.6, 1.2, -2.0)],
-            "gray",
+            "glass",
         )];
-        let mut scene = covered.scene();
-        let pane = scene.materials.get_mut("gray").unwrap();
-        pane.alpha_mode = rot_scene::AlphaMode::Blend;
-        pane.opacity = 0.5;
+        let scene = covered.scene();
         let behind = draw(&harness, &stage.scene(), &smooth(samples));
         let picture = draw(&harness, &scene, &smooth(samples));
         save(&format!("{samples}x glass"), &picture);

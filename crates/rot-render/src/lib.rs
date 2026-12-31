@@ -8630,6 +8630,7 @@ impl SceneCallback {
                         || sky_bind_changed
                         || lights_2d_changed
                         || display_changed
+                        || mirrors_changed
                         || (self.particles.as_ref())
                             .is_some_and(|particles| particles.snapshot.is_some()),
                     motion: self.motion.filter(|frame| frame.blur),

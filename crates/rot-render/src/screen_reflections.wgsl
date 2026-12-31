@@ -155,13 +155,16 @@ fn march(start: vec3<f32>, ray: vec3<f32>) -> Hit {
     return none;
 }
 
+// How many pixels a metre covers that far in front of the camera.
+fn pixels_a_metre(depth: f32) -> f32 {
+    return settings.projection[1][1] * settings.size.y * 0.5 / select(depth, 1.0, settings.counts.w == 1u);
+}
+
 // The opaque picture around a hit, softer the wider the rough surface's
 // reflections spread by the time they get there.
 fn seen_at(hit: Hit, roughness: f32) -> vec3<f32> {
     let uv = hit.at / settings.size.xy;
-    let pixels_a_metre = settings.projection[1][1] * settings.size.y * 0.5
-        / select(hit.depth, 1.0, settings.counts.w == 1u);
-    let spread = hit.travel * roughness * roughness * pixels_a_metre;
+    let spread = hit.travel * roughness * roughness * pixels_a_metre(hit.depth);
     let level = clamp(log2(max(spread, 1.0)), 0.0, f32(settings.counts.z));
     let sharp = textureSampleLevel(picture, smooth_sampler, uv, 0.0).rgb;
     let soft = textureSampleLevel(softer, smooth_sampler, uv, max(level - 1.0, 0.0)).rgb;
@@ -184,8 +187,10 @@ fn seen_at(hit: Hit, roughness: f32) -> vec3<f32> {
     let look = select(normalize(point), vec3<f32>(0.0, 0.0, -1.0), ortho);
     let normal = (settings.view * vec4<f32>(surface.normal, 0.0)).xyz;
     let ray = reflect(look, normal);
-    // Off the surface by a share of its distance, so it cannot meet itself.
-    let hit = march(point + normal * (0.0005 - point.z * 0.0005), ray);
+    // Off the surface by the width of a pixel there, so that a ray which
+    // leaves at a grazing angle does not meet the surface again.
+    let off = 0.0005 + max(-point.z * 0.0005, 1.0 / pixels_a_metre(-point.z));
+    let hit = march(point + normal * off, ray);
     if !hit.found {
         return vec4<f32>(0.0);
     }

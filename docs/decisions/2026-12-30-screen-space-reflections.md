@@ -33,7 +33,7 @@ at 1080p with 1 sample on Intel Iris Xe, the first way is better there. Only
 
 **What it does with it.** Between the opaque and the blended draws it follows
 one ray for each pixel or each four, blurs by roughness and distance, and adds
-`weight × seen − baked × sureness` to the scene's colour. It keeps no picture
-from one frame to the next, so a cut, a new size or a frame never shown leaves
-nothing. With samples, a surface that misses a pixel's middle keeps its baked
-reflection there.
+`weight × seen − baked × sureness` to the scene's colour. No picture is kept
+for the next frame, so a cut, a new size or a frame never shown leaves nothing.
+A ray that a normal map leans under its mesh's own face is not sent. With
+samples, a surface that misses a pixel's middle keeps its baked reflection there.

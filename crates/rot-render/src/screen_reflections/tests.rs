@@ -1,5 +1,5 @@
 //! The shaders and the sums, without an adapter.
-use super::reference::{march, mirrored_pixel, Lens, Room};
+use super::reference::{leaving, march, mirrored_pixel, Lens, Room};
 use super::surfaces::mirror_shader;
 use super::*;
 use crate::{scene_pipeline::with_depth_declaration, LocalVariant};
@@ -110,19 +110,14 @@ fn over_the_floor(
             };
             let point = from + along * far;
             let mirrored = along * Vec3::new(1.0, -1.0, 1.0);
-            let start = lens.view.transform_point3(point);
-            let start = start + lens.view.transform_vector3(Vec3::Y) * (0.0005 - start.z * 0.0005);
+            let up = lens.view.transform_vector3(Vec3::Y);
+            let (start, ray) = leaving(&packet, lens.view.transform_point3(point), up, up)
+                .expect("off a level floor");
             found.push(Found {
                 pixel: [x, y],
                 truth: (room.meets(point + Vec3::Y * 1e-3, mirrored))
                     .map(|(far, which)| (point + mirrored * far, which)),
-                march: march(
-                    &packet,
-                    &depth,
-                    start,
-                    lens.view.transform_vector3(mirrored),
-                )
-                .map(|(at, _)| at),
+                march: march(&packet, &depth, start, ray).map(|(at, _)| at),
             });
         }
     }
@@ -255,4 +250,79 @@ fn a_flat_wet_floor_never_meets_itself() {
             }
         }
     }
+}
+
+/// A normal map tilts the shaded normals of a floor whose mesh stays flat.
+/// What such a floor may not do is mirror itself far off as if it were bumpy.
+#[test]
+fn a_flat_floor_with_a_normal_map_does_not_mirror_itself() {
+    let mut worst = 0.0_f32;
+    for size in [[1920, 1080], [320, 180]] {
+        let lens = Lens::new(Vec3::Y * 1.6, Vec3::new(0.0, 1.36, -4.0), size);
+        // Level over an open floor, the depth is the same all along a row.
+        let depth: Vec<f32> = (0..size[1])
+            .flat_map(|y| {
+                let (from, along) = lens.ray(Vec2::new(0.5, y as f32 + 0.5));
+                let far = Room(Vec::new()).meets(from, along);
+                let away = far.map(|(far, _)| lens.view.transform_point3(from + along * far).z);
+                std::iter::repeat_n(as_stored(&lens, -away.unwrap_or(-1e30)), size[0] as usize)
+            })
+            .collect();
+        for quality in ReflectionQuality::ALL {
+            let packet = Packet::new(look(), quality, lens.view, lens.projection, size);
+            for tilt in [0.0_f32, 3.0, 5.0, 10.0] {
+                let mut bands = [[0_usize; 3]; 4];
+                for index in 0..24_000_usize {
+                    // Evenly over the picture's lower half and every heading.
+                    let spread = |ratio: f64| (index as f64 * ratio).fract() as f32;
+                    let at = Vec2::new(spread(0.754_877_666), 0.5 + 0.5 * spread(0.569_840_291));
+                    let at = (at * Vec2::from(size.map(|edge| edge as f32))).floor() + 0.5;
+                    let (from, along) = lens.ray(at);
+                    let Some((far, None)) = Room(Vec::new()).meets(from, along) else {
+                        continue;
+                    };
+                    let band = match far {
+                        2.0..8.0 => 0,
+                        8.0..15.0 => 1,
+                        15.0..30.0 => 2,
+                        30.0..60.0 => 3,
+                        _ => continue,
+                    };
+                    let (sin, cos) = (spread(0.618_033_988) * std::f32::consts::TAU).sin_cos();
+                    let (side, up) = tilt.to_radians().sin_cos();
+                    let normal = Vec3::new(side * cos, up, side * sin);
+                    let to_view = |along: Vec3| lens.view.transform_vector3(along);
+                    let point = lens.view.transform_point3(from + along * far);
+                    bands[band][0] += 1;
+                    if let Some((start, ray)) =
+                        leaving(&packet, point, to_view(normal), to_view(Vec3::Y))
+                    {
+                        bands[band][1] += 1;
+                        bands[band][2] += usize::from(march(&packet, &depth, start, ray).is_some());
+                    }
+                }
+                let shares = bands.map(|[all, _, hit]| 100.0 * hit as f32 / all as f32);
+                let kept = bands.map(|[all, sent, _]| 100.0 * sent as f32 / all as f32);
+                eprintln!(
+                    "{size:?} {quality:?}, {tilt} degrees: {shares:.2?} percent of the pixels \
+                     meet the floor 2, 8, 15 and 30 m away; {kept:.0?} percent send a ray"
+                );
+                worst = shares.into_iter().fold(worst, f32::max);
+                assert!(kept.iter().all(|share| *share > 45.0), "{kept:?}");
+            }
+        }
+    }
+    assert!(worst < 0.1, "{worst} percent of a band mirrors the floor");
+}
+
+/// A distance as the depth picture keeps it.
+fn as_stored(lens: &Lens, distance: f32) -> f32 {
+    let depth = lens
+        .projection
+        .project_point3(Vec3::Z * -distance.min(1e9))
+        .z;
+    if depth >= 1.0 {
+        return 1e30;
+    }
+    -lens.projection.inverse().project_point3(Vec3::Z * depth).z
 }
