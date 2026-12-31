@@ -1319,9 +1319,7 @@ fn pair(
 
 pub(super) fn color(ui: &mut egui::Ui, label: Text, value: &mut [f32; 4]) -> bool {
     let changed = ui_kit::property_row_with_label(ui, label.plain(), |ui, row| {
-        component_field::rgba(ui, value)
-            .labelled_by(row)
-            .changed()
+        component_field::rgba(ui, value).labelled_by(row).changed()
     });
     if changed {
         component_field::note(ui, label);
