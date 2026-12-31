@@ -378,6 +378,7 @@ mod tests {
                 settings: &Default::default(),
                 overrides: None,
             },
+            &[],
         )
         .unwrap()
         .unwrap();

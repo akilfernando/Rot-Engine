@@ -31,6 +31,9 @@ pub(super) fn dispatch(
         if let Some(velocity) = load.velocity {
             callback.snapshot().stage_loaded_velocity(owner, velocity);
         }
+        if !load.broken_joints.is_empty() {
+            callback.snapshot().stage_broken_joints(&load.broken_joints);
+        }
         for (component, data) in
             lua_component::save_objects::load_targets(&world.scene, owner, &load.scripts)
         {

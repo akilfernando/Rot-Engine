@@ -195,6 +195,11 @@ impl Output {
         };
     }
 
+    /// Hold these sounds from now on. A voice that plays another goes on.
+    pub fn set_sounds(&mut self, sounds: Sounds) {
+        self.sounds = sounds;
+    }
+
     /// Start the next scene's run on this output, keeping the voices of
     /// the Audio Sources in `kept` (those that arrived on kept objects; see
     /// `rot_behavior::Runtime::kept_sounds`) where they are, and retiring

@@ -81,6 +81,7 @@ struct SavedDocument {
 pub struct OpenedPin(u64);
 
 /// Cheap snapshot of a clean saved scene for a background reader.
+#[derive(Clone)]
 pub struct SavedComponentPin {
     saved: SavedDocument,
     scene: Arc<ComponentScene>,

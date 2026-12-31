@@ -15,7 +15,7 @@ Editor shell,Maximize one panel and restore it,Maximize (Shift+Space),Immersive 
 Editor shell,Get unsaved work back after a crash,,Auto Save and package restore,common,done,Recovery copies; guide getting-started.md
 Editor shell,See which files are changed or new in source control,Version Control window,Revision Control status icons,common,done,Git status in Assets and scene list (P5B-112)
 Editor shell,"Use the editor on Windows, macOS and Linux",Windows macOS and Linux editor,Windows macOS and Linux editor,common,partial,Linux walkthrough done; Windows from a source build only; no macOS
-Editor shell,"Commit, revert, diff and view history from the editor",Version Control window,Submit Content and History,advanced,none,P5B-304 planned
+Editor shell,"Commit, revert, diff and view history from the editor",Version Control window,Submit Content and History,advanced,done,Version Control pane commits and discards ticked files and shows history; no push or branches (P5B-304)
 Editor shell,Lock files so teammates cannot edit them at once,Lock (Unity Version Control),Check Out (Perforce),advanced,none,follow-ups P5B-112
 Editor shell,Use the editor in another language,Editor language,Editor Language,advanced,none,
 Hierarchy,See every object in the scene as a tree,Hierarchy window,Outliner,common,done,
@@ -118,7 +118,7 @@ Assets and import,Duplicate or delete an asset,Duplicate and Delete,Duplicate an
 Assets and import,Find where an asset is used,Find References In Scene,Reference Viewer,common,done,"Find Uses lists saved scenes, prefabs, materials and settings; Delete warns with it (P5B-142)"
 Assets and import,Share a folder of assets with another project,Export Package,Migrate,common,partial,Linux only; assets used from outside the folder are left out
 Assets and import,Get ready-made assets from a store,Asset Store,Fab,common,none,
-Assets and import,Load assets on demand at runtime by address,Addressables,Asset Manager,advanced,none,P5B-307 planned
+Assets and import,Load assets on demand at runtime by address,Addressables,Asset Manager,advanced,done,Address in the Inspector and host.assets load and release (P5B-307); from the build only not the internet
 Assets and import,Import a second UV set for lightmaps or detail,UV2 and Generate Lightmap UVs,Lightmap UV channel,advanced,none,
 Assets and import,Apply one set of import settings to many files,Presets,Bulk Edit via Property Matrix,advanced,done,Select several textures or sounds and set shared import settings as one Undo; no named presets (P5B-271)
 Assets and import,Tag assets with labels to group and filter them,Asset Labels,Collections,advanced,done,Labels in the Inspector; search label:name or use the Label filter (P5B-271)
@@ -211,7 +211,7 @@ Post-processing,Give one camera its own post-processing,Camera Volume Mask,Camer
 Post-processing,Change post-processing from script,Volume weight and profile,Set Post Process Settings,common,done,"host.post.get and set, numbers blending over game time; not the table's texture (P5B-139)"
 Post-processing,Add chromatic aberration,Chromatic Aberration,Chromatic Aberration,common,done,"Chromatic Aberration 0 to 1, zero at the centre (P5B-139)"
 Post-processing,Add film grain,Film Grain,Film Grain,common,done,"Film Grain and Grain Size, moving on the game clock (P5B-139)"
-Post-processing,Add screen-space reflections,Screen Space Reflection,Screen Space Reflections,advanced,none,P5B-303 planned
+Post-processing,Add screen-space reflections,Screen Space Reflection,Screen Space Reflections,advanced,done,Screen Reflections in Scene Display over probes (P5B-303); not water or glass and only what the picture shows
 Post-processing,Add lens flares from bright lights,Lens Flare (SRP),Lens Flares,advanced,done,Lens Flare component: presets and up to 16 elements; fades behind walls; not in Legacy SDR (P5B-284)
 Rendering at scale,Draw many copies of a mesh cheaply,GPU Instancing,Instanced Static Mesh,common,done,Automatic instancing
 Rendering at scale,Skip objects outside the camera's view,Frustum culling,Frustum culling,common,done,frustum.rs
@@ -224,7 +224,7 @@ Rendering at scale,Render at a lower resolution and upscale,Render Scale,Screen 
 Rendering at scale,Offer players low to high graphics settings,Quality Settings,Scalability Settings,common,done,"Levels set AA, render scale, Sun shadow size and LOD bias; host.quality; choice saved (P5B-135)"
 Rendering at scale,Fade smoothly between LOD levels,LOD Cross Fade,Dithered LOD Transition,advanced,done,Cross-Fade beside the levels; 10% margin against flicker; shadows switch at once (P5B-273)
 Rendering at scale,Stream texture detail by distance to save memory,Mipmap Streaming,Texture Streaming,advanced,none,
-Rendering at scale,Load parts of a large world by distance,Scene streaming,World Partition,advanced,none,P5B-297 planned
+Rendering at scale,Load parts of a large world by distance,Scene streaming,World Partition,advanced,done,World Part loads and unloads a scene by distance on a thread (P5B-297); no far-away stand-in for a part
 Rendering at scale,Draw very dense geometry without hand-made LODs,,Nanite,advanced,none,
 Scripting,Write a gameplay script and attach it to an object,MonoBehaviour script,Blueprint or C++ Actor Component,common,done,Lua Script component; guide/scripting.md
 Scripting,"Run code on start, every tick and when an object is destroyed","Start, Update, OnDestroy","BeginPlay, Tick, EndPlay",common,done,LUA-API.md Script lifecycle
@@ -385,7 +385,7 @@ Scenes and game flow,Add another scene's objects to the running one,LoadSceneMod
 Scenes and game flow,Unload an added scene,SceneManager.UnloadSceneAsync,Unload Stream Level,common,done,host.destroy on the part's root
 Scenes and game flow,Load a scene in the background behind a loading screen,SceneManager.LoadSceneAsync,Load Stream Level (async),common,done,host.load_scene_async; progress counts six stages; a real built-game load was not timed (P5B-185)
 Scenes and game flow,Open and edit several scenes together in the editor,Multi-Scene Editing,Levels window sublevels,advanced,done,Open Scene Beside; objects move between scenes; Play loads all; lights of the active one only (P5B-290)
-Scenes and game flow,Stream parts of a large world in and out by distance,,World Partition,advanced,none,P5B-297 planned
+Scenes and game flow,Stream parts of a large world in and out by distance,,World Partition,advanced,done,World Part with Load and Unload Distance and Play From Scene View (P5B-297); no networking across parts
 Scenes and game flow,Set game rules and the player class per level,,Game Mode,advanced,none,
 Save data,Save player preferences such as options,PlayerPrefs,Game User Settings,common,done,host.save default slot; LUA-API.md Save data
 Save data,Save and load game progress as structured data,JsonUtility to a file,SaveGame object,common,done,host.save.set and get with nested tables
@@ -421,7 +421,7 @@ Particles and effects,Draw a trail behind a moving object,Trail Renderer,,common
 Particles and effects,Draw a line or beam between points,Line Renderer,Beam emitter,common,done,"Line Renderer: 2 to 256 points, set from Lua; no texture or end caps (P5B-163)"
 Particles and effects,Project a decal onto surfaces,Decal Projector,Decal Actor,common,done,guide/look.md Project a decal
 Particles and effects,Render particles as meshes,Mesh render mode,Mesh Renderer,advanced,done,Render As Mesh with Tumble; lit and casting shadows; 20000 live per scene; no LODs (P5B-284)
-Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,GPU Compute Sim,advanced,none,P5B-306 planned
+Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,GPU Compute Sim,advanced,done,Simulate on GPU in Main up to 1000000 particles (P5B-306); without collision trails sub emitters or meshes
 "Terrain, foliage, water",Create a flat terrain with a collider,3D Object > Terrain,Landscape Mode: Create,common,done,guide/physics.md Add a terrain; P5B-103
 "Terrain, foliage, water",Make a terrain from a heightmap image,Import Raw,Landscape: Import from File,common,done,Create Terrain asset action and MCP terrain_create
 "Terrain, foliage, water",Raise and lower the ground with a brush,Raise or Lower Terrain,Sculpt tool,common,done,terrain_sculpt.rs; one Undo step per stroke
@@ -438,7 +438,7 @@ Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,
 "Terrain, foliage, water",Animate waves on the water,Water Surface simulation,Gerstner Water Waves,common,done,Waves move the surface on a grid of up to 128 by 128 cells (P5B-220); it reflects the sky only
 "Terrain, foliage, water",Float objects on the water,Water height search with a script,Buoyancy component,common,done,Lift at nine points of a body's box so bodies tilt with waves and right themselves (P5B-97 and 220)
 "Terrain, foliage, water",Read the water height from a script,WaterSurface.ProjectPointOnWaterSurface,Get Water Surface Info,common,done,Water:height_at in LUA-API.md
-"Terrain, foliage, water",Build a large world from terrain tiles with LOD,Terrain neighbours and Pixel Error,World Partition and Landscape LOD,advanced,none,follow-ups: grid capped at 257 × 257 with no chunks or LOD
+"Terrain, foliage, water",Build a large world from terrain tiles with LOD,Terrain neighbours and Pixel Error,World Partition and Landscape LOD,advanced,none,P5B-314 planned
 "Terrain, foliage, water",Cut holes in the terrain for caves,Paint Holes,Visibility tool,advanced,done,Hole brush by whole grid squares; bodies and rays and agents agree (P5B-277 and 288)
 "Terrain, foliage, water","Shape terrain with stamps, noise and erosion",Terrain Tools package,Landscape Noise and Erosion tools,advanced,done,Shape Terrain window and Noise and Stamp and Erode brushes; plants do not follow the ground (P5B-288)
 "Terrain, foliage, water",Lay a road or river along a spline,Splines package,Landscape Splines and Water Body River,advanced,done,Path Mesh follows terrain with collider and navigation; no flowing river or junctions (P5B-277)
@@ -459,7 +459,7 @@ Navigation and AI,Build a patrol and chase without code,Unity Behavior graph,Beh
 Navigation and AI,Author behaviour trees with a shared blackboard,Unity Behavior graph,Behavior Tree and Blackboard,common,done,Selector Sequence checks tasks and Lua Script Task and Check nodes; typed blackboard; graph pane (P5B-246)
 Navigation and AI,See an agent's path and decision while playing,NavMeshAgent gizmos,Gameplay Debugger,common,done,"Navigation Paths overlay draws path, destination and status; Current State in the Inspector (P5B-146)"
 Navigation and AI,Let agents see and hear the player,,AI Perception,advanced,done,Can See has a view cone eye height and blocking layers; Heard Noise hears host.ai.noise (P5B-267)
-Navigation and AI,Rebuild walkable ground at runtime when the level changes,NavMeshSurface.UpdateNavMesh,Runtime Generation: Dynamic,advanced,partial,Navigation Obstacles re-carve the ground as they move; other level changes are not seen
+Navigation and AI,Rebuild walkable ground at runtime when the level changes,NavMeshSurface.UpdateNavMesh,Runtime Generation: Dynamic,advanced,done,Moved built removed and spawned level re-bakes near it on a worker (P5B-302); new world bounds bake it all
 Navigation and AI,Pick a spot by scoring candidates such as cover,,Environment Query System,advanced,done,The Find Spot task scores reachable places by distance and sight rules (P5B-267)
 Timeline and cinematics,Create a cutscene and open it in a timeline window,Timeline window and Playable Director,Level Sequence in Sequencer,common,done,Timeline component and Window → Timeline
 Timeline and cinematics,"Key an object's position, rotation and scale",Animation Track,Transform Track,common,done,guide/animation.md Move objects with a timeline
@@ -521,7 +521,7 @@ Profiling and debugging,Read a built game's log afterwards,Player.log,Saved/Logs
 Profiling and debugging,Save a capture and open it later,Save and Load profile data,Trace files (.utrace),advanced,done,Save Capture and Open Capture for a built game; memory snapshots too; not the editor's own Play frames
 Profiling and debugging,Add named timing markers in script,ProfilerMarker,TRACE_CPUPROFILER_EVENT_SCOPE,advanced,done,host.profile.scope names a stretch of script time shown in the Profiler and captures (P5B-254)
 Profiling and debugging,Type commands into a running game,,Console commands,advanced,done,host.commands.add and a Console command line in Play and Development Builds (P5B-254); only help is built in
-Profiling and debugging,Attach a script debugger to a built game,Script Debugging in player,Attach to process,advanced,none,
+Profiling and debugging,Attach a script debugger to a built game,Script Debugging in player,Attach to process,advanced,none,P5B-313 planned
 AI workflow,Connect an AI assistant to the open editor,Unity AI Assistant,Remote Control API,common,done,ai.md: Connect and approve an app; rot-mcp over stdio
 AI workflow,Approve which AI apps may edit the project,,,common,done,"Allow Once, Allow Always, Deny and Pause AI Edits (ai.md)"
 AI workflow,Let an AI edit the scene with Undo shared with the creator,Unity AI Assistant,Python editor scripting,common,done,scene_* MCP tools; scene_undo and scene_redo
@@ -544,7 +544,7 @@ Documentation,Hover a control to see what it does,Tooltips,Tooltips,common,done,
 Documentation,Open and run sample projects,Package Manager samples,Content Examples,common,done,43 samples in examples/content plus rot-platformer and rot-yard
 Documentation,Search the documentation,Manual search,Documentation search,common,done,The Documentation window searches the guide and references; topic:docs for AI apps (P5B-208)
 Documentation,Read release notes and upgrade steps between versions,Release notes and Upgrade Guides,Release Notes,common,done,guide/upgrading.md lists what each version opens and upgrades; a test checks it (P5B-208)
-Documentation,Follow an interactive tutorial inside the editor,In-Editor Tutorials,,advanced,none,
+Documentation,Follow an interactive tutorial inside the editor,In-Editor Tutorials,,advanced,none,P5B-315 planned
 Extensibility,Add a menu command that runs an editor script,MenuItem attribute,Editor Utility Blueprint,common,done,editor-scripts.md; Tools menu and command palette
 Extensibility,Make one run of an editor script a single Undo step,Undo.RecordObject,Scoped Transaction,common,done,editor-scripts.md: What a run can do
 Extensibility,Ask for values in a dialog before a command runs,ScriptableWizard,Editor Utility Widget,common,done,editor-scripts.md: Ask for values
@@ -559,8 +559,8 @@ Extensibility,Export a folder of assets as one package file,Export Package,Migra
 Extensibility,Import a package into another project with references intact,Import Package,Migrate,common,done,P5B-54; asset_packages.rs; a package imports into a project once
 Extensibility,Install and update packages from a registry or store,Package Manager,Fab,common,none,
 Extensibility,Write a native plugin in a compiled language,Native plugins,C++ plugins and modules,advanced,none,
-Extensibility,Run code when assets are imported,AssetPostprocessor,Interchange pipelines,advanced,none,
-Extensibility,Run code before or after a build,IPreprocessBuildWithReport,,advanced,none,
+Extensibility,Run code when assets are imported,AssetPostprocessor,Interchange pipelines,advanced,none,P5B-312 planned
+Extensibility,Run code before or after a build,IPreprocessBuildWithReport,,advanced,none,P5B-312 planned
 Extensibility,Run editor code from the command line without a window,-batchmode -executeMethod,Commandlets,advanced,done,rot-editor --run PROJECT --script NAME runs one Tools script; --save keeps it (P5B-276)
 Networking,Host a session or join one by address,NetworkManager StartHost and StartClient,Listen server and open command,common,done,host.net.host and join over TCP; networking.md
 Networking,React when players join or leave,OnClientConnectedCallback,PostLogin and Logout,common,done,net_peer_joined and net_peer_left events

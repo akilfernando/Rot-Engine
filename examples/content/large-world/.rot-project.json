@@ -1,0 +1,15 @@
+{
+  "game_identity": {
+    "id": "e61dc70b9d35afe34b951baa7542b104"
+  },
+  "startup_scene": {
+    "file": "world.scene.json",
+    "scene_id": "large-world"
+  },
+  "scenes_in_build": [
+    {
+      "file": "world.scene.json",
+      "scene_id": "large-world"
+    }
+  ]
+}

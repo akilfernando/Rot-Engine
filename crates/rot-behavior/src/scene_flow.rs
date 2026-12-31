@@ -148,6 +148,8 @@ pub struct SceneSession {
     net: Option<crate::net::NetState>,
     /// Objects carried into this scene with [`crate::KeptObjects::carry_into`].
     kept: Option<Arc<crate::kept::KeptArrival>>,
+    /// What it has of the assets loaded by address.
+    pub(super) assets: crate::asset_loads::StartAssets,
 }
 
 /// The project's quality levels and the player's choice among them, kept
@@ -198,7 +200,12 @@ impl SceneSession {
             window: Default::default(),
             net: None,
             kept: None,
+            assets: Default::default(),
         }
+    }
+
+    pub(super) fn kept_joined(&self) -> Option<&crate::addressed::Joined> {
+        self.kept.as_ref().map(|kept| &kept.joined)
     }
 
     /// Start this scene with the objects [`crate::KeptObjects::carry_into`]
@@ -397,6 +404,8 @@ pub(super) struct SceneFlow {
     /// What `host.save.restore` hands objects at the next tick's start.
     loads: Arc<Vec<lua_save::ObjectLoad>>,
     prompts: crate::component_runtime::component_input_device::Prompts,
+    /// The assets loaded by address.
+    pub(super) assets: crate::asset_loads::SceneAssets,
 }
 
 impl Default for SceneFlow {
@@ -406,6 +415,13 @@ impl Default for SceneFlow {
 }
 
 impl SceneFlow {
+    /// Hand data to objects World Parts placed, with the next tick.
+    pub(super) fn add_loads(&mut self, loads: &[lua_save::ObjectLoad]) {
+        if !loads.is_empty() {
+            Arc::make_mut(&mut self.loads).extend_from_slice(loads);
+        }
+    }
+
     pub(super) fn new(mut session: SceneSession) -> Self {
         let net = session.net.take().map_or_else(Default::default, |state| {
             crate::net::NetSession::continuing(&state)
@@ -429,7 +445,15 @@ impl SceneFlow {
             load: Default::default(),
             loads: Arc::default(),
             prompts: Default::default(),
+            assets: Default::default(),
         }
+    }
+
+    /// Know the assets with an address, and have those that came from the
+    /// scene before.
+    pub(super) fn seed_assets(&mut self, all: Option<Arc<crate::addressed::Addressed>>) {
+        let start = std::mem::take(&mut self.session.assets);
+        self.assets = crate::asset_loads::SceneAssets::new(all, start);
     }
 
     /// Mark what this scene keeps from the start: what arrived kept and
@@ -506,6 +530,7 @@ impl SceneFlow {
             window: self.session.window,
             net: None,
             kept: None,
+            assets: self.assets.start_next(!self.kept.marked.is_empty()),
         }
     }
 
@@ -628,6 +653,7 @@ impl SceneFlow {
             kept: self.kept.clone(),
             load: self.load.current.clone(),
             loads: Arc::clone(&self.loads),
+            assets: self.assets.clone(),
             writes: RefCell::default(),
         }
     }
@@ -900,6 +926,9 @@ impl SceneFlow {
         if !writes.loads.is_empty() {
             Arc::make_mut(&mut self.loads).append(&mut writes.loads);
         }
+        if !writes.assets.is_empty() {
+            self.assets.commit(std::mem::take(&mut writes.assets));
+        }
         let net_load = self.net.has_load();
         self.commit_load(
             std::mem::take(&mut writes.load),
@@ -964,6 +993,8 @@ pub(super) struct SceneWrites {
     upgrading: Vec<String>,
     /// Edited slots this pass told the scripts about.
     edits_told: Vec<String>,
+    /// What `host.assets` staged, in order.
+    assets: Vec<crate::asset_loads::AssetWrite>,
 }
 
 pub(super) struct SceneCallback {
@@ -998,7 +1029,42 @@ pub(super) struct SceneCallback {
     load: Option<load::SceneLoad>,
     /// What `host.save.restore` staged in an earlier tick.
     loads: Arc<Vec<lua_save::ObjectLoad>>,
+    /// The assets loaded by address, as the tick began.
+    assets: crate::asset_loads::SceneAssets,
     writes: RefCell<SceneWrites>,
+}
+
+/// `host.assets`: what the tick began with and what this pass staged.
+impl SceneCallback {
+    pub(super) fn addressed(&self) -> Option<&crate::addressed::Addressed> {
+        self.assets.all.as_deref()
+    }
+
+    pub(super) fn stage_asset(&self, write: crate::asset_loads::AssetWrite) {
+        self.writes.borrow_mut().assets.push(write);
+    }
+
+    pub(super) fn next_asset_handle(&self) -> u64 {
+        self.assets.loads.next_handle()
+    }
+
+    /// Handles in use, with those of this pass.
+    pub(super) fn asset_handles(&self) -> usize {
+        self.writes
+            .borrow()
+            .assets
+            .iter()
+            .fold(self.assets.loads.handles(), |count, write| match write {
+                crate::asset_loads::AssetWrite::Load { .. } => count + 1,
+                _ => count,
+            })
+    }
+
+    pub(super) fn asset_answer(&self, handle: u64) -> crate::asset_loads::Answer {
+        self.assets
+            .loads
+            .answer_after(handle, &self.writes.borrow().assets)
+    }
 }
 
 /// A running `host.save.on_upgrade` function. Dropping it unfinished takes

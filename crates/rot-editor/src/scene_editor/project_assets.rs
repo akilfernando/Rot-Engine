@@ -93,10 +93,18 @@ pub(super) struct Snapshot {
     /// Animation Clip and Timeline files.
     pub(super) clips: Vec<AnimationClipFile>,
     pub(super) labels: AssetLabels,
+    pub(super) addresses: AssetAddresses,
 }
 
 /// Each labelled asset's labels, by asset ID.
 pub(super) type AssetLabels = Arc<std::collections::BTreeMap<String, Vec<String>>>;
+pub(super) type AssetAddresses = Arc<rot_assets::ProjectAddresses>;
+
+/// The labels and addresses in the sidecars.
+fn read_notes(store: &AssetStore) -> (AssetLabels, AssetAddresses) {
+    let (labels, addresses) = store.read_project_notes();
+    (Arc::new(labels), Arc::new(addresses))
+}
 
 type Update = Result<Snapshot, String>;
 type Mailbox = Arc<Mutex<Option<Update>>>;
@@ -646,12 +654,7 @@ fn apply_import_edits(
     let published = store
         .publish_import_edits(&job.edits, keep)
         .map_err(|error| failed(error.to_string()))?;
-    // A label is not an import setting.
-    if job
-        .edits
-        .iter()
-        .all(|edit| matches!(edit.after, rot_assets::ImportValue::Labels(_)))
-    {
+    if !job.edits.iter().any(|edit| edit.after.changes_import()) {
         return Ok(());
     }
     for (index, source) in published.sources().enumerate() {
@@ -721,8 +724,8 @@ fn run(
     let mut paths = BTreeSet::new();
     let mut delivered = None;
     let mut read_at = Instant::now();
-    let mut labels = AssetLabels::default();
-    let mut delivered_labels = AssetLabels::default();
+    let mut notes = (AssetLabels::default(), AssetAddresses::default());
+    let mut delivered_notes = notes.clone();
     #[cfg(windows)]
     let mut delivered_folders = Arc::default();
     let mut watcher = match watcher {
@@ -735,7 +738,7 @@ fn run(
             issues.extend(material_issues);
             let (clips, clip_issues) = read_motion_files(&store);
             issues.extend(clip_issues);
-            let labels = Arc::new(store.read_project_labels());
+            let (labels, addresses) = read_notes(&store);
             let warning = Some(format!("Couldn't watch Assets: {error}"));
             send(Ok(Snapshot {
                 read_at,
@@ -749,6 +752,7 @@ fn run(
                 materials,
                 clips,
                 labels,
+                addresses,
             }));
             return Ok(());
         }
@@ -1124,7 +1128,7 @@ fn run(
                     (materials, material_issues)
                 };
             issues.extend(material_issues);
-            labels = Arc::new(store.read_project_labels());
+            notes = read_notes(&store);
             (issues, prefabs, materials, clips)
         } else {
             delivered.as_ref().map_or_else(
@@ -1176,8 +1180,8 @@ fn run(
                 || prefabs.iter().any(|item| matches(&item.id, &item.source));
             (id, path, hash, authored)
         });
-        let labels_changed = labels != delivered_labels;
-        if labels_changed
+        let notes_changed = notes != delivered_notes;
+        if notes_changed
             || delivered.as_ref().is_none_or(
                 |(
                     previous,
@@ -1210,9 +1214,10 @@ fn run(
                 prefabs: prefabs.clone(),
                 materials: materials.clone(),
                 clips: clips.clone(),
-                labels: labels.clone(),
+                labels: notes.0.clone(),
+                addresses: notes.1.clone(),
             }));
-            delivered_labels = labels.clone();
+            delivered_notes = notes.clone();
             #[cfg(windows)]
             {
                 delivered_folders = folder_ids;

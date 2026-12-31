@@ -244,7 +244,7 @@ fn a_transform_a_switch_and_a_moving_body_come_back_exactly() {
     assert!(logs.contains(&"lamp loaded 3".to_owned()), "{logs:?}");
     let saved = game.saved(&store, "level");
     assert_eq!(saved["format"], json!("rot-objects"));
-    assert_eq!(saved["version"], json!(OBJECTS_VERSION));
+    assert_eq!(saved["version"], json!(1), "a list without part objects");
     assert_eq!(
         saved["objects"][0],
         json!({
@@ -504,7 +504,7 @@ fn a_damaged_or_newer_saved_form_is_refused_and_changes_nothing() {
     for (value, expected) in [
         (
             json!({ "format": "rot-objects", "version": OBJECTS_VERSION + 1, "objects": [] }),
-            "host.save.restore: \"level\": it was saved by a newer version (2); this game reads 1",
+            "host.save.restore: \"level\": it was saved by a newer version (3); this game reads 2",
         ),
         (
             json!({ "format": "rot-objects", "version": 1, "objects": [{ "id": "lamp" }] }),

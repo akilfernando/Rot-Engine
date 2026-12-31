@@ -1882,13 +1882,19 @@ impl ComponentWorkspace {
         self.assets.as_ref().ok_or_else(assets_unavailable)
     }
 
-    /// An asset's labels, left out when it has none.
+    /// An asset's labels and address, left out when it has none.
     fn add_labels(&self, row: &mut Value) {
         let labels = row["id"]
             .as_str()
             .map_or(&[][..], |id| self.asset_browser.labels_of(id));
         if !labels.is_empty() {
             row["labels"] = json!(labels);
+        }
+        let address = row["id"]
+            .as_str()
+            .map_or("", |id| self.asset_browser.address_of(id));
+        if !address.is_empty() {
+            row["address"] = json!(address);
         }
     }
 
@@ -3408,6 +3414,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::Path(_) => "path",
         Component::PathMesh(_) => "path_mesh",
         Component::TargetGroup(_) => "target_group",
+        Component::WorldPart(_) => "world_part",
         Component::ParticleSystem(_) => "particle_system",
         Component::SpriteRenderer(_) => "sprite_renderer",
         Component::Tilemap(_) => "tilemap",

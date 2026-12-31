@@ -68,6 +68,11 @@ impl ForceVolumes {
             overrides: BTreeMap::new(),
         }
     }
+
+    /// Drop what scripts set on a volume that left for good.
+    pub(super) fn forget(&mut self, id: &str) {
+        self.overrides.remove(id);
+    }
 }
 
 /// One volume as it pushes this step.

@@ -583,6 +583,8 @@ pub struct ComponentResources {
     pub game_variables: Arc<[rot_scene::game_variables::GameVariable]>,
     /// The project's Shader Values; each run starts at their defaults.
     pub shader_values: Arc<[rot_scene::shader_values::ShaderValue]>,
+    /// What scripts can load by address, also in a scene the check loads.
+    pub addressed: Option<Arc<crate::addressed::Addressed>>,
 }
 
 /// Run against the accepted mesh, animation and sound metadata used by Play.
@@ -783,6 +785,7 @@ fn install_scene_load(
     engine.set_collision_meshes(meshes);
     engine.set_sound_durations(sound_durations);
     engine.set_sound_beats(sound_beats);
+    engine.set_addressed(source_engine.addressed.clone());
     let next = engine
         .reset_component_with_session(&scene, 0, false, session)
         .map_err(SceneLoadFailure::Reset)?;
@@ -934,6 +937,7 @@ fn run_with_source(
             engine.set_collision_meshes(resources.meshes);
             engine.set_sound_durations(resources.sound_durations);
             engine.set_sound_beats(resources.sound_beats);
+            engine.set_addressed(resources.addressed);
             let (entries, source_file) = target.as_mut().map_or_else(
                 || (Vec::new(), component_scene.id.clone()),
                 |target| {

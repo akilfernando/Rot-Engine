@@ -59,7 +59,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-rust-1.99.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
+          key: ${{ runner.os }}-rust-1.99.1-v2-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
           restore-keys: ${{ runner.os }}-rust-1.99.1-
       - name: Run change-aware gate
         run: |
@@ -374,11 +374,22 @@ jobs:
           cargo test -p rot-player --locked --test packaged_play_check
           exit $LASTEXITCODE
 
+      - name: Check Windows platform tests and localized startup
+        if: steps.setup.outputs.scope != 'docs' && matrix.part == 'tests'
+        shell: bash
+        run: |
+          set -o pipefail
+          log=$(mktemp)
+          cargo test -p rot-support --locked --features ipc windows_ | tr -d '\r' | tee "$log"
+          grep -Fxq 'test platform::locale::tests::windows_user_preferred_ui_languages_returns_a_display_tag ... ok' "$log"
+          cargo test -p rot-player --locked --lib windows_display_languages_ | tr -d '\r' | tee "$log"
+          grep -Fxq 'test player::tests::windows_locale::windows_display_languages_select_the_first_available_menu_or_default ... ok' "$log"
+          grep -Fxq 'test player::language_assets_tests::windows_display_languages_select_first_picture_and_greeting ... ok' "$log"
+
       - name: Run private local MCP transport on Windows
         if: steps.setup.outputs.scope != 'docs' && matrix.part == 'tests'
         shell: bash
         run: |
-          cargo test -p rot-support --locked --features ipc windows_
           # The Profiler's link to a running Development Build (P5B-240):
           # the named pipe, its locator and the editor attaching.
           cargo test -p rot-app --locked profile_link_

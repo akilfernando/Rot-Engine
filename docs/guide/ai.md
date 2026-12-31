@@ -351,6 +351,8 @@ The same command takes `sound_load_type`, `sound_compression`,
 for any asset. Send `asset_ids` instead of `asset_id` to change up to 200
 assets in one Undo step: either every file is written or none is. Assets
 with labels list them in `asset_inspect`. [Labels](assets.md#label-assets-and-find-them)
+`address` gives one asset its [address](assets.md#give-an-asset-an-address),
+and an empty one removes it.
 
 To edit shipping settings, read `project_player` from the first
 `scene_inspect` page. Discover `project_player_edit` through `rot_tools`.
@@ -867,7 +869,8 @@ MCP tool for a project-wide run.
 When the project is in a Git repository, each `asset_inspect` asset and
 model row that differs from the last commit has `vcs`: `modified`, `new`,
 `deleted`, `renamed` or `conflict`. Rows without changes have no `vcs`.
-The editor only reads Git status; the app cannot commit through Rot. See
+The app cannot commit or discard through Rot; only you can, in
+**Window → Version Control**. See
 [Working with Git](assets.md#working-with-git).
 
 ## Pause AI edits

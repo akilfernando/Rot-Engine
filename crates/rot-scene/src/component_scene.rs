@@ -57,7 +57,8 @@ mod references;
 #[path = "component_scene_part.rs"]
 mod scene_part;
 pub use scene_part::{
-    check_scene_part_chains, scene_part, scene_part_document, scene_part_key, scene_part_name,
+    check_scene_part_chains, part_only_files, scene_part, scene_part_document, scene_part_key,
+    scene_part_name,
 };
 
 pub const FORMAT_VERSION: u32 = 23;
@@ -821,6 +822,17 @@ impl ComponentScene {
         })
     }
 
+    /// Whether scenes join this one without a script asking: those open
+    /// beside it in the editor, or its World Parts'.
+    pub fn brings_scenes(&self) -> bool {
+        !self.open_parts.is_empty()
+            || self
+                .objects
+                .iter()
+                .flat_map(|object| &object.components)
+                .any(|component| matches!(component.kind, Component::WorldPart(_)))
+    }
+
     pub fn validate(&self) -> Result<ObjectHierarchy, SceneError> {
         validate_id(&self.id)?;
         if let Some(source) = &self.screen_color {
@@ -982,6 +994,10 @@ impl ComponentScene {
                     }
                     Component::TargetGroup(_) => {
                         crate::target_group::validate_owner(owner, object, &hierarchy.parents)?
+                    }
+                    Component::WorldPart(part) => {
+                        part.validate(&component.id)?;
+                        crate::world_part::validate_owner(&object.id, &object.components)?
                     }
                     Component::ParticleSystem(system) => {
                         system.validate(&component.id)?;
@@ -1827,6 +1843,17 @@ impl ComponentScene {
 
     /// Collect all WAV sound asset IDs referenced by Audio Sources and Script bindings.
     pub fn sound_asset_references(&self) -> SoundAssetReferences {
+        let mut refs = self.object_sound_references();
+        for prefab in self.runtime_prefabs.values() {
+            let nested = prefab.scene().sound_asset_references();
+            refs.uses_sound |= nested.uses_sound;
+            refs.assets.extend(nested.assets);
+        }
+        refs
+    }
+
+    /// The same of the scene's own objects, without what is baked in it.
+    pub fn object_sound_references(&self) -> SoundAssetReferences {
         let mut refs = SoundAssetReferences::default();
         for component in self.objects.iter().flat_map(|object| &object.components) {
             if let Component::AudioSource(source) = &component.kind {
@@ -1844,11 +1871,6 @@ impl ComponentScene {
                     }
                 }
             }
-        }
-        for prefab in self.runtime_prefabs.values() {
-            let nested = prefab.scene().sound_asset_references();
-            refs.uses_sound |= nested.uses_sound;
-            refs.assets.extend(nested.assets);
         }
         refs
     }
@@ -1890,6 +1912,17 @@ impl ComponentScene {
     /// Clip IDs referenced by any Animator or Timeline component in the scene
     /// (including disabled ones).
     pub fn all_animation_clip_ids(&self) -> BTreeSet<&str> {
+        let mut clips = self.object_animation_clip_ids();
+        clips.extend(
+            self.runtime_prefabs
+                .values()
+                .flat_map(|prefab| prefab.scene().all_animation_clip_ids()),
+        );
+        clips
+    }
+
+    /// The same of the scene's own objects, without what is baked in it.
+    pub fn object_animation_clip_ids(&self) -> BTreeSet<&str> {
         let mut clips = BTreeSet::new();
         for component in self.objects.iter().flat_map(|object| &object.components) {
             if let Component::Animator {
@@ -1910,11 +1943,6 @@ impl ComponentScene {
                 ));
             }
         }
-        clips.extend(
-            self.runtime_prefabs
-                .values()
-                .flat_map(|prefab| prefab.scene().all_animation_clip_ids()),
-        );
         clips
     }
 
@@ -2900,6 +2928,8 @@ pub enum Component {
     Path(crate::path::Path),
     PathMesh(crate::path_mesh::PathMesh),
     TargetGroup(crate::target_group::TargetGroup),
+    /// A scene that is in the game while the camera is near.
+    WorldPart(crate::world_part::WorldPart),
 
     Camera {
         view: CameraView,

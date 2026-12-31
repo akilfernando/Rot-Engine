@@ -34,7 +34,7 @@ fn project(scratch: &Path, name: &str) -> PathBuf {
         ("sign", 16),
         ("sign-fr", 32),
         ("spare", 16),
-        ("spare-fr", 16),
+        ("spare-fr", 24),
     ] {
         fs::write(root.join(format!("Assets/{id}.png")), png(size)).unwrap();
         fs::write(
@@ -210,4 +210,78 @@ fn a_broken_table_stops_the_build_with_its_line() {
         "{error}"
     );
     assert!(!out.exists());
+}
+
+/// What only an address brings has its other languages with it, in the build
+/// and in Play, and both say what they pass over.
+#[test]
+fn an_addressed_asset_brings_its_other_languages() {
+    use crate::scene_editor::PlayAddressed;
+    use rot_app::creation::{AddressedGame, PartMedia};
+    use rot_behavior::{Engine, Limits};
+    let scratch = tempfile::tempdir().unwrap();
+    let player = player_fixture(scratch.path());
+    let project = project(scratch.path(), "Signs");
+    let assets = project.join("Assets");
+    for id in ["bark", "bark-fr"] {
+        fs::write(assets.join(format!("{id}.ogg")), TONE).unwrap();
+        let sidecar = assets.join(format!("{id}.ogg.rotmeta"));
+        fs::write(sidecar, format!(r#"{{"id":"{id}"}}"#)).unwrap();
+    }
+    for (file, address) in [("spare.png", "signs/spare"), ("bark.ogg", "sounds/bark")] {
+        super::addressed_test::set_address(&project, file, address);
+    }
+    let table = "asset,en,fr\nspare,,spare-fr\nbark,gone,bark-fr\n";
+    fs::write(project.join("localized-assets.csv"), table).unwrap();
+    let out = scratch.path().join("built");
+    let built = headless(&project, &out, false, &player).unwrap();
+    assert_eq!(built.warnings().len(), 1, "{:?}", built.warnings());
+    assert!(built.warnings()[0].contains("gone"));
+    let own: Vec<_> = tree(&out).into_keys().collect();
+    for id in ["spare", "spare-fr", "bark", "bark-fr"] {
+        let there = |path: &PathBuf| {
+            path.starts_with("addressed") && path.file_stem().is_some_and(|stem| stem == id)
+        };
+        assert!(own.iter().any(there), "{id} in {own:?}");
+    }
+
+    // A script loads both, lets both go and has objects use them.
+    let scene = super::addressed_same_test::scripted(
+        "stage",
+        "host.assets.load('signs/spare', function(asset)
+            host.self:add_component('Decal', { texture = asset.id })
+            asset:release()
+        end, { ticks = 1 })
+        host.assets.load('sounds/bark', function(asset)
+            host.self:add_component('AudioSource', { clip = asset.id })
+            asset:release()
+        end, { ticks = 1 })",
+    );
+    let (store, _) = AssetStore::open_project(&project).unwrap();
+    let play = PlayAddressed::capture(&store).unwrap().unwrap().assets;
+    let root = rot_app::ResourceRoot::new(&out).unwrap();
+    let game = AddressedGame::load(&root).unwrap().unwrap();
+    let table = LanguageAssets::parse_bytes(table.as_bytes()).unwrap();
+    for (place, all) in [
+        ("the editor", play),
+        ("the build", game.for_scene(Default::default())),
+    ] {
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        engine.set_addressed(Some(all));
+        let mut run = engine.reset_component(&scene, 0).unwrap();
+        (0..40).for_each(|_| engine.step(&mut run).unwrap());
+        let content: Vec<_> = run.loaded_content().collect();
+        let media: Vec<_> = content.iter().filter_map(|c| PartMedia::of(c)).collect();
+        let textures: rot_app::TextureMap = (media.iter())
+            .flat_map(|media| media.textures.clone())
+            .collect();
+        let french = shown(&textures, &table.choices("fr", None)).unwrap();
+        assert_eq!(
+            (textures["spare"].width, french["spare"].width),
+            (16, 24),
+            "{place}"
+        );
+        let sounds: BTreeSet<_> = media.iter().flat_map(|media| media.sounds.keys()).collect();
+        assert_eq!(sounds.len(), 2, "{place}: {sounds:?}");
+    }
 }

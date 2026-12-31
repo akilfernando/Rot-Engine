@@ -1,5 +1,6 @@
 //! Cook the same indexed geometry for runtime collision and editor outlines.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use glam::{DMat4, DVec3};
@@ -10,6 +11,68 @@ use rot_assets::Mesh;
 use rot_scene::component_scene::Geometry;
 
 use crate::CollisionMeshes;
+
+/// Which mesh a shape was cooked from, how it stood and whether as a hull.
+/// The basis is kept to the 1e-8 a moved collider is cooked again at.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct ShapeKey {
+    mesh: usize,
+    basis: [i64; 9],
+    convex: bool,
+}
+
+/// Cooked shapes by what they were made from, so a population that changes
+/// cooks only what is new. Cooking a terrain takes longer than all else a
+/// tick does.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CookedShapes(HashMap<ShapeKey, (Arc<Mesh>, SharedShape)>);
+
+impl CookedShapes {
+    fn key(mesh: &Mesh, basis: DMat4, convex: bool) -> ShapeKey {
+        let column = basis.to_cols_array_2d();
+        ShapeKey {
+            mesh: std::ptr::from_ref(mesh) as usize,
+            basis: std::array::from_fn(|index| {
+                (column[index / 3][index % 3] * 1.0e8).round() as i64
+            }),
+            convex,
+        }
+    }
+
+    /// The shape of an imported mesh, from `known` when one of them has it.
+    pub(crate) fn cook<'a>(
+        &mut self,
+        mesh: &Arc<Mesh>,
+        basis: DMat4,
+        convex: bool,
+        mut known: impl Iterator<Item = &'a Self>,
+    ) -> Option<SharedShape> {
+        let key = Self::key(mesh, basis, convex);
+        if let Some((_, shape)) = self.0.get(&key) {
+            return Some(shape.clone());
+        }
+        let shape = match known.find_map(|known| known.0.get(&key)) {
+            Some((_, shape)) => shape.clone(),
+            None => cook_mesh(mesh, basis, convex)?,
+        };
+        self.0.insert(key, (Arc::clone(mesh), shape.clone()));
+        Some(shape)
+    }
+
+    /// How many shapes both hold as one and the same.
+    #[cfg(test)]
+    pub(crate) fn shared_with(&self, other: &Self) -> usize {
+        self.0
+            .iter()
+            .filter(|(key, (_, shape))| {
+                other
+                    .0
+                    .get(key)
+                    .is_some_and(|(_, held)| Arc::ptr_eq(&held.0, &shape.0))
+            })
+            .count()
+    }
+}
 
 pub(crate) fn collider_mesh<'a>(
     geometry: &Geometry,

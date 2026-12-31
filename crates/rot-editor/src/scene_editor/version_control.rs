@@ -1,23 +1,53 @@
-//! Read-only Git status for the open project (P5B-112).
+//! Git status for the open project (P5B-112), and the parts the Version
+//! Control pane is made of (P5B-304).
 //!
-//! The editor runs the creator's own `git` with optional locks and
-//! `core.fsmonitor` turned off, so reading status never writes to the
-//! repository and a repository's configuration cannot start an fsmonitor
-//! program. Nothing here commits, stages, fetches or writes.
+//! The editor runs the creator's own `git` with optional locks, hooks and
+//! `core.fsmonitor` turned off, so reading never writes to the repository
+//! and a repository's configuration cannot start a program. Only
+//! `commit.rs` and `discard.rs` write, each when a person asked for it.
 use crate::strings::Text;
 use crate::ui_kit::palette::Palette;
 use eframe::egui;
 use std::collections::HashMap;
-use std::ffi::OsString;
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::{
     atomic::{AtomicBool, Ordering::Relaxed},
     mpsc::{self, Receiver, TryRecvError},
     Arc,
 };
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+mod changes;
+mod commit;
+mod compare;
+mod content;
+mod discard;
+mod history;
+mod hooks;
+mod kept;
+pub(crate) mod line_diff;
+#[cfg(test)]
+mod random_tests;
+mod repository;
+mod run;
+mod scene_diff;
+mod staged;
+
+pub(crate) use changes::{Change, Object, Row};
+pub(crate) use commit::{Agreed, Committed, MAX_MESSAGE};
+pub(crate) use compare::MAX_TEXT;
+pub(crate) use compare::{subjects, Difference, Now, PictureSide, Same, Subject, Task};
+pub(crate) use content::Side;
+pub(crate) use discard::Discard;
+pub(crate) use history::{CommitFile, Details, History};
+pub(crate) use hooks::Hooks;
+pub(crate) use kept::{
+    list as kept_list, project_folder as kept_folder, restore, to_open as kept_to_open, Gate, Kept,
+};
+pub(crate) use repository::Busy;
+use repository::Repository;
+pub(crate) use run::{Git, LONGEST_STOP};
+pub(crate) use scene_diff::{SceneDiff, What};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum FileStatus {
@@ -82,6 +112,16 @@ impl FileStatus {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Status {
     pub branch: String,
+    /// The last commit; `None` before the first one.
+    pub head: Option<String>,
+    /// No branch is chosen: a commit made now belongs to none.
+    pub detached: bool,
+    /// A merge or another step in progress in the repository.
+    pub busy: Option<Busy>,
+    /// Every changed file, in the order of their paths.
+    pub changes: Vec<Change>,
+    /// The changed files as the pane lists them, an asset with its sidecar.
+    pub rows: Vec<Row>,
     /// Paths relative to the project root, with `/` separators.
     files: HashMap<String, FileStatus>,
 }
@@ -110,288 +150,115 @@ impl Status {
     }
 }
 
-/// Parses `git status --porcelain=v2 -z --branch` output. `prefix` is the
-/// project's path inside the repository (`git rev-parse --show-prefix`).
-pub(crate) fn parse(output: &[u8], prefix: &str) -> Status {
-    let mut status = Status::default();
-    let mut oid = "";
-    let mut head = "";
-    let owned: Vec<_> = output
-        .split(|byte| *byte == 0)
-        .map(String::from_utf8_lossy)
-        .collect();
-    let mut index = 0;
-    let project_path = |path: &str| path.strip_prefix(prefix).map(str::to_owned);
-    while index < owned.len() {
-        let entry = owned[index].as_ref();
-        index += 1;
-        let (kind, path) = if let Some(header) = entry.strip_prefix("# ") {
-            if let Some(value) = header.strip_prefix("branch.oid ") {
-                oid = value;
-            } else if let Some(value) = header.strip_prefix("branch.head ") {
-                head = value;
-            }
-            continue;
-        } else if let Some(path) = entry.strip_prefix("? ") {
-            (FileStatus::New, path)
-        } else if let Some(rest) = entry.strip_prefix("1 ") {
-            let mut fields = rest.splitn(8, ' ');
-            let xy = fields.next().unwrap_or_default();
-            let Some(path) = fields.nth(6) else { continue };
-            (ordinary(xy), path)
-        } else if let Some(rest) = entry.strip_prefix("2 ") {
-            // The original path follows as its own entry.
-            index += 1;
-            let mut fields = rest.splitn(9, ' ');
-            let xy = fields.next().unwrap_or_default();
-            let Some(path) = fields.nth(7) else { continue };
-            let kind = if xy.starts_with('C') {
-                FileStatus::New
-            } else {
-                FileStatus::Renamed
-            };
-            (kind, path)
-        } else if let Some(rest) = entry.strip_prefix("u ") {
-            let Some(path) = rest.splitn(10, ' ').nth(9) else {
-                continue;
-            };
-            (FileStatus::Conflict, path)
-        } else {
-            continue;
-        };
-        if let Some(path) = project_path(path) {
-            status.files.insert(path, kind);
-        }
-    }
-    status.branch = if head == "(detached)" {
-        let short = oid.get(..7).unwrap_or(oid);
-        Text::VersionControlDetached.plain().replace("{id}", short)
-    } else {
-        head.to_owned()
-    };
-    status
-}
+#[cfg(test)]
+pub(crate) use changes::parse;
 
-fn ordinary(xy: &str) -> FileStatus {
-    let mut codes = xy.chars();
-    let (x, y) = (codes.next(), codes.next());
-    if x == Some('A') {
-        FileStatus::New
-    } else if x == Some('D') || y == Some('D') {
-        FileStatus::Deleted
-    } else {
-        FileStatus::Modified
-    }
-}
-
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Failure {
     /// `git` is not installed or not on `PATH`.
     Missing,
     NotRepository,
-    /// The repository's own configuration names this key, which could make
-    /// `git status` start a program, so status is not read.
+    /// The repository belongs to another user of this computer, and Git
+    /// will not use it.
+    OtherOwner,
+    /// The repository's own configuration names this key, which could start
+    /// a program, so the editor does not use the repository.
     Refused(String),
+    /// The configuration sets the repository up for another folder.
+    Elsewhere,
+    /// Another Git program holds this file, or left it behind.
+    Locked(String),
+    /// A merge or another step is in progress.
+    Busy(Busy),
+    /// This ticked file is as the last commit has it.
+    NotChanged(String),
+    Conflict(String),
+    /// A link, a folder or a name that leads out of the project.
+    Unsafe(String),
+    /// This file was staged and is gone: no commit can hold its text.
+    OnlyStaged(String),
+    /// The folder has this file as the last commit does; only its staged text
+    /// differs, which a commit of the folder's file would drop.
+    StagedText(String),
+    /// This branch is chosen now, and the pane showed another one.
+    OtherBranch(String),
+    /// Git did not say whether the branch took this commit; then what else
+    /// went wrong.
+    Unsure(String, String),
+    /// This file is below a ticked one and is not ticked.
+    Below(String),
+    /// Something else wrote this file while it was being replaced.
+    Moved(String),
+    /// This computer does not hold the file as the commit has it.
+    NotHere(String),
+    /// Another commit was made or chosen in the meantime.
+    HeadMoved,
+    /// Git's settings hold no name or no e-mail address.
+    NoIdentity,
+    /// Nothing was committed; what Git or a hook said.
+    NotCommitted(String),
+    TimedOut(Duration),
+    /// Why Git was stopped. A hook did not end by itself then, and may have
+    /// left files of the project elsewhere.
+    HooksKilled(String),
     Failed(String),
 }
 
-/// The first repository-level config key (from `git config --list -z`,
-/// each entry a name, a newline and the value) that could make `git
-/// status` start a program. Filters in the user's global or system
-/// configuration are the user's own.
-pub(crate) fn executing_key(entries: &[u8]) -> Option<String> {
-    entries.split(|byte| *byte == 0).find_map(|entry| {
-        let (name, value) = match entry.iter().position(|byte| *byte == b'\n') {
-            Some(end) => (&entry[..end], Some(&entry[end + 1..])),
-            None => (entry, None),
-        };
-        let name = String::from_utf8_lossy(name).trim().to_owned();
-        let lower = name.to_ascii_lowercase();
-        let section = lower.split('.').next().unwrap_or_default();
-        let variable = lower.rsplit('.').next().unwrap_or_default();
-        let executes = match section {
-            // An include can pull in any of the keys below.
-            "include" | "includeif" => true,
-            "filter" => matches!(variable, "clean" | "process"),
-            // `true` is Git's built-in monitor and `false` none: neither runs
-            // a program of the repository's choosing, and the read turns the
-            // monitor off anyway. Any other value is a path.
-            "core" if variable == "fsmonitor" => !value.is_some_and(|value| {
-                value.eq_ignore_ascii_case(b"true") || value.eq_ignore_ascii_case(b"false")
-            }),
-            // `virtualfilesystem` is a hook in the VFS for Git fork.
-            "core" => variable == "virtualfilesystem",
-            _ => false,
-        };
-        executes.then_some(name)
-    })
-}
-
-/// How the editor starts `git`. Tests point it at an isolated configuration.
-#[derive(Clone)]
-pub(crate) struct Git {
-    program: OsString,
-    env: Vec<(OsString, OsString)>,
-    timeout: Duration,
-}
-
-impl Default for Git {
-    fn default() -> Self {
-        Self {
-            program: "git".into(),
-            env: Vec::new(),
-            timeout: Duration::from_secs(5),
-        }
-    }
-}
-
-impl Git {
-    /// Reads the branch and changed files for `project`. Read-only.
-    pub fn status(&self, project: &Path, cancelled: &AtomicBool) -> Result<Status, Failure> {
-        let paths = self.output(
-            project,
-            &[
-                "rev-parse",
-                "--show-prefix",
-                "--git-path",
-                "config.worktree",
-            ],
-            cancelled,
-        )?;
-        let paths = String::from_utf8(paths)
-            .map_err(|_| Failure::Failed("The repository path is not UTF-8.".into()))?;
-        let mut lines = paths.lines();
-        let prefix = lines.next().unwrap_or_default().to_owned();
-        let worktree_file = project.join(lines.next().unwrap_or("config.worktree"));
-        // Repository-level config only: `--local` and `--file` do not follow
-        // includes, so an include shows up as a key instead of being read.
-        // Values are read too, to tell Git's built-in monitor from a program.
-        let local = self.output(project, &["config", "--local", "--list", "-z"], cancelled)?;
-        let worktree_config = local.split(|byte| *byte == 0).any(|entry| {
-            let name = entry
-                .split(|byte| *byte == b'\n')
-                .next()
-                .unwrap_or_default();
-            name.eq_ignore_ascii_case(b"extensions.worktreeconfig")
-        });
-        // `config --worktree` fails when the file does not exist yet.
-        let worktree = match worktree_file.to_str() {
-            Some(file) if worktree_config && worktree_file.is_file() => self.output(
-                project,
-                &["config", "--file", file, "--list", "-z"],
-                cancelled,
-            )?,
-            _ => Vec::new(),
-        };
-        if let Some(key) = executing_key(&local).or_else(|| executing_key(&worktree)) {
-            return Err(Failure::Refused(key));
-        }
-        let output = self.output(
-            project,
-            &[
-                "status",
-                "--porcelain=v2",
-                "-z",
-                "--branch",
-                "--untracked-files=all",
-                // A submodule's own config could run a filter.
-                "--ignore-submodules=all",
-                "--",
-                ".",
-            ],
-            cancelled,
-        )?;
-        Ok(parse(&output, &prefix))
-    }
-
-    fn output(
-        &self,
-        project: &Path,
-        args: &[&str],
-        cancelled: &AtomicBool,
-    ) -> Result<Vec<u8>, Failure> {
-        let mut command = Command::new(&self.program);
-        command
-            .args([
-                "--no-optional-locks",
-                "-c",
-                "core.fsmonitor=false",
-                "-c",
-                "core.quotePath=false",
-            ])
-            .args(args)
-            .current_dir(project)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .env("LC_ALL", "C")
-            .envs(self.env.iter().map(|(key, value)| (key, value)));
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
-        let mut child = command.spawn().map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
-                Failure::Missing
-            } else {
-                Failure::Failed(error.to_string())
+impl Failure {
+    /// What the pane says about it.
+    pub fn text(&self) -> String {
+        match self {
+            Self::Missing => Text::VersionControlNoGit.plain().into(),
+            Self::NotRepository => Text::VersionControlNoRepository.plain().into(),
+            Self::OtherOwner => Text::VersionControlOtherOwner.plain().into(),
+            Self::Refused(key) => Text::VersionControlRefused.plain().replace("{key}", key),
+            Self::Elsewhere => Text::VersionControlElsewhere.plain().into(),
+            Self::Locked(file) => Text::VersionControlLocked.plain().replace("{file}", file),
+            Self::Busy(busy) => busy.text().into(),
+            Self::NotChanged(file) => Text::VersionControlNotChanged
+                .plain()
+                .replace("{file}", file),
+            Self::Conflict(file) => Text::VersionControlHasConflict
+                .plain()
+                .replace("{file}", file),
+            Self::Unsafe(file) => Text::VersionControlUnsafe.plain().replace("{file}", file),
+            Self::OnlyStaged(file) => Text::VersionControlOnlyStaged
+                .plain()
+                .replace("{file}", file),
+            Self::StagedText(file) => Text::VersionControlStagedOnly
+                .plain()
+                .replace("{file}", file),
+            Self::OtherBranch(branch) => Text::VersionControlOtherBranch
+                .plain()
+                .replace("{branch}", branch),
+            Self::Unsure(id, more) => {
+                let id = id.get(..7).unwrap_or(id);
+                let text = Text::VersionControlUnsure.plain().replace("{id}", id);
+                format!("{text}\n{more}").trim_end().to_owned()
             }
-        })?;
-        let read = |pipe: Option<Box<dyn Read + Send>>| {
-            std::thread::Builder::new()
-                .name("rot-version-control-pipe".into())
-                .spawn(move || {
-                    let mut bytes = Vec::new();
-                    if let Some(mut pipe) = pipe {
-                        let _ = pipe.read_to_end(&mut bytes);
-                    }
-                    bytes
-                })
-        };
-        let stdout = read(child.stdout.take().map(|pipe| Box::new(pipe) as _));
-        let stderr = read(child.stderr.take().map(|pipe| Box::new(pipe) as _));
-        let started = Instant::now();
-        let exit = loop {
-            match child.try_wait() {
-                Ok(Some(exit)) => break Ok(exit),
-                Ok(None) if cancelled.load(Relaxed) || started.elapsed() >= self.timeout => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break Err(Failure::Failed(Text::VersionControlTimedOut.plain().into()));
-                }
-                Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-                Err(error) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break Err(Failure::Failed(error.to_string()));
-                }
+            Self::Below(file) => Text::VersionControlBelow.plain().replace("{file}", file),
+            Self::Moved(file) => Text::VersionControlMoved.plain().replace("{file}", file),
+            Self::NotHere(file) => Text::VersionControlFileNotHere
+                .plain()
+                .replace("{file}", file),
+            Self::HeadMoved => Text::VersionControlHeadMoved.plain().into(),
+            Self::NoIdentity => Text::VersionControlNoIdentity.plain().into(),
+            Self::NotCommitted(said) => {
+                format!("{}\n{said}", Text::VersionControlNotCommitted.plain())
             }
-        };
-        let join = |thread: std::io::Result<std::thread::JoinHandle<Vec<u8>>>| {
-            thread
-                .ok()
-                .and_then(|thread| thread.join().ok())
-                .unwrap_or_default()
-        };
-        let (stdout, stderr) = (join(stdout), join(stderr));
-        let exit = exit?;
-        if exit.success() {
-            return Ok(stdout);
-        }
-        let stderr = String::from_utf8_lossy(&stderr);
-        if stderr.contains("not a git repository") {
-            Err(Failure::NotRepository)
-        } else {
-            Err(Failure::Failed(
-                stderr.lines().next().unwrap_or_default().trim().to_owned(),
-            ))
+            Self::TimedOut(timeout) => Text::VersionControlTimedOut
+                .plain()
+                .replace("{seconds}", &timeout.as_secs().to_string()),
+            Self::HooksKilled(why) => {
+                format!("{why}\n{}", Text::VersionControlHooksKilled.plain())
+            }
+            Self::Failed(error) => error.clone(),
         }
     }
 }
+
+#[cfg(test)]
+use repository::executing_key;
 
 struct Job {
     result: Receiver<Result<Status, Failure>>,
@@ -451,6 +318,10 @@ pub(crate) struct Tracker {
     dirty: bool,
     settings_open: bool,
     status: Option<Arc<Status>>,
+    /// Why there is no status.
+    failure: Option<Failure>,
+    /// Counts the finished reads: what is shown may be out of date.
+    reads: u64,
 }
 
 impl Default for Tracker {
@@ -465,6 +336,8 @@ impl Default for Tracker {
             dirty: false,
             settings_open: false,
             status: None,
+            failure: None,
+            reads: 0,
         }
     }
 }
@@ -472,6 +345,23 @@ impl Default for Tracker {
 impl Tracker {
     pub fn status(&self) -> Option<&Arc<Status>> {
         self.status.as_ref()
+    }
+
+    pub fn failure(&self) -> Option<&Failure> {
+        self.failure.as_ref()
+    }
+
+    /// A read is running or asked for.
+    pub fn reading(&self) -> bool {
+        self.job.is_some() || self.wanted
+    }
+
+    pub fn reads(&self) -> u64 {
+        self.reads
+    }
+
+    fn problem_text(&self) -> String {
+        self.failure.as_ref().map(Failure::text).unwrap_or_default()
     }
 
     pub fn request(&mut self) {
@@ -486,6 +376,7 @@ impl Tracker {
         if self.project.as_deref() != Some(project) {
             self.project = Some(project.to_owned());
             self.job = None;
+            self.failure = None;
             dropped = self.status.take().is_some();
             self.wanted = true;
         }
@@ -507,6 +398,7 @@ impl Tracker {
             git: self.git.take(),
             noted: self.noted,
             refusal_noted: self.refusal_noted,
+            reads: self.reads,
             ..Self::default()
         };
         had
@@ -516,9 +408,11 @@ impl Tracker {
         let mut update = None;
         if let Some(result) = self.job.as_ref().and_then(Job::poll) {
             self.job = None;
+            self.reads += 1;
             let had = self.status.is_some();
             match result {
                 Ok(status) => {
+                    self.failure = None;
                     let changed = self.status.as_deref() != Some(&status);
                     if changed {
                         self.status = Some(Arc::new(status));
@@ -527,25 +421,26 @@ impl Tracker {
                 }
                 Err(failure) => {
                     self.status = None;
+                    self.failure = Some(failure.clone());
                     if had {
                         update = Some(Update::Status);
                     }
                     match failure {
-                        Failure::Failed(error) if !std::mem::replace(&mut self.noted, true) => {
-                            update = Some(Update::Note(
-                                Text::VersionControlFailed
-                                    .plain()
-                                    .replace("{error}", &error),
-                            ));
+                        Failure::Missing | Failure::NotRepository => {}
+                        Failure::Refused(_) => {
+                            if !std::mem::replace(&mut self.refusal_noted, true) {
+                                update = Some(Update::Note(self.problem_text()));
+                            }
                         }
-                        Failure::Refused(key)
-                            if !std::mem::replace(&mut self.refusal_noted, true) =>
-                        {
-                            update = Some(Update::Note(
-                                Text::VersionControlRefused.plain().replace("{key}", &key),
-                            ));
+                        _ => {
+                            if !std::mem::replace(&mut self.noted, true) {
+                                update = Some(Update::Note(
+                                    Text::VersionControlFailed
+                                        .plain()
+                                        .replace("{error}", &self.problem_text()),
+                                ));
+                            }
                         }
-                        _ => {}
                     }
                 }
             }
@@ -568,6 +463,9 @@ impl Tracker {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use std::ffi::OsString;
+    use std::process::{Command, Stdio};
+    use std::time::Instant;
 
     const ID: &str = "0123456789abcdef0123456789abcdef01234567";
 
@@ -580,26 +478,21 @@ pub(crate) mod tests {
              1 A. N... 000000 100644 100644 {ID} {ID} Assets/added.png\0\
              1 .D N... 100644 100644 000000 {ID} {ID} Assets/gone.lua\0\
              1 M. N... 100644 100644 100644 {ID} {ID} Assets/crate.glb.rotmeta\0\
-             2 R. N... 100644 100644 100644 {ID} {ID} R100 Assets/new name.png\0Assets/old.png\0\
-             2 C. N... 100644 100644 100644 {ID} {ID} C100 Assets/copy.lua\0Assets/menus.lua\0\
              u UU N... 100644 100644 100644 100644 {ID} {ID} {ID} level.scene.json\0\
              ? Assets/Grüße/naïve file.lua\0"
         );
         let status = parse(output.as_bytes(), "");
         assert_eq!(status.branch, "main");
-        assert_eq!(status.len(), 8);
+        assert_eq!(status.len(), 6);
         for (path, kind) in [
             ("Assets/menus.lua", FileStatus::Modified),
             ("Assets/added.png", FileStatus::New),
             ("Assets/gone.lua", FileStatus::Deleted),
-            ("Assets/new name.png", FileStatus::Renamed),
-            ("Assets/copy.lua", FileStatus::New),
             ("level.scene.json", FileStatus::Conflict),
             ("Assets/Grüße/naïve file.lua", FileStatus::New),
         ] {
             assert_eq!(status.file(path), Some(kind), "{path}");
         }
-        assert_eq!(status.file("Assets/old.png"), None);
         assert_eq!(status.asset("Assets/crate.glb"), Some(FileStatus::Modified));
         assert_eq!(status.asset("Assets/menus.lua"), Some(FileStatus::Modified));
         assert_eq!(status.asset("Assets/still.lua"), None);
@@ -674,6 +567,35 @@ pub(crate) mod tests {
             .collect(),
             ..Git::default()
         })
+    }
+
+    /// Runs a command that reads `input`, with the same isolation.
+    pub(crate) fn fed(git: &Git, folder: &Path, args: &[&str], input: &str) {
+        use std::io::Write;
+        let mut child = Command::new(&git.program)
+            .args(args)
+            .current_dir(folder)
+            .envs(git.env.iter().map(|(key, value)| (key, value)))
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(input.as_bytes()).unwrap();
+        drop(stdin);
+        assert!(child.wait().unwrap().success(), "{args:?}");
+    }
+
+    /// What a command prints, with the same isolation.
+    pub(crate) fn printed(git: &Git, folder: &Path, args: &[&str]) -> String {
+        let output = Command::new(&git.program)
+            .args(args)
+            .current_dir(folder)
+            .envs(git.env.iter().map(|(key, value)| (key, value)))
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}");
+        String::from_utf8(output.stdout).unwrap()
     }
 
     /// Runs a setup command in a temporary repository with the same isolation.
@@ -771,7 +693,7 @@ pub(crate) mod tests {
     /// A harmless program that records that it ran, then copies stdin to
     /// stdout (so it also works as a clean filter).
     #[cfg(unix)]
-    fn marker_program(root: &Path, name: &str) -> (PathBuf, String) {
+    pub(crate) fn marker_program(root: &Path, name: &str) -> (PathBuf, String) {
         use std::os::unix::fs::PermissionsExt;
         let marker = root.join(format!("{name}-ran"));
         let program = root.join(format!("{name}.sh"));

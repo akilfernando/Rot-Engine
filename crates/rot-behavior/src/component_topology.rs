@@ -41,9 +41,13 @@ pub(super) struct ObjectSession {
     /// they have a limit of their own. By ID, with all parts below a root.
     for_others: RefCell<HashSet<String>>,
     /// The assets an added component can name, found on first use.
-    carried: OnceCell<CarriedAssets>,
+    carried: OnceCell<crate::part_ledger::Carried>,
+    /// What World Parts placed and what saves hold of it.
+    pub(super) parts: crate::part_ledger::PartLedger,
     /// The meshes Play holds, to tell whether one can take a texture.
-    pub(super) meshes: crate::CollisionMeshes,
+    pub(super) meshes: RefCell<crate::CollisionMeshes>,
+    /// The assets with an address, and which of them are loaded.
+    pub(super) assets: crate::asset_loads::SessionAssets,
 }
 
 impl ObjectSession {
@@ -64,17 +68,39 @@ impl ObjectSession {
             spawned: RefCell::default(),
             for_others: RefCell::default(),
             carried: OnceCell::new(),
+            parts: Default::default(),
             meshes: Default::default(),
+            assets: Default::default(),
         }
     }
 
-    pub(super) fn with_meshes(self, meshes: crate::CollisionMeshes) -> Self {
-        Self { meshes, ..self }
+    pub(super) fn with_assets(self, assets: crate::asset_loads::SessionAssets) -> Self {
+        Self { assets, ..self }
     }
 
-    pub(super) fn carried_assets(&self) -> &CarriedAssets {
+    pub(super) fn with_meshes(self, meshes: crate::CollisionMeshes) -> Self {
+        Self {
+            meshes: RefCell::new(meshes),
+            ..self
+        }
+    }
+
+    /// What the game holds now that `scene` runs, whether or not it reads
+    /// World Parts' assets when they come: so Play and a build agree.
+    pub(super) fn carried_assets(&self, scene: &ComponentScene) -> std::rc::Rc<CarriedAssets> {
         self.carried
-            .get_or_init(|| CarriedAssets::of(&self.authored.borrow()))
+            .get_or_init(|| {
+                let on_demand = &self.assets.joined.prefabs;
+                crate::part_ledger::Carried::of(&self.authored.borrow(), on_demand)
+            })
+            .now(scene, &self.parts)
+    }
+
+    /// Whether a World Part that is away has what `component` names.
+    pub(super) fn a_part_carries(&self, component: &Component) -> bool {
+        self.carried
+            .get()
+            .is_some_and(|carried| carried.in_a_part(component))
     }
 
     /// An ID for a component a script adds: no authored, spawned or earlier
@@ -311,6 +337,7 @@ impl ObjectSession {
         if size > remaining {
             return Err(format!("runtime spawn queue permits at most {MAX_RUNTIME_ROWS} objects and components combined per tick"));
         }
+        self.assets.bring(asset)?;
         let instance = prefab
             .instantiate(asset, root, pose, parent.map(str::to_owned))
             .map_err(|error| error.to_string())?;
@@ -361,6 +388,7 @@ impl ObjectSession {
                     Component::LookAt(_) => "LookAt",
                     Component::CameraArea(_) => "CameraArea",
                     Component::TargetGroup(_) => "TargetGroup",
+                    Component::WorldPart(_) => "WorldPart",
                     Component::Vehicle(_) => "Vehicle",
                     Component::CharacterController { .. } => "CharacterController",
                     Component::MeshRenderer { .. }
@@ -492,6 +520,9 @@ struct Spawn {
     prefab: Option<RuntimePrefabInstance>,
     binding: String,
     for_others: bool,
+    /// The root of the World Part's scene these objects are or come with,
+    /// which the tick goes on without when the population cannot take it.
+    part: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -503,6 +534,11 @@ pub(super) struct TopologyEdits {
     /// Of the game's own, and for other games.
     queued_rows: [usize; 2],
     pub(super) changes: ComponentChanges,
+    /// A World Part's scene leaves in this tick.
+    parts_leave: bool,
+    /// Objects that stay, at the top and where they are, when what is above
+    /// them goes.
+    stay: HashSet<String>,
 }
 
 pub(super) struct Population {
@@ -562,7 +598,85 @@ impl TopologyEdits {
             prefab,
             binding: String::new(),
             for_others,
+            part: None,
         });
+    }
+
+    /// Queue a World Part's scene.
+    pub(super) fn place_part(&mut self, instance: RuntimePrefabInstance) {
+        if instance.objects.is_empty() {
+            return;
+        }
+        let root = instance.objects[0].id.clone();
+        self.spawn_prefab(instance, false);
+        self.goes_with_part(&root);
+    }
+
+    /// Have the last queued spawn come with the part under `root`, and only
+    /// with it.
+    pub(super) fn goes_with_part(&mut self, root: &str) {
+        if let Some(spawn) = self.spawns.last_mut() {
+            spawn.part = Some(root.to_owned());
+        }
+        self.attribute("");
+    }
+
+    /// Change the objects queued for the part under `root`. Without any
+    /// left there is nothing to place.
+    pub(super) fn change_part<T>(
+        &mut self,
+        root: &str,
+        change: impl FnOnce(&mut Vec<ObjectNode>) -> T,
+    ) -> Option<T> {
+        let mut spawns = self.spawns.iter();
+        let row = spawns.position(|spawn| spawn.part.as_deref() == Some(root))?;
+        let changed = change(&mut self.spawns[row].objects);
+        if self.spawns[row].objects.is_empty() {
+            self.spawns.remove(row);
+            self.attributed -= 1;
+        }
+        Some(changed)
+    }
+
+    /// The roots of the World Parts' scenes these changes bring, in order.
+    pub(super) fn part_roots(&self) -> Vec<String> {
+        let mut roots = Vec::new();
+        for root in self.spawns.iter().filter_map(|spawn| spawn.part.as_ref()) {
+            if !roots.contains(root) {
+                roots.push(root.clone());
+            }
+        }
+        roots
+    }
+
+    /// Take a World Part's scene away again, by its root.
+    pub(super) fn take_part_away(&mut self, root: &str) {
+        self.destroy(root);
+        self.parts_leave = true;
+    }
+
+    /// Let these objects stay when the part above them leaves.
+    pub(super) fn keep_at_top(&mut self, ids: &[String]) {
+        self.stay.extend(ids.iter().cloned());
+    }
+
+    /// These changes with the World Parts' scenes under `roots` alone.
+    pub(super) fn with_parts(&self, roots: &[String]) -> Self {
+        let spawns = self.spawns.iter().filter(|spawn| {
+            let mut part = spawn.part.iter();
+            part.all(|root| roots.contains(root))
+        });
+        let spawns: Vec<_> = spawns.cloned().collect();
+        Self {
+            attributed: spawns.len(),
+            spawns,
+            pending: self.pending.clone(),
+            destroyed: self.destroyed.clone(),
+            queued_rows: self.queued_rows,
+            changes: self.changes.clone(),
+            parts_leave: self.parts_leave,
+            stay: self.stay.clone(),
+        }
     }
 
     pub(super) fn has_destroyed(&self) -> bool {
@@ -595,8 +709,10 @@ impl TopologyEdits {
         }
         let mut removed = vec![false; scene.objects.len()];
         for &index in &hierarchy.order {
-            removed[index] = self.destroyed.contains(&scene.objects[index].id)
-                || hierarchy.parents[index].is_some_and(|parent| removed[parent]);
+            let id = &scene.objects[index].id;
+            removed[index] = self.destroyed.contains(id)
+                || (!self.stay.contains(id)
+                    && hierarchy.parents[index].is_some_and(|parent| removed[parent]));
         }
         removed
     }
@@ -623,7 +739,22 @@ impl TopologyEdits {
                     .map(|(_, object)| object.id.as_str()),
             );
         }
-        let mut accepted_roots = HashSet::new();
+        let top: Vec<(usize, Transform)> = if self.stay.is_empty() || removed_count == 0 {
+            Vec::new()
+        } else {
+            let rows = (0..scene.objects.len()).filter(|&row| {
+                self.stay.contains(&scene.objects[row].id)
+                    && hierarchy.parents[row].is_some_and(|parent| removed[parent])
+            });
+            rows.map(|row| (row, world_place(hierarchy, local, row)))
+                .collect()
+        };
+        let mut accepted = HashSet::new();
+        // Only what a save brings back stands below other objects of a part.
+        let below_parts = self.spawns.iter().any(|spawn| {
+            let mut part = spawn.part.iter();
+            part.any(|root| *root != spawn.objects[0].id)
+        });
         let mut additions = Vec::new();
         let mut origins = Vec::new();
         let mut prefabs = Vec::new();
@@ -636,6 +767,7 @@ impl TopologyEdits {
             binding,
             prefab,
             for_others,
+            part,
         } in self.spawns
         {
             let root = &objects[0];
@@ -646,7 +778,11 @@ impl TopologyEdits {
                 let stays = object_indices
                     .get(parent)
                     .is_some_and(|&index| !removed.get(index).copied().unwrap_or(false));
-                if !stays && !accepted_roots.contains(parent) {
+                if !stays && !accepted.contains(parent) {
+                    // No script could know that the part went this tick.
+                    if self.parts_leave {
+                        continue;
+                    }
                     return Err((
                         binding,
                         format!("cannot spawn under removed parent {parent:?}"),
@@ -665,7 +801,10 @@ impl TopologyEdits {
             if *live_rows > MAX_RUNTIME_ROWS {
                 return Err((binding, format!("runtime population permits at most {MAX_RUNTIME_ROWS} spawned objects and components combined")));
             }
-            accepted_roots.insert(root.id.clone());
+            accepted.insert(root.id.clone());
+            if part.is_some() && below_parts {
+                accepted.extend(objects.iter().map(|object| object.id.clone()));
+            }
             let start = scene.objects.len() - removed_count + additions.len();
             origins.push((start..start + objects.len(), binding));
             additions.extend(objects);
@@ -697,6 +836,12 @@ impl TopologyEdits {
         for (owner, slot, skin) in bones {
             scene.objects[owner].components[slot].kind = skin;
         }
+        let mut moved = std::borrow::Cow::Borrowed(local);
+        for (row, place) in top {
+            scene.objects[row].parent = None;
+            moved.to_mut()[row] = place;
+        }
+        let local = &*moved;
         let mut kept = Vec::with_capacity(scene.objects.len() - removed_count + additions.len());
         let mut index = 0;
         scene.objects.retain(|_| {
@@ -729,6 +874,23 @@ impl TopologyEdits {
             changed_by,
         }))
     }
+}
+
+/// The transform that leaves an object where it is without its parents. One
+/// that no transform can hold, leaning under a stretched parent, keeps its
+/// place and turn and loses the lean.
+fn world_place(hierarchy: &ObjectHierarchy, local: &[Transform], row: usize) -> Transform {
+    let above = std::iter::successors(hierarchy.parents[row], |&row| hierarchy.parents[row]);
+    let world = above.fold(local[row].affine_matrix(), |world, row| {
+        local[row].affine_matrix() * world
+    });
+    Transform::try_from_affine(world).unwrap_or_else(|_| {
+        let (_, _, place) = world.to_scale_rotation_translation();
+        Transform {
+            translation: place.as_vec3().to_array(),
+            ..local[row].clone()
+        }
+    })
 }
 
 fn sever_destroyed_references(scene: &mut ComponentScene) {
@@ -882,6 +1044,8 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 | Component::PathMesh(_)
                 // The runtime list leaves out a destroyed member by itself.
                 | Component::TargetGroup(_)
+                // Without its object a World Part measures from the camera.
+                | Component::WorldPart(_)
                 | Component::Decal(_)
                 | Component::LensFlare(_)
                 | Component::Light2d(_)

@@ -203,7 +203,11 @@ impl ComponentWorkspace {
                     .can_label(&[id.to_owned()])
                     .then(|| browser.row_source_for(id))
                     .flatten()
-                    .map(|source| (source, browser.labels_of(id).to_vec()))
+                    .map(|source| crate::scene_editor::asset_commands::Named {
+                        source,
+                        labels: browser.labels_of(id).to_vec(),
+                        address: browser.address_of(id).to_owned(),
+                    })
             })
         });
         match edits {
@@ -211,8 +215,13 @@ impl ComponentWorkspace {
                 let labels = edits
                     .iter()
                     .all(|edit| matches!(edit.after, ImportValue::Labels(_)));
+                let addresses = edits
+                    .iter()
+                    .all(|edit| matches!(edit.after, ImportValue::Address(_)));
                 let label = if labels {
                     Text::AssetLabels
+                } else if addresses {
+                    Text::AssetAddress
                 } else {
                     Text::AssetImportSettings
                 };
@@ -251,12 +260,9 @@ impl ComponentWorkspace {
                 "Finish the pending editor change first.",
             ));
         }
-        // Labels change nothing a running game reads.
-        if self.runtime.in_play_mode()
-            && edits
-                .iter()
-                .any(|edit| !matches!(edit.after, ImportValue::Labels(_)))
-        {
+        // Labels and addresses change nothing a running game reads: Play
+        // took the addresses it has when it started.
+        if self.runtime.in_play_mode() && edits.iter().any(|edit| edit.after.changes_import()) {
             return Err(failed("play_active", Text::AssetBatchStopPlay.plain()));
         }
         if self.asset_watcher.is_none() {

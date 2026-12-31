@@ -163,6 +163,19 @@ impl Driver {
 
     /// Click the topmost drawn `text`.
     fn click(&mut self, editor: &mut ComponentWorkspace, text: &str) {
+        // The node preview comes from a thread and moves what is under it, so
+        // it must not land between finding the text and the click.
+        let settled = |editor: &ComponentWorkspace| {
+            let draft = editor.material_draft.as_ref();
+            let graph = draft.and_then(|draft| draft.graph.as_ref());
+            graph.is_none_or(|graph| graph.node_preview().settled())
+        };
+        let started = std::time::Instant::now();
+        while !settled(editor) {
+            assert!(started.elapsed().as_secs() < 30, "the preview never came");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            self.frame(editor, Vec::new());
+        }
         let at = self
             .texts
             .iter()

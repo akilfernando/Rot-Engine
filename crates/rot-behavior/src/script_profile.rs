@@ -60,6 +60,7 @@ pub enum Callback {
     SaveUpgrade,
     SaveEdited,
     Beat,
+    NavChanged,
     Predict,
 }
 
@@ -96,6 +97,7 @@ impl Callback {
             Self::SaveUpgrade => "host.save.on_upgrade",
             Self::SaveEdited => "on_save_edited",
             Self::Beat => "on_beat",
+            Self::NavChanged => "on_nav_changed",
             Self::Predict => "on_predict",
         }
     }

@@ -93,6 +93,7 @@ impl Keep {
             | Component::WindZone(_)
             | Component::Breakable(_)
             | Component::TargetGroup(_)
+            | Component::WorldPart(_)
             | Component::MeshRenderer { .. }
             | Component::Light { .. }
             | Component::Collider { .. }
@@ -276,17 +277,23 @@ pub struct CarriedAssets {
 
 impl CarriedAssets {
     pub fn of(scene: &ComponentScene) -> Self {
+        let mut carried = Self::of_objects(scene);
+        for prefab in scene.runtime_prefabs.values() {
+            carried.extend(&Self::of(prefab.scene()));
+        }
+        carried
+    }
+
+    /// The same of the scene's own objects, without the prefabs and scenes
+    /// that wait to be placed in it.
+    pub fn of_objects(scene: &ComponentScene) -> Self {
+        let references = crate::material_script::object_script_asset_references;
         let mut carried = Self {
-            sounds: scene.sound_asset_references().assets,
-            materials: crate::material_script::script_asset_references(scene),
+            sounds: scene.object_sound_references().assets,
+            materials: scene.objects.iter().flat_map(references).cloned().collect(),
             ..Self::default()
         };
-        let documents =
-            std::iter::once(scene).chain(scene.runtime_prefabs.values().map(|p| p.scene()));
-        for component in documents
-            .flat_map(|scene| &scene.objects)
-            .flat_map(|object| &object.components)
-        {
+        for component in scene.objects.iter().flat_map(|object| &object.components) {
             if let Some((geometry, material, _)) = component.kind.render_geometry() {
                 if let Geometry::Imported { asset } = geometry {
                     carried.meshes.insert(asset.clone());
@@ -320,6 +327,22 @@ impl CarriedAssets {
             carried.pictures.extend(picture.clone());
         }
         carried
+    }
+
+    /// Take in what another holds.
+    pub fn extend(&mut self, other: &Self) {
+        let Self {
+            meshes,
+            pictures,
+            normal_maps,
+            materials,
+            sounds,
+        } = other;
+        self.meshes.extend(meshes.iter().cloned());
+        self.pictures.extend(pictures.iter().cloned());
+        self.normal_maps.extend(normal_maps.iter().cloned());
+        self.materials.extend(materials.iter().cloned());
+        self.sounds.extend(sounds.iter().cloned());
     }
 
     /// Why `component` cannot be drawn or heard, if it names an asset the

@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 177 open rows of size `user` in
+This covers all 183 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (159 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (165 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 652 minutes of checks plus
+  grouped so each project is opened once. About 697 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 177 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, AR1, AS1, AT1, AU1, AV1, AV2, AW1, AX1, AY1, AZ1, BA1, BB1, BC1, BC2, BD1, BE1, BF1, BG1, BH1, BI1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, AR1, AS1, AT1, AU1, AV1, AV2, AW1, AX1, AY1, AZ1, BA1, BB1, BC1, BC2, BD1, BE1, BF1, BG1, BH1, BI1, BJ1, BK1, BL1, BM1, BN1, BO1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -1222,6 +1222,66 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/rot-yard ~/rot-hands-on/hie
 - Do: 1. Select two lights and choose **Object → Folder from Selection**. Name it. 2. Drag a third light onto the folder, and drag one out again. 3. Use the folder's eye and lock, fold it, and search for its name. 4. Press **Play**, then **Stop**, save, close the scene and open it again.
 - Works: Objects keep their places in the level. The eye and lock count for everything in the folder. Folders are there after opening again, and Ctrl+Z takes back each step.
 - Fault: An object is lost, moves in the level, or lands in another folder than the one shown while dragging.
+
+## BJ. Save objects copy with Git (`~/rot-hands-on/version-control`, open `crates.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/save-objects ~/rot-hands-on/version-control`, then in the copy run `git init`, `git add -A` and `git commit -m Start`. Needs an editor installed from main after P5B-304.
+
+### BJ1. Editor shell — Commit, discard and put back (10 min)
+- Open: the copy above, and **Window → Version Control**.
+- Do: 1. Move a crate, change a line in `Ball.lua` and save both. Read what the pane says about each. 2. Tick only the script, write a message and press **Commit**. 3. Tick the scene and press **Discard…**, then open **Discarded Files** and put it back.
+- Works: The scene's change is told in words and the script's by line. Only the ticked file is in the commit under **History**. The crate goes back, and returns with **Put Back**.
+- Fault: A file you did not tick is committed, a change is missing after **Put Back**, or a text is hard to understand.
+
+## BK. Drawbridge copy (`~/rot-hands-on/drawbridge`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/drawbridge ~/rot-hands-on/`, and open `drawbridge.scene.json`. Needs an editor installed from main after P5B-302.
+
+### BK1. Navigation and AI — Ground that follows the level (5 min)
+- Open: the copy above. In the Scene view choose **View Presets → Physics Diagnostics** and tick **Walkable Ground**.
+- Do: 1. Press **Play** and look at the Scene view while the bridge comes down and the wall falls. 2. Pause, move **Bridge Hinge** a little, and go on.
+- Works: The walker sets off by itself once the bridge is down, goes over the fallen wall and home again. The drawn ground follows the bridge and the wall.
+- Fault: The walker steps into the gap, stands still with a way open, or the drawn ground stays where the bridge was.
+
+## BL. Large World copy (`~/rot-hands-on/large-world`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/large-world ~/rot-hands-on/`, and open `world.scene.json`. Needs an editor installed from main after P5B-297.
+
+### BL1. Scenes and game flow — A world in parts (10 min)
+- Open: the copy above.
+- Do: 1. Press **Play** and watch the walker for a minute, also the far end of the road. 2. Stop, select **Sand**, press **F** over the Scene view, and choose **Edit → Play From Scene View**. 3. Stop, select **Meadow**, press **Open Beside**, and change its **Load Distance** while you watch the rings.
+- Works: Parts come and go without a hitch you notice, taken coins stay taken, and play begins in the Sand part. The rings show the two distances.
+- Fault: The game stutters where a part arrives, ground is missing under the walker, or it is unclear what the rings mean.
+
+## BM. Snow Storm copy (`~/rot-hands-on/snow-storm`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/snow-storm ~/rot-hands-on/`, and open `storm.scene.json`. Needs an editor installed from main after P5B-306.
+
+### BM1. Particles and effects — A snow storm on the graphics card (5 min)
+- Open: the copy above.
+- Do: 1. Press **Play**, wait ten seconds and turn on **Stats**. 2. Change the window's size while it snows. 3. Stop, select **Snow Storm**, open **Main**, untick **Simulate on GPU** and play again.
+- Works: The snow falls smoothly and looks the same either way; without the GPU the frame rate is clearly lower. The Inspector says what is left out.
+- Fault: Snow stops, jumps or is lost when the window changes, or the two look different.
+
+## BN. Model Gallery copy (`~/rot-hands-on/model-gallery`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/model-gallery ~/rot-hands-on/`, and open `gallery.scene.json`. Needs an editor installed from main after P5B-307.
+
+### BN1. Assets and import — Models that load by address (10 min)
+- Open: the copy above.
+- Do: 1. Select `Assets/atoll.prefab` and read **Address** in the Inspector. 2. Press **Play**, open **Window → Profiler**, then **Memory**, and take a snapshot. 3. Stop, select **Stand**, tick **load_everything**, play and take another. 4. Build the game and read the build's lines.
+- Works: A new landscape stands ready every second and a half. The first snapshot names about two addresses, the second all twenty.
+- Fault: The stand is empty for a moment, the game hitches at a change, or the rows do not match what is shown.
+
+## BO. Screen Reflections copy (`~/rot-hands-on/screen-reflections`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/screen-reflections ~/rot-hands-on/`, and open `screen-reflections.scene.json`. Needs an editor installed from main after P5B-303.
+
+### BO1. Post-processing — A wet floor that mirrors the room (5 min)
+- Open: the copy above.
+- Do: 1. Press **Play** and watch the green cart in the floor. 2. Under **Edit → Scene Display** untick **Screen Reflections** and tick it again, then change **Mirror Quality** and **Thickness**. 3. Fly around the room in the Scene view.
+- Works: Signs, walls, rail, ball and cart are mirrored in the right places, and the mirror fades out where the picture ends.
+- Fault: The mirror flickers, shows doubled or smeared things at the usual Thickness, or ends in a hard line.
 
 ## Decisions and things only you can supply
 

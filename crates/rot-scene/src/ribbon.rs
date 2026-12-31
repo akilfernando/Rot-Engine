@@ -445,6 +445,7 @@ pub fn merged(frame: &ParticleFrame, extra: &ParticleFrame) -> ParticleFrame {
         trail_points: frame.trail_points.clone(),
         meshes: frame.meshes.clone(),
         mesh_systems: frame.mesh_systems.clone(),
+        gpu: [&frame.gpu[..], &extra.gpu[..]].concat(),
     };
     let (particles, looks, points, meshes) = (
         merged.particles.len(),
