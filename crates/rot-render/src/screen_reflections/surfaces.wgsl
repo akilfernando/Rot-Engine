@@ -9,14 +9,55 @@ var<private> mirror_roughness: f32;
 var<private> mirror_weight: vec3<f32>;
 var<private> mirror_baked: vec3<f32>;
 
-// The pass has no depth of its own: it keeps what the scene pass drew. A
-// sample stands up to half a pixel from the centre.
-fn mirror_cover(position: vec4<f32>) -> u32 {
-    let reach = 0.5 * (abs(dpdx(position.z)) + abs(dpdy(position.z))) + 5e-7;
+// Where a sample stands from a pixel's middle, in WebGPU's pattern for four.
+fn mirror_place(index: i32) -> vec2<f32> {
+    var places = array<vec2<f32>, 4>(
+        vec2<f32>(-0.125, -0.375),
+        vec2<f32>(0.375, -0.125),
+        vec2<f32>(-0.375, 0.125),
+        vec2<f32>(0.125, 0.375),
+    );
+    return select(vec2<f32>(0.0), places[index & 3], MIRROR_SAMPLES == 4);
+}
+// How far another face of the same smooth mesh may stand from this one's
+// plane within a pixel: the mesh bends by the angle between the face and its
+// smooth normal. A flat floor does not bend, and a wall on it stays apart.
+fn mirror_bend(v: Output, face: vec3<f32>) -> f32 {
+    // How much the depth grows in a metre away from the camera.
+    let m = camera.view_projection;
+    let z = vec3<f32>(m[0].z, m[1].z, m[2].z);
+    let w = vec3<f32>(m[0].w, m[1].w, m[2].w);
+    var rate = length(z);
+    if camera.eye_mode.w > 0.5 {
+        rate = abs(m[3].z - dot(z, w) / dot(w, w) * m[3].w) * v.position.w * v.position.w;
+    }
+    let pixel = min(length(dpdx(v.world_position)), length(dpdy(v.world_position)));
+    let toward = safe_unit(camera.eye_mode.xyz - v.world_position * camera.eye_mode.w);
+    let facing = max(abs(dot(toward, face)), 0.05);
+    let smooth_normal = safe_unit(v.normal);
+    let bend = min(length(smooth_normal - face), length(smooth_normal + face));
+    // At most what half a pixel of the face itself spans.
+    return rate * pixel * min(bend / facing, 0.5) / facing;
+}
+// The pass has no depth of its own: it keeps the samples where the scene
+// pass drew this face, by the depth the face has at each of them. A wider
+// margin would also take in a wall along the line where it meets a floor.
+fn mirror_cover(v: Output, face: vec3<f32>) -> u32 {
+    let slope = vec2<f32>(dpdx(v.position.z), dpdy(v.position.z));
+    let steep = abs(slope.x) + abs(slope.y);
+    // At the middle it is the same depth, but for its last bits.
+    var reach = 1.2e-7;
+    if MIRROR_SAMPLES == 4 {
+        reach += 0.002 * steep + mirror_bend(v, face);
+    } else if MIRROR_SAMPLES != 1 {
+        // The places are not known, only that they lie within half a pixel.
+        reach += 0.5 * steep;
+    }
     var cover = 0u;
     for (var index = 0; index < MIRROR_SAMPLES; index++) {
-        let drawn = textureLoad(scene_depth_texture, vec2<i32>(position.xy), index);
-        cover |= u32(abs(drawn - position.z) <= reach) << u32(index);
+        let drawn = textureLoad(scene_depth_texture, vec2<i32>(v.position.xy), index);
+        let here = v.position.z + dot(slope, mirror_place(index));
+        cover |= u32(abs(drawn - here) <= reach) << u32(index);
     }
     return cover;
 }
@@ -47,11 +88,11 @@ fn mirror_leaves(toward: vec3<f32>, face: vec3<f32>) -> bool {
     return dot(reflect(-toward, mirror_normal), face) * dot(toward, face) >= 0.0;
 }
 fn mirror(v: Output, normal: vec3<f32>) -> vec4<u32> {
-    mirror_samples = mirror_cover(v.position);
     // The mesh's own normal, on either side, before anything ends the pixel.
-    let face = cross(dpdx(v.world_position), dpdy(v.world_position));
+    let face = normalize(cross(dpdx(v.world_position), dpdy(v.world_position)));
+    mirror_samples = mirror_cover(v, face);
     _ = shade(v, normal);
-    if !mirror_leaves(safe_unit(camera.eye_mode.xyz - v.world_position * camera.eye_mode.w), normalize(face)) {
+    if !mirror_leaves(safe_unit(camera.eye_mode.xyz - v.world_position * camera.eye_mode.w), face) {
         discard;
     }
     // Fog hides the mirror as it hides the surface.

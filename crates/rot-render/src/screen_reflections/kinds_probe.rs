@@ -2,7 +2,7 @@
 //! a red wall and mirroring it. The pass that says what mirrors draws them
 //! again and keeps what stands at the scene's depth: a kind it places
 //! elsewhere would keep its green baked reflection and say nothing.
-use super::{light, save, Harness, Vec3, BAKED, BOX, SIZE};
+use super::{light, ready, save, waits, Harness, Vec3, BAKED, BOX, SIZE};
 use crate::*;
 use rot_scene::{
     component_scene::{
@@ -17,6 +17,11 @@ use std::collections::BTreeMap;
 /// Where the middle of each thing lies.
 const PLACE: Vec3 = Vec3::new(0.0, 0.0, -3.4);
 const TICK: f32 = 1.0 / 60.0;
+/// How far back the camera moves for the lower level of detail. The thing then
+/// goes from 0.232 to 0.188 of the picture's height, past [`CHANGE`] by more
+/// than the margin levels keep, and by less than counts as a jump.
+const FAR: f32 = 0.4;
+const CHANGE: f32 = 0.212;
 /// The lower level of detail's share of the higher one's reflection.
 const DIM: f32 = 0.9;
 
@@ -130,7 +135,7 @@ fn textures() -> BTreeMap<String, Arc<rot_assets::Texture>> {
     [
         ("green", reflection_probe_tests::panorama([0.0, BAKED, 0.0])),
         ("bumps", bumps(3.0)),
-        ("smooth", solid(Roughness, [13, 13, 13, 255])),
+        ("smooth", solid(Roughness, [21, 21, 21, 255])),
         ("white", solid(BaseColor, [255; 4])),
         ("yellow", solid(BaseColor, [255, 255, 0, 255])),
         // Half of the thing is holes, each a metre wide.
@@ -207,7 +212,7 @@ fn exhibit(kind: &str, moved: bool) -> Exhibit {
     scene.objects = vec![wall, thing];
 
     let mut material = OpaqueMaterial {
-        response: MaterialResponse::Dielectric { roughness: 0.05 },
+        response: MaterialResponse::Dielectric { roughness: 0.08 },
         metallic: 1.0,
         tint: [1.0; 3],
         ..Default::default()
@@ -253,7 +258,7 @@ fn exhibit(kind: &str, moved: bool) -> Exhibit {
         "surface function" => {
             material.response = rough;
             material.surface_shader = Some(
-                "fn roughness(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 { return 0.05; }"
+                "fn roughness(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 { return 0.08; }"
                     .into(),
             );
         }
@@ -280,7 +285,7 @@ fn exhibit(kind: &str, moved: bool) -> Exhibit {
                         parameter: None,
                     },
                 ),
-                ("smooth", float(0.05)),
+                ("smooth", float(0.08)),
                 ("metal", float(1.0)),
                 (
                     "out",
@@ -371,7 +376,7 @@ fn exhibit(kind: &str, moved: bool) -> Exhibit {
             low.colors = Some(vec![[dim, dim, dim, u16::MAX]; low.vertices.len()]);
             made.meshes.insert("low".into(), Arc::new(low));
             let level = MeshLodLevel {
-                screen_height: 0.5,
+                screen_height: CHANGE,
                 geometry: Geometry::Imported {
                     asset: "low".into(),
                 },
@@ -392,12 +397,12 @@ fn exhibit(kind: &str, moved: bool) -> Exhibit {
 }
 
 /// One settled frame of the Game view, `reflections` on or off, at a game
-/// time and with the heights that choose levels of detail times `lod_bias`.
+/// time, the camera moved `back` by so many metres.
 fn draw(
     (harness, samples): (&Harness, u32),
     exhibit: &Exhibit,
     reflections: bool,
-    (time, lod_bias): (f32, f32),
+    (time, back): (f32, f32),
 ) -> Vec<u8> {
     let textures = textures();
     let mut scene = exhibit.scene.clone();
@@ -408,6 +413,7 @@ fn draw(
     }
     for _ in 0..200 {
         maintain_assets(&harness.render, &harness.context).unwrap();
+        let before = ready(harness);
         let mut receipt = FrameReceipt::default();
         let pixels = harness.composite(true, |ui| {
             egui::CentralPanel::no_frame().show(ui, |ui| {
@@ -420,9 +426,9 @@ fn draw(
                 };
                 let mut surface = allocate_viewport(ui, &scene, &[], &mut navigation);
                 surface.set_transform_camera(Some(TransformCameraPose {
-                    eye: [0.0, 1.5, 0.0],
+                    eye: [0.0, 1.5, back],
                     forward: [0.0, -(0.2_f32.sin()), -(0.2_f32.cos())],
-                    up: [0.0, 1.0, 0.0],
+                    up: [0.0, 0.2_f32.cos(), -(0.2_f32.sin())],
                     projection: TransformProjection::Perspective {
                         vertical_fov_degrees: 60.0,
                     },
@@ -435,7 +441,6 @@ fn draw(
                 let draw = DrawScene {
                     transform_camera: surface.transform_camera,
                     shader_time: time,
-                    lod_bias,
                     lod_rows: exhibit.levels.as_ref(),
                     shape_rows: exhibit.shapes.as_ref(),
                     skin_matrices: &exhibit.bones,
@@ -455,12 +460,7 @@ fn draw(
                 .receipt;
             });
         });
-        let mut renderer = harness.render.renderer.write();
-        let resources = renderer.callback_resources.get_mut::<Resources>().unwrap();
-        resources.lod_fades.finish();
-        let scene = resources.surface_banks.finish_pending();
-        let mirrors = resources.screen_reflections.surfaces.finish_pending();
-        if receipt.is_fresh_painted() && !scene && !mirrors {
+        if !waits(harness, before) && receipt.is_fresh_painted() {
             return pixels;
         }
     }
@@ -491,20 +491,21 @@ fn mirrored(picture: &[u8], plain: &[u8]) -> [usize; 2] {
 fn every_kind_of_thing_mirrors_gpu_probe() {
     let mut wrong = Vec::new();
     for samples in [1, 4] {
+        let harness = Harness::new(SIZE, samples);
         for kind in KINDS {
-            // Each on its own, so that nothing is ready from the last one.
-            let harness = Harness::new(SIZE, samples);
             let name = format!("{samples}x {kind}");
             let fades = kind == "LOD fade";
             let here = exhibit(kind, true);
             let see = |exhibit: &Exhibit, reflections: bool| {
                 if fades {
-                    // From a frame long ago, half way into a fade.
-                    draw((&harness, samples), exhibit, reflections, (90.0, 1000.0));
-                    draw((&harness, samples), exhibit, reflections, (1.0, 1000.0));
+                    // Both levels once, so that each has its pipeline; then
+                    // from a frame long ago half way into a fade.
+                    draw((&harness, samples), exhibit, reflections, (50.0, FAR));
+                    draw((&harness, samples), exhibit, reflections, (90.0, 0.0));
+                    draw((&harness, samples), exhibit, reflections, (1.0, 0.0));
                     for tick in 1..9 {
                         let time = 1.0 + tick as f32 * TICK;
-                        draw((&harness, samples), exhibit, reflections, (time, 0.001));
+                        draw((&harness, samples), exhibit, reflections, (time, FAR));
                     }
                 }
                 let time = 1.0 + 9.0 * TICK;
@@ -512,7 +513,7 @@ fn every_kind_of_thing_mirrors_gpu_probe() {
                     (&harness, samples),
                     exhibit,
                     reflections,
-                    (time, if fades { 0.001 } else { 1.0 }),
+                    (time, if fades { FAR } else { 0.0 }),
                 )
             };
             let plain = see(&here, false);

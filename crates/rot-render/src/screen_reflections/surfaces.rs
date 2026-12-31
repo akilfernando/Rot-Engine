@@ -191,6 +191,12 @@ impl Shared {
         self.0.finish_pending()
     }
 
+    /// How many materials have their pipelines.
+    #[cfg(test)]
+    pub fn ready(&self) -> usize {
+        self.0.ready()
+    }
+
     /// Draw the groups `view` was prepared with.
     pub fn record(
         &self,
