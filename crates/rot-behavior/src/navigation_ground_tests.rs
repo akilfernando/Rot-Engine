@@ -503,7 +503,14 @@ fn bench_ground_updates() {
                 engine.step(&mut runtime).unwrap();
             }
             let samples: Vec<f64> = (61..=180)
-                .map(|_| milliseconds(|| engine.step(&mut runtime).unwrap()))
+                .map(|_| {
+                    let spent = milliseconds(|| engine.step(&mut runtime).unwrap());
+                    // The worker gets the time a game at 60 ticks a second gives it.
+                    std::thread::sleep(std::time::Duration::from_secs_f64(
+                        (1000.0 / 60.0 - spent).max(0.0) / 1000.0,
+                    ));
+                    spent
+                })
                 .collect();
             let mut quiet = samples[..38].to_vec();
             quiet.sort_by(f64::total_cmp);
