@@ -60,8 +60,12 @@ impl RunningScripts {
                 self.add(&file.asset_id, Some(&file.path), &file.text);
             }
         }
+        let live = runtime.component_scene().map(|scene| &scene.script_files);
         for (id, source) in &runtime.authoring.sources {
-            self.add(id, source.label.as_deref(), &source.text);
+            // A label is a path cut to 128 bytes: only for want of a file.
+            let file = live.and_then(|files| files.get(id));
+            let path = file.map(|file| file.path.as_str());
+            self.add(id, path.or(source.label.as_deref()), &source.text);
         }
         self.scripts.len() != before
     }

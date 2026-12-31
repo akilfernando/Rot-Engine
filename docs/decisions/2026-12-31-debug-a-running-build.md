@@ -19,6 +19,8 @@ game's window, which the brief settled.
 - **Letting go.** The editor asks every 50 ms on a thread of its own. After
   1.8 seconds of silence, or a closed connection, the game takes its
   breakpoints off and goes on.
+- **A paused game** draws no frames. The game's port asks its window for one
+  when an attach or detach is due; otherwise the window rests.
 - **Past the end of a callback** a step pauses the game between two ticks, as
   in Play. Only Continue goes on from there.
 - **Apart from Play.** The game's stop never enters `RuntimeUi`: the dock, the

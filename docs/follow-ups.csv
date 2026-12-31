@@ -1522,5 +1522,5 @@ Audio,left out,"An AI app cannot read the values of one snapshot over 24 KB (abo
 Profiling and debugging,flaw,"Attached in mid-run, a Visual Script that only listens to events shows no variables at a stop: its Lua holds v outside the frame, and On Start ran before",P5B-313,small,open
 Profiling and debugging,flaw,"play-and-build.md said that only a Development Build has the Profiler's link; a release build started with --development has it and takes typed commands. The guide says so now",P5B-313,small,done
 Profiling and debugging,not verified,"The script debugger on a running build in a window, on Linux and Windows: stop, step, Detach, and closing the editor while stopped",P5B-313,hardware,open
-Profiling and debugging,not verified,"No test sets a breakpoint of an attached build in the script of a spawned prefab or of a World Part that came in after the attach",P5B-313,small,open
+Profiling and debugging,not verified,"No test sets a breakpoint of an attached build in the script of a prefab spawned after the attach (a World Part has one)",P5B-313,small,open
 Profiling and debugging,left out,"A stop of an attached build in a Visual Script names the action in the pane but does not open the Visual Script window with its variables",P5B-313,small,open

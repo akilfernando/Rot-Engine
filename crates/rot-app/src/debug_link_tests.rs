@@ -345,6 +345,37 @@ fn lost_debugger_lets_the_game_go_on(by: By) {
     stopped(&mut again);
 }
 
+/// A paused game syncs only in the frames it is asked to draw.
+#[test]
+fn debug_port_attaches_to_a_paused_game() {
+    let port = Arc::new(Port::default());
+    let (wake, frames) = std::sync::mpsc::channel();
+    port.wake_with(move || {
+        let _ = wake.send(());
+    });
+    port.publish_scripts(Vec::new());
+    let mut debugger = Debugger::direct(&port).unwrap().unwrap();
+    assert_eq!(debugger.status().unwrap().run, Run::Waiting);
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut draw = |asked: bool| {
+        let due = frames.try_iter().count() > 0;
+        assert_eq!(due, asked, "a frame was asked for");
+        port.sync(&mut engine).unwrap();
+    };
+    draw(true);
+    assert_eq!(debugger.status().unwrap().run, Run::Running);
+    // Attached, the editor's questions wake nothing: a paused game rests.
+    debugger.status().unwrap();
+    draw(false);
+    // A scene load took the engine away.
+    port.engine_replaced();
+    debugger.status().unwrap();
+    draw(true);
+    debugger.detach();
+    draw(true);
+    draw(false);
+}
+
 /// The Profiler goes off in the game, or the game quits, while attached.
 #[test]
 fn profile_link_debugger_is_let_go_when_the_link_closes() {

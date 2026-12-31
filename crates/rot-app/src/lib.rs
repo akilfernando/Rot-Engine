@@ -849,7 +849,8 @@ impl<A: Application> Runtime<A> {
     /// Interactive time is clamped to max(250 ms, one tick), at most four ticks per UI frame.
     /// Surplus debt is dropped after a stall/suspend; use explicit step for reproducible replay.
     pub fn advance(&mut self, elapsed: Duration) -> Result<usize, String> {
-        // Also while the game is paused, so that the editor's Detach lands.
+        // Also while the game is paused: the port asks for this frame when the
+        // editor attaches or detaches.
         if self.debugger_pauses()? || !self.running {
             return Ok(0);
         }

@@ -77,7 +77,11 @@ struct Points {
 #[derive(Default)]
 pub struct Port {
     state: Mutex<State>,
+    wake: Mutex<Option<Wake>>,
 }
+
+/// Makes the game's window run a frame soon.
+type Wake = Box<dyn Fn() + Send>;
 
 #[derive(Default)]
 struct State {
@@ -120,6 +124,17 @@ impl State {
         (*attachment == holder.attachment).then_some(handle)
     }
 
+    /// The attachment the engine should have.
+    fn wanted(&self) -> Option<u64> {
+        let holder = self.holder.as_ref()?;
+        holder.problem.is_none().then_some(holder.attachment)
+    }
+
+    /// Whether [`Port::sync`] would attach or detach.
+    fn due(&self) -> bool {
+        self.live.as_ref().map(|(attachment, _)| *attachment) != self.wanted()
+    }
+
     /// The script goes on now; the game takes its debugger off at the next
     /// [`Port::sync`].
     fn release(&mut self) {
@@ -133,6 +148,25 @@ impl State {
 impl Port {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A paused game draws no frames, so nothing would call [`Self::sync`]
+    /// when a reader attaches or leaves: `wake` asks for a frame then.
+    pub fn wake_with(&self, wake: impl Fn() + Send + 'static) {
+        *self.wake.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(wake));
+    }
+
+    /// Ask for a frame if the engine has yet to attach or detach. The editor's
+    /// questions repeat this until a frame came.
+    fn wake_if_due(&self, state: MutexGuard<'_, State>) {
+        let due = state.due();
+        drop(state);
+        if due {
+            let wake = self.wake.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(wake) = &*wake {
+                wake();
+            }
+        }
     }
 
     /// Whether a reader holds the debugger, so that scripts are worth naming.
@@ -170,15 +204,10 @@ impl Port {
     pub fn sync(&self, engine: &mut Engine) -> Result<(), Diagnostic> {
         let (wanted, old) = {
             let mut state = self.lock();
-            let wanted = state
-                .holder
-                .as_ref()
-                .filter(|holder| holder.problem.is_none())
-                .map(|holder| holder.attachment);
-            if state.live.as_ref().map(|(attachment, _)| *attachment) == wanted {
+            if !state.due() {
                 return Ok(());
             }
-            (wanted, state.live.take())
+            (state.wanted(), state.live.take())
         };
         if let Some((_, handle)) = old {
             handle.detach();
@@ -257,6 +286,7 @@ impl Port {
         let held = state.holder.as_ref().map(|holder| holder.peer);
         if held.is_some() && (peer.is_none() || peer == held) {
             state.release();
+            self.wake_if_due(state);
         }
     }
 
@@ -266,21 +296,30 @@ impl Port {
         let silent = |holder: &Holder| holder.asked.elapsed() >= LOST;
         if state.holder.as_ref().is_some_and(silent) {
             state.release();
+            self.wake_if_due(state);
         }
     }
 
     /// Answer a reader's `debug` request, on the link's thread.
     pub(crate) fn answer(&self, peer: u64, request: &Value) -> Value {
         let mut state = self.lock();
+        let answer = state.answer(peer, request);
+        self.wake_if_due(state);
+        answer
+    }
+}
+
+impl State {
+    fn answer(&mut self, peer: u64, request: &Value) -> Value {
         let text = |key: &str| request.get(key).and_then(Value::as_str);
         let action = text("do").unwrap_or_default();
         if action == "attach" {
-            return state.attach(peer);
+            return self.attach(peer);
         }
         let State {
             holder: Some(holder),
             ..
-        } = &mut *state
+        } = self
         else {
             return refused("The debugger is detached.");
         };
@@ -292,16 +331,16 @@ impl Port {
             return refused(problem);
         }
         match action {
-            "state" => state.report(),
-            "text" => state.text(
+            "state" => self.report(),
+            "text" => self.text(
                 text("of").unwrap_or_default(),
                 text("id").unwrap_or_default(),
                 number(request, "part"),
             ),
-            "points" => state.points(request),
-            "resume" => state.resume(text("stop"), text("how").unwrap_or_default()),
+            "points" => self.points(request),
+            "resume" => self.resume(text("stop"), text("how").unwrap_or_default()),
             "detach" => {
-                state.release();
+                self.release();
                 json!({"detached": true})
             }
             _ => refused("This game does not know that request."),
