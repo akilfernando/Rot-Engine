@@ -7,6 +7,7 @@ use rot_assets::address_key;
 use rot_behavior::addressed::{Addressed, AddressedAsset, AddressedFiles};
 use rot_behavior::part_assets::{AssetFiles, PartContent};
 use rot_behavior::{SoundBeats, SoundDurations};
+use rot_scene::asset_needs::Languages;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -30,6 +31,9 @@ pub struct AddressedList {
     /// How long each sound is, which a tick reads before the sound is loaded.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sound_seconds: BTreeMap<String, f64>,
+    /// By picture or sound, those that other languages have in its place.
+    #[serde(default, skip_serializing_if = "Languages::is_empty")]
+    pub languages: Languages,
     /// Where the files are. The scene holds the documents: prefabs,
     /// materials and Animation Clips.
     pub resources: CreationManifest,
@@ -46,6 +50,7 @@ impl AddressedList {
             assets,
             problems,
             sound_seconds: BTreeMap::new(),
+            languages: Languages::new(),
             resources,
         }
     }
@@ -181,7 +186,7 @@ impl AddressedGame {
         };
         let all = Addressed::new(list.assets, list.problems, documents, Arc::new(view));
         Ok(Some(Arc::new(Self {
-            all,
+            all: all.with_languages(list.languages),
             files,
             textures,
             heard: (list.sound_seconds, beats),

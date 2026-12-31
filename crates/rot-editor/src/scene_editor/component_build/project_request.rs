@@ -284,7 +284,7 @@ impl BuildRequest {
         let mut lines = Vec::new();
         self.collect_prefab_warnings(&mut lines);
         if let Some(addressed) = &self.addressed {
-            lines.extend(addressed.warnings().iter().cloned());
+            lines.extend(addressed.warnings().cloned());
         }
         lines
     }

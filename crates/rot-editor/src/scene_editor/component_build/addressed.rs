@@ -91,9 +91,9 @@ impl AddressedBuild {
         self.project.prefabs.scene_parts()
     }
 
-    /// Missing inner prefabs, one line each.
-    pub(super) fn warnings(&self) -> &[String] {
-        self.project.prefabs.warnings()
+    /// Missing inner prefabs, and what no language can use, one line each.
+    pub(super) fn warnings(&self) -> impl Iterator<Item = &String> {
+        self.project.warnings()
     }
 
     /// Write them to `stage`, whose scenes are in `folders`.
@@ -209,6 +209,7 @@ impl AddressedBuild {
         let documents = self.project.documents(&scripts).map_err(unavailable)?;
         check_shaders(&documents, shader_values)?;
         let mut list = AddressedList::new(self.project.assets, self.project.problems, manifest);
+        list.languages = self.project.languages;
         let source = serde_json::to_vec(&list.assets).map_err(|error| error.to_string())?;
         let source = <sha2::Sha256 as sha2::Digest>::digest(source).into();
         let identity = dependencies.identity(source, &list.resources)?;

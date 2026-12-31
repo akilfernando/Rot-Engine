@@ -911,6 +911,8 @@ ogre:release()
 - **Before it is loaded** a script cannot name the asset in a component or in
   `set_material`; the error says so, in Play as in a build. What a living
   object has can be named, also after the release.
+- **Languages.** The pictures and sounds that other languages use instead come
+  and go with the asset.
 - **Limit.** A scene can hold 4,096 handles. A load over that is an error at the
   call.
 
