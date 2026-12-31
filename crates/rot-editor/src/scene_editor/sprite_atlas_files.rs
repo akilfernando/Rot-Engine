@@ -231,10 +231,7 @@ fn collect_textures(value: &serde_json::Value, inside: bool, named: &mut BTreeSe
 }
 
 fn read_localized(store: &AssetStore) -> BTreeSet<String> {
-    let table = super::super::project_startup::ProjectDirectory::capture(store.root())
-        .ok()
-        .and_then(|project| project.read_language_assets().ok().flatten());
-    let Some((_, table)) = table else {
+    let Some(table) = super::super::localized_assets::table_of(store) else {
         return BTreeSet::new();
     };
     (table.rows.iter())

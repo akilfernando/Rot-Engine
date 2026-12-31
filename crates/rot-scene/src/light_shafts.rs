@@ -12,7 +12,7 @@ pub const SHAFT_STRENGTH: (f32, f32) = (0.0, 16.0);
 /// side.
 pub const SHAFT_SCATTERING: (f32, f32) = (0.0, 0.9);
 
-/// How finely the shafts are drawn.
+/// How finely the shafts, or a scene's reflections, are drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShaftQuality {
@@ -26,7 +26,7 @@ impl ShaftQuality {
     pub const ALL: [Self; 3] = [Self::Low, Self::Medium, Self::High];
 }
 
-/// The most a quality level lets a scene's shafts take.
+/// The most a quality level lets a scene's shafts or reflections take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShaftLimit {

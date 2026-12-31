@@ -1,6 +1,7 @@
 //! Persistent file-backed Lua instances for authored Script components.
 use super::navigation::{NavAgentSlot, NavCommand, NavQueries, NavStates, NavStatus};
 use super::timeline::{TimelineCommand, TimelineStates};
+use crate::asset_loads::{Answer, AssetWrite};
 use crate::net_share::{Limit, Shares, Work};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -10,8 +11,8 @@ use std::sync::Arc;
 use glam::{DMat4, DQuat, EulerRot};
 use mlua::prelude::LuaThreadStatus as ThreadStatus;
 use mlua::{
-    AnyUserData, Function, Lua, LuaString, MetaMethod, Table, Thread, UserData, UserDataFields,
-    UserDataMethods, Value,
+    AnyUserData, Function, IntoLuaMulti, Lua, LuaString, MetaMethod, Table, Thread, UserData,
+    UserDataFields, UserDataMethods, Value,
 };
 use rot_scene::component_scene::{Component, ComponentScene, RigidBodyType, TransformLens};
 use rot_scene::input::{
@@ -1103,6 +1104,7 @@ fn build_host_table(
         })?,
     )?;
     crate::scene_flow::register_load(lua, &host)?;
+    crate::lua_assets::install(lua, &host)?;
     host.raw_set(
         "reload_scene",
         lua.create_function(|lua, ()| {
@@ -1461,6 +1463,8 @@ pub(super) struct Module {
     pub(super) on_save_edited: Option<Function>,
     /// `on_beat(transform, properties, bar, beat, host)`.
     on_beat: Option<Function>,
+    /// `on_nav_changed(transform, properties, host)`.
+    on_nav_changed: Option<Function>,
     /// The script has an `on_predict`, which `lua_predict.rs` loads apart.
     predicts: bool,
     pub(super) host: Table,
@@ -1474,12 +1478,15 @@ pub(super) struct Module {
 
 #[path = "lua_beat.rs"]
 mod beat;
+
 #[path = "lua_breaks.rs"]
 pub(super) mod breaks;
 #[path = "lua_bus_tuning.rs"]
 mod bus_tuning;
 #[path = "lua_input_device.rs"]
 pub(crate) mod input_device;
+#[path = "lua_nav_changed.rs"]
+mod nav_changed;
 #[path = "lua_save_objects.rs"]
 pub(crate) mod save_objects;
 #[path = "lua_script_calls.rs"]
@@ -1529,7 +1536,7 @@ impl Module {
 #[path = "lua_api_docs_tests.rs"]
 mod docs_tests;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct SlotMeta {
     pub(super) component_id: String,
     pub(super) source_id: String,
@@ -1897,8 +1904,8 @@ impl Modules {
         calls: Rc<ScriptCalls>,
     ) -> Option<Rc<RefCell<Self>>> {
         // The scripts of scenes open beside this one come in at the start.
-        let opens_parts = !lookup.scene.open_parts.is_empty();
-        (opens_parts || instances.iter().any(Option::is_some)).then(|| {
+        // So do those of World Parts, now or later.
+        (lookup.scene.brings_scenes() || instances.iter().any(Option::is_some)).then(|| {
             let batch = BatchState::try_build(engine, &instances, slots)
                 .ok()
                 .flatten();
@@ -2317,6 +2324,9 @@ struct ActiveCoroutine {
     work: Work,
     work_on: Option<Rc<str>>,
     kind: usize,
+    /// It starts when this load by address is answered, and is told how it
+    /// went.
+    load: Option<(u64, AnyUserData)>,
 }
 
 #[derive(Debug, Default)]
@@ -2372,8 +2382,20 @@ impl CoroutineScheduler {
         self.stopped_ids.insert(id)
     }
 
+    /// Every coroutine that has begun. What waits for a load by address has
+    /// not.
     fn stop_all(&mut self, module_index: usize) {
-        self.prune_module(module_index);
+        self.active
+            .retain(|co| co.module_index != module_index || co.load.is_some());
+        if let Some(epoch) = self.module_epochs.get_mut(module_index) {
+            *epoch = epoch.wrapping_add(1);
+        }
+    }
+
+    /// The loads by address that scripts wait for.
+    pub(super) fn waiting_assets(&self) -> std::collections::BTreeSet<u64> {
+        let loads = self.active.iter().filter_map(|co| co.load.as_ref());
+        loads.map(|(handle, _)| *handle).collect()
     }
 
     pub(super) fn step(
@@ -2394,7 +2416,14 @@ impl CoroutineScheduler {
             let mut idx = 0;
             while idx < scheduler.active.len() {
                 let co = &mut scheduler.active[idx];
+                let answer = co.load.as_ref();
+                let answer = answer.map(|(handle, _)| snapshot.scene.asset_answer(*handle));
+                if answer == Some(Answer::Gone) {
+                    scheduler.active.swap_remove(idx);
+                    continue;
+                }
                 let due = match &mut co.wait {
+                    _ if answer.is_some() => answer != Some(Answer::Waiting),
                     CoroutineWait::Frames(n) => {
                         *n = n.saturating_sub(1);
                         *n == 0
@@ -2415,6 +2444,12 @@ impl CoroutineScheduler {
                 }
             }
         }
+        // Loads are answered in the order a script asked for them, after the
+        // waits, whose own order stays as it is.
+        let (mut loads, mut ready): (Vec<_>, Vec<_>) =
+            ready.into_iter().partition(|co| co.load.is_some());
+        loads.sort_by_key(|co| co.load.as_ref().map(|(handle, _)| *handle));
+        ready.append(&mut loads);
         for co in ready {
             let module_index = co.module_index;
             // One that a message started has instructions apart as well.
@@ -2431,9 +2466,18 @@ impl CoroutineScheduler {
             let _slot_guard = push_slot_override(snapshot, module_index);
             engine.binding_count.set(0);
             let _debug = debug_script(&engine.lua, snapshot, module_index).resumes(&co.thread);
+            let told = co.load.map(|(handle, asset)| {
+                let answer = snapshot.scene.asset_answer(handle);
+                snapshot.scene.stage_asset(AssetWrite::Told(handle));
+                match answer {
+                    Answer::Failed(problem) => (None, Some(problem)),
+                    _ => (Some(asset), None),
+                }
+            });
             let outcome = snapshot
-                .profile_coroutine(module_index, co.profile_source.as_ref(), || {
-                    resume_coroutine_once(&co.thread)
+                .profile_coroutine(module_index, co.profile_source.as_ref(), || match told {
+                    Some(told) => resume_coroutine_once(&co.thread, told),
+                    None => resume_coroutine_once(&co.thread, ()),
                 })
                 .map_err(|e| {
                     let slot = &slots[module_index];
@@ -2473,6 +2517,7 @@ impl CoroutineScheduler {
                         work: co.work,
                         work_on: co.work_on,
                         kind: co.kind,
+                        load: None,
                     });
                 }
             }
@@ -2481,8 +2526,11 @@ impl CoroutineScheduler {
     }
 }
 
-fn resume_coroutine_once(thread: &Thread) -> mlua::Result<Option<CoroutineWait>> {
-    let (kind, amount): (Option<LuaString>, Option<f64>) = thread.resume(())?;
+fn resume_coroutine_once(
+    thread: &Thread,
+    with: impl IntoLuaMulti,
+) -> mlua::Result<Option<CoroutineWait>> {
+    let (kind, amount): (Option<LuaString>, Option<f64>) = thread.resume(with)?;
     match thread.status() {
         ThreadStatus::Resumable => {
             let wait = match (kind.as_ref().and_then(|s| s.to_str().ok()), amount) {
@@ -2537,7 +2585,9 @@ fn start_coroutine_lua(lua: &Lua, func: Function) -> mlua::Result<i64> {
     let (work, kind) = (snapshot.shares.work(), snapshot.lasting_kind());
     let (id, start_epoch) = {
         let mut scheduler = scheduler_rc.borrow_mut();
-        let shared = || scheduler.active.iter().filter(|co| co.kind == kind);
+        // Handles limit the loads by address.
+        let begun = scheduler.active.iter().filter(|co| co.load.is_none());
+        let shared = || begun.clone().filter(|co| co.kind == kind);
         if shared().count() >= MAX_COROUTINES_TOTAL {
             return Err(mlua::Error::runtime(
                 "total coroutine limit (4096) exceeded",
@@ -2568,7 +2618,7 @@ fn start_coroutine_lua(lua: &Lua, func: Function) -> mlua::Result<i64> {
     });
     let thread = lua.create_thread(func)?;
     if let Some(wait) = snapshot.profile_coroutine(module_index, profile_source.as_ref(), || {
-        resume_coroutine_once(&thread)
+        resume_coroutine_once(&thread, ())
     })? {
         let mut scheduler = scheduler_rc.borrow_mut();
         if scheduler.module_epochs[module_index] == start_epoch
@@ -2583,12 +2633,57 @@ fn start_coroutine_lua(lua: &Lua, func: Function) -> mlua::Result<i64> {
                 work,
                 work_on: snapshot.work_on.borrow().clone(),
                 kind,
+                load: None,
             });
         }
     } else {
         scheduler_rc.borrow_mut().stopped_ids.remove(&id);
     }
     Ok(id as i64)
+}
+
+/// Run `done(asset, err)` as a coroutine of the calling script once the load
+/// `handle` is answered.
+pub(super) fn wait_for_asset(
+    lua: &Lua,
+    snapshot: &CallbackSnapshot,
+    done: Function,
+    handle: u64,
+    asset: AnyUserData,
+) -> mlua::Result<()> {
+    let Some(scheduler) = snapshot.coroutines.as_ref() else {
+        return Err(mlua::Error::runtime(
+            "host.assets.load requires an active component Play session",
+        ));
+    };
+    let module_index = snapshot.active_slot_index();
+    let profile_source = snapshot.capture.as_ref().map(|capture| {
+        capture.source(
+            &snapshot.lookup.slots[module_index].source_id,
+            None,
+            &done,
+            Some(&snapshot.lookup.scene),
+        )
+    });
+    let thread = lua.create_thread(done)?;
+    let mut scheduler = scheduler.borrow_mut();
+    scheduler.next_id = scheduler
+        .next_id
+        .checked_add(1)
+        .ok_or_else(|| mlua::Error::runtime("coroutine IDs exhausted"))?;
+    let id = scheduler.next_id;
+    scheduler.active.push(ActiveCoroutine {
+        id,
+        module_index,
+        thread,
+        profile_source,
+        wait: CoroutineWait::Frames(1),
+        work: snapshot.shares.work(),
+        work_on: snapshot.work_on.borrow().clone(),
+        kind: snapshot.lasting_kind(),
+        load: Some((handle, asset)),
+    });
+    Ok(())
 }
 
 fn format_lua_log(value: Value) -> mlua::Result<String> {
@@ -4150,6 +4245,13 @@ impl CurrentCallback {
 
     pub(super) fn take_scene_writes(&self) -> crate::scene_flow::SceneWrites {
         self.snapshot().scene.take()
+    }
+
+    /// Change what this tick does to the population, beside the scripts.
+    pub(super) fn change_topology(&self, change: impl FnOnce(&mut TopologyEdits)) {
+        let snapshot = self.snapshot();
+        snapshot.topology_dirty.set(true);
+        change(&mut snapshot.topology.borrow_mut());
     }
 
     pub(super) fn take_topology(&self) -> TopologyEdits {
@@ -7347,6 +7449,7 @@ impl Engine {
             let on_load: Option<Function> = module.raw_get("on_load")?;
             let on_save_edited: Option<Function> = module.raw_get("on_save_edited")?;
             let on_beat: Option<Function> = module.raw_get("on_beat")?;
+            let on_nav_changed: Option<Function> = module.raw_get("on_nav_changed")?;
             let predicts = module.raw_get::<Option<Function>>("on_predict")?.is_some();
             let functions = script_calls::offered_functions(&self.lua, module)?;
             if start.is_none()
@@ -7373,6 +7476,7 @@ impl Engine {
                 && on_load.is_none()
                 && on_save_edited.is_none()
                 && on_beat.is_none()
+                && on_nav_changed.is_none()
                 && !predicts
                 && functions.is_none()
             {
@@ -7421,6 +7525,7 @@ impl Engine {
                 on_load,
                 on_save_edited,
                 on_beat,
+                on_nav_changed,
                 predicts,
                 host,
                 props,

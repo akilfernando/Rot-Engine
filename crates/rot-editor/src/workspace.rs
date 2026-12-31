@@ -9,6 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod approved_hooks;
 mod external_tools;
 mod open_scenes;
 mod script_shortcuts;
@@ -357,6 +358,7 @@ pub(super) enum Action {
     ToggleAudioMixer,
     ToggleAnimator,
     ToggleBehaviorTree,
+    ToggleVersionControl,
     #[cfg(any(target_os = "linux", windows))]
     ToggleAgent,
     #[cfg(any(target_os = "linux", windows))]
@@ -429,7 +431,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 172 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 173 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -551,6 +553,7 @@ impl Action {
         Self::ToggleAudioMixer,
         Self::ToggleAnimator,
         Self::ToggleBehaviorTree,
+        Self::ToggleVersionControl,
         #[cfg(any(target_os = "linux", windows))]
         Self::ToggleAgent,
         #[cfg(any(target_os = "linux", windows))]
@@ -733,6 +736,7 @@ impl Action {
             Self::ToggleAudioMixer => Text::AudioMixerTitle.plain(),
             Self::ToggleAnimator => Text::AnimatorPaneTitle.plain(),
             Self::ToggleBehaviorTree => Text::BehaviorTree.plain(),
+            Self::ToggleVersionControl => Text::VersionControl.plain(),
             #[cfg(any(target_os = "linux", windows))]
             Self::ToggleAgent => Text::AgentPanelTitle.plain(),
             #[cfg(any(target_os = "linux", windows))]
@@ -915,6 +919,7 @@ impl Action {
             Self::ToggleAudioMixer => "Toggle Audio Mixer",
             Self::ToggleAnimator => "Toggle Animator",
             Self::ToggleBehaviorTree => "Toggle Behavior Tree",
+            Self::ToggleVersionControl => "Toggle Version Control",
             #[cfg(any(target_os = "linux", windows))]
             Self::ToggleAgent => "Toggle Agent",
             #[cfg(any(target_os = "linux", windows))]
@@ -1442,6 +1447,7 @@ impl Default for Preferences {
                         Action::ToggleAudioMixer,
                         Action::ToggleAnimator,
                         Action::ToggleBehaviorTree,
+                        Action::ToggleVersionControl,
                         #[cfg(any(target_os = "linux", windows))]
                         Action::ToggleAgent,
                         #[cfg(any(target_os = "linux", windows))]

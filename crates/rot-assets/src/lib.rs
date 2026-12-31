@@ -90,6 +90,9 @@ pub use mutations::{
     PreparedAsset,
 };
 pub use project_files::{
+    address_key, checked_address, AddressKind, AddressedAsset, ProjectAddresses, MAX_ADDRESS_BYTES,
+};
+pub use project_files::{
     label_key, normalize_labels, ImportEdit, ImportValue, PublishedImports, MAX_IMPORT_EDITS,
     MAX_LABELS, MAX_LABEL_BYTES,
 };
@@ -2571,7 +2574,10 @@ fn lock(root: &Path) -> Result<AssetLock, AssetError> {
         return Err(error("asset lock path must be a regular file"));
     }
     file.try_lock_exclusive().map_err(|e| {
-        if e.kind() == std::io::ErrorKind::WouldBlock {
+        // Windows has its own error for a lock that somebody else holds.
+        if e.kind() == std::io::ErrorKind::WouldBlock
+            || e.raw_os_error() == fs2::lock_contended_error().raw_os_error()
+        {
             error("asset catalog Busy: another operation holds its lock; retry explicitly")
         } else {
             e.into()

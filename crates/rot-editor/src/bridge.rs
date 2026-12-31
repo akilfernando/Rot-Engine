@@ -2230,6 +2230,7 @@ pub(crate) mod tests {
         );
         assert!(operations.contains(&"terrain_create"));
         assert!(operations.contains(&"project_audio_edit"));
+        assert!(operations.contains(&"project_audio_inspect"));
         for music_op in [
             "project_music_list",
             "project_music_inspect",

@@ -448,6 +448,12 @@ impl Lens {
         self.motion.allocated()
     }
 
+    /// Until when auto exposure keeps the view drawing.
+    #[cfg(test)]
+    pub(super) fn adapts_until(&self) -> Option<Instant> {
+        self.settle.until
+    }
+
     /// The adapted exposure the composite adds, 0 stops while off.
     pub fn exposure<'a>(&'a self, shared: &'a LensShared) -> &'a wgpu::TextureView {
         self.exposure

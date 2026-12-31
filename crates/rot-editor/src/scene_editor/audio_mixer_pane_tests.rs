@@ -77,6 +77,8 @@ fn music_volume(editor: &ComponentWorkspace) -> f32 {
 struct PaneFrames {
     ctx: egui::Context,
     time: f64,
+    /// The last frame as a screen reader gets it.
+    nodes: Vec<(egui::accesskit::NodeId, egui::accesskit::Node)>,
 }
 
 impl PaneFrames {
@@ -84,7 +86,12 @@ impl PaneFrames {
         let ctx = egui::Context::default();
         crate::editor_theme::configure(&ctx);
         ctx.all_styles_mut(|style| style.animation_time = 0.0);
-        Self { ctx, time: 0.0 }
+        ctx.enable_accesskit();
+        Self {
+            ctx,
+            time: 0.0,
+            nodes: Vec::new(),
+        }
     }
 
     /// One frame; returns how soon it asked to be drawn again.
@@ -104,7 +111,21 @@ impl PaneFrames {
             |ui| editor.audio_mixer_pane(ui, false),
         );
         output.textures_delta.clear();
+        self.nodes = output.platform_output.accesskit_update.unwrap().nodes;
         output.viewport_output[&egui::ViewportId::ROOT].repaint_delay
+    }
+
+    /// The number the field called `name` shows in the strip whose fader is
+    /// `fader`, and whether it can be edited.
+    fn number(&self, fader: egui::Id, name: &str) -> Option<(f64, bool)> {
+        let left = f64::from(self.response(fader).rect.left());
+        self.nodes.iter().find_map(|(_, node)| {
+            let across = node.bounds()?.x0 - left;
+            // The meter is to the left of the fader.
+            let inside = (-40.0..150.0).contains(&across);
+            (inside && node.label() == Some(name))
+                .then(|| Some((node.numeric_value()?, !node.is_disabled())))?
+        })
     }
 
     fn response(&self, id: egui::Id) -> egui::Response {
@@ -518,6 +539,101 @@ fn capture_apply_rename_and_remove_a_snapshot_are_one_undo_step_each() {
 }
 
 #[test]
+fn a_snapshot_captured_with_effects_applies_them_as_one_undo_step_and_reopens() {
+    use rot_scene::audio_mixer::BusEffects;
+    let (folder, mut editor) = project(false);
+    let mut pane = PaneFrames::new();
+    let effects_of = |editor: &ComponentWorkspace, id: &str| {
+        let buses = &editor.audio_settings.buses;
+        buses.iter().find(|bus| bus.id == id).unwrap().effects()
+    };
+    let set = |editor: &mut ComponentWorkspace, value: serde_json::Value| {
+        edit(editor, serde_json::from_value(value).unwrap());
+    };
+    let box_ticked = |editor: &ComponentWorkspace| editor.audio_mixer.snapshots_drawn.effects;
+    pane.frame(&mut editor, vec![]);
+    pane.frame(&mut editor, vec![]);
+    let (effects_box, ticked) = box_ticked(&editor).unwrap();
+    let capture = editor.audio_mixer.snapshots_drawn.capture.unwrap();
+    assert!(!ticked, "off at first");
+
+    // Snapshot 1 holds the plain mix with its effects, all of them off.
+    pane.click(&mut editor, effects_box);
+    assert!(box_ticked(&editor).unwrap().1);
+    let steps = editor.session.history_position().0;
+    pane.click(&mut editor, capture);
+    assert_eq!(editor.session.history_position().0, steps + 1);
+    let plain = &editor.audio_settings.snapshots[0];
+    assert_eq!(plain.effects.len(), 4, "every bus: {plain:?}");
+    assert_eq!(plain.effects["music"], BusEffects::default());
+    // The box is off again, so Snapshot 2 holds volumes only and no mark.
+    assert!(!box_ticked(&editor).unwrap().1);
+    pane.click(&mut editor, capture);
+    assert!(!editor.audio_settings.snapshots[1].holds_effects());
+    assert_eq!(editor.audio_mixer.snapshots_drawn.marked, ["Snapshot 1"]);
+
+    // Muffle the mix. Applying volumes only leaves the effects alone.
+    for value in [
+        serde_json::json!({"action":"set_low_pass","bus_id":"music","cutoff_hz":600}),
+        serde_json::json!({"action":"set_echo","bus_id":"sfx","amount":0.3,"time_ms":120}),
+        serde_json::json!({"action":"set_compressor","bus_id":"master","compressor":{}}),
+        serde_json::json!({"action":"set_volume","bus_id":"music","volume":0.4}),
+    ] {
+        set(&mut editor, value);
+    }
+    let muffled = editor.audio_settings.buses.clone();
+    let (apply, _) = editor.audio_mixer.snapshots_drawn.rows["Snapshot 2"];
+    pane.click(&mut editor, apply);
+    assert_eq!(volume_of(&editor, "music"), 1.0);
+    assert_eq!(effects_of(&editor, "music").low_pass_hz, Some(600.0));
+    editor.command(Action::Undo);
+    assert_eq!(editor.audio_settings.buses, muffled);
+
+    // Applying Snapshot 1 takes every effect away with the volume, in one step.
+    let steps = editor.session.history_position().0;
+    let (apply, _) = editor.audio_mixer.snapshots_drawn.rows["Snapshot 1"];
+    pane.click(&mut editor, apply);
+    assert_eq!(editor.session.history_position().0, steps + 1);
+    assert_eq!(volume_of(&editor, "music"), 1.0);
+    for bus in ["master", "music", "sfx", "ui"] {
+        assert_eq!(effects_of(&editor, bus), BusEffects::default(), "{bus}");
+    }
+    editor.command(Action::Undo);
+    assert_eq!(editor.audio_settings.buses, muffled);
+
+    // Typing its name ticks the box, and capturing over it keeps the kind.
+    editor.audio_mixer.snapshot_name = "Snapshot 1".into();
+    pane.frame(&mut editor, vec![]);
+    assert!(box_ticked(&editor).unwrap().1);
+    pane.click(&mut editor, capture);
+    let again = &editor.audio_settings.snapshots[0];
+    assert_eq!(again.volumes["music"], 0.4);
+    assert_eq!(again.effects["music"].low_pass_hz, Some(600.0));
+    assert_eq!(again.effects["sfx"].echo_ms, 120.0);
+
+    // Save and reopen gives the same snapshots.
+    let saved = editor.audio_settings.clone();
+    editor.command(Action::Save);
+    drop(editor);
+    let path = folder.path().join("scene.scene.json");
+    let mut editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+    assert_eq!(editor.audio_settings, saved);
+
+    // Unticking the box makes it a snapshot of volumes only.
+    editor.audio_mixer.snapshot_name = "Snapshot 1".into();
+    let mut pane = PaneFrames::new();
+    pane.frame(&mut editor, vec![]);
+    pane.frame(&mut editor, vec![]);
+    let effects_box = box_ticked(&editor).unwrap().0;
+    pane.click(&mut editor, effects_box);
+    assert!(!box_ticked(&editor).unwrap().1);
+    let capture = editor.audio_mixer.snapshots_drawn.capture.unwrap();
+    pane.click(&mut editor, capture);
+    assert!(!editor.audio_settings.snapshots[0].holds_effects());
+    assert!(editor.audio_mixer.snapshots_drawn.marked.is_empty());
+}
+
+#[test]
 fn a_duck_edit_is_one_undo_step_and_play_shows_how_far_it_holds_the_bus() {
     let (_folder, mut editor) = project(false);
     edit(
@@ -628,4 +744,85 @@ fn a_duck_edit_is_one_undo_step_and_play_shows_how_far_it_holds_the_bus() {
     pane.frame(&mut editor, vec![]);
     let capture = editor.audio_mixer.snapshots_drawn.capture.unwrap();
     assert!(!pane.response(capture).enabled());
+}
+
+/// The player is held to the same script and the engine alone in
+/// `rot-player`'s `snapshot_move_tests.rs`, so the two cannot differ.
+#[test]
+fn play_shows_effects_on_the_way_and_moves_them_as_the_engine_alone_does() {
+    use super::super::component_hierarchy_runtime::tests::Play;
+    use rot_scene::audio_mixer::{AudioMixerSettings, BusEffects};
+    let settings: AudioMixerSettings = serde_json::from_str(include_str!(
+        "../../../rot-behavior/fixtures/snapshot_moves.json"
+    ))
+    .unwrap();
+    let mut play = Play::with_script(include_str!(
+        "../../../rot-behavior/fixtures/snapshot_moves.lua"
+    ));
+    let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default()).unwrap();
+    let session = rot_behavior::SceneSession::new(Vec::new(), "moves".into())
+        .with_audio_settings(settings.clone());
+    let mut alone = engine
+        .reset_component_with_session(play.editor.session.scene(), 0, false, session)
+        .unwrap();
+    // Play reads the mixer from the project file.
+    let before = play.editor.audio_settings.clone();
+    play.editor
+        .observed_audio()
+        .unwrap()
+        .replace_audio_settings(&before, settings.clone())
+        .unwrap();
+    play.editor.refresh_audio_settings();
+    assert_eq!(play.editor.audio_settings, settings);
+    let mut pane = PaneFrames::new();
+    let mut moving = 0;
+    let mut shown = std::collections::BTreeMap::<&str, std::collections::BTreeSet<u64>>::new();
+    for tick in 1..=45 {
+        play.step_to(tick);
+        while alone.tick() < tick {
+            engine.step(&mut alone).unwrap();
+        }
+        let frame = play.editor.live_inspector_frame().unwrap();
+        assert_eq!(frame.tick, tick);
+        let mixer = std::sync::Arc::clone(&frame.audio_mix.as_ref().unwrap().mixer);
+        assert_eq!(&mixer, alone.audio_mixer(), "tick {tick}");
+        pane.frame(&mut play.editor, vec![]);
+        for bus in &settings.buses {
+            let drawn = play.editor.audio_mixer.drawn[&bus.id];
+            let reached = mixer.effects(&bus.id);
+            assert_eq!(drawn.effects, reached, "tick {tick}");
+            // Each moving value is on the strip, read only, and gone with
+            // its effect.
+            let (eq, compressor) = (reached.eq, reached.compressor);
+            let reverb = (reached.reverb > 0.0).then_some(reached);
+            let echo = (reached.echo > 0.0).then_some(reached);
+            for (name, value) in [
+                ("Low Frequency", eq.map(|eq| eq.low_hz)),
+                ("High Gain", eq.map(|eq| eq.high_db)),
+                ("Mid Width", eq.map(|eq| eq.mid_octaves)),
+                ("Threshold", compressor.map(|c| c.threshold_db)),
+                ("Ratio", compressor.map(|c| c.ratio)),
+                ("Makeup", compressor.map(|c| c.makeup_db)),
+                ("Reverb Size", reverb.map(|e| e.reverb_size)),
+                ("Reverb Damping", reverb.map(|e| e.reverb_damping)),
+                ("Echo Time", echo.map(|e| e.echo_ms)),
+                ("Echo Feedback", echo.map(|e| e.echo_feedback_db)),
+            ] {
+                let drawn = pane.number(drawn.fader, name);
+                let value = value.map(|value| (f64::from(value), false));
+                assert_eq!(drawn, value, "tick {tick}, {} {name}", bus.name);
+                if let Some((value, _)) = value {
+                    shown.entry(name).or_default().insert(value.to_bits());
+                }
+            }
+        }
+        moving += usize::from(!mixer.effect_fades.is_empty());
+    }
+    assert!(moving > 30, "{moving} ticks with a move");
+    assert_eq!(shown.len(), 10, "{shown:?}");
+    // Master's compressor and Music's equaliser were seen on the way.
+    assert!(shown["Ratio"].len() > 10 && shown["High Gain"].len() > 10);
+    assert_eq!(alone.audio_mixer().effects("music"), BusEffects::default());
+    // Play changed nothing in the project.
+    assert_eq!(play.editor.audio_settings, settings);
 }

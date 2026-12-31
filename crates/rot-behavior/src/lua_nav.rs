@@ -2,6 +2,7 @@
 //! place or whether a point can be reached, without moving an agent. Bad arguments raise an
 //! error that names the call and the argument. A query that cannot run
 //! returns nil, with one warning per script that names the script.
+//! `up_to_date` says whether the ground has followed a level that changed.
 use mlua::{AnyUserData, Lua, Table, Value};
 use rot_scene::navigation::NavAgent;
 
@@ -15,7 +16,7 @@ use crate::ScriptLogLevel;
 const MAX_COORDINATE: f64 = 1_000_000.0;
 
 pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
-    let nav = lua.create_table_with_capacity(0, 4)?;
+    let nav = lua.create_table_with_capacity(0, 5)?;
     nav.raw_set(
         "path",
         lua.create_function(|lua, (from, to, options): (Value, Value, Value)| {
@@ -126,6 +127,10 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
                 }
             },
         )?,
+    )?;
+    nav.raw_set(
+        "up_to_date",
+        lua.create_function(|lua, ()| Ok(current_callback(lua)?.nav_queries.up_to_date()))?,
     )?;
     read_only_table(lua, &nav)
 }

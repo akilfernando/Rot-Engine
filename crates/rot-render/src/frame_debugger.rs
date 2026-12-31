@@ -24,6 +24,7 @@ pub enum Pass {
     Lights2d,
     Color,
     Selection,
+    Reflections,
     Velocity,
     Occlusion,
     OcclusionBlur,

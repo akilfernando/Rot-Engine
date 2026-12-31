@@ -1,0 +1,7 @@
+{"format": "rot-scene", "format_version": 23, "scene": {
+  "id": "gallery-red-mesa",
+  "materials": {"ground": {"name": "Ground", "tint": [1, 1, 1], "filter": "linear", "address": "clamp", "response": {"type": "dielectric", "roughness": 0.9}, "base_color_texture": "gallery-red-mesa-picture"}},
+  "objects": [
+    {"id":"gallery-red-mesa","name":"Red Mesa","enabled":true,"parent":null,"transform":{"translation":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]},"components":[{"id":"gallery-red-mesa-mesh","enabled":true,"type":"mesh_renderer","geometry":{"type":"imported","asset":"gallery-red-mesa-terrain"},"tint":[1,1,1,1],"material":"ground"}]}
+  ]
+}}

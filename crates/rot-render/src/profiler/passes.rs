@@ -17,10 +17,12 @@ use std::sync::{
 /// A timed pass or group of passes, in the order a frame encodes them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GpuPass {
+    Particles,
     Shadows,
     Cluster,
     Lights2d,
     Scene,
+    Reflections,
     Selection,
     Velocity,
     Underwater,
@@ -35,11 +37,13 @@ pub enum GpuPass {
 }
 
 impl GpuPass {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
+        Self::Particles,
         Self::Shadows,
         Self::Cluster,
         Self::Lights2d,
         Self::Scene,
+        Self::Reflections,
         Self::Selection,
         Self::Velocity,
         Self::Underwater,
@@ -56,10 +60,12 @@ impl GpuPass {
     /// The name the Profiler shows, matching the Frame Debugger's.
     pub fn label(self) -> &'static str {
         match self {
+            Self::Particles => "Particles",
             Self::Shadows => "Shadows",
             Self::Cluster => "Light Clusters",
             Self::Lights2d => "2D Lights",
             Self::Scene => "Scene Color",
+            Self::Reflections => "Screen Reflections",
             Self::Selection => "Selection Mask",
             Self::Velocity => "Velocity",
             Self::Underwater => "Underwater",
@@ -77,10 +83,12 @@ impl GpuPass {
     /// A stable name for saved captures and AI apps.
     pub fn key(self) -> &'static str {
         match self {
+            Self::Particles => "particles",
             Self::Shadows => "shadows",
             Self::Cluster => "light_clusters",
             Self::Lights2d => "lights_2d",
             Self::Scene => "scene_color",
+            Self::Reflections => "screen_reflections",
             Self::Selection => "selection_mask",
             Self::Velocity => "velocity",
             Self::Underwater => "underwater",
@@ -108,6 +116,7 @@ impl GpuPass {
             Pass::Cluster => Self::Cluster,
             Pass::Lights2d => Self::Lights2d,
             Pass::Color => Self::Scene,
+            Pass::Reflections => Self::Reflections,
             Pass::Selection => Self::Selection,
             Pass::Velocity => Self::Velocity,
             Pass::Underwater => Self::Underwater,
@@ -123,10 +132,11 @@ impl GpuPass {
     }
 }
 
-/// More groups than a frame has; a group seen twice apart takes a second row.
-pub const MAX_PASSES: usize = 16;
+/// More groups than a frame has; a group seen twice apart takes a second row,
+/// as the scene does around its mirrors.
+pub const MAX_PASSES: usize = 19;
 /// Queries in each slot's set: a group's first pass takes two, each later
-/// pass of it one. A frame with every effect on uses 47.
+/// pass of it one. A frame with every effect on uses 60.
 const MAX_QUERIES: u32 = 64;
 /// Readbacks a view may have in flight before a frame goes untimed.
 const RING: usize = 3;
@@ -160,10 +170,13 @@ impl PassTimes {
         self.len == 0
     }
 
+    /// The time of every group of `pass` together: Screen Reflections lie
+    /// between two halves of the scene.
     pub fn get(&self, pass: GpuPass) -> Option<f64> {
         self.iter()
-            .find(|(seen, _)| *seen == pass)
+            .filter(|(seen, _)| *seen == pass)
             .map(|(_, us)| us)
+            .reduce(|sum, us| sum + us)
     }
 
     /// Add a pass at the end; false when the list is full.
@@ -203,10 +216,11 @@ impl PassLayout {
         &self.entries[..usize::from(self.len)]
     }
 
-    fn find(&self, pass: GpuPass) -> Option<(u32, u32)> {
+    /// The begin and end of each group of `pass`, in order.
+    fn groups(&self, pass: GpuPass) -> impl Iterator<Item = (u32, u32)> + '_ {
         self.entries()
             .iter()
-            .find(|(seen, _, end)| *seen == pass && *end != INCOMPLETE)
+            .filter(move |(seen, ..)| *seen == pass)
             .map(|&(_, begin, end)| (begin, end))
     }
 
@@ -298,9 +312,10 @@ pub(crate) fn pass_times(values: &[u64], layout: &PassLayout, period: f64) -> Pa
     times
 }
 
-/// GPU Scene as before: from the shadow passes' start through the scene's
-/// end, or the scene alone. Returns the span, the scene's own time and the
-/// shadows' time.
+/// GPU Scene: from the shadow passes' start through the end of the scene's
+/// last pass, or the scene alone. Screen Reflections between the scene's
+/// passes are inside. Returns the span, the scene's own time and the
+/// shadows' time; none when a pass of either has no whole time.
 pub(crate) fn scene_span(
     values: &[u64],
     layout: &PassLayout,
@@ -311,23 +326,26 @@ pub(crate) fn scene_span(
     }
     let us = |ticks: u64| ticks as f64 * period / 1000.;
     let at = |index: u32| values.get(index as usize).copied();
-    let (scene_begin, scene_end) = layout.find(GpuPass::Scene)?;
-    let (begin, end) = (at(scene_begin)?, at(scene_end)?);
-    if end < begin {
-        return None;
+    let (mut scene, mut own) = (None, 0);
+    for (begin, end) in layout.groups(GpuPass::Scene) {
+        // An incomplete group's end is no query, and reads as none.
+        let (begin, end) = (at(begin)?, at(end)?);
+        let (first, last) = scene.unwrap_or((begin, begin));
+        if begin < last || end < begin {
+            return None;
+        }
+        own += end - begin;
+        scene = Some((first, end));
     }
-    let Some((shadow_begin, shadow_end)) = layout.find(GpuPass::Shadows) else {
-        return Some((us(end - begin), us(end - begin), None));
+    let (begin, end) = scene?;
+    let Some((shadow_begin, shadow_end)) = layout.groups(GpuPass::Shadows).next() else {
+        return Some((us(end - begin), us(own), None));
     };
-    let ticks = [at(shadow_begin)?, at(shadow_end)?, begin, end];
+    let ticks = [at(shadow_begin)?, at(shadow_end)?, begin];
     if ticks.windows(2).any(|pair| pair[1] < pair[0]) {
         return None;
     }
-    Some((
-        us(ticks[3] - ticks[0]),
-        us(ticks[3] - ticks[2]),
-        Some(us(ticks[1] - ticks[0])),
-    ))
+    Some((us(end - ticks[0]), us(own), Some(us(ticks[1] - ticks[0]))))
 }
 
 struct Slot {
@@ -544,6 +562,24 @@ mod tests {
             scene_span(&[10, 30, 32, 35, 40, 70], &clustered, 1000.),
             Some((60., 30., Some(20.)))
         );
+        // Screen Reflections split the scene: what is drawn after them is a
+        // part of it too, and they lie inside the span.
+        let split = layout(&[Shadows, Scene, Reflections, Scene, Bloom]);
+        let ticks = [10, 30, 40, 70, 75, 80, 90, 100, 200, 300];
+        assert_eq!(
+            scene_span(&ticks, &split, 1000.),
+            Some((90., 40., Some(20.)))
+        );
+        assert_eq!(
+            scene_span(&ticks[2..], &layout(&[Scene, Reflections, Scene]), 1000.),
+            Some((60., 40., None))
+        );
+        assert_eq!(pass_times(&ticks, &split, 1000.0).get(Scene), Some(40.0));
+        // An end short of its begin leaves no span to trust.
+        for bad in [[40, 70, 75, 80, 90, 89], [40, 70, 75, 80, 60, 100]] {
+            let split = layout(&[Scene, Reflections, Scene]);
+            assert_eq!(scene_span(&bad, &split, 1000.), None);
+        }
         // No scene pass, no GPU Scene.
         assert_eq!(scene_span(&[1, 2], &layout(&[Bloom]), 1000.), None);
     }

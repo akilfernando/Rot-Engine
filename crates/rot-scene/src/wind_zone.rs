@@ -283,6 +283,13 @@ impl WindField {
         self.scene == [0.0; 2] && self.zones.is_empty()
     }
 
+    /// The scene's Wind as a shader reads it: its heading times its strength
+    /// and its heading, then its turns.
+    pub fn scene_rows(&self) -> [[f32; 4]; 2] {
+        let ([x, z], [along, across]) = (self.scene, self.heading);
+        [[x, z, along, across], [self.turns, 0.0, 0.0, 0.0]]
+    }
+
     pub fn zones(&self) -> &[PlacedZone] {
         &self.zones
     }

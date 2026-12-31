@@ -13,6 +13,8 @@ use std::time::Instant;
 pub const MAX_PICTURE_SIDE: u32 = 8192;
 /// Draws that may pass before a changed scene shows: what is new to the
 /// adapter is uploaded, and buffers in use are replaced, over a few.
+/// Particles that Simulate on GPU keep a little over 4,096 ticks and a draw
+/// runs 16 or more, so catching up takes fewer than 300.
 const MAX_WAIT: usize = 600;
 /// Draws after the history is dropped, so TAA has settled on the first
 /// picture before it is kept.
@@ -44,6 +46,25 @@ pub struct OffscreenGame<A: Application> {
 /// Bytes in a row of the readback buffer.
 fn row_bytes(width: u32) -> u32 {
     (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+}
+
+/// Whether a draw shows what was asked for. One that is painted may still
+/// have particles on the adapter that are some ticks behind.
+fn complete(painted: bool, metrics: &rot_render::Metrics) -> bool {
+    painted && !metrics.particles_pending
+}
+
+/// Why a picture was given up after [`MAX_WAIT`] draws.
+fn not_drawn([width, height]: [u32; 2], metrics: &rot_render::Metrics) -> String {
+    let reason = metrics.display_status.warning();
+    let reason = match reason {
+        Some(reason) => reason.to_owned(),
+        None if metrics.particles_pending => format!(
+            "Particles that Simulate on GPU had not caught up after {MAX_WAIT} draws. Try fewer."
+        ),
+        None => "Try a smaller size.".to_owned(),
+    };
+    format!("The adapter could not draw a {width} x {height} picture. {reason}")
 }
 
 impl<A: Application> OffscreenGame<A> {
@@ -153,10 +174,12 @@ impl<A: Application> OffscreenGame<A> {
 
     /// Draw the app's content. With [`Drawing::keep`], returns the picture
     /// as rows of RGB bytes from the top. A draw waits for the adapter, and
-    /// repeats until the scene it asked for is what was painted.
+    /// repeats until the scene it asked for is what was painted, with every
+    /// tick of its particles run.
     pub fn draw(&mut self, drawing: Drawing) -> Result<Option<Vec<u8>>, String> {
         for _ in 0..MAX_WAIT {
-            if self.pass(drawing)? {
+            let painted = self.pass(drawing)?;
+            if complete(painted, &self.metrics()) {
                 return drawing.keep.then(|| self.read()).transpose();
             }
         }
@@ -175,12 +198,14 @@ impl<A: Application> OffscreenGame<A> {
         let mut bakes = 0;
         for _ in 0..MAX_WAIT {
             let painted = self.pass(drawing)?;
-            let (pending, baked) = {
-                let metrics = self.host.metrics.as_ref().expect("installed renderer");
-                let metrics = metrics.lock().unwrap_or_else(|error| error.into_inner());
-                (metrics.shadow_pending, metrics.reflection_bakes)
+            let (settled, baked) = {
+                let metrics = self.metrics();
+                let calm = complete(painted, &metrics) && !metrics.shadow_pending;
+                (
+                    calm && metrics.reflection_bakes == bakes,
+                    metrics.reflection_bakes,
+                )
             };
-            let settled = painted && !pending && baked == bakes;
             calm = if settled { calm + 1 } else { 0 };
             bakes = baked;
             // A reflection capture is baked a face or a level per draw.
@@ -195,14 +220,13 @@ impl<A: Application> OffscreenGame<A> {
         Err(self.not_drawn())
     }
 
+    fn metrics(&self) -> std::sync::MutexGuard<'_, rot_render::Metrics> {
+        let metrics = self.host.metrics.as_ref().expect("installed renderer");
+        metrics.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
     fn not_drawn(&self) -> String {
-        let warning = self.host.metrics.as_ref().and_then(|metrics| {
-            let metrics = metrics.lock().unwrap_or_else(|error| error.into_inner());
-            metrics.display_status.warning()
-        });
-        let [width, height] = self.size;
-        let reason = warning.unwrap_or("Try a smaller size.");
-        format!("The adapter could not draw a {width} x {height} picture. {reason}")
+        not_drawn(self.size, &self.metrics())
     }
 
     /// One pass of the host's view, and whether its scene was painted.
@@ -338,5 +362,26 @@ impl<A: Application> OffscreenGame<A> {
         }
         self.readback.unmap();
         Ok(picture)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A painted picture is not finished while its particles catch up, and
+    /// giving up says that is why.
+    #[test]
+    fn a_picture_waits_for_particles_that_catch_up() {
+        let mut metrics = rot_render::Metrics {
+            particles_pending: true,
+            ..Default::default()
+        };
+        assert!(!complete(true, &metrics));
+        let said = not_drawn([1920, 1080], &metrics);
+        assert!(said.contains("Simulate on GPU had not caught up"), "{said}");
+        metrics.particles_pending = false;
+        assert!(complete(true, &metrics) && !complete(false, &metrics));
+        assert!(not_drawn([1920, 1080], &metrics).ends_with("Try a smaller size."));
     }
 }

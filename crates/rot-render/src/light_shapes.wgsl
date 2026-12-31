@@ -75,25 +75,18 @@ fn rot_form_factor(center: vec3<f32>, ax: vec3<f32>, ay: vec3<f32>, sides: u32) 
     return vec4<f32>(sum, max(sum.z, 0.0) / 6.2831853);
 }
 
-// How far a surface moves off itself to read an Area Light's shadow map, in
-// metres along its normal: the two texels the filter reaches where the
-// surface lies along the map's depth, and nothing where it faces the map.
+// How far a surface moves off itself to read a one-sided Area Light's shadow
+// map, in metres along its normal: the two texels the filter reaches where the
+// surface lies along the map's depth, and nothing where it faces the map. A
+// two-sided light has six maps, read as a Point Light's are.
 fn rot_area_shadow_step(light: LocalLight, world: vec3<f32>, normal: vec3<f32>) -> f32 {
-    if light.params.x >= 0.0 {
+    if light.params.x >= 0.0 || light.params.z < 1.5 {
         return 0.0;
     }
-    let delta = light.position_range.xyz - world;
-    let size = abs(delta);
-    var ahead = max(size.x, max(size.y, size.z));
-    var facing = dot(normal, select(vec3<f32>(0.0), vec3<f32>(1.0), size == vec3<f32>(ahead)));
-    var spread = 1.0;
-    if light.params.z > 1.5 {
-        ahead = max(dot(delta, light.spot_axis_outer.xyz), 0.0);
-        facing = dot(normal, light.spot_axis_outer.xyz);
-        spread = 3.7320508;
-    }
+    let ahead = max(dot(light.position_range.xyz - world, light.spot_axis_outer.xyz), 0.0);
+    let facing = dot(normal, light.spot_axis_outer.xyz);
     let sine = sqrt(max(1.0 - facing * facing, 0.0));
-    return 2.0 * sine * ahead * 2.0 * spread / ROT_SHADOW_TILE;
+    return 2.0 * sine * ahead * 2.0 * 3.7320508 / ROT_SHADOW_TILE;
 }
 
 // What one Area Light adds, before its shadow. `light.params.x` is minus
@@ -144,9 +137,10 @@ fn rot_area_light(light: LocalLight, world: vec3<f32>, albedo: vec3<f32>, n: vec
     let vh = clamp(sine * half_vector.x + nv * half_vector.z, 0.0, 1.0);
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
     let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vh, 5.0);
-    let diffuse = albedo * (1.0 - metallic) * (vec3<f32>(1.0) - fresnel) * diffuse_form.w;
-    // The highlight: the shape under the lobe's own transform.
     let roughness = clamp(response.y, 0.08, 1.0);
+    let diffuse = albedo * (1.0 - metallic) * (vec3<f32>(1.0) - fresnel) * diffuse_form.w
+        * rot_diffuse_share(nv, roughness);
+    // The highlight: the shape under the lobe's own transform.
     let cell = vec2<f32>((roughness - 0.08) / 0.92, sqrt(1.0 - min(nv, 1.0))) * 63.0 + 0.5;
     let m = rot_shape_table(1.0, cell);
     let k = rot_shape_table(2.0, cell);

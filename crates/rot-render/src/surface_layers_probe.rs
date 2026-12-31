@@ -2,7 +2,7 @@
 //! out on the CPU: where a view ray meets the height map, and what a coated
 //! floor gives back from a sun, a point, an area light and a reflection.
 use crate::light_shapes::probe::{
-    floor_point, gathered, placed, room, EYE, RECTANGLE, SIZE, TARGET,
+    diffuse_share, floor_point, gathered, placed, room, EYE, RECTANGLE, SIZE, TARGET,
 };
 use crate::particle_probe::Harness;
 use crate::*;
@@ -459,7 +459,8 @@ fn lobe(albedo: DVec3, roughness: f64, metallic: f64, view: DVec3, light: DVec3)
     let lambda = nl * (nv * nv * (1.0 - a2) + a2).sqrt() + nv * (nl * nl * (1.0 - a2) + a2).sqrt();
     let f0 = DVec3::splat(0.04).lerp(albedo, metallic);
     let fresnel = f0 + (DVec3::ONE - f0) * (1.0 - vh).powi(5);
-    let diffuse = albedo * (1.0 - metallic) * (DVec3::ONE - fresnel) / std::f64::consts::PI;
+    let diffuse = albedo * (1.0 - metallic) * (DVec3::ONE - fresnel) / std::f64::consts::PI
+        * diffuse_share(nv, roughness);
     (diffuse + fresnel * (d * 0.5 / lambda)) * nl
 }
 
@@ -728,11 +729,57 @@ fn coat_ignores_the_normal_map_gpu_probe() {
     assert!(apart(level, bare) > 12);
 }
 
+/// A white surface without a coat gives back about what came in, from every
+/// side and at every roughness. Its diffuse part once kept what its
+/// reflection takes at a slant, and gave back up to 1.35 at 80 degrees.
+#[test]
+fn a_white_surface_gives_back_about_what_came_in() {
+    // Adds up over half vectors, with steps as fine as the highlight around
+    // the normal and even ones for the rest.
+    let given = |roughness: f64, degrees: f64| {
+        let (sine, facing) = degrees.to_radians().sin_cos();
+        let view = DVec3::new(sine, facing, 0.0);
+        let a2 = roughness.powi(4);
+        const STEPS: u32 = 300;
+        const AROUND: u32 = 180;
+        let mut heights: Vec<f64> = (0..=STEPS)
+            .flat_map(|step| {
+                let part = f64::from(step) / f64::from(STEPS);
+                [part, ((1.0 - part) / (1.0 - part + a2 * part)).sqrt()]
+            })
+            .collect();
+        heights.sort_by(f64::total_cmp);
+        let mut sum = 0.0;
+        for pair in heights.windows(2) {
+            let (y, width) = ((pair[0] + pair[1]) * 0.5, pair[1] - pair[0]);
+            let flat = (1.0 - y * y).sqrt();
+            for around in 0..AROUND {
+                let turn = (f64::from(around) + 0.5) / f64::from(AROUND) * std::f64::consts::TAU;
+                let half = DVec3::new(flat * turn.cos(), y, flat * turn.sin());
+                let vh = view.dot(half);
+                if vh > 0.0 {
+                    let light = half * (2.0 * vh) - view;
+                    sum += lobe(DVec3::ONE, roughness, 0.0, view, light).x * 4.0 * vh * width;
+                }
+            }
+        }
+        sum * std::f64::consts::TAU / f64::from(AROUND)
+    };
+    let mut wrong = Vec::new();
+    for roughness in [0.08, 0.2, 0.35, 0.5, 0.8, 1.0] {
+        let row = [0.0, 45.0, 60.0, 70.0, 80.0, 85.0].map(|degrees| given(roughness, degrees));
+        eprintln!("roughness {roughness}: {row:.3?} at 0, 45, 60, 70, 80 and 85 degrees");
+        if row.iter().any(|light| !(0.85..=1.02).contains(light)) {
+            wrong.push((roughness, row));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:.3?}");
+}
+
 /// All the light a coated white surface gives back from one direction, by
 /// the formula the probes above hold the shader to. A full coat gives back
-/// no more than came in, whatever is under it. The engine's nonmetallic
-/// response alone can give back more at a slant (its diffuse part keeps what
-/// its reflection takes), and a thinner coat never adds to that.
+/// no more than came in, whatever is under it, and a thinner coat never adds
+/// to what the surface gives back alone.
 #[test]
 fn coat_gives_back_no_more_light_than_came_in() {
     let given = |floor: Coated, facing: f64| {

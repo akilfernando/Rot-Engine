@@ -78,6 +78,8 @@ mod debug_draw;
 mod scene_change;
 mod scene_flow;
 pub use scene_flow::{saved_window, SceneLoad, SceneRequest, SceneSession, SCENE_LOAD_STAGES};
+pub mod part_assets;
+mod part_ledger;
 mod runtime_camera;
 mod runtime_camera_area;
 mod runtime_chase_camera;
@@ -88,7 +90,10 @@ mod runtime_look_at;
 mod runtime_path_camera;
 mod runtime_shake;
 mod target_group;
-pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedComponentScene};
+mod world_part_job;
+pub use component_runtime::{
+    LiveComponentPatch, LiveDisplayPatch, PreparedComponentScene, WorldPartState,
+};
 mod component_changes;
 mod component_topology;
 mod editor_canvas;
@@ -112,7 +117,11 @@ pub use editor_script::{
     EditorScriptReportLine, EditorScriptShortcut, EDITOR_SCRIPT_OPERATIONS,
     MAX_EDITOR_SCRIPT_ARGUMENTS, MAX_EDITOR_SCRIPT_BUTTONS, MAX_EDITOR_SCRIPT_REPORT_LINES,
 };
+pub mod addressed;
+mod asset_loads;
+pub use asset_loads::{LoadedAsset, LoadedState};
 mod game_vars;
+mod lua_assets;
 pub use game_vars::GameVars;
 mod kept;
 pub use kept::{KeptArrival, KeptObjects};
@@ -955,7 +964,7 @@ pub struct Engine {
     batch_state: Rc<RefCell<Option<Table>>>,
     batch_active: Rc<Cell<bool>>,
     batch_last_cursor: Rc<Cell<usize>>,
-    clips: Clips,
+    clips: Arc<Clips>,
     sound_durations: SoundDurations,
     sound_beats: Arc<SoundBeats>,
     collision_meshes: CollisionMeshes,
@@ -975,6 +984,12 @@ pub struct Engine {
     /// Whether typed commands run. Off unless the host turns it on: the
     /// editor's Play, a Development Build and a Play Check do.
     commands_enabled: bool,
+    /// Reads what only World Parts use.
+    part_assets: Option<Arc<dyn part_assets::PartAssets>>,
+    addressed: Option<Arc<addressed::Addressed>>,
+    /// Stands for a slow disk while a World Part is made ready.
+    #[cfg(test)]
+    part_delay: std::time::Duration,
 }
 #[derive(Debug)]
 struct ResolvedAnimation {
@@ -1048,7 +1063,7 @@ impl Engine {
     /// Supply the accepted clip payloads by resource ID. A scene animation whose
     /// clip is absent fails Reset; clips never change inside a Runtime.
     pub fn set_clips(&mut self, clips: Clips) {
-        self.clips = clips;
+        self.clips = Arc::new(clips);
     }
     fn resolve_animations(
         &self,
@@ -1160,7 +1175,7 @@ impl Engine {
             hook_ready: Cell::new(false),
             binding_count,
             tick_count,
-            clips: BTreeMap::new(),
+            clips: Arc::default(),
             sound_durations: SoundDurations::new(),
             sound_beats: Arc::default(),
             collision_meshes: Arc::default(),
@@ -1177,6 +1192,10 @@ impl Engine {
             project_modules: Rc::default(),
             predict_programs: Rc::default(),
             predicts: Cell::new(false),
+            part_assets: None,
+            addressed: None,
+            #[cfg(test)]
+            part_delay: Default::default(),
             closing_play: Rc::default(),
             plays_on: Cell::new(false),
             debug_draw: true,
@@ -2849,6 +2868,10 @@ fn read_transform(table: &Table) -> mlua::Result<Transform> {
 #[cfg(test)]
 mod additive_scene_tests;
 #[cfg(test)]
+mod addressed_tests;
+#[cfg(test)]
+mod addressed_use_tests;
+#[cfg(test)]
 mod animation_player_tests;
 #[cfg(test)]
 mod animator_shapes_tests;
@@ -2964,6 +2987,10 @@ mod timeline_property_tests;
 mod timeline_tests;
 #[cfg(test)]
 mod wind_tests;
+#[cfg(test)]
+mod world_part_cost_tests;
+#[cfg(test)]
+mod world_part_tests;
 
 #[cfg(test)]
 mod look_at_tests;

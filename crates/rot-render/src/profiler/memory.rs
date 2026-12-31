@@ -20,12 +20,15 @@ pub enum MemoryKind {
     Sound,
     AnimationClip,
     LuaHeap,
+    /// The files one address brought, which the rows of their kinds count
+    /// too.
+    ByAddress,
     /// Process Resident less the Lua heap, sounds and clips.
     Other,
 }
 
 impl MemoryKind {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Texture,
         Self::Mesh,
         Self::BuiltIn,
@@ -33,6 +36,7 @@ impl MemoryKind {
         Self::Sound,
         Self::AnimationClip,
         Self::LuaHeap,
+        Self::ByAddress,
         Self::Other,
     ];
 
@@ -45,6 +49,7 @@ impl MemoryKind {
             Self::Sound => "Sound",
             Self::AnimationClip => "Animation Clip",
             Self::LuaHeap => "Lua Heap",
+            Self::ByAddress => "By Address",
             Self::Other => "Other",
         }
     }
@@ -59,6 +64,7 @@ impl MemoryKind {
             Self::Sound => "sound",
             Self::AnimationClip => "animation_clip",
             Self::LuaHeap => "lua_heap",
+            Self::ByAddress => "by_address",
             Self::Other => "other",
         }
     }

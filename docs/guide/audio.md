@@ -128,22 +128,52 @@ decibels its Duck is holding it down.
 ## Switch the whole mix with snapshots
 
 A snapshot stores the volume of every bus under a name, such as Calm
-or Combat. In **Window → Audio Mixer**, type a name under
-**Snapshots** and choose **Capture** (with no name it is called
-Snapshot 1, and capturing an existing name replaces it). **Apply**
-sets the buses to a snapshot's volumes, the name field renames it and
-**Remove** deletes it; each is one Undo step, and none can be changed
-during Play. From a script,
-`host.audio.set_snapshot("Combat", 1.5)` fades every bus to the
-snapshot's volumes over a second and a half, as one `fade_bus` a bus. A
-later `fade_bus` or `set_bus_volume` on one bus takes over that bus. A bus
-added after the snapshot was captured keeps its volume, and a bus removed
-since is passed over.
+or Combat, and its effects too if you ask for them. In **Window → Audio
+Mixer**, type a name under **Snapshots** and choose **Capture** (with no
+name it is called Snapshot 1, and capturing an existing name replaces it).
+Tick **Effects** first to store each bus's filters, reverb, echo, EQ and
+compressor as well; those snapshots are marked **FX**. **Apply** sets the
+buses to what a snapshot holds, the name field renames it and **Remove**
+deletes it; each is one Undo step, and none can be changed during Play.
+
+From a script, `host.audio.set_snapshot("Combat", 1.5)` moves the whole
+mix there over a second and a half. Volumes move as one `fade_bus` a bus,
+and effects move with them; an effect that is off comes in from, or goes
+out to, a setting that changes nothing. A filter that comes in or goes out
+blends with the unfiltered sound while its cutoff is within an octave of
+the end of its range, so the highest and lowest sounds do not jump. With 0
+seconds the change is the same as setting each bus from the script.
+During Play the Audio Mixer shows the values on the way: each strip gains
+the bus's EQ, compressor, reverb and echo settings, read only, while that
+effect is on. A later `fade_bus` or `set_bus_volume` on one bus
+takes over its volume, and a call such as `set_bus_low_pass` takes over
+that effect alone. A bus added after the snapshot was captured is left
+alone, and a bus removed since is passed over.
+`host.audio.snapshots()` lists the names and `host.audio.snapshot()` gives
+the last one switched to.
+
+A snapshot of volumes only leaves effects as they are. If one snapshot
+puts a low-pass on the music, as for a pause menu or a dive, the snapshot
+you go back to must be captured with **Effects** ticked as well, or the
+filter stays on. Volumes a script sets are remembered for the player's
+next session, and effects are not: each session starts with the project's.
 
 In Harbor Bell, the bell plays on Voice and Music ducks under it by
 9 dB, so the pier music dips while the bell rings and comes back over
 0.8 seconds. Press B to ring it again. M switches between the
-Calm snapshot (Music 0.6, SFX 0.5) and Lively (everything at 1).
+Calm snapshot (Music 0.6, SFX 0.5) and Lively (everything at 1). N muffles
+the mix with low-pass filters, and N again goes back to the mix before;
+all three snapshots hold effects.
+
+An approved AI app reads the mixer as `project_audio` on the first
+`scene_inspect` page. A mixer with many snapshots does not fit there: when
+`next_snapshot_offset` or `next_bus_offset` is not null, call
+`project_audio_inspect` through `rot_tools` with it for the next page. A
+snapshot of more buses than one reply holds, dozens with effects, is
+listed with its `index`, its name and `too_large`; it still applies. A name
+too long to send is cut short as `name_start`. `project_audio_edit` answers
+with the mixer after the edit in the same form, and with the changed bus as
+`bus` if it is past the rows that fit.
 
 ## Check reverb during Play
 

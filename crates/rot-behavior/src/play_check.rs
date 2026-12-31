@@ -585,6 +585,8 @@ pub struct ComponentResources {
     pub game_variables: Arc<[rot_scene::game_variables::GameVariable]>,
     /// The project's Shader Values; each run starts at their defaults.
     pub shader_values: Arc<[rot_scene::shader_values::ShaderValue]>,
+    /// What scripts can load by address, also in a scene the check loads.
+    pub addressed: Option<Arc<crate::addressed::Addressed>>,
 }
 
 /// Run against the accepted mesh, animation and sound metadata used by Play.
@@ -752,8 +754,95 @@ fn install_scene_load(
         sound_beats: target.resources.sound_beats,
     };
     // Kept objects join the destination as they would in Play.
+<<<<<<< HEAD
     let next = NextScene::with_kept(source, target.scene).map_err(SceneLoadFailure::Request)?;
     let (engine, next) = start_next_scene(source_engine, source, file.clone(), next, assets)
+||||||| dc7681ef2
+    let mut scene = target.scene.clone();
+    let kept = source
+        .carry_kept_into(&mut scene)
+        .map_err(SceneLoadFailure::Request)?;
+    let mut meshes = target.resources.meshes;
+    let mut sound_durations = target.resources.sound_durations;
+    let mut sound_beats = target.resources.sound_beats;
+    if kept.is_some() {
+        // Kept sources' sounds come with them, as the player adopts the
+        // running scene's sounds the destination lacks.
+        for (id, seconds) in &source_engine.sound_durations {
+            sound_durations.entry(id.clone()).or_insert(*seconds);
+        }
+        for (id, beat) in source_engine.sound_beats.iter() {
+            sound_beats.entry(id.clone()).or_insert(*beat);
+        }
+        let missing: Vec<_> = source_engine
+            .collision_meshes
+            .iter()
+            .filter(|(id, _)| !meshes.contains_key(*id))
+            .collect();
+        if !missing.is_empty() {
+            let all = Arc::make_mut(&mut meshes);
+            for (id, mesh) in missing {
+                all.insert(id.clone(), mesh.clone());
+            }
+        }
+    }
+    let session = source.scene_session_for(file.clone()).with_kept(kept);
+    let mut engine = Engine::with_cancellation(
+        source_engine.limits.clone(),
+        Arc::clone(&source_engine.cancel),
+    )
+    .map_err(SceneLoadFailure::Reset)?;
+    engine.set_commands_enabled(source_engine.commands_enabled);
+    engine.set_clips(target.clips.clone());
+    engine.set_collision_meshes(meshes);
+    engine.set_sound_durations(sound_durations);
+    engine.set_sound_beats(sound_beats);
+    let next = engine
+        .reset_component_with_session(&scene, 0, false, session)
+=======
+    let mut scene = target.scene.clone();
+    let kept = source
+        .carry_kept_into(&mut scene)
+        .map_err(SceneLoadFailure::Request)?;
+    let mut meshes = target.resources.meshes;
+    let mut sound_durations = target.resources.sound_durations;
+    let mut sound_beats = target.resources.sound_beats;
+    if kept.is_some() {
+        // Kept sources' sounds come with them, as the player adopts the
+        // running scene's sounds the destination lacks.
+        for (id, seconds) in &source_engine.sound_durations {
+            sound_durations.entry(id.clone()).or_insert(*seconds);
+        }
+        for (id, beat) in source_engine.sound_beats.iter() {
+            sound_beats.entry(id.clone()).or_insert(*beat);
+        }
+        let missing: Vec<_> = source_engine
+            .collision_meshes
+            .iter()
+            .filter(|(id, _)| !meshes.contains_key(*id))
+            .collect();
+        if !missing.is_empty() {
+            let all = Arc::make_mut(&mut meshes);
+            for (id, mesh) in missing {
+                all.insert(id.clone(), mesh.clone());
+            }
+        }
+    }
+    let session = source.scene_session_for(file.clone()).with_kept(kept);
+    let mut engine = Engine::with_cancellation(
+        source_engine.limits.clone(),
+        Arc::clone(&source_engine.cancel),
+    )
+    .map_err(SceneLoadFailure::Reset)?;
+    engine.set_commands_enabled(source_engine.commands_enabled);
+    engine.set_clips(target.clips.clone());
+    engine.set_collision_meshes(meshes);
+    engine.set_sound_durations(sound_durations);
+    engine.set_sound_beats(sound_beats);
+    engine.set_addressed(source_engine.addressed.clone());
+    let next = engine
+        .reset_component_with_session(&scene, 0, false, session)
+>>>>>>> 9566a567e688f04375435bc1aabaa405bfca09d5
         .map_err(SceneLoadFailure::Reset)?;
     if next.has_scene_request() {
         return Err(SceneLoadFailure::Request(format!(
@@ -903,6 +992,7 @@ fn run_with_source(
             engine.set_collision_meshes(resources.meshes);
             engine.set_sound_durations(resources.sound_durations);
             engine.set_sound_beats(resources.sound_beats);
+            engine.set_addressed(resources.addressed);
             let (entries, source_file) = target.as_mut().map_or_else(
                 || (Vec::new(), component_scene.id.clone()),
                 |target| {

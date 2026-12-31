@@ -1013,7 +1013,7 @@ mod tests {
             "expected_revision":"1",
             "expected_player_fingerprint":"a".repeat(64),
             "profile":{"initial_size":{"width":800,"height":620},"quality":"medium","render_scale":0.5,
-                "quality_levels":{"low":{"anti_aliasing":1,"render_scale":0.6,"shadow_resolution":256,"lod_bias":0.5,"light_shafts":"off"}},
+                "quality_levels":{"low":{"anti_aliasing":1,"render_scale":0.6,"shadow_resolution":256,"lod_bias":0.5,"light_shafts":"off","screen_reflections":"off"}},
                 "pixel_size":{"width":320,"height":180},"saves":{"version":3,"notice_edits":true,"key":"blue"}}
         });
         assert_eq!(
@@ -1042,6 +1042,10 @@ mod tests {
             (
                 "profile",
                 json!({"quality_levels":{"high":{"light_shafts":"ultra"}}}),
+            ),
+            (
+                "profile",
+                json!({"quality_levels":{"high":{"screen_reflections":1}}}),
             ),
             ("profile", json!({"pixel_size":{"width":8,"height":180}})),
             ("profile", json!({"pixel_size":{"width":320,"height":2161}})),
@@ -1086,6 +1090,16 @@ mod tests {
             .as_array()
             .unwrap()
             .contains(&json!("expected_session_token")));
+        // Capturing a snapshot offers `effects`, and does not require it.
+        let edits = &described["result"]["inputSchema"]["properties"]["edit"]["oneOf"];
+        let capture = edits
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|edit| edit["properties"]["action"]["const"] == "capture_snapshot")
+            .unwrap();
+        assert_eq!(capture["properties"]["effects"]["type"], "boolean");
+        assert_eq!(capture["required"], json!(["action", "name"]));
         let mut args = json!({
             "expected_revision":"0",
             "expected_audio_fingerprint":"a".repeat(64),

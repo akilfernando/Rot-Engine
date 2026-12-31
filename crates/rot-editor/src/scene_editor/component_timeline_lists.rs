@@ -715,7 +715,7 @@ fn cue_lists(ui: &mut egui::Ui, component_id: &str, value: &mut Timeline, object
                 (start + 0.01).min(duration)..=duration,
             );
             ui_kit::property_row_with_label(ui, Text::TimelineFadeColor.plain(), |ui, id| {
-                ui.color_edit_button_rgb(&mut fade.color)
+                component_field::rgb(ui, &mut fade.color)
                     .labelled_by(id)
                     .on_hover_text(Text::TimelineFadeColorHelp.plain());
             });

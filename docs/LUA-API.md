@@ -76,6 +76,7 @@ Return a table with at least one callback or a `functions` table of functions ot
 | `on_animation_event(transform, properties, name, host, value)` | Runs on scripts on an Animator's object when playback crosses a named event marker, and on a Timeline's or Animation Player's object when it reaches one of its Events. `value` is the Timeline event's number or text, or `nil` for an event without one and for Animator events; a function taking four arguments still runs. |
 | `on_net_message(transform, properties, message, host)` | Runs on scripts on an object when another game sends it a message with `host.net.send_to`. `message` is `{name, from, data, object}`: the message name, the sender's peer ID, the payload and this object. Runs after `host.on` network events, before `on_update`. |
 | `on_beat(transform, properties, bar, beat, host)` | Runs in the tick after each beat of the scene's [beat clock](#beat-clock), before `on_update`, and once for each beat when a tick has several. `bar` and `beat` count from 1. |
+| `on_nav_changed(transform, properties, host)` | Runs on each active script in the first tick whose [path queries](#path-queries) and agents use changed walkable ground, before `on_update`, once however much changed: a fixed collider, a Navigation Area, a Navigation Obstacle or a Navigation Link. The first ground of a Play is no change. Not while the time scale is 0. See [Ground that changes](#ground-that-changes). |
 | `on_update(transform, properties, dt, host)` | Runs each tick with a positive time scale. `dt` is the fixed step in seconds multiplied by time scale. |
 | `on_predict(state, input, dt, host)` | Runs each tick with a positive time scale, after every script's `on_update` and the tick's coroutines and before `on_late_update`. One tick's movement of the object as a step that can run again. See [Steps that can run again](#steps-that-can-run-again). |
 | `on_late_update(transform, properties, dt, host)` | Runs each tick with a positive time scale, after every script's `on_update` and the tick's coroutines, in the same script order. Object reads in it see the poses staged earlier in the tick, so a camera can follow what moved this tick. |
@@ -768,7 +769,7 @@ fresh session.
 
 | Signature | Behavior and limits |
 | --- | --- |
-| `host.load_additive(scene [, pose [, parent]])` | Queues the objects of the saved scene a `"scene"` property names, under one new root object named after the file, and returns that pending root. The pose defaults to the origin. The same scene can be loaded more than once; `host.destroy(root)` unloads it. The running scene keeps its own sky, lighting, camera choice, gravity and input; the loaded scene's are ignored. The scene and its assets are packed with the scene that refers to it, so loading is not streaming. A loaded scene cannot hold an Application script or Net Sync. Its UI Canvas is drawn and takes clicks while it is loaded, and its Timeline plays on that copy's own objects; both go when the root is destroyed. A cut to one of its own cameras takes the view from the gameplay camera until the scene is unloaded. |
+| `host.load_additive(scene [, pose [, parent]])` | Queues the objects of the saved scene a `"scene"` property names, under one new root object named after the file, and returns that pending root. The pose defaults to the origin. The same scene can be loaded more than once; `host.destroy(root)` unloads it. The running scene keeps its own sky, lighting, camera choice, gravity and input; the loaded scene's are ignored. The scene and its assets are packed with the scene that refers to it, so loading is not streaming; for that see [World Parts](#world-parts). A loaded scene cannot hold an Application script or Net Sync. Its UI Canvas is drawn and takes clicks while it is loaded, and its Timeline plays on that copy's own objects; both go when the root is destroyed. A cut to one of its own cameras takes the view from the gameplay camera until the scene is unloaded. |
 | `host.load_scene(name)` | Stages a scene load. Exact file paths are accepted. An unknown or ambiguous name errors with the configured names and files. |
 | `host.reload_scene()` | Stages a fresh copy of the running scene, keeping session time scale, audio mixer settings and globals. |
 | `host.load_scene_async(name [, options])` | Starts loading a listed scene, named as for `host.load_scene`, while the running scene keeps playing. With `{activate = false}` the game waits on a ready scene until `host.activate_scene()`. One load at a time: a second call warns and is ignored. `host.load_scene`, `host.reload_scene`, `host.quit` or a network load replace it. See [Loading screens](#loading-screens). |
@@ -802,6 +803,118 @@ at the end of a successful callback pass. The final load or reload in that
 pass wins. Quit takes priority. Object handles and coroutines belong to
 their scene. Keep shared scores and other plain data in `host.globals`.
 A global table can have up to 65,536 total entries and 8 MiB of string data.
+
+### World Parts
+
+A **World Part** component brings a scene when the active camera, or the
+object in **Measure From**, is near its box, and takes it away when far. No
+script is needed, and there is no `host` call for it: `Object:set_enabled(false)`
+on its object takes the scene away and `true` lets it come again.
+
+- **When.** The tick that finds the part nearer than Load Distance begins to
+  make it ready on another thread; 60 ticks later it is placed, all at once.
+  That tick waits if the part is not ready, so the same input gives the same
+  ticks on every machine and in a Play Check. A part the camera is already
+  inside is placed in the next tick, and all near parts are there before a
+  scene's first tick. At most one waiting part is placed in a tick.
+- **Scripts.** A part's `on_start` runs on the tick after it was placed, when
+  all of its objects can be found. When it leaves, `on_disable` and
+  `on_destroy` run as for `host.destroy`.
+- **Where.** The scene's objects are children of one new object, itself a
+  child of the World Part's object. They have the same IDs each time.
+- **An object moved away** from its part, or spawned below an object of it,
+  still leaves with it. One marked with `host.keep` or **Keep Across
+  Scenes** stays, as an object at the top, and its part comes back without
+  another. What a part's scripts spawned at the top stays too.
+- **What is kept.** A part that left starts again as its scene file has it.
+  Only objects in the last `host.save.objects` or `host.save.restore` come
+  back as that save has them: see
+  [Saving the objects in a level](#saving-the-objects-in-a-level).
+- **Assets.** A component a script adds can name the mesh, picture, sound or
+  material of a part only while that part is in the game, in Play as in a
+  build. The component keeps what it named when the part leaves.
+- **Problems.** A part that cannot be placed is named once in the Console,
+  the game goes on without it, and it is tried again after it was out of
+  reach. The other parts of the same tick come all the same.
+- **Limit.** Objects of parts and their components count toward the 100,000
+  spawned rows that `host.spawn` shares. A part that would go over is left
+  out.
+- **Network games.** Each game brings parts by its own active camera, or its
+  own object in **Measure From**. A host does not bring the part a client
+  walks into, so the client's player has no ground in the host's world. A
+  dedicated server measures from its scene's camera, and split screen counts
+  one camera. In a session, keep the ground and walls that synced objects
+  touch in the scene itself.
+
+A part's scene has the limits of `host.load_additive`: no Application script
+and no Net Sync, and the running scene keeps its own sky, lighting and
+gravity.
+
+### Assets by address
+
+`host.assets` loads a prefab, mesh, texture, material, sound or Animation Clip
+that has an [address](guide/assets.md#give-an-asset-an-address), while the game
+runs, and lets it go again. A scene that does not name the asset does not hold
+its files until a script asks.
+
+| Call or field | Notes |
+| --- | --- |
+| `host.assets` | Read-only namespace for assets with an address. |
+| `host.assets.load(address, done [, options])` | Starts to load the asset and returns an `Asset` handle. `done(asset, problem)` runs once: with the handle, or with `nil` and a text when the address is on no asset or a file is damaged. It runs 30 ticks after this one, or the number in `{ticks = n}`, 1 to 36,000. An asset that is loaded already, or an address nobody has, is answered on the next tick. `done` runs as a coroutine, so it can call `host.wait`. |
+| `host.assets.list([prefix])` | The addresses that begin with `prefix`, in order, or all of them. Ignores case. |
+| `Asset.address` | The address the script asked for. |
+| `Asset.kind` | `"prefab"`, `"mesh"`, `"texture"`, `"material"`, `"sound"` or `"clip"`; `nil` when no asset has the address. |
+| `Asset.ready` | `true` from the tick `done` runs until the handle is released. |
+| `Asset.id` | The asset ID while ready, for a component field or a call that takes one, such as `MeshRenderer:set_material`; otherwise `nil`. |
+| `Asset.prefab` | For a prefab, what `host.spawn` takes, while ready; otherwise `nil`. |
+| `Asset:release()` | Lets go. A second call does nothing. When `done` has not run yet, it does not run. |
+| `Asset:keep()` | Holds the asset through the next scene change too, until this handle is released. |
+
+```lua
+local ogre
+
+host.assets.load("enemies/ogre", function(asset, problem)
+    if problem then return host.log(problem) end
+    ogre = asset
+    host.spawn(asset.prefab, {
+        translation = { 4, 0, 0 }, rotation = { 0, 0, 0 }, scale = { 1, 1, 1 },
+    })
+end)
+
+-- Later, when no more will come:
+ogre:release()
+```
+
+- **When.** The files are read and decoded on another thread. When the tick for
+  `done` comes and they are not ready, that tick waits. So recorded input and a
+  Play Check give the same result whatever the speed of the disk. Give a large
+  asset more ticks if the game stands still for a moment.
+  Loads that are due on one tick are answered in the order they were asked for.
+- **How long.** An asset stays while a handle holds it. After the last release
+  its files stay while an object of the scene uses them, and leave memory at
+  most 15 ticks after the last one went. An object uses what it draws and
+  plays, and also what it can place: the prefabs and scenes its scripts name in
+  properties, the scene of a World Part and the pieces of a Breakable. So an
+  ogre that throws rocks keeps the rock's files as long as it lives. Two loads
+  of one address read it once and have a handle each, and each needs its own
+  release.
+- **Scenes.** A scene that ends releases its handles. `Asset:keep()` holds an
+  asset for the next scene, where a load of its address is answered on the next
+  tick. It goes with the scene after that unless it was loaded and kept again.
+  An object kept with `host.keep` takes its own files along.
+- **A script that goes** before its `done` ran lets go of that load. One that
+  goes later leaves the asset to the scene, so release it in `on_destroy` if
+  nothing else needs it.
+- **Saves.** `host.save.objects` holds the prefab, not its address. A restore
+  places the object also when nothing has loaded its prefab; its files are read
+  in that tick. The same goes for an object another player spawned.
+- **Before it is loaded** a script cannot name the asset in a component or in
+  `set_material`; the error says so, in Play as in a build. What a living
+  object has can be named, also after the release.
+- **Languages.** The pictures and sounds that other languages use instead come
+  and go with the asset.
+- **Limit.** A scene can hold 4,096 handles. A load over that is an error at the
+  call.
 
 ### Loading screens
 
@@ -1095,8 +1208,9 @@ tick, as `Object.transform` does. An authored object is named by its ID. An
 authored object that is gone (or a destroyed handle in the list) is saved
 as destroyed. An object from `host.spawn` is saved by the prefab or
 template it came from, its parent and its pose, since its ID differs every
-run; its children come back as the prefab has them. A spawned object's
-child, a spawn under another spawned object, and an object from
+run; its children come back as the prefab has them. One spawned under an
+object of a [World Part](#world-parts) belongs to that part. A spawned
+object's child, a spawn under another spawned object, and an object from
 `host.net.spawn` are refused with an error naming the object.
 
 A restore checks the whole save first, then:
@@ -1120,10 +1234,20 @@ object the level no longer has is skipped; each logs a Console warning
 that starts `host.save.restore:`. Objects added to the level since the
 save are left as they are.
 
+Objects of a [World Part](#world-parts) are saved like authored ones, with
+the part they belong to. A save by tag also keeps what the last save or
+restore under the same key has of parts that are away, so a save in one
+corner of the world loses nothing of the others. Objects of a part that is
+away at a restore wait: they get their pose, switch, velocity, broken joints,
+Force Volume values, Look At weight and script tables when the part comes,
+each time it comes. A Look At then starts from its own turn. Saved spawns
+under objects of the part are spawned again with it, unless a later save by
+the same tag, made while the part was there, no longer has them.
+
 A call saves at most 10,000 objects and 4 MiB of JSON; more is an error
 that writes nothing. A save that is not an object list, is damaged, or
 was written by a newer version is refused with an error such as
-`host.save.restore: "level": it was saved by a newer version (2); this game reads 1`,
+`host.save.restore: "level": it was saved by a newer version (3); this game reads 2`,
 and nothing changes. `host.save.objects` cannot run inside `on_save`.
 
 ### Networking
@@ -1741,7 +1865,7 @@ survive scene loads and restarts. A new Play session clears the script pause.
 | `host.audio.set_bus_volume(name, volume)` | Stage a linear gain from 0 to 1. Use the current display name. Names are case-sensitive. |
 | `host.audio.bus_volume(name)` | Read the committed gain. During a fade, the level the fade has reached. A write in the same callback leaves the getter unchanged until commit. |
 | `host.audio.set_bus_low_pass(name, hz)` | Stage a low-pass filter on a bus: sound above `hz` is muffled. Use 20 to 20000, or `nil` to remove the filter. The change fades in, lasts for the session and is not saved. Master cannot have one. |
-| `host.audio.bus_low_pass(name)` | Read the committed cutoff in hertz, or `nil` without a filter. |
+| `host.audio.bus_low_pass(name)` | Read the committed cutoff in hertz, or `nil` without a filter. While a snapshot moves the bus, this and the other effect readers give the value reached. |
 | `host.audio.set_bus_high_pass(name, hz)` | Stage a high-pass filter on a bus: sound below `hz` is thinned out. Use 20 to 20000, or `nil` to remove the filter. The change fades in, lasts for the session and is not saved. Master cannot have one. |
 | `host.audio.bus_high_pass(name)` | Read the committed high-pass cutoff in hertz, or `nil` without a filter. |
 | `host.audio.set_bus_reverb(name, amount)` | Stage reverb on a bus: `amount` from 0 to 1 is the share of the bus that rings on, and 0 turns it off. The change fades in, lasts for the session and is not saved. Master cannot have it. Inside an Audio Reverb Zone for the bus, the zone's amount replaces this one; across the zone's Blend Distance the reverb moves from the zone's amount back to this one. |
@@ -1762,7 +1886,9 @@ survive scene loads and restarts. A new Play session clears the script pause.
 | `host.audio.bus_compressor(name)` | Read the committed compressor as a table of those five fields, or `nil` without one. |
 | `host.audio.set_paused(paused)` | Stage a Boolean game-audio pause. The UI bus stays active during game pause. |
 | `host.audio.fade_bus(name, volume, seconds)` | Move a bus to a gain from 0 to 1 over 0 to 600 seconds, from the level it has reached. The target is saved, not a level on the way. A later `set_bus_volume` or `fade_bus` takes over from where the fade got to. The fade counts real time and waits while game audio is paused, except on Master and UI. |
-| `host.audio.set_snapshot(name, seconds)` | Fade every bus to its volume in the project's mixer snapshot `name` over 0 to 600 seconds, as one `fade_bus` a bus: the targets are saved, and a later `set_bus_volume` or `fade_bus` on one bus takes over that bus. A bus added after the snapshot was made keeps its volume; a bus it names that was removed is passed over. An unknown name is an error that lists the snapshot names. A bus's Duck is not part of a snapshot and scripts cannot read how far it holds a bus down. |
+| `host.audio.set_snapshot(name, seconds)` | Move the mix to the project's mixer snapshot `name` over 0 to 600 seconds. Volumes move as one `fade_bus` a bus: the targets are saved, and a later `set_bus_volume` or `fade_bus` on one bus takes over that bus. Effects the snapshot holds move on the same clock and are not saved: frequencies by ratio, the rest evenly, and the echo time once, at the start. An effect that is off starts or ends at a setting that changes nothing. A later call such as `set_bus_low_pass` takes over its own effect, and the others go on. A snapshot of volumes only leaves effects as they are. A bus added after the snapshot was made is left alone; a bus it names that was removed is passed over. An unknown name is an error that lists the snapshot names. A bus's Duck is not part of a snapshot and scripts cannot read how far it holds a bus down. |
+| `host.audio.snapshots()` | Read the names of the project's mixer snapshots as a list, in the order the Audio Mixer shows them. It is empty when there are none. |
+| `host.audio.snapshot()` | Read the name of the last snapshot `set_snapshot` switched to, or `nil` before the first in this session. It stays through scene changes, and a later change to one bus does not clear it. It is not saved. |
 | `host.audio.crossfade(from, to, seconds [, options])` | Fade the Audio Source `from` out and stop it, and fade `to` in, over 0 to 600 seconds. With `{on = "beat"}` or `{on = "bar"}` both begin on the next [beat or bar](#beat-clock), and `to` starts there from its sound's First Beat, whether or not it was playing. `to` starts from silence if it is stopped, or from its level if it is playing. Both follow equal-power curves, so the total loudness stays level while they cross. `from` and `to` must be different sources. |
 
 Unknown bus names and invalid values raise a Lua error. Mixer changes commit
@@ -2068,7 +2194,7 @@ language, and a narrow no-break space is written as a no-break space.
 
 A game starts at the **Quality** level set in Project Settings → Player.
 Low, Medium and High each set anti-aliasing, a render scale, the largest Sun
-shadow map, a LOD bias and the most a scene's Light Shafts take; Default uses the project's **Render Scale** and
+shadow map, a LOD bias and the most a scene's Light Shafts and Screen Reflections take; Default uses the project's **Render Scale** and
 the renderer's own values. A settings menu can change the level or the
 render scale while the game runs. The choice is saved with the game's
 settings, like rebinding, and used again at the next launch. A built game
@@ -2076,7 +2202,7 @@ that has no save store keeps the choice across Reset only.
 
 | Signature | Behavior |
 | --- | --- |
-| `host.quality.get()` | A table: `level` (`"Default"`, `"Low"`, `"Medium"` or `"High"`), `render_scale`, `anti_aliasing` (samples, or `nil` for the renderer's own), `shadow_resolution` (pixels, or `nil` for each light's own), `lod_bias` and `light_shafts` (the most a scene's Light Shafts take: `"Off"`, `"Low"`, `"Medium"` or `"High"`, or `nil` for the scene's own). It counts a change made earlier in the same callback. |
+| `host.quality.get()` | A table: `level` (`"Default"`, `"Low"`, `"Medium"` or `"High"`), `render_scale`, `anti_aliasing` (samples, or `nil` for the renderer's own), `shadow_resolution` (pixels, or `nil` for each light's own), `lod_bias`, and `light_shafts` and `screen_reflections` (the most a scene's take: `"Off"`, `"Low"`, `"Medium"` or `"High"`, or `nil` for the scene's own). It counts a change made earlier in the same callback. |
 | `host.quality.set(name)` | Stage a level by name, in any case: `"Low"`, `"Medium"`, `"High"` or `"Default"`. The level's own render scale comes with it. Any other name errors with `Unknown quality level`. |
 | `host.quality.set_render_scale(value)` | Stage a render scale from 0.5 to 1 over the current level's, until the next `set`. Anything else errors with `Render scale must be a number from 0.5 to 1`. |
 
@@ -2261,7 +2387,10 @@ draw meshes also share a limit of 20,000 live particles a scene. Emission
 time and particle ages use scaled simulation time. Explicit calls can
 emit during a paused UI callback. Particles a script emits fire the
 system's sub emitters like any others. Scripts get no callback when a
-particle dies.
+particle dies. A system with **Simulate on GPU** on counts toward a limit of
+its own, 2,000,000 live particles a scene; its object hears no
+`on_particle_hit`, and see [what else it leaves
+out](guide/particles.md#use-hundreds-of-thousands).
 
 A script on the object of a Particle System with **Collide With World**
 on may define `on_particle_hit(transform, properties, hit, host)`. It runs
@@ -2915,7 +3044,7 @@ nothing.
 
 ### NavAgent
 
-A Nav Agent walks its object to a destination across the ground, around fixed colliders. The ground is every fixed, solid surface an agent can stand on with at least 2 units of clear height above it: the top of a bridge and the floor under it, a roof and the room below, sampled when an agent first asks for a path. Floors are joined by ramps and stairs an agent can walk up, as on one floor. An agent follows the floor it is on, and agents more than 2 units apart in height do not step round each other. Colliders on a Dynamic or Kinematic body, sensors, and the agent's own colliders are not obstacles. A request takes effect in the tick that makes it; `status` and the other fields show the result from the next callback on. The agent turns so that its +Z axis faces its motion, unless it has a parent. With Avoid Other Agents on, it steps round other agents that also have it on, and one stopped by a crowd within 2 units of its destination reports `"arrived"`.
+A Nav Agent walks its object to a destination across the ground, around fixed colliders. The ground is every fixed, solid surface an agent can stand on with at least 2 units of clear height above it: the top of a bridge and the floor under it, a roof and the room below, read when an agent or a script first asks for a path, and [kept up to date](#ground-that-changes) from then on. Floors are joined by ramps and stairs an agent can walk up, as on one floor. An agent follows the floor it is on, and agents more than 2 units apart in height do not step round each other. Colliders on a Dynamic or Kinematic body, sensors, and the agent's own colliders are not obstacles. A request takes effect in the tick that makes it; `status` and the other fields show the result from the next callback on. The agent turns so that its +Z axis faces its motion, unless it has a parent. With Avoid Other Agents on, it steps round other agents that also have it on, and one stopped by a crowd within 2 units of its destination reports `"arrived"`.
 
 | Signature | Behavior and limits |
 | --- | --- |
@@ -2938,11 +3067,12 @@ change nothing, so they are safe to call every tick.
 
 | Signature | Behavior and limits |
 | --- | --- |
-| `host.nav` | Read-only namespace for the four queries below. |
+| `host.nav` | Read-only namespace for the four queries below and `up_to_date`. |
 | `host.nav.path(from, to [, options])` | Returns `{status, points, length}`. `status` is `"complete"`, `"partial"` when the search stopped at its limit, or `"unreachable"` when `from` has no ground within 2 units or nothing joins it to `to`. `points` is the start on the ground, then each corner an agent at `from` would walk to, with each Navigation Link's takeoff and landing; a partial path ends at the searched point nearest the goal. `length` is measured across the ground, as `remaining_distance` is. A goal off the ground takes the nearest walkable point within 2 units, as `set_destination` does. |
 | `host.nav.nearest(point, max_distance [, options])` | Returns the walkable point nearest `point`, measured in 3D, within `max_distance` (0 to 50), or `nil`. A point over ground within 0.3 units of its height is kept as it is. |
 | `host.nav.reachable(from, to [, options])` | Returns whether an agent at `from` has a path to `to`. It checks the connected ground and links without searching. |
 | `host.nav.sample(center, radius, count [, options])` | Returns a list of at most `count` (5 to 256) points on the ground within `radius` (above 0, at most 100) of `center` that an agent standing at `center` can reach, spread evenly and nearest first. The same arguments on the same ground give the same list; it is empty with no ground within 2 units of `center`. These are the points a [Find Spot](guide/physics.md#give-an-agent-a-behavior-tree) node scores. |
+| `host.nav.up_to_date()` | Returns whether the ground is that of the fixed colliders as this tick began: `false` from the tick after one of them changed until the new ground is used. While a fixed collider moves in every tick it stays `false` for as long as it moves, so do not wait for it there; see [Ground that changes](#ground-that-changes). Areas, obstacles and links do not count, as the next tick always uses them. `true` before anything asked for ground. It uses none of the budget below. |
 
 Points are `{x, y, z}` tables of finite numbers within 1,000,000 of 0.
 `from` is where an agent stands: ground more than 0.3 units above it is not
@@ -2960,6 +3090,73 @@ needs room for all its points; once the budget is spent, later calls that tick r
 the script. Queries in `on_start` when Play starts return `nil` with the same
 warning: the ground is read from the first tick. Ground for at most 16 agent
 sizes is kept.
+
+### Ground that changes
+
+The ground follows the level. When a script, a Timeline or an animation
+moves, turns or scales a collider that is ground or a wall, or one is
+spawned, destroyed, switched off or broken, the ground near it is made
+again, like a Unity `NavMeshSurface` that is updated or Unreal's dynamic
+navmesh. Nothing needs to be called. Colliders on a Dynamic or Kinematic
+body, sensors and objects without a collider change nothing.
+
+- **When.** The game does not stop for it. The tick after a change finds it,
+  and the new ground is used 2 to 30 ticks later: 2 for one wall in most
+  levels, more when much of a large level changes. How many follows from the
+  level alone, so every run and every machine plays the same. Changes made
+  meanwhile are brought in by the next update. Ticks at time scale 0 do not
+  count.
+- **Meanwhile** paths, queries and agents use the ground as it was.
+- **Then** an agent looks for its route again if its way ahead meets the
+  change and is blocked, uses a Navigation Link, or can be shorter; at most
+  16 agents each tick, in scene order. Others keep walking. An agent that
+  reported `"unreachable"` and still has a destination tries again when
+  ground opens.
+- **An agent whose own place changed** keeps its height. When a block comes
+  down on it, it stays at the height it walked at and walks out by the
+  nearest ground it could step to, within 2 units. It is never lifted onto
+  the block. If there is no way to its destination from there, or no such
+  ground, it stops and reports `"unreachable"`. So does an agent whose floor
+  is gone, with none within 2 units of its feet; it goes on when the floor
+  is back. An agent that was not walking then keeps its status until it is
+  next given a destination, and follows the same rules from there. This
+  needs ground that an agent or a script asked for before the change.
+- Only colliders take this time. A Navigation Obstacle, Navigation Area or
+  Navigation Link that was added, moved, switched or removed is used by the
+  next tick, and `on_nav_changed` runs in it.
+- An agent rides a floor that rises or sinks only while it walks: an idle
+  one is not carried. A floor that rises by more than a step (0.3 units, or
+  what the agent's slope limit allows from one cell to the next) between two
+  updates is a block to the agent, not a lift.
+- **A collider that never rests**, such as a door that swings all the time,
+  has the ground always a few ticks behind, and `host.nav.up_to_date()`
+  stays `false`. Give it a [Navigation Obstacle](#navigation-obstacles)
+  instead: its own collider is then no ground and no wall, and agents go
+  round it from the next tick.
+- Saves hold no ground. After `host.save.restore` it follows the objects
+  that were put back, as after any other move.
+
+```lua
+-- Decide again each time the ground changed. This also works while some
+-- collider in the level keeps moving.
+local decide = true
+
+return {
+  on_nav_changed = function() decide = true end,
+  on_update = function(_, _, _, host)
+    if not decide then return end
+    decide = false
+    local open = host.nav.reachable({0, 0, -5}, {0, 0, 5})
+    host.log(open and "The gate is open." or "The gate is shut.")
+  end,
+}
+```
+
+Use `host.nav.up_to_date()` to wait for a change that comes to an end, such
+as a level a script has just put together.
+
+In the [drawbridge sample](../examples/content/drawbridge/README.md) a walker
+waits for a bridge and a wall.
 
 ### Navigation Areas
 

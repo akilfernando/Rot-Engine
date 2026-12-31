@@ -649,13 +649,25 @@ fn build(kind: &str, given: &Map<String, Json>) -> Result<ComponentInstance, Str
 fn check_assets(snapshot: &CallbackSnapshot, component: &Component) -> Result<(), String> {
     let session = &snapshot.lookup.session;
     let scene = &snapshot.lookup.scene;
-    if let Some(message) = session.carried_assets().missing(component) {
-        return Err(message);
+    let mut carried = session.carried_assets(scene);
+    if session.assets.are_there() {
+        let carried = std::rc::Rc::make_mut(&mut carried);
+        carried.extend(&session.assets.loaded());
+        // What a living object has stays in the game with it.
+        carried.extend(&rot_scene::component_edit::CarriedAssets::of_objects(scene));
+    }
+    if let Some(message) = carried.missing(component) {
+        return Err(if session.a_part_carries(component) {
+            format!("{message}; it comes with a World Part that is not in the game now")
+        } else {
+            message
+        });
     }
     // A Mesh Renderer, or a Particle System that Renders As Mesh.
     if let Some((geometry, Some(id), _)) = component.render_geometry() {
-        let loaded = |material: &&rot_scene::OpaqueMaterial| {
-            !material.has_any_texture() || session.carried_assets().materials.contains(id)
+        let loaded = |found: &&rot_scene::OpaqueMaterial| {
+            carried.materials.contains(id)
+                || !found.has_any_texture() && !material::waits_for(snapshot, id)
         };
         let material = scene.materials.get(id).filter(loaded).ok_or_else(|| {
             format!(
@@ -664,10 +676,9 @@ fn check_assets(snapshot: &CallbackSnapshot, component: &Component) -> Result<()
             )
         })?;
         if let Geometry::Imported { asset } = geometry {
-            let has_uvs = session
-                .meshes
-                .get(asset)
-                .is_none_or(|mesh| mesh.has_complete_uvs());
+            let meshes = session.meshes.borrow();
+            let mesh = meshes.get(asset);
+            let has_uvs = mesh.is_none_or(|mesh| mesh.has_complete_uvs());
             if material.has_any_texture() && !has_uvs {
                 return Err(format!(
                     "material \"{id}\" has textures and mesh \"{asset}\" has no UVs for them"

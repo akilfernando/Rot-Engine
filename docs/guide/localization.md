@@ -112,7 +112,9 @@ picture or sound that is missing, or of another kind, is passed over, and the
 Every language's assets are loaded with the scene, so a change reads nothing
 from disk and they count toward the scene's memory. A build packs them for
 the pictures and sounds its scenes use, in the folder `assets/languages`,
-and its result says how many files and bytes they add.
+and its result says how many files and bytes they add. Those of an asset with
+an [address](assets.md#give-an-asset-an-address) come and go with that asset,
+and the build counts them to it.
 
 `localized-assets.csv` beside `strings.csv` holds the table: an `asset`
 column and one column per language, with asset IDs in the cells, and at most

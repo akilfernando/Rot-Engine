@@ -501,6 +501,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             w("looping", &[T::ParticleLooping], MAIN),
             w("play_on_start", &[T::ParticlePlayOnStart], MAIN),
             w("max_particles", &[T::ParticleMaxParticles], MAIN),
+            w("simulate_on_gpu", &[T::ParticleGpu], MAIN),
             w("start_lifetime", &[T::ParticleStartLifetime], MAIN),
             w("start_speed", &[T::ParticleStartSpeed], MAIN),
             w("start_size", &[T::ParticleStartSize], MAIN),
@@ -563,7 +564,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             w("blend_distance", &[T::ReflectionProbeBlend], "Global is off"),
             f("weight", &[T::PostVolumeWeight]),
             f("priority", &[T::CameraPriority]),
-            f("overrides", &[T::ScenePostSsao, T::PostVolumeOverride, T::ScenePostBloom, T::ScenePostTonemapper, T::ScenePostSaturation, T::ScenePostDepthOfField, T::ScenePostAutoExposure, T::ScenePostGrain, T::ScenePostAberration, T::ScenePostMotionBlur]),
+            f("overrides", &[T::ScenePostSsao, T::PostVolumeOverride, T::ScenePostBloom, T::ScenePostTonemapper, T::ScenePostSaturation, T::ScenePostDepthOfField, T::ScenePostAutoExposure, T::ScenePostGrain, T::ScenePostAberration, T::ScenePostMotionBlur, T::ScenePostReflections]),
         ],
     },
     Entry {
@@ -927,6 +928,19 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("underwater_distortion", &[T::WaterDistortion]),
         ],
     },
+    Entry {
+        key: "world_part",
+        headers: &[],
+        purpose: "Brings a scene into Play while the camera, or a chosen object, is near its box, and takes it away when far.",
+        fields: &[
+            f("scene", &[T::WorldPartScene, T::OpenBeside]),
+            f("center", &[T::ComponentCenter]),
+            f("size", &[T::ComponentSize]),
+            f("load_distance", &[T::WorldPartLoad]),
+            f("unload_distance", &[T::WorldPartUnload]),
+            f("from", &[T::WorldPartFrom]),
+        ],
+    },
 ];
 
 /// One component of every catalog type, as the Inspector would show it.
@@ -991,6 +1005,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::Path,
         A::PathMesh,
         A::TargetGroup,
+        A::WorldPart,
     ]
     .into_iter()
     .map(|add| add.instance("sample".into()).kind)

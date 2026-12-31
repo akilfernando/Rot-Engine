@@ -14,6 +14,28 @@ fn text_input_id(widget: egui::Id) -> egui::Id {
     widget.with("property-input")
 }
 
+/// A color button that leaves the value alone until the user picks a color:
+/// egui's own writes it back a little rounded each time it is drawn, which the
+/// Inspector takes for an edit.
+pub(super) fn rgba(ui: &mut egui::Ui, value: &mut [f32; 4]) -> egui::Response {
+    let mut shown = *value;
+    let response = ui.color_edit_button_rgba_unmultiplied(&mut shown);
+    if response.changed() {
+        *value = shown;
+    }
+    response
+}
+
+/// As [`rgba`], for a color without opacity.
+pub(super) fn rgb(ui: &mut egui::Ui, value: &mut [f32; 3]) -> egui::Response {
+    let mut shown = *value;
+    let response = ui.color_edit_button_rgb(&mut shown);
+    if response.changed() {
+        *value = shown;
+    }
+    response
+}
+
 pub(super) fn text(
     ui: &mut egui::Ui,
     value: &mut String,

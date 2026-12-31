@@ -2238,7 +2238,10 @@ fn state_hash(game: &rot_behavior::Runtime) -> u64 {
     for bus in &mixer.settings.buses {
         format!("{} {} {}", bus.id, bus.volume, mixer.level(&bus.id)).hash(&mut hasher);
     }
-    format!("{:?} {}", mixer.fades, mixer.paused).hash(&mut hasher);
+    format!("{:?} {} {:?}", mixer.fades, mixer.paused, mixer.snapshot).hash(&mut hasher);
+    for (id, fade) in &mixer.effect_fades {
+        format!("{id} {} {}", fade.elapsed, fade.seconds).hash(&mut hasher);
+    }
     hasher.finish()
 }
 
@@ -2437,6 +2440,96 @@ fn harbor_bell_sample_switches_its_mix_between_two_snapshots_on_a_key() {
 }
 
 #[test]
+fn harbor_bell_sample_muffles_its_mix_on_a_key_and_goes_back_to_the_mix_before() {
+    let mut run = play("harbor-bell", "harbor-bell.scene.json");
+    let ids = ["master", "music", "sfx", "ui", "voice"];
+    let effects = |run: &Run| ids.map(|id| game(run).audio_mixer().effects(id));
+    let last = |run: &Run| game(run).audio_mixer().snapshot.clone();
+    let project = effects(&run);
+    // M: Calm. It holds the project's effects, so nothing but volumes moves.
+    step_input(&mut run, press("switch_mix"));
+    step(&mut run, ticks(2.0));
+    assert_eq!(effects(&run), project);
+    // N: Muffled, over a second.
+    step_input(&mut run, press("muffle_mix"));
+    step(&mut run, ticks(0.5));
+    let music = effects(&run)[1].low_pass_hz.unwrap();
+    eprintln!("muffling: Music low-pass at {music:.0} Hz half way");
+    assert!(music > 2_000.0 && music < 4_500.0, "{music}");
+    step(&mut run, ticks(1.0));
+    let muffled = effects(&run);
+    let low_pass = muffled.map(|effects| effects.low_pass_hz);
+    assert_eq!(
+        low_pass,
+        [None, Some(450.0), Some(600.0), None, Some(800.0)]
+    );
+    // The rest of the project's mix stays under it.
+    assert_eq!(muffled[0], project[0]);
+    assert_eq!(muffled[1].eq, project[1].eq);
+    assert_eq!(last(&run).as_deref(), Some("Muffled"));
+    // N again: back to Calm, with no filter left on.
+    step_input(&mut run, press("muffle_mix"));
+    step(&mut run, ticks(1.5));
+    assert_eq!(effects(&run), project);
+    assert_eq!(game(&run).audio_mixer().level("music"), 0.6);
+    assert_eq!(last(&run).as_deref(), Some("Calm"));
+    // M goes back from Muffled as well.
+    step_input(&mut run, press("muffle_mix"));
+    step(&mut run, ticks(1.5));
+    step_input(&mut run, press("switch_mix"));
+    step(&mut run, ticks(2.0));
+    assert_eq!(effects(&run), project);
+    assert_eq!(last(&run).as_deref(), Some("Lively"));
+}
+
+#[test]
+fn harbor_bell_sample_goes_back_to_the_mix_a_restart_brought_back() {
+    let saves = tempfile::tempdir().unwrap();
+    let store = rot_support::save_data::SaveStore::for_game(
+        &saves.path().canonicalize().unwrap(),
+        "Harbor",
+    )
+    .unwrap();
+    let start = || {
+        play_with("harbor-bell", "harbor-bell.scene.json", |app| {
+            app.set_save_store(store.clone());
+        })
+    };
+    let press_and_wait = |run: &mut Run, action: &str| {
+        step_input(run, press(action));
+        step(run, ticks(2.0));
+    };
+    let mix = |run: &Run| {
+        let mixer = game(run).audio_mixer();
+        (
+            ["music", "sfx", "voice"].map(|id| mixer.level(id)),
+            mixer.effects("music").low_pass_hz,
+        )
+    };
+    let (calm, lively) = (([0.6, 0.5, 1.0], None), ([1.0, 1.0, 1.0], None));
+    let mut run = start();
+    press_and_wait(&mut run, "switch_mix");
+    assert_eq!(mix(&run), calm);
+    assert!(game(&run).flush_saves().is_empty());
+    drop(run);
+    // The volumes are Calm's again: N muffles that mix and brings it back.
+    let mut run = start();
+    step(&mut run, 1);
+    assert_eq!(mix(&run), calm);
+    assert_eq!(game(&run).audio_mixer().snapshot, None);
+    press_and_wait(&mut run, "muffle_mix");
+    assert_eq!(mix(&run).1, Some(450.0));
+    press_and_wait(&mut run, "muffle_mix");
+    assert_eq!(mix(&run), calm);
+    drop(run);
+    // And M goes from Calm to Lively at the first press.
+    let mut run = start();
+    step(&mut run, 1);
+    press_and_wait(&mut run, "switch_mix");
+    assert_eq!(mix(&run), lively);
+}
+
+#[test]
 fn harbor_bell_sample_steps_crossfades_at_the_boathouse_and_renders_the_same_twice() {
     use rot_scene::component_audio::SourceAction;
     let first = render_harbor(9.0);
@@ -2508,12 +2601,12 @@ fn harbor_bell_sample_steps_crossfades_at_the_boathouse_and_renders_the_same_twi
         boathouse[0]
     );
 
-    // The zone gives SFX its reverb inside the boathouse, and SFX's own, 0,
-    // at the far end of the pier.
+    // The zone gives SFX its reverb inside the boathouse, and does not reach
+    // the far end of the pier.
     let inside = first.zone[ticks(4.5) as usize];
     let start = first.zone[0];
     eprintln!("sfx zone reverb: start {start:?}, inside {inside:?}");
-    assert_eq!(start, Some(0.0));
+    assert_eq!(start, None);
     assert_eq!(inside, Some(0.7));
 }
 

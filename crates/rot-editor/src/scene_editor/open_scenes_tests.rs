@@ -246,3 +246,18 @@ fn a_file_changed_or_deleted_on_disk_refreshes_or_marks_the_scene() {
     assert_eq!(place(&editor), 9.0);
     assert_eq!(editor.open_scenes.others[0].on_disk, OnDisk::Same);
 }
+
+#[test]
+fn a_world_part_opens_its_scene_beside_the_active_one() {
+    let (_folder, mut editor) = project(&["town.scene.json", "park.scene.json"]);
+    editor.open_part_beside("park.scene.json");
+    assert_eq!(editor.error, None);
+    assert_eq!(editor.open_scenes.others[0].file(), "park.scene.json");
+    assert_eq!(editor.active_file(), "town.scene.json");
+    for refused in ["park.scene.json", "gone.scene.json"] {
+        editor.error = None;
+        editor.open_part_beside(refused);
+        assert!(editor.error.is_some(), "{refused}");
+    }
+    assert_eq!(editor.open_scenes.others.len(), 1);
+}

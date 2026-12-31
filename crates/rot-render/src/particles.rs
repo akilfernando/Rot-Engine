@@ -1,7 +1,8 @@
 //! Shared instanced billboard drawing for runtime and Scene preview.
 use super::material_gpu::{BindingKey, MaterialGpu, MaterialTextureInputs};
+use super::particles_gpu::{shows_looks, GpuParticles};
 use glam::{Mat4, Vec3};
-use rot_scene::particles::{ParticleBlend, ParticleFrame};
+use rot_scene::particles::{gpu_run::GpuRun, ParticleBlend, ParticleFrame};
 use std::{
     collections::{BTreeMap, HashMap},
     ops::Range,
@@ -27,6 +28,9 @@ pub(super) struct Draw {
     sheet: bool,
     /// This system's trail points, two or more, drawn before its billboards.
     trail: Option<Range<u32>>,
+    /// The system Simulates on GPU, and its billboards are on the card. A
+    /// view that is not drawn again keeps its draws, but not the billboards.
+    simulated: Option<Weak<GpuRun>>,
 }
 
 /// What a pipeline draws, beyond its blend and texture.
@@ -84,33 +88,58 @@ pub(super) fn draws(
                 return None;
             }
             let range = u32::try_from(system.start).ok()?..u32::try_from(end).ok()?;
-            let texture = system
-                .texture
-                .as_deref()
-                .and_then(|id| textures.get(id))
-                .filter(|texture| texture.role == rot_assets::TextureRole::BaseColor);
-            let mut texture_key =
-                texture.and_then(|_| system.texture.as_deref().map(str::to_owned));
-            super::qualify_asset_id(&mut texture_key, texture);
+            let (texture, key) = shown_texture(system.texture.as_deref(), textures);
             Some(Draw {
                 depth: depth(Vec3::from_array(system.center)),
                 range,
                 blend: system.blend,
-                key: BindingKey {
-                    texture: texture_key,
-                    sampling: 3, // Linear filtering and clamp addressing.
-                    ..Default::default()
-                },
-                texture: texture.cloned(),
+                key,
+                texture,
                 looks,
                 sheet: system.sheet && looks.is_some(),
                 trail,
+                simulated: None,
             })
         })
         .collect();
+    draws.extend(frame.gpu.iter().filter_map(|system| {
+        if system.owner_id.as_deref().is_some_and(&skip_owner) || system.held() == 0 {
+            return None;
+        }
+        let (texture, key) = shown_texture(system.texture.as_deref(), textures);
+        Some(Draw {
+            depth: depth(Vec3::from_array(system.center)),
+            range: 0..system.held(),
+            blend: system.settings.blend,
+            key,
+            texture,
+            looks: shows_looks(&system.settings).then_some(0),
+            sheet: system.settings.sheet_frames() > 1,
+            trail: None,
+            simulated: Some(Arc::downgrade(&system.run)),
+        })
+    }));
     // Stable ties preserve the order within the particle snapshot.
     draws.sort_by(|a, b| b.depth.total_cmp(&a.depth));
     draws
+}
+
+/// A system's texture where it can be drawn, and how its material binds it.
+fn shown_texture(
+    id: Option<&str>,
+    textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+) -> (Option<Arc<rot_assets::Texture>>, BindingKey) {
+    let texture = id
+        .and_then(|id| textures.get(id))
+        .filter(|texture| texture.role == rot_assets::TextureRole::BaseColor);
+    let mut key = texture.and_then(|_| id.map(str::to_owned));
+    super::qualify_asset_id(&mut key, texture);
+    let key = BindingKey {
+        texture: key,
+        sampling: 3, // Linear filtering and clamp addressing.
+        ..Default::default()
+    };
+    (texture.cloned(), key)
 }
 
 impl Draw {
@@ -222,6 +251,8 @@ pub(super) struct ParticleGpuShared {
     layouts: [wgpu::PipelineLayout; 2],
     shader: wgpu::ShaderModule,
     pipelines: HashMap<(wgpu::TextureFormat, u32, usize), wgpu::RenderPipeline>,
+    /// The particles of systems that Simulate on GPU, for every view.
+    pub(super) simulated: GpuParticles,
 }
 
 pub(super) struct ParticleGpu {
@@ -269,6 +300,7 @@ impl ParticleGpuShared {
             layouts,
             shader: device.create_shader_module(wgpu::include_wgsl!("particles.wgsl")),
             pipelines: HashMap::new(),
+            simulated: GpuParticles::default(),
         }
     }
 
@@ -440,6 +472,10 @@ impl ParticleGpu {
             return;
         }
         pass.set_pipeline(&shared.pipelines[&(format, samples, draw.variant())]);
+        if let Some(run) = &draw.simulated {
+            shared.simulated.draw(pass, run, draw.looks.is_some());
+            return;
+        }
         match (draw.looks, &self.looks) {
             (Some(first), Some(looks)) => {
                 // Both streams start at this system, so instance 0 is its first.
@@ -609,6 +645,24 @@ mod tests {
             },
             ..Default::default()
         }
+    }
+
+    /// A view keeps its draws until it is drawn again, which for a hidden one
+    /// may be never. They do not keep an ended system's memory.
+    #[test]
+    fn draws_do_not_hold_an_ended_system() {
+        let settings = rot_scene::particles::ParticleSystem::default();
+        let mut system = rot_scene::particles::gpu_run::GpuSystem::new(1, &settings);
+        system.emit(3, Mat4::IDENTITY);
+        let frame = ParticleFrame {
+            gpu: vec![system.frame(None, None, Mat4::IDENTITY).unwrap()],
+            ..Default::default()
+        };
+        let run = Arc::downgrade(&frame.gpu[0].run);
+        let draws = super::draws(Some(&frame), &Default::default(), |_| false, |_| 0.0);
+        assert_eq!(draws.len(), 1);
+        drop((system, frame));
+        assert_eq!(run.strong_count(), 0);
     }
 
     #[test]

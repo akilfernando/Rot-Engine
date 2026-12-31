@@ -117,28 +117,22 @@ pub struct ReverbTarget {
 
 impl MixSnapshot {
     pub fn reverb(&self, bus_id: &str) -> Option<ReverbTarget> {
-        let bus = self
-            .mixer
-            .settings
-            .buses
-            .iter()
-            .find(|bus| bus.id == bus_id)?;
+        let buses = &self.mixer.settings.buses;
+        buses.iter().find(|bus| bus.id == bus_id)?;
+        let base = self.mixer.effects(bus_id).reverb;
         let target = self
             .listener_position
             .zip(self.frame.as_ref())
             .filter(|_| bus_id != rot_scene::audio_mixer::MASTER_BUS)
-            .map_or(bus.reverb, |(position, frame)| {
+            .map_or(base, |(position, frame)| {
                 rot_scene::audio_zone::zone_reverb(
-                    bus.reverb,
+                    base,
                     bus_id,
                     &frame.zones,
                     glam::DVec3::from_array(position.map(f64::from)),
                 )
             });
-        Some(ReverbTarget {
-            base: bus.reverb,
-            target,
-        })
+        Some(ReverbTarget { base, target })
     }
 }
 
@@ -193,6 +187,11 @@ impl Output {
             monitor: std::mem::take(&mut self.monitor),
             ..Self::default()
         };
+    }
+
+    /// Hold these sounds from now on. A voice that plays another goes on.
+    pub fn set_sounds(&mut self, sounds: Sounds) {
+        self.sounds = sounds;
     }
 
     /// Start the next scene's run on this output, keeping the voices of
@@ -775,7 +774,7 @@ impl Output {
             return;
         };
         if self.device.is_none() {
-            let mut device = match Sink::open(self.offline, self.guard.clone()) {
+            let mut device = match Sink::open(self.offline, self.guard.clone(), &self.mixer) {
                 Ok(device) => device,
                 Err(error) => {
                     self.unavailable = true;
@@ -979,7 +978,8 @@ mod audition {
             return Ok(());
         }
         let guard = live.clone();
-        let mut device = Device::open(Some(Arc::new(move || guard.load(Ordering::Acquire))))?;
+        let guard = Arc::new(move || guard.load(Ordering::Acquire));
+        let mut device = Device::open(Some(guard), &Default::default())?;
         if !live.load(Ordering::Acquire) {
             return Ok(());
         }

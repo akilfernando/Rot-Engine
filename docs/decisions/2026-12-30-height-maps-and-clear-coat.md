@@ -72,10 +72,13 @@ change of the base's reflectance under a coat.
 Energy is measured on the CPU, with the formula the GPU probes check, by adding
 up the response to a light from every side of a white surface
 (`coat_gives_back_no_more_light_than_came_in`). In the cases tested the most a
-full coat gives back is 0.96 of what came in. The same surface without a coat
-gives back up to 1.18 at a slant, which the engine's nonmetallic response did
-before: its diffuse part keeps what its reflection takes. A half coat gives
-back no more than the uncoated surface or what came in, whichever is larger.
+full coat gives back is 0.93 of what came in. The same surface without a coat
+gave back up to 1.35 at 80 degrees, as its diffuse part kept what its
+reflection takes. Since P5B-316 the diffuse part loses a share that grows with
+the slant (`rot_diffuse_share`), fitted so that white gives back about what
+came in (`a_white_surface_gives_back_about_what_came_in`); seen straight on
+nothing changes. A half coat gives back no more than the uncoated surface or
+what came in, whichever is larger.
 
 ## Cost
 

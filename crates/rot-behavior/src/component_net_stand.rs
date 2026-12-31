@@ -57,6 +57,13 @@ impl ComponentWorld {
         layers: CollisionLayers<'_>,
     ) -> Result<Option<Rc<RefCell<PhysicsState>>>, Diagnostic> {
         let previous = self.physics.as_ref().map(|physics| physics.borrow());
+        let parts = self.parts.due();
+        let made_ready = parts
+            .iter()
+            .flat_map(|due| due.cooked())
+            .collect::<Vec<_>>();
+        let brought = &population.lookup.session.assets;
+        let (meshes, _) = brought.with_brought(&self.collision_meshes, &self.clips);
         let physics = PhysicsState::rebuild_preserving_velocities(
             previous.as_deref(),
             &population.scene,
@@ -65,17 +72,21 @@ impl ComponentWorld {
             &population.world,
             &population.rotations,
             &population.colliders,
-            &self.collision_meshes,
+            &meshes,
             fixed_dt,
             !self.scripts.is_empty(),
             layers,
+            &made_ready,
         )?;
         Ok(physics.map(|mut physics| {
             if let Some(previous) = previous
                 .as_ref()
-                .filter(|_| population.components_changed || breaks_land)
+                .filter(|_| population.components_changed || breaks_land || parts.is_some())
             {
                 physics.carry_contacts(previous);
+            }
+            if let Some(due) = parts {
+                physics.forget_components(due.gone());
             }
             Rc::new(RefCell::new(physics))
         }))
