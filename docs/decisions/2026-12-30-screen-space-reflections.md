@@ -1,6 +1,6 @@
 # Screen-space reflections
 
-P5B-303: what was built and why. The times are not measured yet. A mirror
+P5B-303: what was built and why. A mirror
 needs each pixel's normal, its roughness, how much of a reflection the surface
 shows (`k_s × occlusion × fog`) and the baked reflection already added there,
 so that it can be taken away. The surface shader knows all four; the finished
@@ -23,13 +23,25 @@ each view, and both end with that frame.
 
 **Chosen: a pass of its own.** With the effect off the scene pass, its
 pipelines and its shaders are untouched, which the first way can only promise
-by keeping two sets. It is expected to win on memory at any sample count and on
-time with 4 samples.
+by keeping two sets. It wins on memory at any sample count, and on time:
+`bench_reflection_input`, plain layers at 1920 × 1080 on Intel Iris Xe,
+2026-12-31, load average 10:
 
-**What would change that.** `reflection_input_bench` times both on plain
-layers. If the pass of its own takes over 2 ms more than the wider scene pass
-at 1080p with 1 sample on Intel Iris Xe, the first way is better there. Only
-`screen_reflections/surfaces.rs` makes the picture that the rest reads.
+| | Scene pass alone | More targets | A pass of its own |
+| --- | --- | --- | --- |
+| 1 sample | 1.75 ms | +2.53 ms | +1.37 ms |
+| 4 samples | 2.10 ms | +6.39 ms | +3.68 ms |
+
+Only `screen_reflections/surfaces.rs` makes the picture that the rest reads.
+
+**What the effect costs,** `screen_reflections_cost_timing`, the tests' floor
+with two boxes, the same machine:
+
+| Mirror Quality | 1 sample | 4 samples |
+| --- | --- | --- |
+| Low | 2.96 ms | 5.45 ms |
+| Medium | 3.56 ms | 6.31 ms |
+| High | 9.09 ms | 13.78 ms |
 
 **What it does with it.** Between the opaque and the blended draws it follows
 one ray for each pixel or each four, blurs by roughness and distance, and adds

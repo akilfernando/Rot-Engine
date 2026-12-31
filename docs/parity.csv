@@ -211,7 +211,7 @@ Post-processing,Give one camera its own post-processing,Camera Volume Mask,Camer
 Post-processing,Change post-processing from script,Volume weight and profile,Set Post Process Settings,common,done,"host.post.get and set, numbers blending over game time; not the table's texture (P5B-139)"
 Post-processing,Add chromatic aberration,Chromatic Aberration,Chromatic Aberration,common,done,"Chromatic Aberration 0 to 1, zero at the centre (P5B-139)"
 Post-processing,Add film grain,Film Grain,Film Grain,common,done,"Film Grain and Grain Size, moving on the game clock (P5B-139)"
-Post-processing,Add screen-space reflections,Screen Space Reflection,Screen Space Reflections,advanced,none,P5B-303 planned
+Post-processing,Add screen-space reflections,Screen Space Reflection,Screen Space Reflections,advanced,done,Screen Reflections in Scene Display over probes (P5B-303); not water or glass and only what the picture shows
 Post-processing,Add lens flares from bright lights,Lens Flare (SRP),Lens Flares,advanced,done,Lens Flare component: presets and up to 16 elements; fades behind walls; not in Legacy SDR (P5B-284)
 Rendering at scale,Draw many copies of a mesh cheaply,GPU Instancing,Instanced Static Mesh,common,done,Automatic instancing
 Rendering at scale,Skip objects outside the camera's view,Frustum culling,Frustum culling,common,done,frustum.rs
