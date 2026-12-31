@@ -95,14 +95,14 @@ Game view and Play,Make Play mode obvious at a glance,Playmode tint,,common,done
 Game view and Play,Mute the game's sound while testing,Mute Audio,,common,done,Mute Audio in the Game toolbar and Edit menu; not heard on a live device (P5B-158)
 Game view and Play,Run the game in its own window from the editor,Build And Run,Standalone Game,common,done,File → Build and Run
 Game view and Play,Start play from where the editor camera is,,Play From Here,common,done,Edit → Play From Scene View; the player keeps its saved rotation (P5B-183)
-Game view and Play,Write automated tests that play the game,Test Framework Play Mode tests,Functional Tests,advanced,partial,Lua tests in Tests/ press actions and wait and check values (P5B-310); clicks on a Canvas are missing
+Game view and Play,Write automated tests that play the game,Test Framework Play Mode tests,Functional Tests,advanced,partial,Lua tests in Tests/ press actions and check values (P5B-310); no clicks on a Canvas; P5B-319 planned
 Game view and Play,Run all play tests and list the failures,Test Runner,Session Frontend Automation,advanced,done,Run All Play Checks also runs the Lua tests in Tests/ (P5B-114 and P5B-310)
 Game view and Play,Run play tests from the command line or CI,Test Runner batch mode,Automation RunTests,advanced,done,rot-editor --test runs the Play Checks and the Lua tests (P5B-310)
 Game view and Play,Run physics without controlling a player,,Simulate,advanced,done,Simulate runs the game with no player input; Apply to Scene keeps places (P5B-298)
 Game view and Play,Run several players at once for a networked game,Multiplayer Play Mode,Number of Players,advanced,done,The Players choice beside Play starts 2 to 4 players on one machine (P5B-242)
 Game view and Play,Preview a phone screen and its safe area,Device Simulator,Mobile Previewer,advanced,done,Three phone shapes both ways round and a Canvas Safe Area switch; sizes are rounded (P5B-293)
 Assets and import,Bring in a 3D model by copying or dropping it into the project,Model Importer,Import into Content Browser,common,done,"glTF, GLB and OBJ; drag and drop onto the editor; guide/assets.md"
-Assets and import,Import an FBX model with its skeleton and animation,FBX Importer,FBX Import Options,common,partial,"Skins and clips import from Blender exports (P5B-119, 123); no blend shapes; other tools unverified"
+Assets and import,Import an FBX model with its skeleton and animation,FBX Importer,FBX Import Options,common,partial,Skins and clips import from Blender exports (P5B-119 and 123); no blend shapes; P5B-318 planned
 Assets and import,"Import PNG, JPEG, TGA and HDR textures",Texture Importer,Texture import,common,done,No PSD or EXR; guide/assets.md
 Assets and import,Import sound files,Audio Clip import,Sound Wave import,common,done,"WAV, OGG, MP3 and FLAC with compression and load type; guide/assets.md"
 Assets and import,Have edits saved in other tools picked up automatically,Auto Refresh,Auto Reimport,common,done,File watching keeps the last good import on failure; guide/assets.md
@@ -266,7 +266,7 @@ Physics,See colliders and contacts while playing,Physics Debugger,Show Collision
 Physics,A ragdoll from a rigged character,Ragdoll Wizard,Physics Asset,common,done,P5B-111
 Physics,A drivable wheeled vehicle,Wheel Collider,Chaos Vehicles,common,done,Ray-cast wheels with an engine torque curve and up to 8 gears and a handbrake (P5B-115 and 224)
 Physics,Blend from a ragdoll back to animation; partial ragdolls,,Physical Animation,advanced,done,set_loose gives a limb to physics and takes it back; play_from_pose blends out of a ragdoll (P5B-299 and 282)
-Physics,Cloth,Cloth component,Chaos Cloth,advanced,none,
+Physics,Cloth,Cloth component,Chaos Cloth,advanced,none,P5B-320 planned
 Physics,Breakable objects,,Chaos Destruction,advanced,done,A Breakable turns into pieces when hit; Create Pieces cuts a convex mesh; joints break past a limit (P5B-275)
 Physics,Wind and force volumes,Wind Zone,Physics Volume and fields,advanced,done,Wind Zone moves plants and particles and bodies; Force Volume pushes bodies in a box (P5B-299 and 250)
 Animation,Play an imported clip on a character with loop and speed,Animator and Animation Clip,Animation Sequence,common,done,Animator Clip and Playback Speed; animation.md
@@ -288,7 +288,7 @@ Animation,Keyframe an object's properties into a reusable clip,Animation window,
 Animation,Bend an arm or leg to reach a target,Two Bone IK Constraint,Two Bone IK node,common,done,P5B-109
 Animation,Plant feet on uneven ground,Foot IK,Foot Placement node,advanced,done,Stick to Ground on Two Bone IK finds the ground and lowers the hips (P5B-252); no foot locking
 Animation,Turn the head toward a target,Multi-Aim Constraint,Look At node,advanced,done,Look At turns a bone to a target within limits with a neck share (P5B-252); not seen by a person
-Animation,Animate faces with blend shapes,Blend Shapes,Morph Targets,advanced,done,glTF shapes with sliders and clips and Lua; not from FBX and not on a Timeline (P5B-274)
+Animation,Animate faces with blend shapes,Blend Shapes,Morph Targets,advanced,done,glTF shapes with sliders and clips and Lua; not from FBX or on a Timeline (P5B-274); P5B-318 planned
 Animation,Group states into nested state machines,Sub-State Machine,Nested State Machine,advanced,done,Groups in the Animator graph with an entry and shared transitions; base layer only (P5B-282)
 Audio,Import sound files and preview them,AudioClip,Sound Wave,common,done,"WAV, OGG, MP3, FLAC; scripting.md"
 Audio,Play a sound from an object,Audio Source,Audio Component,common,done,
