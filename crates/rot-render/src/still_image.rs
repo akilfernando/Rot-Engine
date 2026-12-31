@@ -156,6 +156,7 @@ impl StillImage {
                 visible_range,
                 casts_shadows,
                 fade,
+                terrain,
             } = group;
             if binding.render_texture.is_some()
                 || matches!(
@@ -168,6 +169,9 @@ impl StillImage {
             sum.add((double_sided, alpha_mode, key, primitive, binding));
             sum.add((range, visible_range, casts_shadows));
             sum.bytes(instances);
+            if let Some(terrain) = terrain {
+                sum.add(terrain.look());
+            }
         }
         sum.add(skin_matrices.len());
         for matrix in skin_matrices {

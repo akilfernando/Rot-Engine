@@ -179,6 +179,13 @@ The editor's Play and the shipped player run the same runtime.
   visible group after ordinary meshes and sprites. The renderer expands
   them into instances, and the Inspector and MCP share the terrain stamp
   transaction in `scene_editor/component_foliage.rs`.
+  A terrain is drawn in chunks: `rot-render/src/terrain_chunks.rs` gives a
+  chunk's triangles for its step and its neighbors', `terrain_detail.rs`
+  finds on a worker how far each step departs from the full ground and lets
+  a camera choose, and `terrain_draw.rs` gives each terrain a draw group of
+  its own, with one index buffer in each view and the ranges a pass draws.
+  Only indices change, so physics, picking and bakes keep the full mesh. See
+  [the decision](decisions/2026-12-31-terrain-detail.md).
 - **Timeline:** `rot-scene/src/timeline.rs` holds the tracks and samples a
   pose; `rot-behavior/src/timeline.rs` advances playing timelines at the
   start of each tick, before animators and scripts, and stages their

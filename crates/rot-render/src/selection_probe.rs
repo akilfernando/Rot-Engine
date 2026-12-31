@@ -116,6 +116,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
                         }],
                         casts_shadows: true,
                         fade: Default::default(),
+                        terrain: None,
                     }
                 })
                 .collect();

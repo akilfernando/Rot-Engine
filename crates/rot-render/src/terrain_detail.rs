@@ -18,7 +18,7 @@
 //! A step is good when none of these is a pixel long on screen, times the
 //! view's LOD Bias. So a path stays for as long as it is a pixel wide, and
 //! ground painted in soft shades still gets coarser with distance.
-use std::sync::Arc;
+use std::sync::{mpsc, Arc, OnceLock, Weak};
 
 use glam::{Mat4, Vec3, Vec4};
 use rot_assets::Mesh;
@@ -45,10 +45,49 @@ pub(super) struct TerrainDetail {
     departures: Vec<[Departure; STEPS.len()]>,
 }
 
-/// The detail of a mesh that is a terrain, worked out once for each mesh.
+/// What is known of a mesh: nothing yet, that it is no terrain, or its detail.
+type Answer = Arc<OnceLock<Option<Arc<TerrainDetail>>>>;
+
+/// The detail of a mesh that is a terrain. It is worked out once for each
+/// mesh, on a thread of its own, as a large terrain takes longer than a frame
+/// can spare; until it is there this is `None` and the terrain is drawn in
+/// full, which looks the same. So is ground being shaped, whose mesh is new
+/// with every stamp. A run that draws every picture for a file waits instead,
+/// to draw the same triangles each time.
 pub(super) fn terrain_detail(mesh: &Arc<Mesh>) -> Option<Arc<TerrainDetail>> {
-    static KNOWN: MeshMemory<Option<Arc<TerrainDetail>>> = MeshMemory::new();
-    KNOWN.get(mesh, |mesh| TerrainDetail::find(mesh).map(Arc::new))
+    static KNOWN: MeshMemory<Answer> = MeshMemory::new();
+    let answer = KNOWN.get(mesh, |mesh| {
+        let answer = Answer::default();
+        // Without a worker the terrain stays in full.
+        let _ = worker().send((Arc::downgrade(mesh), Arc::clone(&answer)));
+        answer
+    });
+    if cfg!(test) || rot_scene::presentation_clock::is_held() {
+        answer_for(mesh, &answer);
+    }
+    answer.get().cloned().flatten()
+}
+
+fn answer_for(mesh: &Arc<Mesh>, answer: &Answer) {
+    answer.get_or_init(|| TerrainDetail::find(mesh).map(Arc::new));
+}
+
+fn worker() -> &'static mpsc::Sender<(Weak<Mesh>, Answer)> {
+    static WORKER: OnceLock<mpsc::Sender<(Weak<Mesh>, Answer)>> = OnceLock::new();
+    WORKER.get_or_init(|| {
+        let (sender, asked) = mpsc::channel::<(Weak<Mesh>, Answer)>();
+        let _ = std::thread::Builder::new()
+            .name("terrain detail".into())
+            .spawn(move || {
+                for (mesh, answer) in asked {
+                    // A mesh that is gone by now is not asked about again.
+                    if let Some(mesh) = mesh.upgrade() {
+                        answer_for(&mesh, &answer);
+                    }
+                }
+            });
+        sender
+    })
 }
 
 impl TerrainDetail {
@@ -68,6 +107,9 @@ impl TerrainDetail {
             return None;
         }
         let chunks = Chunks::new(columns, rows, grid.holes().to_vec());
+        if chunks.len() == 1 && chunks.coarsest(0) == 1 {
+            return None;
+        }
         let ground = Ground::new(mesh, columns, grid.step());
         let (boxes, departures) = (0..chunks.len())
             .map(|chunk| {

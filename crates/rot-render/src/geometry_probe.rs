@@ -103,6 +103,7 @@ fn verify_mesh_memory_accounting(device: &wgpu::Device, queue: &wgpu::Queue) {
         visible_range: 0..0,
         casts_shadows: true,
         fade: Default::default(),
+        terrain: None,
     };
     let context = egui::Context::default();
     let mut r = Resources::new(device, queue, COLOR, 1);
@@ -271,6 +272,7 @@ fn verify_case(
                 visible_range: index as u32..index as u32 + 1,
                 casts_shadows: true,
                 fade: Default::default(),
+                terrain: None,
             }
         })
         .collect();

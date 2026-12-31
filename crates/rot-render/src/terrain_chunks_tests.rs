@@ -19,7 +19,12 @@ impl Mixed {
 fn drawn(chunks: &Chunks, steps: &[usize]) -> Vec<[Point; 3]> {
     let mut indices = Vec::new();
     for chunk in 0..chunks.len() {
+        let before = indices.len();
         chunks.triangles(chunk, steps, &mut indices);
+        assert_eq!(
+            chunks.triangle_count(chunk, steps),
+            (indices.len() - before) / 3
+        );
     }
     corners(chunks, &indices)
 }

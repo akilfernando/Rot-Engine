@@ -40,6 +40,8 @@ pub(super) struct Chunks {
     down: usize,
     /// Chunks that are always drawn in full: cut short, or with a hole.
     whole: Vec<bool>,
+    /// The squares of each chunk that are no hole.
+    ground: Vec<usize>,
 }
 
 impl Chunks {
@@ -56,15 +58,20 @@ impl Chunks {
             across,
             down,
             whole: Vec::new(),
+            ground: Vec::new(),
         };
-        chunks.whole = (0..across * down)
+        chunks.ground = (0..across * down)
             .map(|chunk| {
                 let [left, top, right, bottom] = chunks.squares(chunk);
-                right - left < CHUNK
-                    || bottom - top < CHUNK
-                    || (top..bottom)
-                        .any(|row| (left..right).any(|column| chunks.is_hole(column, row)))
+                (top..bottom)
+                    .flat_map(|row| (left..right).map(move |column| (column, row)))
+                    .filter(|&(column, row)| !chunks.is_hole(column, row))
+                    .count()
             })
+            .collect();
+        // Cut short or with a hole, a chunk has fewer.
+        chunks.whole = (chunks.ground.iter())
+            .map(|&squares| squares < CHUNK * CHUNK)
             .collect();
         chunks
     }
@@ -119,6 +126,21 @@ impl Chunks {
         } else {
             self.full_triangles(chunk, indices);
         }
+    }
+
+    /// How many triangles [`Self::triangles`] adds.
+    pub fn triangle_count(&self, chunk: usize, steps: &[usize]) -> usize {
+        let step = |chunk: usize| steps[chunk].min(self.coarsest(chunk));
+        let own = step(chunk);
+        if own == 1 {
+            return 2 * self.ground[chunk];
+        }
+        // Each point a side has beyond those of its squares adds one.
+        let side = |beside: Option<usize>| CHUNK / beside.map_or(1, |beside| step(beside).min(own));
+        2 * (CHUNK / own).pow(2)
+            + (self.neighbors(chunk).into_iter())
+                .map(|beside| side(beside) - CHUNK / own)
+                .sum::<usize>()
     }
 
     /// The triangles `Terrain::to_mesh` gives a chunk's squares.

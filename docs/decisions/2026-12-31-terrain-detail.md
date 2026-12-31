@@ -25,3 +25,18 @@ out within its own size. LOD Bias below 1 allows more.
 
 **Ground behind the camera** is as coarse as ground at that distance may be
 anywhere on screen, so its shadows into the view are as fine as they need.
+
+**One index buffer for each terrain in each view.** The chunks stand in it
+one after the other, so a pass draws a few ranges. It is written again when a
+chunk changes step. Fixed patterns with a base vertex would need no writing,
+but a draw for every chunk in every pass, shadows included.
+
+**Shadows use the camera's steps** and skip the chunks a light does not see.
+Chunks behind the camera stay in them.
+
+**In full as before** are terrains with a Mesh LOD list, in a Foliage group,
+that blend, or whose material moves its vertices: a coarse ground would move
+other points. Pictures baked for reflections show every step at 1. So does a
+terrain whose steps are not worked out yet, which takes a worker a moment. A
+stroke makes a new mesh with every stamp, so ground is in full while it is
+being shaped. A Render Sequence waits for the worker.

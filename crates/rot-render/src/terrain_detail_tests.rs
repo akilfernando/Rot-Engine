@@ -370,3 +370,22 @@ fn ground_made_by_shape_terrain_is_drawn_with_a_share_of_its_triangles() {
     });
     assert!(painted < 1.0 / 3.0 && bare <= painted, "{painted} {bare}");
 }
+
+#[test]
+fn the_worker_answers_for_a_mesh_and_passes_over_one_that_is_gone() {
+    let ask = |mesh: &Arc<Mesh>| {
+        let answer = Answer::default();
+        worker()
+            .send((Arc::downgrade(mesh), Arc::clone(&answer)))
+            .unwrap();
+        answer
+    };
+    let gone = ask(&Arc::new(hills(65).to_mesh().unwrap()));
+    let mesh = Arc::new(hills(65).to_mesh().unwrap());
+    let known = ask(&mesh);
+    let sphere = ask(rot_scene::builtin_mesh(rot_scene::Primitive::Sphere));
+    // In the order they were asked for.
+    assert!(sphere.wait().is_none());
+    assert_eq!(known.get().unwrap().as_ref().unwrap().boxes.len(), 4);
+    assert!(gone.get().is_none());
+}
