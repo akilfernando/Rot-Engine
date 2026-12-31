@@ -157,6 +157,12 @@ tick and holds still while the game is paused. For Arabic, Hebrew and lines
 of mixed text see
 [right-to-left languages](localization.md#show-arabic-hebrew-and-other-right-to-left-languages).
 
+A Password Input Field shows one dot per character, including an accented
+letter or a joined emoji. It reads left to right. Copy and cut are disabled.
+Word shortcuts move to either end and a double click selects the whole value.
+Scripts and `on_value_changed` receive the original text. Saved values and
+MCP reads also use plain text.
+
 On a gamepad, South submits and Up and Down move focus; no other button or
 stick reaches the game while the field has focus. Attach a Script
 with `on_value_changed` and `on_submit` callbacks and read
@@ -482,9 +488,9 @@ view's language to German to see its button grow with its longer label.
 
 ## Limits
 
-- An **Input Field** is one line: no IME composition, masking, number-only
-  mode, Undo inside the field or caret moves from a gamepad. Its selection
-  tint and caret colour are fixed.
+- An **Input Field** has a fixed selection tint and caret colour. IME
+  composition, number-only mode, Undo inside the field and caret movement
+  from a gamepad are unavailable.
 - A **Layout Group** has no wrapping, flexible sizes or per-child
   alignment, and a grid has no fixed row count.
 - Rich Text has no images, links, underline or strikethrough. Fitting

@@ -7,7 +7,9 @@ use crate::{
     hud::GameUiPainter,
     TextureMap,
 };
-use rot_scene::game_ui::{UiButton, UiDrawPlan, UiLayer, UiOverride, UiRect, UiRow};
+use rot_scene::game_ui::{
+    UiButton, UiDrawPlan, UiInputContentType, UiLayer, UiOverride, UiRect, UiRow,
+};
 use std::sync::Arc;
 
 /// A name box across the middle of a 200 by 200 screen, x 20 to 180 and
@@ -78,6 +80,7 @@ struct Pass {
     native: rot_scene::input::NativeInputFrame,
     copied: Vec<String>,
     fills: Vec<(Rect, egui::Color32)>,
+    painted_text: Vec<String>,
 }
 
 struct Rig {
@@ -172,11 +175,20 @@ impl Rig {
                 _ => None,
             })
             .collect();
+        let painted_text = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(shape) => Some(shape.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect();
         Pass {
             input: input.unwrap(),
             native: native.unwrap(),
             copied,
             fills,
+            painted_text,
         }
     }
 
@@ -783,6 +795,112 @@ fn multiline_word_moves_follow_the_current_rows_direction() {
     assert_eq!(rig.caret(), (value.find("two").unwrap(), ""));
     rig.pass(vec![press(Key::ArrowRight, CTRL)]);
     assert_eq!(rig.caret(), (value.len(), ""));
+}
+
+#[test]
+fn password_paints_only_dots_and_never_copies_or_cuts_text() {
+    use egui::Key;
+    let field = UiInputField {
+        content_type: UiInputContentType::Password,
+        ..UiInputField::default()
+    };
+    let value = "Aé e\u{301}👍🏽 عربي";
+    let dots = "•".repeat(10);
+    let expected = std::slice::from_ref(&dots);
+    let mut rig = mixed_rig(field.clone());
+    let typed = rig.pass(vec![text(value)]);
+    assert_eq!(typed.input.events, [changed(value)]);
+    assert_eq!(typed.painted_text.as_slice(), expected);
+
+    rig.pass(vec![press(Key::A, CTRL)]);
+    let clipboard = rig.pass(vec![egui::Event::Copy, egui::Event::Cut]);
+    assert!(clipboard.copied.is_empty());
+    assert!(clipboard.input.events.is_empty());
+    assert_eq!(rig.caret(), (value.len(), value));
+    assert_eq!(clipboard.painted_text.as_slice(), expected);
+
+    rig.frame = entry(field, Some(value));
+    let unfocused = rig.pass(vec![plain(Key::Tab)]);
+    assert_eq!(rig.nav.focus.as_deref(), Some("ok"));
+    assert_eq!(unfocused.painted_text.as_slice(), expected);
+}
+
+#[test]
+fn password_click_and_drag_use_dot_positions_in_a_right_to_left_game() {
+    use egui::Key;
+    let part = "é👍🏽";
+    let value = format!("a{part} عربي");
+    let mut rig = mixed_rig(UiInputField {
+        content_type: UiInputContentType::Password,
+        ..UiInputField::default()
+    });
+    rig.frame.direction.right_to_left = true;
+    rig.pass(vec![text(&value)]);
+    assert_at(caret_left(&rig.pass(vec![plain(Key::Home)])), LEFT);
+    assert_eq!(rig.caret(), (0, ""));
+    rig.pass(vec![plain(Key::ArrowRight)]);
+    assert_eq!(rig.caret(), (1, ""));
+
+    let dot_gap = |n| rig.gap(n * '•'.len_utf8());
+    let (from, to) = (dot_gap(1), dot_gap(3));
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    rig.pass(vec![egui::Event::PointerMoved(from), button(from, true)]);
+    assert_eq!(rig.caret(), (1, ""));
+    rig.pass(vec![egui::Event::PointerMoved(to)]);
+    let selected = rig.pass(vec![button(to, false)]);
+    assert_eq!(rig.caret(), (1 + part.len(), part));
+    let boxes: Vec<_> = selected
+        .fills
+        .iter()
+        .filter(|(_, color)| *color == rgba(SELECTION))
+        .map(|(rect, _)| *rect)
+        .collect();
+    assert_eq!(boxes.len(), 1);
+    assert_at(boxes[0].left(), from.x);
+    assert_at(boxes[0].right(), to.x);
+    assert_at(caret_left(&selected), to.x);
+}
+
+#[test]
+fn password_word_commands_and_double_click_use_the_field_edges() {
+    use egui::Key;
+    let value = "hello عربي world";
+    let mut rig = mixed_rig(UiInputField {
+        content_type: UiInputContentType::Password,
+        ..UiInputField::default()
+    });
+    rig.pass(vec![text(value), press(Key::ArrowLeft, CTRL)]);
+    assert_eq!(rig.caret(), (0, ""));
+    rig.pass(vec![
+        plain(Key::ArrowRight),
+        press(Key::ArrowRight, with_shift(CTRL)),
+    ]);
+    assert_eq!(rig.caret(), (value.len(), &value[1..]));
+
+    let inside = rig.gap(2 * '•'.len_utf8());
+    for pressed in [true, false, true, false] {
+        rig.pass(vec![egui::Event::PointerButton {
+            pos: inside,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+    }
+    assert_eq!(rig.caret(), (value.len(), value));
+
+    let deleted = rig.pass(vec![
+        plain(Key::Home),
+        plain(Key::ArrowRight),
+        press(Key::Delete, CTRL),
+    ]);
+    assert_eq!(deleted.input.events, [changed("h")]);
+    let deleted = rig.pass(vec![text("a b"), press(Key::Backspace, CTRL)]);
+    assert_eq!(deleted.input.events, [changed("ha b"), changed("")]);
 }
 
 #[test]

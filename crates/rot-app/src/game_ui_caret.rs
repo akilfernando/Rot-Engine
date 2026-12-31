@@ -100,17 +100,7 @@ pub(crate) fn step(text: &str, selection: Selection, step: Step, extend: bool) -
         before: mixed,
     };
     if !mixed {
-        let at = match step {
-            Step::Left if !extend && !selection.is_empty() => selection.range().start,
-            Step::Right if !extend && !selection.is_empty() => selection.range().end,
-            Step::Left => previous(text, at),
-            Step::Right => next(text, at),
-            Step::WordLeft => previous_word(text, at),
-            Step::WordRight => next_word(text, at),
-            Step::LineLeft | Step::Start => 0,
-            Step::LineRight | Step::End => text.len(),
-        };
-        return Caret { at, before: false };
+        return step_left_to_right(text, selection, step, extend);
     }
     let order = VisualOrder::new(text, TextDirection::Automatic);
     let right = matches!(step, Step::Right | Step::WordRight | Step::LineRight);
@@ -161,6 +151,32 @@ pub(crate) fn step(text: &str, selection: Selection, step: Step, extend: bool) -
         }
         Step::Left | Step::Right => order.step(selection.place(), right),
     }
+}
+
+/// Password dots are always left to right. Word movement uses the field
+/// edges so the movement never reveals word boundaries.
+pub(crate) fn step_password(text: &str, selection: Selection, step: Step, extend: bool) -> Caret {
+    let step = match step {
+        Step::WordLeft => Step::Start,
+        Step::WordRight => Step::End,
+        step => step,
+    };
+    step_left_to_right(text, selection, step, extend)
+}
+
+fn step_left_to_right(text: &str, selection: Selection, step: Step, extend: bool) -> Caret {
+    let at = selection.caret;
+    let at = match step {
+        Step::Left if !extend && !selection.is_empty() => selection.range().start,
+        Step::Right if !extend && !selection.is_empty() => selection.range().end,
+        Step::Left => previous(text, at),
+        Step::Right => next(text, at),
+        Step::WordLeft => previous_word(text, at),
+        Step::WordRight => next_word(text, at),
+        Step::LineLeft | Step::Start => 0,
+        Step::LineRight | Step::End => text.len(),
+    };
+    Caret { at, before: false }
 }
 
 /// The nearest character boundary at or after `at`, within the text.

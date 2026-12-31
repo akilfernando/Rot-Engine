@@ -3,13 +3,16 @@ use crate::{
     bidi_text::{self, Caret},
     egui,
     game_fonts::GameFonts,
-    game_ui::{fade, field_inner, placed_rect, resolve_rect, rgba, scroll_bar_zone, scroll_view},
+    game_ui::{
+        fade, field_inner, password::Dots, placed_rect, resolve_rect, rgba, scroll_bar_zone,
+        scroll_view,
+    },
 };
 use egui::{Pos2, Rect, Vec2};
 use rot_scene::{
     game_ui::{
-        ButtonEntry, UiFillDirection, UiFrame, UiInput, UiInputField, UiInputLineType, UiSession,
-        UiSlider,
+        ButtonEntry, UiFillDirection, UiFrame, UiInput, UiInputContentType, UiInputField,
+        UiInputLineType, UiSession, UiSlider,
     },
     input::{GamepadAxis, GamepadButton, GamepadEvent, GamepadFrame},
 };
@@ -189,6 +192,8 @@ pub(crate) struct FieldView {
     pub origin: Pos2,
     /// How far the text is shifted left or up to show the caret, in points.
     pub scroll: f32,
+    /// The glyph used when the view's text is a password mask.
+    pub password_dot: Option<char>,
 }
 
 /// Game ticks the caret stays lit, then dark, while it blinks.
@@ -631,14 +636,34 @@ impl GameUiNavigation {
         if text.is_empty() {
             return Some(Caret::default());
         }
-        let views = self.field_views.borrow();
-        // Not drawn yet, or drawn with other text: the end.
-        let Some(view) = views
-            .get(&typing.owner)
-            .filter(|view| view.laid.galley.job.text == text)
-        else {
-            return Some(caret::Selection::end(text).place());
+        let password = self.field_is_password();
+        let end = || {
+            if password {
+                caret::Selection::at(text.len()).place()
+            } else {
+                caret::Selection::end(text).place()
+            }
         };
+        let views = self.field_views.borrow();
+        let Some(view) = views.get(&typing.owner) else {
+            return Some(end());
+        };
+        if password {
+            if let Some(dot) = view.password_dot {
+                let dots = Dots::new(text);
+                // With the same number of dots, the drawn gaps still name
+                // the same characters by position, even after an edit.
+                if view.laid.galley.text().len() == dots.shown_byte(text.len(), dot) {
+                    let shown = view.laid.caret_at(pos - view.origin).at;
+                    return Some(caret::Selection::at(dots.text_byte(shown, dot)).place());
+                }
+            }
+            return Some(end());
+        }
+        // A stale view cannot locate its text in the current value.
+        if view.password_dot.is_some() || view.laid.galley.text() != text {
+            return Some(end());
+        }
         let found = view.laid.caret_at(pos - view.origin);
         let plain = |at| Caret { at, before: false };
         let after = caret::snap(text, found.at);
@@ -687,8 +712,13 @@ impl GameUiNavigation {
 
     /// A double click selects the word, or the run of spaces, at the caret.
     fn select_word(&mut self) {
+        let password = self.field_is_password();
         if let Some(typing) = self.typing.as_mut() {
-            let word = caret::word_at(&typing.text, typing.selection.caret);
+            let word = if password {
+                0..typing.text.len()
+            } else {
+                caret::word_at(&typing.text, typing.selection.caret)
+            };
             typing.column = None;
             typing.selection = caret::Selection {
                 caret: word.end,
@@ -706,6 +736,11 @@ impl GameUiNavigation {
             .iter()
             .find(|hit| hit.enabled && hit.owner == owner)?;
         Some((owner, &hit.input.as_ref()?.field))
+    }
+
+    fn field_is_password(&self) -> bool {
+        self.field()
+            .is_some_and(|(_, field)| field.content_type == UiInputContentType::Password)
     }
 
     /// Keep the typed text for the focused field in step with the runtime:
@@ -791,6 +826,9 @@ impl GameUiNavigation {
 
     /// Cut or copy: the selected text, and for a cut the text without it.
     fn take_selection(&mut self, cut: bool, input: &mut GameUiInput) -> Option<String> {
+        if self.field_is_password() {
+            return None;
+        }
         let typing = self.typing.as_ref()?;
         if typing.selection.is_empty() {
             return None;
@@ -826,9 +864,15 @@ impl GameUiNavigation {
         let at = selection.caret;
         let word = modifiers.ctrl || modifiers.alt;
         let line = modifiers.mac_cmd;
+        let password = field.content_type == UiInputContentType::Password;
+        let delete_to_edge = line || password && word;
         let extend = modifiers.shift;
         let stepped = |step| {
-            let to = caret::step(text, selection, step, extend);
+            let to = if password {
+                caret::step_password(text, selection, step, extend)
+            } else {
+                caret::step(text, selection, step, extend)
+            };
             (text.to_owned(), selection.moved(to, extend))
         };
         let next = match key {
@@ -836,7 +880,7 @@ impl GameUiNavigation {
                 let range = if !selection.is_empty() {
                     selection.range()
                 } else if key == Key::Backspace {
-                    let from = if line {
+                    let from = if delete_to_edge {
                         0
                     } else if word {
                         caret::previous_word(text, at)
@@ -845,7 +889,7 @@ impl GameUiNavigation {
                     };
                     from..at
                 } else {
-                    let to = if line {
+                    let to = if delete_to_edge {
                         text.len()
                     } else if word {
                         caret::next_word(text, at)

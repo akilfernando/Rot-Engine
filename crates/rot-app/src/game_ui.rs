@@ -4,11 +4,15 @@ use eframe::egui;
 use egui::text::LayoutJob;
 use egui::{pos2, vec2, Align, Color32, FontId, Painter, Pos2, Rect, TextureHandle};
 use rot_scene::game_ui::{
-    UiAlignY, UiElement, UiFillDirection, UiFrame, UiImage, UiImageDrawAs, UiRect, UiRow, UiText,
+    UiAlignY, UiElement, UiFillDirection, UiFrame, UiImage, UiImageDrawAs, UiInputContentType,
+    UiRect, UiRow, UiText,
 };
 use rot_scene::localization::direction::TextDirection;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
+
+#[path = "game_ui_password.rs"]
+pub(crate) mod password;
 
 /// A stopped Game pane's Rect Transform geometry, in Canvas and row paint order.
 /// The rows use scene indices from the same draw frame.
@@ -597,17 +601,38 @@ impl GameUiPainter {
                                 laid,
                                 origin,
                                 scroll,
+                                password_dot: None,
                             },
                         );
                     }
                     continue;
                 }
-                let job = LayoutJob::simple(shown.to_owned(), font, rgba(color), f32::INFINITY);
+                let password = field.content_type == UiInputContentType::Password;
+                let (font, mask) = if password && !empty {
+                    let (font, dot) = password::font_and_dot(painter.ctx(), font);
+                    (font, Some((password::Dots::new(text), dot)))
+                } else {
+                    (font, None)
+                };
+                let shown = mask
+                    .as_ref()
+                    .map_or_else(|| shown.to_owned(), |(dots, dot)| dots.shown(*dot));
+                let job = LayoutJob::simple(shown, font, rgba(color), f32::INFINITY);
                 let laid = bidi_text::lay_out_line(painter.ctx(), job);
                 let size = laid.galley.size();
-                let x_of = |at| laid.caret_x(at);
+                let shown_byte = |at| {
+                    mask.as_ref()
+                        .map_or(at, |(dots, dot)| dots.shown_byte(at, *dot))
+                };
+                let x_of = |at: bidi_text::Caret| {
+                    laid.caret_x(bidi_text::Caret {
+                        at: shown_byte(at.at),
+                        before: mask.is_none() && at.before,
+                    })
+                };
                 // A right-to-left language, or text, starts at the right.
-                let slack = if ui.direction.right_to_left || laid.is_right_to_left() {
+                let slack = if !password && (ui.direction.right_to_left || laid.is_right_to_left())
+                {
                     (room - size.x).max(0.0)
                 } else {
                     0.0
@@ -624,7 +649,7 @@ impl GameUiPainter {
                     Some(_) => 0.0,
                     // Otherwise a text too long for the box shows its end,
                     // which is its left for one that starts at the right.
-                    None if laid.is_right_to_left() => 0.0,
+                    None if !password && laid.is_right_to_left() => 0.0,
                     None => (size.x - room).max(0.0),
                 };
                 let left = inner.left() + slack - scroll;
@@ -642,7 +667,7 @@ impl GameUiPainter {
                     let parts = if range.is_empty() {
                         Vec::new()
                     } else {
-                        laid.selected(range)
+                        laid.selected(shown_byte(range.start)..shown_byte(range.end))
                     };
                     for [from, to] in parts {
                         clipped.rect_filled(
@@ -677,6 +702,7 @@ impl GameUiPainter {
                             laid,
                             origin,
                             scroll,
+                            password_dot: mask.map(|(_, dot)| dot),
                         },
                     );
                 }
