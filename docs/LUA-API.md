@@ -3424,7 +3424,7 @@ The function runs between two ticks of the game. Only a wait moves the game on. 
 | `t:tap(action, value?)` | As `t:press`, for the next tick only. It does not wait. |
 | `t:wait(seconds)` | Plays the game this long, in whole ticks and at least one. |
 | `t:wait_ticks(count)` | Plays this many ticks, 1 or more. |
-| `t:wait_until(check, seconds)` | Plays until `check()` gives a value other than `false` or `nil`, and returns that value. The test fails when the time is over first. |
+| `t:wait_until(check, seconds)` | Plays until `check()` gives a value other than `false` or `nil`, and returns that value. The test fails when the time is over first. `check` cannot wait itself. |
 | `t:object(name)` | The object with this name, or `nil`. Two objects with the name are an error that lists their IDs. |
 | `t:object_by_id(id)` | The object with this ID, or `nil`. |
 | `t:count(name)` | How many objects have this name. |
@@ -3447,9 +3447,11 @@ An object can only be read:
 | `object:state(field)` | A value its script keeps with `host.state`. |
 | `object:get(component, field)` | A component's value, such as `object:get("Light", "intensity")`, or `nil` when the object lacks it. |
 
-Using an object after it was destroyed, or after the game loaded another scene, is an error. What the test holds is let go when the scene changes; press it again. After `host.quit()` the test goes on and can check `t:scene()`, but reading the game is an error.
+Using an object after it was destroyed, or after the game went to another scene, is an error. What the test holds is let go when the scene changes; press it again. After `host.quit()` the test goes on and can check `t:scene()`, but reading the game is an error.
 
-A test takes at most 36,000 ticks and 60 seconds. The code between two waits has the instructions of one editor script run.
+A press of the Start Button of Project Settings takes one tick and goes to its scene, without kept objects. `host.ui.start()` does the same.
+
+A test takes at most 36,000 ticks and 60 seconds; one that is done later does not pass. The code between two waits has the instructions of one editor script run.
 
 ## Profiling callbacks
 

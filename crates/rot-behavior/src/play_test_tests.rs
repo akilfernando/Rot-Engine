@@ -60,6 +60,7 @@ fn start(game: &str) -> PlayTestStart {
             vec![("level.scene.json".into(), "level".into())],
             "level.scene.json".into(),
         ),
+        start_button: None,
         tick_nanos: 16_666_667,
     }
 }
@@ -195,14 +196,87 @@ fn wait_until_ends_at_the_tick_it_is_true_or_fails_naming_its_line() {
 }
 
 #[test]
-fn ten_runs_end_at_the_same_tick() {
-    let body =
-        "t:press('open')\nfor _ = 1, 10 do t:wait_ticks(math.random(1, 9)) end\nerror('end')";
-    let first = run(DOOR, body);
-    assert!(first.tick >= 10, "{first:?}");
+fn a_door_opens_at_the_same_tick_ten_times_and_a_broken_one_fails_as_often() {
+    let body = "t:wait_ticks(math.random(1, 9))
+        t:press('open')
+        local door = t:object('door')
+        t:wait_until(function() return door.position[2] > 1.9 end, 1)
+        print(t:tick())";
+    // This door sticks halfway.
+    let broken = DOOR.replace("1.95", "0.95");
+    assert_ne!(broken, DOOR);
+    let (passed, stuck) = (run(DOOR, body), run(&broken, body));
+    assert_eq!(passed.status, PlayTestStatus::Passed, "{passed:?}");
+    assert_eq!(passed.output, [passed.tick.to_string()]);
+    assert_eq!(stuck.status, PlayTestStatus::Failed, "{stuck:?}");
+    assert_eq!(
+        message(&stuck),
+        "t:wait_until was not true within 1 seconds"
+    );
+    // The same ticks before the press, then 20 to open or the whole second.
+    assert_eq!(stuck.tick - passed.tick, 40);
     for _ in 1..10 {
-        assert_eq!(run(DOOR, body), first);
+        assert_eq!(run(DOOR, body), passed);
+        assert_eq!(run(&broken, body), stuck);
     }
+}
+
+#[test]
+fn a_test_over_its_time_does_not_pass() {
+    let no_time = Budget {
+        time: Duration::ZERO,
+        ..LONG
+    };
+    // Without a wait, no tick looks at the clock.
+    let (report, _) = within(DOOR, "print('ran')", &Arc::default(), no_time);
+    assert_eq!(report.status, PlayTestStatus::TimedOut, "{report:?}");
+    assert_eq!(
+        message(&report),
+        "Took too long and ended at tick 0. A test takes at most 0 seconds."
+    );
+}
+
+#[test]
+fn the_function_of_wait_until_cannot_wait() {
+    for (inside, name) in [
+        ("t:wait_ticks(9)", "wait_ticks"),
+        ("t:wait(1)", "wait"),
+        ("t:wait_until(function() return true end, 1)", "wait_until"),
+    ] {
+        let report = run(
+            DOOR,
+            &format!("t:wait_until(function()\n{inside}\nreturn true end, 0.05)"),
+        );
+        assert_eq!(report.status, PlayTestStatus::ScriptError, "{report:?}");
+        assert_eq!((report.tick, report.line), (0, Some(3)), "{report:?}");
+        assert_eq!(
+            message(&report),
+            format!("t:{name} cannot run inside the function of t:wait_until")
+        );
+    }
+    // The next wait of the test itself is one of its own again.
+    let report = run(
+        DOOR,
+        "t:wait_until(function() return t:tick() == 2 end, 1)\nt:wait_ticks(3)",
+    );
+    assert_eq!((report.status, report.tick), (PlayTestStatus::Passed, 5));
+    // Caught by `pcall`, an error in the function would leave the wait open.
+    let report = run(
+        DOOR,
+        "pcall(t.wait_until, t, function() error('no') end, 1)\nt:wait_ticks(1)",
+    );
+    assert_eq!(
+        (report.status, report.line),
+        (PlayTestStatus::ScriptError, Some(2))
+    );
+    assert_eq!(message(&report), "t:wait_until cannot run inside pcall");
+}
+
+#[test]
+fn a_cancelled_look_at_a_file_stops_its_code() {
+    let cancel = Arc::new(AtomicBool::new(true));
+    let error = inspect_play_tests(FILE, "while true do end", &cancel).unwrap_err();
+    assert_eq!(error.message, "The test was cancelled.");
 }
 
 #[test]
@@ -371,7 +445,7 @@ fn a_test_file_lists_its_scene_and_its_tests_in_name_order() {
     let source = r#"return { scene = "level.scene.json", tests = {
         ["The guard comes"] = function(t) end, ["A door opens"] = function(t) end,
         half = 3, [" space "] = function(t) end, function(t) end } }"#;
-    let file = inspect_play_tests(FILE, source).unwrap();
+    let file = inspect_play_tests(FILE, source, &Arc::default()).unwrap();
     assert_eq!(file.scene, "level.scene.json");
     assert_eq!(file.tests, ["A door opens", "The guard comes"]);
     assert_eq!(file.problems.len(), 3, "{file:?}");
@@ -388,7 +462,7 @@ fn a_test_file_lists_its_scene_and_its_tests_in_name_order() {
         ("\n\nlocal a = b.c", Some(3), "attempt to index"),
         ("while true do end", Some(1), "without a wait"),
     ] {
-        let error = inspect_play_tests(FILE, source).unwrap_err();
+        let error = inspect_play_tests(FILE, source, &Arc::default()).unwrap_err();
         assert_eq!(error.line, line, "{source}: {error:?}");
         assert!(error.message.contains(expected), "{source}: {error:?}");
     }

@@ -10,6 +10,7 @@
 //!
 //! Ticks decide every result. Clock time only ends a test that takes too long.
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -18,10 +19,11 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 use rot_scene::component_scene::ComponentScene;
+use rot_scene::input::ActionValue;
 use serde::Serialize;
 
 use crate::play_check::ScriptLocation;
-use crate::scene_change::{start_next_scene, SceneChangeError};
+use crate::scene_change::{start_next_scene, NextScene};
 use crate::{
     Clips, CollisionMeshes, Diagnostic, DiagnosticCode, Engine, Limits, Runtime, SceneRequest,
     SceneSession, SoundBeats, SoundDurations,
@@ -68,7 +70,8 @@ pub struct PlayTestReport {
     pub expected: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub actual: Option<String>,
-    /// The game script and line of a script error in the game.
+    /// The game script and line of a script error in the game. A script that
+    /// came along with a kept object is named as in the scene it came from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub script: Option<ScriptLocation>,
     /// What the test printed.
@@ -94,11 +97,25 @@ pub struct PlayTestStart {
     /// The session Play would start with, listing Scenes in Build. Give it no
     /// save store: a test's saves stay in memory.
     pub session: SceneSession,
+    /// Followed as Play follows it, whichever scene the test starts in.
+    pub start_button: Option<StartButton>,
     pub tick_nanos: u64,
 }
 
-/// Gives the scene a game loads, by its file in Scenes in Build, as Play would
-/// prepare it. It is not asked for the file a test starts in.
+/// The Start Button of Project Settings: a press in one scene goes to another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartButton {
+    /// The scene file it works in.
+    pub scene: String,
+    pub action: String,
+    /// The scene file it leads to, listed in Scenes in Build or not, or why
+    /// that cannot be used.
+    pub destination: Result<String, String>,
+}
+
+/// Gives the scene a game loads, by its file in Scenes in Build or as the
+/// [`StartButton`] names it, as Play would prepare it. It is not asked for the
+/// file a test starts in.
 pub type LoadScene<'a> =
     dyn FnMut(&str) -> Result<(Arc<ComponentScene>, PlayTestAssets), String> + 'a;
 
@@ -106,6 +123,12 @@ pub type LoadScene<'a> =
 struct Budget {
     ticks: u64,
     time: Duration,
+}
+
+impl Budget {
+    fn most_time(self) -> String {
+        format!("A test takes at most {} seconds.", self.time.as_secs())
+    }
 }
 
 /// What a test plays with.
@@ -197,10 +220,26 @@ impl End {
     }
 
     /// A game script went wrong while the test waited at `line`. `scene_file`
-    /// names the scene when the game has left the one it started in.
-    fn game(failure: Diagnostic, line: Option<u32>, scene_file: Option<String>) -> Self {
+    /// names the scene when the game has left the one it started in, and
+    /// `brought` the scripts other scenes brought to it.
+    fn game(
+        mut failure: Diagnostic,
+        line: Option<u32>,
+        mut scene_file: Option<String>,
+        brought: &Brought,
+    ) -> Self {
         if failure.code == DiagnosticCode::Cancelled {
             return Self::cancelled(line);
+        }
+        let origin = failure.source_id.as_ref().and_then(|id| brought.get(&**id));
+        if let Some((file, id)) = origin {
+            let here = failure
+                .source_id
+                .replace(id.as_str().into())
+                .unwrap_or_default();
+            let place = |id: &str| format!("rot/{id}:");
+            failure.message = failure.message.replace(&place(&here), &place(id));
+            scene_file = Some(file.clone());
         }
         let script = failure
             .source_id
@@ -217,11 +256,16 @@ impl End {
     }
 }
 
+/// Scripts that came with kept objects, by their ID in the running scene:
+/// the scene file they are from and their ID there.
+type Brought = BTreeMap<String, (String, String)>;
+
 struct Game {
     engine: Engine,
     runtime: Runtime,
     /// Counts the scenes the game has been in; an object belongs to one.
     visit: u64,
+    brought: Brought,
 }
 
 impl Game {
@@ -243,13 +287,14 @@ impl Game {
             engine,
             runtime,
             visit: 0,
+            brought: Brought::new(),
         })
     }
 
     /// An error of the scene the game is in.
     fn failed(&self, failure: Diagnostic, line: Option<u32>) -> End {
         let file = (self.visit > 0).then(|| self.runtime.scene_file().to_owned());
-        End::game(failure, line, file)
+        End::game(failure, line, file, &self.brought)
     }
 
     /// Run the scene's `on_disable` and `on_destroy`, as Play does when it
@@ -270,10 +315,21 @@ enum Followed {
     Quit,
 }
 
-/// Do what the game asked for between two ticks.
+/// The scene load or Quit the game asked for. `start` is set when a script
+/// called `host.ui.start()`, which works like the Start Button.
+fn asked(game: &mut Game, start: &mut bool) -> Option<(SceneRequest, bool)> {
+    let request = game.runtime.take_scene_request();
+    let effect = game.runtime.take_ui_effect();
+    *start |= effect.start;
+    let quit = effect.quit.then_some(SceneRequest::Quit);
+    request.or(quit).map(|request| (request, true))
+}
+
+/// Do what the game asked for between two ticks. Only a load the game asked
+/// for `keeps` its kept objects; the Start Button leaves them behind.
 fn follow(
     game: &mut Game,
-    request: SceneRequest,
+    (request, keeps): (SceneRequest, bool),
     first_file: &str,
     run: &mut Run<'_, '_>,
     line: Option<u32>,
@@ -292,22 +348,42 @@ fn follow(
         }
     };
     // As in Play, the scene the game started in is the one the run captured.
-    let (scene, assets) = if file == first_file {
+    let (scene, mut assets) = if file == first_file {
         (Arc::clone(&run.start.scene), run.start.assets.clone())
     } else {
         (run.load)(&file).map_err(|error| stuck(format!("Couldn't load {file}. {error}")))?
     };
-    let next = start_next_scene(&game.engine, &game.runtime, file.clone(), &scene, assets);
-    let (engine, runtime) = match next {
-        Ok(next) => next,
-        Err(SceneChangeError::Refused(message)) => return Ok(Followed::Refused(message)),
-        Err(SceneChangeError::Start(failure)) => return Err(End::game(failure, line, Some(file))),
+    let next = if keeps {
+        match NextScene::with_kept(&game.runtime, &scene) {
+            Ok(next) => next,
+            Err(message) => return Ok(Followed::Refused(message)),
+        }
+    } else {
+        NextScene::alone(&scene)
     };
+    if next.kept.is_some() {
+        // The clips kept objects play come with them, as in Play.
+        for (id, clip) in &game.engine.clips {
+            let clips = &mut assets.clips;
+            clips.entry(id.clone()).or_insert_with(|| Arc::clone(clip));
+        }
+    }
+    let brought = (next.brought(&scene).into_iter())
+        .map(|(id, old)| {
+            let from = game.brought.get(&old).cloned();
+            let here = || (game.runtime.scene_file().to_owned(), old);
+            (id, from.unwrap_or_else(here))
+        })
+        .collect();
+    let next = start_next_scene(&game.engine, &game.runtime, file.clone(), next, assets);
+    let (engine, runtime) =
+        next.map_err(|failure| End::game(failure, line, Some(file), &brought))?;
     game.close(line)?;
     *game = Game {
         engine,
         runtime,
         visit: game.visit + 1,
+        brought,
     };
     Ok(Followed::Changed)
 }
@@ -322,13 +398,22 @@ fn play(
     let (cancel, budget) = (run.cancel, run.budget);
     let deadline = Instant::now() + budget.time;
     let mut test = script::Test::load(chunk, source, &report.name, run.start, shared, cancel)?;
-    let game = Game::start(run.start, cancel).map_err(|error| End::game(error, None, None))?;
+    let game = Game::start(run.start, cancel)
+        .map_err(|error| End::game(error, None, None, &Brought::new()))?;
     let first_file = game.runtime.scene_file().to_owned();
     *shared.borrow_mut() = Some(game);
+    let start_button = run.start.start_button.as_ref();
+    let mut menu_start = false;
     loop {
         let turn = test.resume();
         report.output.append(&mut test.take_output());
         let wait = match turn {
+            // Startup and the last tick may have gone over the time.
+            Ok(Turn::Done) if Instant::now() >= deadline => {
+                let ended = format!("Took too long and ended at tick {}.", report.tick);
+                let message = format!("{ended} {}", budget.most_time());
+                return Err(End::new(PlayTestStatus::TimedOut, None, message));
+            }
             Ok(Turn::Done) => return Ok(()),
             Ok(Turn::Wait(wait)) => wait,
             // A cancel can also show as a read that was refused.
@@ -351,21 +436,41 @@ fn play(
             };
             // A scene asked for while this one started takes this tick, and
             // neither scene is stepped. The test's input waits for the next.
-            let mut request = game.runtime.take_scene_request();
-            let stepped = request.is_none();
-            if stepped {
-                let frame = test.next_frame();
-                if let Err(error) = game.engine.step_with_input(&mut game.runtime, &frame) {
-                    return Err(game.failed(error, wait.line));
+            let mut request = asked(game, &mut menu_start);
+            let frame = request.is_none().then(|| test.next_frame());
+            if let Some(frame) = &frame {
+                let menu = std::mem::take(&mut menu_start);
+                let button = start_button.filter(|button| {
+                    let value = frame.0.get(&button.action);
+                    let pressed =
+                        matches!(value, Some(ActionValue::Button(state)) if state.pressed);
+                    (pressed || menu) && game.runtime.scene_file() == button.scene
+                });
+                if let Some(button) = button {
+                    // The press takes the tick too.
+                    let destination = button.destination.clone().map_err(|error| {
+                        let message = format!("Couldn't follow the Start Button. {error}");
+                        End::new(PlayTestStatus::ScriptError, wait.line, message)
+                    })?;
+                    let load = SceneRequest::Load(destination);
+                    request = Some((load, false));
+                } else {
+                    if let Err(error) = game.engine.step_with_input(&mut game.runtime, frame) {
+                        return Err(game.failed(error, wait.line));
+                    }
+                    request = asked(game, &mut menu_start);
                 }
-                request = game.runtime.take_scene_request();
             }
             report.tick += 1;
             test.set_tick(report.tick);
             let Some(request) = request else { continue };
             match follow(game, request, &first_file, &mut run, wait.line)? {
-                Followed::Changed if stepped => test.let_go(),
-                Followed::Changed => {}
+                Followed::Changed => {
+                    menu_start = false;
+                    if frame.is_some() {
+                        test.let_go();
+                    }
+                }
                 Followed::Refused(message) => {
                     test.note(format!("Scene load refused. {message}"));
                     report.output.append(&mut test.take_output());
@@ -380,7 +485,7 @@ fn timed_out(wait: &Wait, tick: u64, budget: Budget) -> End {
     let limit = if tick >= budget.ticks {
         format!("A test takes at most {} ticks.", budget.ticks)
     } else {
-        format!("A test takes at most {} seconds.", budget.time.as_secs())
+        budget.most_time()
     };
     End::new(
         PlayTestStatus::TimedOut,

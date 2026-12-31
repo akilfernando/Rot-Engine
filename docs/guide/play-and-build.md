@@ -242,19 +242,22 @@ return {
 
 Click the place under a failure, or double-click its Console row, to open the
 file at that line in your code editor. A script error in the game names the
-game's script and line and opens that. On Windows, open a test file in your
-code editor by hand; the row names the place.
+game's script and line and opens that. The code editor is the one set under
+**Preferences → External Tools**.
 
-Each test starts its scene afresh, and the tests of a file run in name order.
-A test follows the game when it loads another of the Default configuration's
-**Scenes in Build**, with its Game Variables and kept objects. An object read
-before the change must be read again. Saves stay in memory, so a test never
-sees or changes a player's. The language is the project's default and local
-time is UTC, on every computer.
+Each test starts its scene afresh, and the tests of a file run in name order. A
+test follows the game when it loads another of the Default configuration's
+**Scenes in Build**, with its Game Variables and kept objects, and when it
+presses the **Start Button** of Project Settings. An object read before the
+change must be read again. Saves stay in memory, so a test never sees or
+changes a player's. The language is the project's default and local time is
+UTC, on every computer. When `strings.csv` or `localized-assets.csv` cannot be
+read, the tests go on without it, as Play does, and the run warns once.
 
-A test takes at most 36,000 ticks (ten minutes of play) and 60 seconds of
-real time. After that it is **Timed out**, and the row names the wait it was
-in. A game faster than real time plays most tests in well under a second.
+A test takes at most 36,000 ticks (ten minutes of play) and 60 seconds of real
+time. After that it is **Timed out**, and the row names the wait it was in. A
+test that is done only after its time does not pass either. A game faster than
+real time plays most tests in well under a second.
 
 `Tests` is not part of the game: a build leaves it out. A test plays with
 Input Actions only. It cannot click a Canvas, move an object or change a

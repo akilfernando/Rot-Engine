@@ -11,6 +11,13 @@ choice open. The user has not reviewed these.
 - **`t:tap` does not wait.** It presses the button for the next tick and
   releases it in the one after. A tap of a held button is an error, as the
   game would see no press.
+- **The function of `t:wait_until` cannot wait.** It would pass its own time
+  limit, and each look must see one tick. `t:wait_until` itself cannot run
+  inside `pcall`, also when it would not have to wait.
+- **A test that is done after its 60 seconds does not pass.** A check that
+  failed by then is still shown as the failure.
+- **A language table that cannot be read is a warning**, once for a run, and
+  the tests go on without it, as Play does.
 - **A failure cannot be caught.** `pcall` in a test catches ordinary Lua
   errors, not a failed check or a wrong call of `t`.
 - **Limits are per part.** The code between two waits has the instructions
@@ -41,6 +48,15 @@ choice open. The user has not reviewed these.
   error in `on_disable` or `on_destroy` when a scene closes or the game quits.
   Play only logs the latter. When the test itself ends, the game is dropped
   without running them.
+- **The Start Button of Project Settings is followed**, in the scene it works
+  in. The press takes a tick, in which neither scene is stepped, and kept
+  objects stay behind, as in Play. A route that cannot be used is an error
+  only when it is taken. `host.ui.start()` and `host.ui.quit()` do what they
+  do in a built game.
+- **A Play Check does not bring the clips of kept objects along**, though a
+  play test and Play do. Changing it would change the result of saved checks.
+- **An error in a kept script** names the file, line and scene the script
+  came from.
 - **After Quit** `t:scene()` is `nil` and waits still count ticks, so a test
   can check that the game quit. Reading the game or pressing an action is an
   error; releasing one is not.

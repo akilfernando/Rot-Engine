@@ -61,7 +61,9 @@ The editor's Play and the shipped player run the same runtime.
   (`play_test/read.rs`) is committed. A component's field is read through the
   getter a game script uses (`component_read.rs`), for `RUNTIME_FIELDS` only.
   A scene the game loads starts in `scene_change.rs`, which Play Checks use
-  too; the caller of `run_play_test` prepares the scene file.
+  too; the caller of `run_play_test` prepares the scene file. Only play tests
+  bring the clips of kept objects along, so saved Play Checks keep their
+  results. A script of a kept object is named as in the scene it came from.
   Run All and `--test` run them from `play_checks/suite/play_tests.rs` in
   `rot-editor`, which reads `Tests/` and prepares each scene as Play does.
   `component_play_tests.rs` writes the starter and opens a failed test.

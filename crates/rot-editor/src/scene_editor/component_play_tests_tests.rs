@@ -41,8 +41,48 @@ fn a_created_test_does_not_follow_a_blocked_folder() {
 #[test]
 fn a_starter_names_a_scene_with_quotes() {
     let source = starter("it's \"one\".scene.json");
-    let file = rot_behavior::play_test::inspect_play_tests("Tests/a.lua", &source).unwrap();
+    let file =
+        rot_behavior::play_test::inspect_play_tests("Tests/a.lua", &source, &Default::default())
+            .unwrap();
     assert_eq!(file.scene, "it's \"one\".scene.json");
+}
+
+/// The command itself, so that Windows is held to its paths too.
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+fn the_code_editor_gets_the_test_file_and_the_line() {
+    let project = Project::new();
+    project.scene("hall", None);
+    let folder = project.root.join("Tests");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("hall.lua"), "return 5").unwrap();
+    let mut editor = editor(&project);
+    let location = Location {
+        path: "Tests/hall.lua".into(),
+        line: 3,
+        asset: None,
+    };
+    let file = std::path::absolute(folder.join("hall.lua")).unwrap();
+    let file = file.to_str().unwrap().to_owned();
+    for (args, expected) in [
+        (
+            vec!["-g", "{file}:{line}"],
+            vec!["-g".to_owned(), format!("{file}:3")],
+        ),
+        (vec!["+{line}", "{file}"], vec!["+3".to_owned(), file]),
+    ] {
+        editor.workspace.prefs.external_editor = crate::behavior_files::LaunchSpec {
+            executable: "code-editor".into(),
+            args: args.into_iter().map(str::to_owned).collect(),
+        };
+        let command = editor.play_test_command(&location).unwrap();
+        assert_eq!(command.get_program(), "code-editor");
+        let sent: Vec<_> = command
+            .get_args()
+            .map(|arg| arg.to_str().unwrap())
+            .collect();
+        assert_eq!(sent, expected);
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -80,7 +120,7 @@ fn a_failed_test_opens_its_file_at_the_line() {
         assert!(Instant::now() < until, "the editor was not started");
         std::thread::sleep(Duration::from_millis(5));
     }
-    let root = std::fs::canonicalize(&project.root).unwrap();
+    let root = std::path::absolute(&project.root).unwrap();
     assert_eq!(
         std::fs::read_to_string(opened).unwrap(),
         format!("{}:3", root.join("Tests/hall.lua").display())

@@ -10,14 +10,17 @@ use crate::scene_editor::script_assets::ProjectSources;
 use crate::strings::Text;
 use rot_behavior::play_test::{
     inspect_play_tests, run_play_test, PlayTestAssets, PlayTestReport, PlayTestStart,
-    PlayTestStatus,
+    PlayTestStatus, StartButton,
 };
 use rot_behavior::SceneSession;
 use rot_scene::component_scene::{ComponentScene, ComponentSession};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::{atomic::AtomicBool, Arc};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 const FOLDER: &str = "Tests";
 const MAX_FILES: usize = 256;
@@ -175,8 +178,14 @@ pub(super) struct Plan {
 
 impl Plan {
     /// Read `Tests/*.lua` of the project at `root`. `scenes` are the project's
-    /// scene files; with `only`, tests of other scenes are left out.
-    pub(super) fn read(root: &Path, scenes: &[String], only: Option<&str>) -> Self {
+    /// scene files; with `only`, tests of other scenes are left out. A cancel
+    /// stops the file being read and leaves out the rest.
+    pub(super) fn read(
+        root: &Path,
+        scenes: &[String],
+        only: Option<&str>,
+        cancel: &Arc<AtomicBool>,
+    ) -> Self {
         let mut plan = Self::default();
         let folder = root.join(FOLDER);
         let entries = match std::fs::read_dir(&folder) {
@@ -199,6 +208,9 @@ impl Plan {
         let more = files.len() > MAX_FILES;
         files.truncate(MAX_FILES);
         for (file, length) in files {
+            if cancel.load(Ordering::Acquire) {
+                return Self::default();
+            }
             let path = format!("{FOLDER}/{file}");
             if length > MAX_FILE_BYTES {
                 plan.unread(&path, None, Text::PlayTestsTooLarge.plain(), only);
@@ -211,7 +223,7 @@ impl Plan {
                     continue;
                 }
             };
-            match inspect_play_tests(&path, &source) {
+            match inspect_play_tests(&path, &source, cancel) {
                 Ok(declared) => plan.add(path, source, declared, scenes, only),
                 Err(error) => plan.unread(&path, error.line, error.message, only),
             }
@@ -304,6 +316,12 @@ impl Plan {
             .observe()
             .and_then(|observed| observed.play_scene_list());
         files.extend(listed.into_iter().flatten().map(|(file, _)| file));
+        // The Start Button's scenes need not be in Scenes in Build.
+        if let Ok(observed) = project.observe() {
+            let first = observed.choice().ok().flatten().map(|(file, _)| file);
+            let start = observed.transition_value().map(|(_, file, _)| file);
+            files.extend(first.into_iter().chain(start).map(str::to_owned));
+        }
         files.extend(["strings.csv".to_owned(), "localized-assets.csv".to_owned()]);
         for file in files {
             let (from, to) = (project.root().join(&file), target.join(&file));
@@ -346,13 +364,19 @@ impl Plan {
                 return TestResult::not_run(&file.path, Some(name), Some(&file.scene), message);
             }
         };
+        let start_button = stage.start_button();
         let start = PlayTestStart {
             scene,
             assets,
             session,
+            start_button: start_button.clone(),
             tick_nanos: rot_behavior::DEFAULT_FIXED_TICK.as_nanos() as u64,
         };
-        let mut load = |file: &str| stage.prepare(file, false);
+        let destination = start_button.and_then(|button| button.destination.ok());
+        let mut load = |file: &str| {
+            let route = destination.as_deref() == Some(file);
+            stage.prepare(file, route)
+        };
         let report = run_play_test(&file.path, &file.source, name, &start, &mut load, cancel);
         stage.result(file, report)
     }
@@ -370,6 +394,9 @@ pub(super) struct Stage<'a> {
 struct Settings {
     actions: rot_scene::input::ActionMap,
     scenes: Vec<(String, String)>,
+    start_button: Option<StartButton>,
+    /// What the tests go on without.
+    warnings: Vec<String>,
     /// A session whose current scene is still to be set.
     session: Box<dyn Fn(String) -> SceneSession>,
 }
@@ -397,7 +424,7 @@ impl<'a> Stage<'a> {
 
     fn settings(&mut self) -> Result<&Settings, String> {
         self.settings
-            .get_or_insert_with(|| settings(&self.project.observe()?))
+            .get_or_insert_with(|| settings(&self.project.observe()?, self.folder))
             .as_ref()
             .map_err(Clone::clone)
     }
@@ -406,8 +433,21 @@ impl<'a> Stage<'a> {
         Ok((self.settings()?.session)(file.to_owned()))
     }
 
-    /// A scene as Play prepares it. A test may `start` in a scene that is not
-    /// in Scenes in Build, as Play may; a game cannot load one.
+    fn start_button(&mut self) -> Option<StartButton> {
+        self.settings().ok()?.start_button.clone()
+    }
+
+    /// Settings the tests of this run went on without.
+    pub(super) fn warnings(&self) -> &[String] {
+        match &self.settings {
+            Some(Ok(settings)) => &settings.warnings,
+            _ => &[],
+        }
+    }
+
+    /// A scene as Play prepares it. A test or the Start Button may `start` a
+    /// scene that is not in Scenes in Build, as in Play; a game cannot load
+    /// one.
     fn prepare(
         &mut self,
         file: &str,
@@ -493,7 +533,7 @@ impl<'a> Stage<'a> {
 /// configuration, as every run of `--test` does. Languages and time do not
 /// follow this computer's, so a test ends the same everywhere, and nothing is
 /// saved.
-fn settings(observed: &Observation) -> Result<Settings, String> {
+fn settings(observed: &Observation, folder: &Path) -> Result<Settings, String> {
     let scenes = observed.play_scene_list()?;
     let audio = observed.audio_settings()?;
     let physics = Arc::new(observed.physics_settings()?);
@@ -501,8 +541,20 @@ fn settings(observed: &Observation) -> Result<Settings, String> {
     let variables = observed.game_variables()?;
     let shader_values = observed.shader_values()?;
     let player = observed.player_window()?.clone();
-    let strings = observed.string_table()?.map(|(_, table)| table);
-    let language_assets = observed.language_assets()?.map(|(_, table)| table);
+    // As Play, go on without a table that cannot be read.
+    let mut warnings = Vec::new();
+    let mut without = |error: String| {
+        let text = Text::PlayTestsWithoutTable.plain();
+        warnings.push(text.replace("{error}", &error));
+        None
+    };
+    let strings = observed.string_table().unwrap_or_else(&mut without);
+    let strings = strings.map(|(_, table)| table);
+    let language_assets = observed.language_assets().unwrap_or_else(|error| {
+        without(error);
+        None
+    });
+    let language_assets = language_assets.map(|(_, table)| table);
     let entries = scenes.clone();
     let session = move |file| {
         let mut session = SceneSession::new(entries.clone(), file)
@@ -525,7 +577,25 @@ fn settings(observed: &Observation) -> Result<Settings, String> {
     Ok(Settings {
         actions: observed.input_actions()?,
         scenes,
+        start_button: start_button(observed, folder),
+        warnings,
         session: Box::new(session),
+    })
+}
+
+/// The Start Button of Project Settings, when the project has one.
+fn start_button(observed: &Observation, folder: &Path) -> Option<StartButton> {
+    observed.transition_value()?;
+    let (scene, _) = observed.choice().ok()??;
+    let saved = {
+        let session = ComponentSession::open(folder.join(scene)).ok()?;
+        session.scene().clone()
+    };
+    let (action, file, target) = observed.active_transition(Path::new(scene), &saved)?;
+    Some(StartButton {
+        scene: scene.to_owned(),
+        action,
+        destination: target.map(|_| file),
     })
 }
 

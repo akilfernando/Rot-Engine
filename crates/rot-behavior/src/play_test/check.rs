@@ -206,23 +206,17 @@ fn write(value: &Value, depth: usize, out: &mut String) {
                 .filter(|(key, _)| {
                     !matches!(key, Value::Integer(index) if (1..=length as i64).contains(index))
                 })
-                .map(|(key, value)| {
-                    let mut entry = match &key {
-                        Value::String(key) => key.to_string_lossy(),
-                        key => format!("[{}]", show(key)),
-                    };
-                    entry.push_str(" = ");
-                    write(&value, depth + 1, &mut entry);
-                    entry
-                })
+                .map(|(key, value)| (key_text(&key), value))
                 .collect();
-            named.sort();
+            named.sort_by(|(a, _), (b, _)| a.cmp(b));
             let more = length > MAX_SHOWN || named.len() > MAX_SHOWN;
-            for (index, entry) in named.into_iter().take(MAX_SHOWN).enumerate() {
+            for (index, (key, value)) in named.into_iter().take(MAX_SHOWN).enumerate() {
                 if index > 0 || length > 0 {
                     out.push_str(", ");
                 }
-                out.push_str(&entry);
+                out.push_str(&key);
+                out.push_str(" = ");
+                write(&value, depth + 1, out);
             }
             out.push_str(if more { ", ...}" } else { "}" });
         }
@@ -231,5 +225,15 @@ fn write(value: &Value, depth: usize, out: &mut String) {
             Err(_) => out.push_str("userdata"),
         },
         other => out.push_str(&format!("a {}", other.type_name())),
+    }
+}
+
+/// The key of a named entry. What a table used as a key holds is left out: it
+/// may hold itself.
+fn key_text(key: &Value) -> String {
+    match key {
+        Value::String(key) => truncate(key.to_string_lossy(), MAX_SHOWN_BYTES),
+        Value::Table(_) => "[{...}]".into(),
+        key => format!("[{}]", show(key)),
     }
 }

@@ -319,3 +319,127 @@ fn cancel_ends_a_test_within_a_tick_and_starts_no_other() {
         "1 passed, 0 failed, 2 without a check · cancelled after 3 of 5 scenes and tests"
     );
 }
+
+#[test]
+fn an_error_in_a_kept_script_opens_the_file_it_came_from() {
+    let project = project();
+    std::fs::write(
+        project.root.join("Assets/lift.lua"),
+        r#"return {
+  on_start = function(_, _, host) host.keep(host.self) end,
+  on_update = function(_, _, _, host)
+    if host.frame() ~= 2 then return end
+    if host.globals.left then
+      error("no cable") end
+    host.globals.left = true
+    host.load_scene("end")
+  end}"#,
+    )
+    .unwrap();
+    // The other scene has a script of its own under the same prepared ID.
+    project.scene("rests", Some("return {on_start = function() end}"));
+    let end = project.root.join("end.scene.json");
+    std::fs::rename(project.root.join("rests.scene.json"), &end).unwrap();
+    edit(&end, |scene| scene["scene"]["id"] = json!("last"));
+    write(
+        &project,
+        "a.lua",
+        &file("lift", "[\"Holds\"] = function(t) t:wait_ticks(9) end,"),
+    );
+    let suite = project.run(None);
+    let test = &suite.tests[0];
+    assert_eq!(test.status, Outcome::ScriptError, "{test:?}");
+    let script = test.script.as_ref().unwrap();
+    assert_eq!(
+        (script.file.as_str(), script.line),
+        ("Assets/lift.lua", Some(6)),
+        "{test:?}"
+    );
+    let message = test.message.as_deref().unwrap();
+    assert!(message.contains("Assets/lift.lua:6"), "{message}");
+    assert!(!message.contains("file-lua"), "{message}");
+    let entries = suite.console_entries();
+    let location = entries[0].location.as_ref().unwrap();
+    assert_eq!(location.path, "Assets/lift.lua");
+    assert!(location.asset.is_some());
+}
+
+#[test]
+fn a_damaged_language_table_is_one_warning_and_the_tests_go_on() {
+    for name in ["strings.csv", "localized-assets.csv"] {
+        let project = project();
+        std::fs::write(project.root.join(name), "nothing,of,use\n\"").unwrap();
+        write(&project, "a.lua", &file("lift", PASSES));
+        write(&project, "b.lua", &file("lift", PASSES));
+        let suite = project.run(None);
+        assert!(!suite.failed(), "{}", suite.text());
+        assert_eq!(suite.tests.len(), 2);
+        assert_eq!(suite.warnings.len(), 1, "{:?}", suite.warnings);
+        assert!(
+            suite.warnings[0].contains(name),
+            "{name}: {:?}",
+            suite.warnings
+        );
+        let entries = suite.console_entries();
+        let warned = entries
+            .iter()
+            .filter(|entry| entry.level == crate::console::Level::Warning);
+        let warned: Vec<_> = warned.map(|entry| &entry.text).collect();
+        assert_eq!(warned, [&suite.warnings[0]]);
+    }
+}
+
+#[test]
+fn a_press_of_the_start_button_goes_to_its_scene() {
+    let project = project();
+    // The Start Button may lead to a scene that is not in Scenes in Build.
+    project.scene("hall", None);
+    let hall = project.root.join("hall.scene.json");
+    edit(&hall, |scene| scene["scene"]["id"] = json!("hall"));
+    let set = |scene_id: &str| {
+        edit(&project.root.join(".rot-project.json"), |settings| {
+            settings["startup_transition"] = json!({"action_id": "up",
+                "target_scene": {"file": "hall.scene.json", "scene_id": scene_id}});
+        });
+    };
+    set("hall");
+    let body = |start: &str| {
+        file(
+            start,
+            "[\"Starts\"] = function(t)\nt:wait_ticks(2)\nt:press(\"up\")\nt:wait_ticks(1)\nprint(t:scene())\nend,",
+        )
+    };
+    write(&project, "a.lua", &body("lift"));
+    // The button works in the first scene of the game only.
+    write(&project, "b.lua", &body("end"));
+    let suite = project.run(None);
+    assert!(!suite.failed(), "{}", suite.text());
+    assert_eq!(suite.tests[0].output, ["hall.scene.json"]);
+    assert_eq!(suite.tests[1].output, ["end.scene.json"]);
+
+    // As in Play, a route that cannot be used is an error once it is taken.
+    set("other");
+    let suite = project.run(None);
+    let test = &suite.tests[0];
+    assert_eq!(test.status, Outcome::ScriptError, "{test:?}");
+    assert_eq!((test.tick, test.line), (Some(2), Some(5)));
+    let message = test.message.as_deref().unwrap();
+    assert!(
+        message.starts_with("Couldn't follow the Start Button. "),
+        "{message}"
+    );
+    assert_eq!(suite.tests[1].status, Outcome::Passed);
+}
+
+#[test]
+fn a_cancelled_run_reads_no_more_test_files() {
+    let project = project();
+    write(&project, "a.lua", "while true do end");
+    write(&project, "b.lua", &file("lift", PASSES));
+    let scenes = ["lift.scene.json".to_owned()];
+    let read = |cancelled| {
+        let cancel = Arc::new(AtomicBool::new(cancelled));
+        Plan::read(&project.root, &scenes, None, &cancel).len()
+    };
+    assert_eq!((read(false), read(true)), (2, 0));
+}

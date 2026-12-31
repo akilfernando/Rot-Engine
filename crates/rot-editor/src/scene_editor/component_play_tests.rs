@@ -121,23 +121,17 @@ impl ComponentWorkspace {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn launch_play_test(&self, location: &Location) -> Result<(), String> {
-        let project = std::fs::canonicalize(project_directory(&self.path))
-            .map_err(|error| error.to_string())?;
-        let file = project.join(&location.path);
-        let meta = std::fs::symlink_metadata(&file).map_err(|error| error.to_string())?;
-        if !meta.is_file() {
-            return Err(Text::PlayTestNotAFile.plain().into());
+        let mut command = self.play_test_command(location)?;
+        #[cfg(windows)]
+        {
+            // An editor's own launcher may be a `.cmd` file.
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
         }
-        let mut child = self
-            .workspace
-            .prefs
-            .external_editor
-            .project_command(&project, &file, Some(location.line))
-            .map_err(|error| error.to_string())?
-            .spawn()
-            .map_err(|error| error.to_string())?;
+        let mut child = command.spawn().map_err(|error| error.to_string())?;
         // The editor may stay open; only its end is waited for.
         std::thread::spawn(move || {
             let _ = child.wait();
@@ -145,7 +139,25 @@ impl ComponentWorkspace {
         Ok(())
     }
 
-    #[cfg(not(target_os = "linux"))]
+    /// The External Editor with the test file and line.
+    #[cfg(any(target_os = "linux", windows))]
+    fn play_test_command(&self, location: &Location) -> Result<std::process::Command, String> {
+        // Not `canonicalize`: its `\\?\` paths on Windows open in few editors.
+        let project = std::path::absolute(project_directory(&self.path))
+            .map_err(|error| error.to_string())?;
+        let mut file = project.clone();
+        file.extend(location.path.split('/'));
+        let meta = std::fs::symlink_metadata(&file).map_err(|error| error.to_string())?;
+        if !meta.is_file() {
+            return Err(Text::PlayTestNotAFile.plain().into());
+        }
+        let editor = &self.workspace.prefs.external_editor;
+        editor
+            .project_command(&project, &file, Some(location.line))
+            .map_err(|error| error.to_string())
+    }
+
+    #[cfg(not(any(target_os = "linux", windows)))]
     fn launch_play_test(&self, _: &Location) -> Result<(), String> {
         Err(Text::PlayTestOpenByHand.plain().into())
     }

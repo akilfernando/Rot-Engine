@@ -1,6 +1,6 @@
 //! Bounded, isolated fixed-step checks against a captured authored session.
 use crate::play_test::PlayTestAssets;
-use crate::scene_change::{start_next_scene, SceneChangeError};
+use crate::scene_change::{start_next_scene, NextScene};
 use crate::{Diagnostic, DiagnosticCode, Engine, Limits, Runtime, SceneRequest, SceneSession};
 use rot_scene::{
     component_scene::ComponentScene, input::ActionFrame, physics_settings::PhysicsSettings,
@@ -751,13 +751,10 @@ fn install_scene_load(
         sound_durations: target.resources.sound_durations,
         sound_beats: target.resources.sound_beats,
     };
-    let (engine, next) =
-        start_next_scene(source_engine, source, file.clone(), target.scene, assets).map_err(
-            |error| match error {
-                SceneChangeError::Refused(message) => SceneLoadFailure::Request(message),
-                SceneChangeError::Start(failure) => SceneLoadFailure::Reset(failure),
-            },
-        )?;
+    // Kept objects join the destination as they would in Play.
+    let next = NextScene::with_kept(source, target.scene).map_err(SceneLoadFailure::Request)?;
+    let (engine, next) = start_next_scene(source_engine, source, file.clone(), next, assets)
+        .map_err(SceneLoadFailure::Reset)?;
     if next.has_scene_request() {
         return Err(SceneLoadFailure::Request(format!(
             "Destination {file:?} requested another load or Quit during startup; use a separate Play Check."
@@ -1323,12 +1320,15 @@ mod tests {
         }
 
         fn run(&self) -> Report {
-            let clips = Default::default();
+            self.run_with(&Default::default(), &Default::default())
+        }
+
+        fn run_with(&self, clips: &crate::Clips, destination: &crate::Clips) -> Report {
             run_component_with_scene_load(
                 &self.source,
                 &self.case,
                 self.case.identity.clone(),
-                &clips,
+                clips,
                 Default::default(),
                 SceneLoadTarget {
                     source_file: SOURCE.into(),
@@ -1342,7 +1342,7 @@ mod tests {
                     )
                     .unwrap(),
                     scene: &self.target,
-                    clips: &clips,
+                    clips: destination,
                     resources: Default::default(),
                 },
                 Arc::default(),
@@ -1443,6 +1443,43 @@ mod tests {
         );
         let report = fixture.run();
         assert_ne!(report.status, Status::Passed, "{report:?}");
+    }
+
+    #[test]
+    fn a_routed_check_uses_only_the_clips_of_the_destination() {
+        use crate::visual_script_runtime_fields_tests::{clip, CLIP};
+        let mut fixture = RoutedFixture::new(
+            r#"return {
+                on_start = function(_, _, host) host.keep(host.find("badge")) end,
+                on_update = function(_, _, _, host) host.load_scene("atrium") end,
+            }"#,
+            "return {on_update = function() end}",
+        );
+        let object = crate::lua_component_tests::simple_object;
+        let mut badge = object("badge", None);
+        let player = serde_json::json!({"id": "badge-animator", "enabled": true,
+            "type": "animator",
+            "binding": {"clip": CLIP, "looping": true, "targets": {"Rig": "rig"}}});
+        badge
+            .components
+            .push(serde_json::from_value(player).unwrap());
+        fixture.source.objects.push(badge);
+        fixture.source.objects.push(object("rig", Some("badge")));
+        fixture.case.frames.truncate(1);
+        fixture
+            .case
+            .expectations
+            .push(equal_to(Selection::Tick, StateValue::Number(1.)));
+        let clips: crate::Clips = [(CLIP.to_owned(), clip())].into();
+        // A saved check keeps the result it had before play tests came.
+        let report = fixture.run_with(&clips, &Default::default());
+        assert_eq!(report.status, Status::ScriptError, "{report:?}");
+        assert!(
+            report.diagnostic.as_ref().unwrap().contains(CLIP),
+            "{report:?}"
+        );
+        let report = fixture.run_with(&clips, &clips);
+        assert_eq!(report.status, Status::Passed, "{report:?}");
     }
 
     #[test]

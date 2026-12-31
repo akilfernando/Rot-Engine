@@ -41,12 +41,19 @@ pub struct PlayTestError {
 const SHAPE: &str = "a test file returns { scene = \"level-1.scene.json\", tests = { [\"The door opens\"] = function(t) ... end } }";
 
 /// Read what a test file declares, without running a test. `chunk` names the
-/// file, such as `Tests/doors.lua`.
-pub fn inspect_play_tests(chunk: &str, source: &str) -> Result<PlayTestFile, PlayTestError> {
-    let mut engine = Engine::new(editor::limits()).map_err(|error| PlayTestError {
-        line: None,
-        message: error.message,
-    })?;
+/// file, such as `Tests/doors.lua`. Cancelling stops the file's own code.
+pub fn inspect_play_tests(
+    chunk: &str,
+    source: &str,
+    cancel: &Arc<AtomicBool>,
+) -> Result<PlayTestFile, PlayTestError> {
+    let mut engine =
+        Engine::with_cancellation(editor::limits(), Arc::clone(cancel)).map_err(|error| {
+            PlayTestError {
+                line: None,
+                message: error.message,
+            }
+        })?;
     let read = |engine: &mut Engine| -> Result<PlayTestFile, crate::Diagnostic> {
         let module = evaluate(engine, chunk, source, |_| ())?;
         declared(module)
@@ -187,6 +194,9 @@ pub(super) struct Shared {
     input: RefCell<Input>,
     tick: Cell<u64>,
     wait: RefCell<Option<Wait>>,
+    /// While the function of `t:wait_until` runs. An error in it ends the
+    /// test, so nothing has to clear this then.
+    checking: Cell<bool>,
     failure: RefCell<Option<End>>,
     /// The engine's own flag: once set, no `pcall` holds the test back.
     stop: Rc<Cell<Option<DiagnosticCode>>>,
@@ -314,13 +324,11 @@ impl Shared {
         }
     }
 
-    /// Ask the runner for `ticks` ticks. The caller yields next.
-    fn pause(
+    /// Refuse a wait where the test cannot stop.
+    fn can_wait(
         &self,
         lua: &mlua::Lua,
         name: &str,
-        call: String,
-        ticks: u64,
         (running, can_yield): (Thread, bool),
     ) -> mlua::Result<()> {
         if running.to_pointer() as usize != self.thread.get() {
@@ -332,6 +340,25 @@ impl Shared {
         if !can_yield {
             return Err(self.misuse(lua, format!("t:{name} cannot run inside pcall")));
         }
+        if self.checking.get() {
+            return Err(self.misuse(
+                lua,
+                format!("t:{name} cannot run inside the function of t:wait_until"),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Ask the runner for `ticks` ticks. The caller yields next.
+    fn pause(
+        &self,
+        lua: &mlua::Lua,
+        name: &str,
+        call: String,
+        ticks: u64,
+        place: (Thread, bool),
+    ) -> mlua::Result<()> {
+        self.can_wait(lua, name, place)?;
         *self.wait.borrow_mut() = Some(Wait {
             call,
             line: script_location(lua).map(|(_, line)| line),
@@ -344,7 +371,7 @@ impl Shared {
 /// The waits are Lua because only Lua code can yield. `pause` checks and
 /// notes the wait first.
 const WAITS: &str = r#"
-local t, yield, running, can_yield, wait, wait_ticks, begin, again = ...
+local t, yield, running, can_yield, wait, wait_ticks, begin, checking, again = ...
 function t.wait(self, seconds)
     wait(self, seconds, (running()), can_yield())
     yield()
@@ -354,9 +381,11 @@ function t.wait_ticks(self, ticks)
     yield()
 end
 function t.wait_until(self, check, seconds)
-    local last = begin(self, check, seconds)
+    local last = begin(self, check, seconds, (running()), can_yield())
     while true do
+        checking(true)
         local value = check()
+        checking(false)
         if value then return value end
         again(last, seconds, (running()), can_yield())
         yield()
@@ -390,6 +419,7 @@ impl Test {
             input: RefCell::default(),
             tick: Cell::new(0),
             wait: RefCell::default(),
+            checking: Cell::new(false),
             failure: RefCell::default(),
             stop: Rc::clone(&engine.failure),
             table: Cell::new(0),
@@ -581,8 +611,8 @@ fn calls(lua: &mlua::Lua, shared: &Rc<Shared>) -> mlua::Result<Table> {
         },
     )?;
     let state = with();
-    let begin =
-        lua.create_function(move |lua, (this, check, seconds): (Value, Value, Value)| {
+    let begin = lua.create_function(
+        move |lua, (this, check, seconds, running, can): (Value, Value, Value, Thread, bool)| {
             state.check_self(lua, &this, "wait_until")?;
             if !matches!(check, Value::Function(_)) {
                 return Err(state.misuse(
@@ -591,8 +621,15 @@ fn calls(lua: &mlua::Lua, shared: &Rc<Shared>) -> mlua::Result<Table> {
                 ));
             }
             let (_, ticks) = state.ticks(lua, &seconds, "wait_until")?;
+            state.can_wait(lua, "wait_until", (running, can))?;
             Ok(state.tick.get().saturating_add(ticks))
-        })?;
+        },
+    )?;
+    let state = with();
+    let checking = lua.create_function(move |_, now: bool| {
+        state.checking.set(now);
+        Ok(())
+    })?;
     let state = with();
     let again = lua.create_function(
         move |lua, (last, seconds, running, can): (u64, f64, Thread, bool)| {
@@ -617,6 +654,7 @@ fn calls(lua: &mlua::Lua, shared: &Rc<Shared>) -> mlua::Result<Table> {
         wait,
         wait_ticks,
         begin,
+        checking,
         again,
     ))?;
     Ok(t)

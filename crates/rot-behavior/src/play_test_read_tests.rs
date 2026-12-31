@@ -141,6 +141,7 @@ fn room() -> PlayTestStart {
                 GameValue::Text("Ada".into()),
             ),
         ]),
+        start_button: None,
         tick_nanos: 16_666_667,
     }
 }
@@ -364,6 +365,29 @@ fn a_check_that_is_not_true_names_both_values_and_ends_only_its_test() {
         message(&report).contains("this large or deep"),
         "{report:?}"
     );
+}
+
+#[test]
+fn a_message_shows_tables_that_hold_themselves_and_very_wide_ones() {
+    let start = room();
+    for (table, shown) in [
+        ("local a = {}\na[a] = 1", "{[{...}] = 1}"),
+        (
+            "local a = {}\na[a] = a",
+            "{[{...}] = {[{...}] = {[{...}] = {...}}}}",
+        ),
+        ("local a = {}\na.b = a", "{b = {b = {b = {...}}}}"),
+        ("local a = {[true] = 2, x = {1}}", "{[true] = 2, x = {1}}"),
+    ] {
+        let report = run_at(&start, &format!("{table}\nt:expect_equal(a, 5)"));
+        assert_eq!(report.status, PlayTestStatus::Failed, "{report:?}");
+        assert_eq!(report.actual.as_deref(), Some(shown), "{table}");
+    }
+    // Thousands of paths lead through this one; the text is cut off early.
+    let wide =
+        "local a = {}\nfor i = 1, 1000 do a['k' .. i] = a a[{}] = a end\nt:expect_equal(a, 5)";
+    let shown = run_at(&start, wide).actual.unwrap();
+    assert!(shown.starts_with("{") && shown.len() < 300, "{shown}");
 }
 
 #[test]

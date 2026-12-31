@@ -39,24 +39,7 @@ fn level(id: &str, code: &str) -> ComponentScene {
 /// Play `body` in a project of these scenes, from the first. Also gives the
 /// files the runner asked for.
 fn play_levels(levels: &[ComponentScene], body: &str) -> (PlayTestReport, Vec<String>) {
-    let file = |scene: &ComponentScene| format!("{}.scene.json", scene.id);
-    let variables = [GameVariable {
-        name: "coins".into(),
-        ty: GameVariableType::Number,
-        default: GameValue::Number(0.0),
-    }];
-    let entries = levels.iter().map(|scene| (file(scene), scene.id.clone()));
-    let start = PlayTestStart {
-        scene: Arc::new(levels[0].clone()),
-        // Only the first scene brings the clip.
-        assets: PlayTestAssets {
-            clips: [(CLIP.to_owned(), clip())].into(),
-            ..Default::default()
-        },
-        session: SceneSession::new(entries.collect(), file(&levels[0]))
-            .with_game_variables(&variables),
-        tick_nanos: 16_666_667,
-    };
+    let start = started_in(levels);
     let mut asked = Vec::new();
     let mut load = |name: &str| {
         asked.push(name.to_owned());
@@ -68,6 +51,32 @@ fn play_levels(levels: &[ComponentScene], body: &str) -> (PlayTestReport, Vec<St
     };
     let report = run_through(&start, &mut load, body);
     (report, asked)
+}
+
+fn file(scene: &ComponentScene) -> String {
+    format!("{}.scene.json", scene.id)
+}
+
+/// The start of a test in the first of these Scenes in Build.
+fn started_in(levels: &[ComponentScene]) -> PlayTestStart {
+    let variables = [GameVariable {
+        name: "coins".into(),
+        ty: GameVariableType::Number,
+        default: GameValue::Number(0.0),
+    }];
+    let entries = levels.iter().map(|scene| (file(scene), scene.id.clone()));
+    PlayTestStart {
+        scene: Arc::new(levels[0].clone()),
+        // Only the first scene brings the clip.
+        assets: PlayTestAssets {
+            clips: [(CLIP.to_owned(), clip())].into(),
+            ..Default::default()
+        },
+        session: SceneSession::new(entries.collect(), file(&levels[0]))
+            .with_game_variables(&variables),
+        start_button: None,
+        tick_nanos: 16_666_667,
+    }
 }
 
 fn passes(levels: &[ComponentScene], body: &str) -> PlayTestReport {
@@ -342,4 +351,177 @@ fn an_error_while_a_scene_closes_ends_the_test() {
         assert!(message(&report).contains("still open"), "{report:?}");
         assert_eq!(report.script.unwrap().source_id, "a-file");
     }
+}
+
+#[test]
+fn a_kept_script_that_fails_is_named_as_in_the_scene_it_came_from() {
+    let keeper = r#"return {
+  on_start = function(_, _, host)
+    host.keep(host.self)
+  end,
+  on_update = function(_, _, _, host)
+    if host.frame() ~= 2 then return end
+    local rooms = host.globals.rooms or 0
+    if rooms == LAST then
+      error("no lamp") end
+    host.globals.rooms = rooms + 1
+    host.load_scene(rooms == 0 and "b" or "c")
+  end}"#;
+    // The other scenes name another script "a-file", so the kept one gets
+    // a new ID in each.
+    for (last, tick, file) in [(1, 4, "b"), (2, 6, "c")] {
+        let mut levels = [
+            level("a", &keeper.replace("LAST", &last.to_string())),
+            level("b", REST),
+            level("c", REST),
+        ];
+        for scene in &mut levels[1..] {
+            attach_file_script(
+                scene,
+                &format!("{}-lead", scene.id),
+                "other-script",
+                "a-file",
+                "Assets/other.lua",
+                REST,
+                BTreeMap::new(),
+            );
+        }
+        let (report, _) = play_levels(&levels, "t:wait_ticks(20)");
+        assert_eq!(report.status, PlayTestStatus::ScriptError, "{report:?}");
+        assert_eq!(report.tick, tick - 1, "{report:?}");
+        assert!(message(&report).contains("a-file:9"), "{file}: {report:?}");
+        assert!(!message(&report).contains("file-lua"), "{report:?}");
+        let script = report.script.unwrap();
+        assert_eq!(
+            (script.source_id.as_str(), script.line),
+            ("a-file", Some(9))
+        );
+        assert_eq!(script.scene_file.as_deref(), Some("a.scene.json"));
+    }
+}
+
+#[test]
+fn a_kept_script_that_fails_as_the_next_scene_starts_is_named_too() {
+    let keeper = r#"return {
+  on_start = function(_, _, host)
+    host.keep(host.self)
+    if host.arrived_kept then error("no lamp") end
+  end,
+  on_update = function(_, _, _, host) host.load_scene("b") end}"#;
+    let levels = [level("a", keeper), level("b", REST)];
+    let (report, _) = play_levels(&levels, "t:wait_ticks(20)");
+    assert_eq!(report.status, PlayTestStatus::ScriptError, "{report:?}");
+    let script = report.script.unwrap();
+    assert_eq!(
+        (script.source_id.as_str(), script.line),
+        ("a-file", Some(4))
+    );
+    assert_eq!(script.scene_file.as_deref(), Some("a.scene.json"));
+}
+
+#[test]
+fn a_test_whose_last_tick_ends_over_its_time_does_not_pass() {
+    let start = started_in(&[
+        level(
+            "a",
+            "return {on_update = function(_, _, _, host) host.load_scene('b') end}",
+        ),
+        level("b", REST),
+    ]);
+    let time = std::time::Duration::from_millis(500);
+    // The limit is behind it once the scene is there.
+    let mut load = |_: &str| {
+        std::thread::sleep(time);
+        Ok((Arc::new(level("b", REST)), PlayTestAssets::default()))
+    };
+    let source = "return { scene = 'a', tests = { one = function(t) t:wait_ticks(1) end } }";
+    let run = Run {
+        start: &start,
+        load: &mut load,
+        cancel: &Arc::default(),
+        budget: Budget { ticks: 10, time },
+    };
+    let (report, _) = run_within("Tests/slow.lua", source, "one", run);
+    assert_eq!(report.status, PlayTestStatus::TimedOut, "{report:?}");
+}
+
+#[test]
+fn the_start_button_leads_to_its_scene_without_a_tick_of_the_old_one() {
+    let title = r#"return {
+        on_start = function(_, _, host) host.keep(host.self) end,
+        on_update = function(_, _, _, host)
+            if host.button("go").pressed then host.vars.set("coins", 50) end
+            host.globals.seen = host.frame()
+        end}"#;
+    let hall = r#"return {on_update = function(_, _, _, host)
+        if host.button("go").held then host.vars.set("coins", 70) end
+        if host.frame() == 1 then host.vars.set("coins", host.globals.seen) end
+    end}"#;
+    let levels = [level("a", title), level("b", hall)];
+    let mut start = started_in(&levels);
+    start.start_button = Some(StartButton {
+        scene: "a.scene.json".into(),
+        action: "go".into(),
+        destination: Ok("b.scene.json".into()),
+    });
+    let mut load = |file: &str| {
+        assert_eq!(file, "b.scene.json");
+        Ok((Arc::new(levels[1].clone()), PlayTestAssets::default()))
+    };
+    let body = "t:wait_ticks(2)
+        t:press('go')
+        t:wait_ticks(1)
+        t:expect_equal(t:scene(), 'b.scene.json')
+        t:expect_equal(t:tick(), 3)
+        t:expect_equal(t:count('a-lead'), 0)
+        t:expect_equal(t:variable('coins'), 0)
+        t:wait_ticks(5)
+        t:expect_equal(t:variable('coins'), 2)
+        t:press('go')
+        t:wait_ticks(1)
+        t:expect_equal(t:scene(), 'b.scene.json')
+        t:expect_equal(t:variable('coins'), 70)";
+    let report = run_through(&start, &mut load, body);
+    assert_eq!(report.status, PlayTestStatus::Passed, "{report:?}");
+
+    // Another button is no way out, and without the setting neither is this.
+    start.start_button = None;
+    let report = run_through(
+        &start,
+        &mut load,
+        "t:press('go')\nt:wait_ticks(3)\nt:expect_equal(t:scene(), 'a.scene.json')\nt:expect_equal(t:variable('coins'), 50)",
+    );
+    assert_eq!(report.status, PlayTestStatus::Passed, "{report:?}");
+}
+
+#[test]
+fn a_menu_script_starts_and_quits_the_game() {
+    let title = |call: &str| {
+        format!(
+            "return {{on_update = function(_, _, _, host)
+                if host.frame() == 2 then host.ui.{call}() end
+            end}}"
+        )
+    };
+    let levels = [level("a", &title("start")), level("b", REST)];
+    let mut start = started_in(&levels);
+    start.start_button = Some(StartButton {
+        scene: "a.scene.json".into(),
+        action: "go".into(),
+        destination: Ok("b.scene.json".into()),
+    });
+    let mut load = |_: &str| Ok((Arc::new(levels[1].clone()), PlayTestAssets::default()));
+    let body = "t:wait_ticks(2)
+        t:expect_equal(t:scene(), 'a.scene.json')
+        t:wait_ticks(1)
+        t:expect_equal(t:scene(), 'b.scene.json')";
+    let report = run_through(&start, &mut load, body);
+    assert_eq!(report.status, PlayTestStatus::Passed, "{report:?}");
+    passes(
+        &[level("a", &title("quit"))],
+        "t:wait_ticks(1)
+         t:expect(t:scene())
+         t:wait_ticks(1)
+         t:expect_equal(t:scene(), nil)",
+    );
 }

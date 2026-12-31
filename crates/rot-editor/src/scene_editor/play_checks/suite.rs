@@ -234,7 +234,11 @@ pub(crate) struct Suite {
     /// Tests selected for the run.
     #[serde(skip)]
     total_tests: usize,
-    /// Asset import problems found while loading the project.
+    /// The part of `warnings` that is about the tests, for the Console.
+    #[serde(skip)]
+    test_warnings: Vec<String>,
+    /// Asset import problems found while loading the project, and what the
+    /// tests went on without.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
 }
@@ -349,6 +353,8 @@ impl Suite {
                 failure(scene.status, scene.description(), location)
             })
             .collect();
+        let warnings = self.test_warnings.iter().cloned();
+        entries.extend(warnings.map(|text| row(Level::Warning, text, None)));
         for test in &self.tests {
             let name = test.name();
             let printed = test.output.iter();
@@ -419,7 +425,7 @@ pub(crate) fn run_project(
         .into_iter()
         .map(|row| row.filename)
         .collect();
-    let plan = Plan::read(&root, &scenes, only);
+    let plan = Plan::read(&root, &scenes, only, cancel);
     if let Some(only) = only {
         scenes.retain(|scene| scene == only);
         if scenes.is_empty() {
@@ -436,6 +442,7 @@ pub(crate) fn run_project(
         cancelled: cancel.load(Ordering::Acquire),
         tests: Vec::new(),
         total_tests: plan.len(),
+        test_warnings: Vec::new(),
         warnings: Vec::new(),
     };
     if suite.cancelled {
@@ -516,6 +523,10 @@ pub(crate) fn run_project(
         progress(Progress::Finished(result.status));
         suite.cancelled = result.status == Outcome::Cancelled;
         suite.tests.push(result);
+    }
+    if let Some(stage) = &stage {
+        suite.test_warnings = stage.warnings().to_vec();
+        suite.warnings.extend_from_slice(stage.warnings());
     }
     Ok(suite)
 }

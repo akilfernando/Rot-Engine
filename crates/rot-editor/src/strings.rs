@@ -4327,6 +4327,7 @@ editor_text! {
     PlayTestNotOpened => "Couldn't open {file}. {error}",
     PlayTestNotAFile => "It is not a file.",
     PlayTestOpenByHand => "Open it in your code editor.",
+    PlayTestsWithoutTable => "{error} The tests go on without it.",
     PlayTestsNone => "This file has no tests.",
     PlayTestsSceneReplaced => "Scenes in Build lists another scene under this name.",
     PlayTestsNoScene => "This project has no scene named {scene}.",
