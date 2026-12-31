@@ -1090,6 +1090,16 @@ mod tests {
             .as_array()
             .unwrap()
             .contains(&json!("expected_session_token")));
+        // Capturing a snapshot offers `effects`, and does not require it.
+        let edits = &described["result"]["inputSchema"]["properties"]["edit"]["oneOf"];
+        let capture = edits
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|edit| edit["properties"]["action"]["const"] == "capture_snapshot")
+            .unwrap();
+        assert_eq!(capture["properties"]["effects"]["type"], "boolean");
+        assert_eq!(capture["required"], json!(["action", "name"]));
         let mut args = json!({
             "expected_revision":"0",
             "expected_audio_fingerprint":"a".repeat(64),

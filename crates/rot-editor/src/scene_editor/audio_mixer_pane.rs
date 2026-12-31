@@ -3,12 +3,13 @@
 //!
 //! Stopped, a strip's fader and effects make the Audio page's edits with the
 //! Audio page's controls. In Play they show the game's live values, read
-//! only, with a peak meter; Mute and Solo change only what is heard (see
+//! only, with the settings a snapshot moves that are otherwise on the Audio
+//! page alone, and a peak meter; Mute and Solo change only what is heard (see
 //! `rot_app::audio::BusMonitor`). The pane never asks for a repaint: Play
 //! repaints for each frame it publishes, and the meter falls once per frame.
 use super::component_audio_settings::{
-    duck_controls, effect_amount, filter_cutoff, filter_toggle, volume_fader, volume_number,
-    AudioEdit, Effect, Filter,
+    compressor_controls, duck_controls, echo_tuning, effect_amount, eq_controls, filter_cutoff,
+    filter_toggle, reverb_tuning, volume_fader, volume_number, AudioEdit, Effect, Filter,
 };
 use super::component_field;
 use super::ComponentWorkspace;
@@ -44,6 +45,9 @@ pub(in crate::scene_editor) struct MixerPane {
     ducks: BTreeMap<String, f32>,
     /// The name typed for the next Capture.
     snapshot_name: String,
+    /// The Effects box for the next Capture once it is clicked. Until then it
+    /// shows what the snapshot of the typed name holds, or off for a new one.
+    snapshot_effects: Option<bool>,
     /// The bar, beat and tempo the last frame showed.
     #[cfg(test)]
     pub(in crate::scene_editor) beat: Option<(i64, i64, f64)>,
@@ -60,6 +64,10 @@ pub(in crate::scene_editor) struct MixerPane {
 #[derive(Clone, Debug, Default)]
 pub(in crate::scene_editor) struct DrawnSnapshots {
     pub capture: Option<egui::Id>,
+    /// The Effects box and whether it is ticked.
+    pub effects: Option<(egui::Id, bool)>,
+    /// The snapshots marked as holding effects.
+    pub marked: Vec<String>,
     /// Apply and Remove for each snapshot.
     pub rows: BTreeMap<String, (egui::Id, egui::Id)>,
 }
@@ -77,6 +85,7 @@ pub(in crate::scene_editor) struct Drawn {
     pub reduction: Option<f32>,
     /// How far its Duck holds it down, for a bus with a Duck.
     pub ducked: Option<f32>,
+    pub effects: rot_scene::audio_mixer::BusEffects,
 }
 
 impl MixerPane {
@@ -158,7 +167,14 @@ impl ComponentWorkspace {
         }
         // Master first, then the buses in their project order.
         let mut buses: Vec<AudioBus> = match &live {
-            Some(mix) => mix.mixer.settings.buses.clone(),
+            Some(mix) => {
+                // The effects reached, while a snapshot moves them.
+                let mut buses = mix.mixer.settings.buses.clone();
+                for bus in &mut buses {
+                    bus.set_effects(mix.mixer.effects(&bus.id));
+                }
+                buses
+            }
             None => self.audio_settings.buses.clone(),
         };
         let all = buses.clone();
@@ -202,7 +218,7 @@ impl ComponentWorkspace {
                                         ui,
                                         bus,
                                         (volume, meter.unwrap_or(0.0), [reduction, ducked]),
-                                        (editable, &all),
+                                        (editable, live.is_some(), &all),
                                         &mut monitor,
                                         &mut mute_audio,
                                         length,
@@ -218,6 +234,7 @@ impl ComponentWorkspace {
                                             meter: meter.unwrap_or(0.0),
                                             reduction,
                                             ducked,
+                                            effects: bus.effects(),
                                         },
                                     );
                                     if found.0.is_some() {
@@ -243,12 +260,14 @@ impl ComponentWorkspace {
                 .map(|failure| failure.to_string());
             if captured && self.error.is_none() {
                 self.audio_mixer.snapshot_name.clear();
+                self.audio_mixer.snapshot_effects = None;
             }
         }
     }
 
-    /// The Snapshots list: a name and Capture, then each snapshot with its
-    /// name to rename it, Apply and Remove. Read only in Play.
+    /// The Snapshots list: a name, Capture and Effects, then each snapshot
+    /// with its name to rename it, Apply, Remove and a mark if it holds
+    /// effects. Read only in Play.
     fn snapshot_list(
         &mut self,
         ui: &mut egui::Ui,
@@ -261,18 +280,26 @@ impl ComponentWorkspace {
             self.audio_mixer.snapshots_drawn = DrawnSnapshots::default();
         }
         ui_kit::section_card(ui).show(ui, |ui| {
-            ui.set_width(STRIP_WIDTH * 1.4);
+            ui.set_width(STRIP_WIDTH * 1.6);
             ui.vertical(|ui| {
                 ui.label(egui::RichText::new(Text::AudioSnapshots.plain()).strong())
                     .on_hover_text(Text::AudioSnapshotsHelp.plain());
                 ui.add_enabled_ui(editable, |ui| {
+                    let name = &mut self.audio_mixer.snapshot_name;
+                    component_field::text(ui, name, |text| {
+                        text.desired_width(STRIP_WIDTH * 1.4)
+                            .hint_text(Text::AudioSnapshotName.plain())
+                    })
+                    .on_hover_text(Text::AudioSnapshotName.plain());
+                    // Capturing an existing name keeps its kind unless the
+                    // box is clicked, so the box shows that kind.
+                    let chosen = &mut self.audio_mixer.snapshot_effects;
+                    let mut effects = chosen.unwrap_or_else(|| {
+                        snapshots
+                            .iter()
+                            .any(|s| s.name == name.trim() && s.holds_effects())
+                    });
                     ui.horizontal(|ui| {
-                        let name = &mut self.audio_mixer.snapshot_name;
-                        component_field::text(ui, name, |text| {
-                            text.desired_width(STRIP_WIDTH * 0.8)
-                                .hint_text(Text::AudioSnapshotName.plain())
-                        })
-                        .on_hover_text(Text::AudioSnapshotName.plain());
                         let capture = ui
                             .button(Text::AudioSnapshotCapture.plain())
                             .on_hover_text(Text::AudioSnapshotCaptureHelp.plain());
@@ -280,6 +307,17 @@ impl ComponentWorkspace {
                         #[cfg(test)]
                         {
                             self.audio_mixer.snapshots_drawn.capture = Some(capture.id);
+                        }
+                        let tick = ui
+                            .checkbox(&mut effects, Text::AudioSnapshotEffects.plain())
+                            .on_hover_text(Text::AudioSnapshotEffectsHelp.plain());
+                        let tick = stopped_hint(tick, editable);
+                        if tick.changed() {
+                            *chosen = Some(effects);
+                        }
+                        #[cfg(test)]
+                        {
+                            self.audio_mixer.snapshots_drawn.effects = Some((tick.id, effects));
                         }
                         if capture.clicked() {
                             let typed = name.trim();
@@ -293,7 +331,10 @@ impl ComponentWorkspace {
                             } else {
                                 typed.to_owned()
                             };
-                            edit = Some(AudioEdit::CaptureSnapshot { name });
+                            edit = Some(AudioEdit::CaptureSnapshot {
+                                name,
+                                effects: Some(effects),
+                            });
                         }
                     });
                     for snapshot in snapshots {
@@ -319,6 +360,15 @@ impl ComponentWorkspace {
                                     .button(Text::AudioSnapshotRemove.plain())
                                     .on_hover_text(Text::AudioSnapshotRemoveHelp.plain());
                                 let remove = stopped_hint(remove, editable);
+                                if snapshot.holds_effects() {
+                                    ui.weak(Text::AudioSnapshotHasEffects.plain())
+                                        .on_hover_text(Text::AudioSnapshotHasEffectsHelp.plain());
+                                    #[cfg(test)]
+                                    self.audio_mixer
+                                        .snapshots_drawn
+                                        .marked
+                                        .push(snapshot.name.clone());
+                                }
                                 #[cfg(test)]
                                 self.audio_mixer
                                     .snapshots_drawn
@@ -350,7 +400,7 @@ fn strip(
     ui: &mut egui::Ui,
     bus: &AudioBus,
     (volume, meter, [reduction, ducked]): (f32, f32, [Option<f32>; 2]),
-    (editable, buses): (bool, &[AudioBus]),
+    (editable, live, buses): (bool, bool, &[AudioBus]),
     monitor: &mut rot_app::audio::BusMonitor,
     mute_audio: &mut bool,
     length: f32,
@@ -432,7 +482,25 @@ fn strip(
             edit = duck_controls(ui, bus, buses).or(edit.take());
         });
     }
+    if live {
+        live_effects(ui, bus);
+    }
     (edit, fader, mute, solo)
+}
+
+/// The settings a script or a snapshot moves in Play, with the Audio page's
+/// controls. Read only: they are edited there, while Play is stopped.
+fn live_effects(ui: &mut egui::Ui, bus: &AudioBus) {
+    ui.add_enabled_ui(false, |ui| {
+        if bus.eq.is_some() {
+            eq_controls(ui, bus, true);
+        }
+        if bus.compressor.is_some() {
+            compressor_controls(ui, bus, true);
+        }
+        reverb_tuning(ui, bus, true);
+        echo_tuning(ui, bus, true);
+    });
 }
 
 fn toggle(set: &mut std::collections::BTreeSet<String>, id: &str, on: bool) {

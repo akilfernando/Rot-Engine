@@ -458,7 +458,7 @@ impl Play {
         Self::with_script(SPAWNER)
     }
 
-    fn with_script(script: &str) -> Self {
+    pub(in crate::scene_editor) fn with_script(script: &str) -> Self {
         let temporary = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
         std::fs::create_dir_all(&temporary).unwrap();
         let folder = tempfile::Builder::new()

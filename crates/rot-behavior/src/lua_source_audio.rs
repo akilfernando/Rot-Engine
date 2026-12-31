@@ -274,7 +274,7 @@ pub(super) fn crossfade(
     )
 }
 
-/// `host.audio.fade_bus` and `host.audio.crossfade`.
+/// `host.audio.fade_bus`, `host.audio.crossfade` and the mixer snapshots.
 pub(super) fn add_audio_fades(lua: &Lua, audio: &mlua::Table) -> mlua::Result<()> {
     audio.raw_set(
         "fade_bus",
@@ -291,6 +291,14 @@ pub(super) fn add_audio_fades(lua: &Lua, audio: &mlua::Table) -> mlua::Result<()
                 .scene
                 .set_snapshot(name.to_str()?.as_ref(), seconds)
         })?,
+    )?;
+    audio.raw_set(
+        "snapshots",
+        lua.create_function(|lua, ()| Ok(current_callback(lua)?.scene.snapshots()))?,
+    )?;
+    audio.raw_set(
+        "snapshot",
+        lua.create_function(|lua, ()| Ok(current_callback(lua)?.scene.snapshot()))?,
     )?;
     audio.raw_set(
         "crossfade",

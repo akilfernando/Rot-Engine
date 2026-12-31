@@ -1,0 +1,30 @@
+{
+  "buses": [
+    { "id": "master", "name": "Master", "volume": 1.0 },
+    { "id": "music", "name": "Music", "volume": 1.0 },
+    { "id": "sfx", "name": "SFX", "volume": 1.0 },
+    { "id": "ui", "name": "UI", "volume": 1.0 }
+  ],
+  "snapshots": [
+    {
+      "name": "Muffled",
+      "volumes": { "music": 0.6 },
+      "effects": {
+        "master": { "compressor": {} },
+        "music": {
+          "low_pass_hz": 300.0,
+          "reverb": 0.4,
+          "echo": 0.5,
+          "echo_ms": 120.0,
+          "eq": { "high_db": -9.0 }
+        },
+        "ui": { "high_pass_hz": 400.0 }
+      }
+    },
+    {
+      "name": "Clear",
+      "volumes": { "music": 1.0 },
+      "effects": { "master": {}, "music": {}, "ui": {} }
+    }
+  ]
+}

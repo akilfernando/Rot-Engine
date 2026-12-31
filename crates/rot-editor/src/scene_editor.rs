@@ -177,6 +177,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "behavior_action_remove",
     "scene_inspect",
     "project_audio_edit",
+    "project_audio_inspect",
     #[cfg(any(target_os = "linux", windows))]
     "project_music_list",
     #[cfg(any(target_os = "linux", windows))]

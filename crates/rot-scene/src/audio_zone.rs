@@ -192,11 +192,14 @@ pub fn zone_reverbs(
         .settings
         .buses
         .iter()
-        .filter(|bus| bus.id != MASTER_BUS && zones.iter().any(|zone| zone.zone.bus == bus.id))
+        .filter(|bus| {
+            let reaches = |zone: &ZoneFrame| zone.zone.bus == bus.id && zone.weight(listener) > 0.0;
+            bus.id != MASTER_BUS && zones.iter().any(reaches)
+        })
         .map(|bus| {
             (
                 bus.id.clone(),
-                zone_reverb(bus.reverb, &bus.id, zones, listener),
+                zone_reverb(mixer.effects(&bus.id).reverb, &bus.id, zones, listener),
             )
         })
         .collect()
