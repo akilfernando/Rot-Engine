@@ -61,6 +61,25 @@ switching. **Back to Editor** returns to the current project.
    **Gameplay Camera**. The **Sun** casts shadows. A new project starts with a daylight sky and the
    **Surface HDR** display; [Set the look](look.md) shows how to change them.
 
+## Follow the tutorial
+
+**Make a Cube Walk** leads you from a new Basic 3D project to a cube that
+you walk with W, A, S and D. Turn on **Start the Tutorial** when you create
+the project, or choose **Help → Tutorials** and then **Start**.
+
+- Each step says what to do and outlines the control it means. When you have
+  done it, the next step appears. A step that was already done waits for
+  **Next**.
+- **Show Me** opens the panel a step uses and moves the keyboard focus to the
+  control. **Open Guide** opens the page about that step.
+- **Back** shows the step before, and **Skip** goes on without doing one.
+- **Leave** ends the tutorial. **Resume** in the same panel goes on where you
+  left it. Rot remembers your place in each project on this computer and
+  writes nothing about it into the project.
+
+You can use the whole editor while the tutorial runs, and Undo as usual. It
+goes on only while the **Tutorials** panel is shown.
+
 ## Find your way around
 
 - **Hierarchy** lists what is in the scene. **Inspector** shows the

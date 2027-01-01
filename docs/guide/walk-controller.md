@@ -5,6 +5,9 @@ or Windows. This exercise uses its Cube, Ground and Gameplay Camera. The
 optional Walk Controller is an ordinary Lua file in your project's Assets.
 You can change its script or tune each attachment's speed in the Inspector.
 
+To be led through the first part step by step, choose **Help → Tutorials**
+and [follow the tutorial](getting-started.md#follow-the-tutorial).
+
 ## Set up the walker
 
 1. Choose **Assets → Create → Walk Controller…**, enter **Walk** and click
