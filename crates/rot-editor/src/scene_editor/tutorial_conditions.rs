@@ -1,0 +1,246 @@
+//! When a tutorial's step is done: each condition is a pure function of a
+//! [`Snapshot`] of what the editor knows.
+use super::{Condition, Field, Object, Part, Starter, Step};
+use crate::{behavior_worker::RunKey, scene_editor::component_workspace::ComponentWorkspace};
+use rot_assets::{AssetStateIdentity, AssetStore};
+use rot_scene::{
+    component_scene::{Component, ComponentScene, ObjectNode},
+    input::{ActionKind, ActionMap},
+    ColliderRole, Transform,
+};
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::{Path, PathBuf},
+};
+
+/// What a script made from the Walk Controller starter has, also once its
+/// creator has changed it.
+pub(super) const WALK_MARK: &str = r#"host.axis("move_x"), host.axis("move_z")"#;
+
+/// Objects that steps have found, by the name the tutorial gives them.
+pub(super) type Found = BTreeMap<String, String>;
+
+/// The editor at one moment.
+#[derive(Clone, Copy)]
+pub(super) struct Snapshot<'a> {
+    pub path: Option<&'a Path>,
+    pub scene: &'a ComponentScene,
+    pub revision: u64,
+    pub dirty: bool,
+    pub selection: &'a HashSet<String>,
+    pub assets: Option<&'a AssetStore>,
+    pub actions: &'a ActionMap,
+    pub playing: bool,
+    pub run: Option<Run<'a>>,
+}
+
+/// The running game at its last shown tick.
+#[derive(Clone, Copy)]
+pub(super) struct Run<'a> {
+    pub key: RunKey,
+    pub tick: u64,
+    /// The scene as the run started, and where its objects are now.
+    pub scene: &'a ComponentScene,
+    pub transforms: &'a [Transform],
+}
+
+impl ComponentWorkspace {
+    pub(super) fn tutorial_snapshot(&self) -> Snapshot<'_> {
+        let run = self.live_inspector_frame().and_then(|frame| {
+            Some(Run {
+                key: frame.key,
+                tick: frame.tick,
+                scene: frame.component_scene.as_deref()?,
+                transforms: frame.component_transforms.as_deref()?,
+            })
+        });
+        Snapshot {
+            path: self.session.path(),
+            scene: self.session.scene(),
+            revision: self.session.revision(),
+            dirty: self.session.is_dirty(),
+            selection: &self.selection,
+            assets: self.assets.as_ref(),
+            actions: &self.input_action_map,
+            playing: self.runtime.in_play_mode(),
+            run,
+        }
+    }
+}
+
+impl Snapshot<'_> {
+    /// The objects `object` can mean: several may have the same name.
+    fn objects<'s>(
+        &'s self,
+        object: &'s Object,
+        found: &'s Found,
+    ) -> impl Iterator<Item = &'s ObjectNode> {
+        self.scene.objects.iter().filter(move |node| match object {
+            Object::Named(name) => node.name == *name,
+            Object::Found(name) => found.get(name) == Some(&node.id),
+        })
+    }
+
+    fn is_walk_script(&self, id: &str) -> bool {
+        self.assets
+            .and_then(|assets| assets.ready_script(id))
+            .is_some_and(|(_, text)| text.contains(WALK_MARK))
+    }
+
+    fn has(&self, node: &ObjectNode, part: Part) -> bool {
+        let mut components = node.components.iter().filter(|part| part.enabled);
+        components.any(|component| match (&component.kind, part) {
+            (Component::CharacterController { .. }, Part::CharacterController) => true,
+            (Component::Collider { role, .. }, Part::SolidCollider) => {
+                *role == ColliderRole::Blocker
+            }
+            (Component::Script { binding, .. }, Part::WalkScript) => {
+                binding.enabled && self.is_walk_script(&binding.source_id)
+            }
+            _ => false,
+        })
+    }
+
+    /// How far along the ground the run has moved the object.
+    fn walked(&self, id: &str) -> Option<f32> {
+        let run = self.run?;
+        let index = run.scene.objects.iter().position(|node| node.id == id)?;
+        let [x, _, z] = run.scene.objects[index].transform.translation;
+        let [now_x, _, now_z] = run.transforms.get(index)?.translation;
+        Some((now_x - x).hypot(now_z - z))
+    }
+}
+
+fn field(node: &ObjectNode, field: Field) -> Option<f32> {
+    let controller = || {
+        node.components.iter().find_map(|part| match &part.kind {
+            Component::CharacterController { radius, height, .. } => Some((*radius, *height)),
+            _ => None,
+        })
+    };
+    Some(match field {
+        Field::PositionY => node.transform.translation[1],
+        Field::ScaleX => node.transform.scale[0],
+        Field::ScaleZ => node.transform.scale[2],
+        Field::ControllerRadius => controller()?.0,
+        Field::ControllerHeight => controller()?.1,
+    })
+}
+
+/// Equal as far as a field shows it.
+fn same(a: f32, b: f32) -> bool {
+    (a - b).abs() < 1e-4
+}
+
+impl Condition {
+    /// The object that makes the condition true, for one about an object.
+    fn finds<'s>(&'s self, now: &'s Snapshot, found: &'s Found) -> Option<&'s str> {
+        now.objects(self.object()?, found)
+            .find(|node| match self {
+                Self::Selected { .. } => {
+                    now.selection.len() == 1 && now.selection.contains(&node.id)
+                }
+                Self::HasComponent { component, .. } => now.has(node, *component),
+                Self::FieldEquals {
+                    field: of, value, ..
+                } => field(node, *of).is_some_and(|is| same(is, *value)),
+                Self::FieldDiffers {
+                    field: of, value, ..
+                } => field(node, *of).is_some_and(|is| !same(is, *value)),
+                Self::Moved { distance, .. } => now
+                    .walked(&node.id)
+                    .is_some_and(|walked| walked >= *distance),
+                Self::AssetExists { .. }
+                | Self::InputAxisExists { .. }
+                | Self::Playing
+                | Self::Stopped
+                | Self::Saved => false,
+            })
+            .map(|node| node.id.as_str())
+    }
+
+    pub(super) fn holds(&self, now: &Snapshot, found: &Found) -> bool {
+        match self {
+            Self::Selected { .. }
+            | Self::HasComponent { .. }
+            | Self::FieldEquals { .. }
+            | Self::FieldDiffers { .. }
+            | Self::Moved { .. } => self.finds(now, found).is_some(),
+            Self::AssetExists {
+                starter: Starter::Walk,
+            } => now
+                .assets
+                .is_some_and(|assets| assets.infos().any(|info| now.is_walk_script(&info.id))),
+            Self::InputAxisExists { id } => now.actions.get(id).is_some_and(|action| {
+                matches!(&action.kind, ActionKind::Axis1d { negative, positive, .. }
+                    if !negative.is_empty() && !positive.is_empty())
+            }),
+            Self::Playing => now.playing,
+            Self::Stopped => !now.playing,
+            Self::Saved => now.path.is_some() && !now.dirty,
+        }
+    }
+}
+
+impl Step {
+    pub(super) fn is_done(&self, now: &Snapshot, found: &Found) -> bool {
+        self.done
+            .iter()
+            .all(|condition| condition.holds(now, found))
+    }
+
+    /// The name and ID of the object this step found, once it has.
+    pub(super) fn found(&self, now: &Snapshot, found: &Found) -> Option<(String, String)> {
+        let id = self.done[0].finds(now, found)?;
+        Some((self.finds.clone()?, id.to_owned()))
+    }
+}
+
+/// Tells when the editor has changed in a way a condition can see, so a step
+/// is not looked at again on every frame.
+#[derive(Default)]
+pub(super) struct Watch {
+    seen: Option<Seen>,
+}
+
+struct Seen {
+    path: Option<PathBuf>,
+    revision: u64,
+    dirty: bool,
+    selection: HashSet<String>,
+    assets: Option<AssetStateIdentity>,
+    actions: ActionMap,
+    playing: bool,
+    tick: Option<(RunKey, u64)>,
+}
+
+impl Watch {
+    /// Whether anything is new since the last call. The first call says yes.
+    pub(super) fn changed(&mut self, now: &Snapshot) -> bool {
+        let assets = now.assets.map(AssetStore::state_identity);
+        let tick = now.run.map(|run| (run.key, run.tick));
+        if self.seen.as_ref().is_some_and(|seen| {
+            seen.path.as_deref() == now.path
+                && seen.revision == now.revision
+                && seen.dirty == now.dirty
+                && seen.assets == assets
+                && seen.playing == now.playing
+                && seen.tick == tick
+                && seen.selection == *now.selection
+                && seen.actions == *now.actions
+        }) {
+            return false;
+        }
+        self.seen = Some(Seen {
+            path: now.path.map(Path::to_owned),
+            revision: now.revision,
+            dirty: now.dirty,
+            selection: now.selection.clone(),
+            assets,
+            actions: now.actions.clone(),
+            playing: now.playing,
+            tick,
+        });
+        true
+    }
+}

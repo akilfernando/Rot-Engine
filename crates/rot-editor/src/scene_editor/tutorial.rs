@@ -16,6 +16,11 @@ use std::{
     sync::LazyLock,
 };
 
+#[path = "tutorial_conditions.rs"]
+mod conditions;
+#[cfg(test)]
+#[path = "tutorial_conditions_tests.rs"]
+mod conditions_tests;
 #[cfg(test)]
 #[path = "tutorial_tests.rs"]
 mod tests;
@@ -106,7 +111,8 @@ enum Condition {
     },
     Playing,
     Stopped,
-    /// The object is this far, in metres, from where Play started it.
+    /// The object is this far along the ground, in metres, from where Play
+    /// started it. A fall does not count.
     Moved {
         object: Object,
         distance: f32,
