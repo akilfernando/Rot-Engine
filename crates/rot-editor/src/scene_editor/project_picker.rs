@@ -12,7 +12,7 @@ mod request_lock;
 #[cfg(windows)]
 #[path = "project_picker/request_lock_windows.rs"]
 mod request_lock;
-mod templates;
+pub(super) mod templates;
 use templates::Template;
 pub(super) use templates::{add_game_camera, enable_sun_shadow};
 

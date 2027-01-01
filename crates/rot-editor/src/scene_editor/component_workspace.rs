@@ -237,6 +237,8 @@ mod scene_view;
 mod scene_view_move;
 #[path = "scene_views.rs"]
 mod scene_views;
+#[path = "tutorial.rs"]
+mod tutorial;
 #[path = "version_control_pane.rs"]
 mod version_control_pane;
 use component_commands::{Handled, ObjectClipboard};

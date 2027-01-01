@@ -3,7 +3,7 @@
 //!
 //! Commands resolve their labels here alongside the rest of the editor wording.
 
-// Keep each key and its Plain wording together. Tests use the same list.
+// Keep each key and its Plain wording together.
 macro_rules! editor_text {
     ($($key:ident => $plain:literal,)+) => {
         #[cfg_attr(not(test), allow(dead_code))]
@@ -13,7 +13,6 @@ macro_rules! editor_text {
         }
 
         impl Text {
-            #[cfg(test)]
             pub const ALL: &'static [Self] = &[$(Self::$key,)+];
 
             pub const fn plain(self) -> &'static str {

@@ -539,6 +539,9 @@ window and Game aspect. Both paths use a private, bounded readback target.
 
 Every string is a key in `enum Text` in `rot-editor/src/strings.rs` with Plain
 wording and optional Rot wording. No inline string literals in panel code.
+The one exception is a tutorial: its titles and sentences are in its file in
+`rot-editor/assets/tutorials/`, read by `scene_editor/tutorial.rs`. A label in
+a sentence is its key, as in `Choose {ComponentAdd}.`, so it follows a rename.
 
 ### 4.5 Add a scene-wide setting
 

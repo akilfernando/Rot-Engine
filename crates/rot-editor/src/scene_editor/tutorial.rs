@@ -1,0 +1,243 @@
+//! **Help → Tutorials**: steps a creator follows in the open project.
+//!
+//! A tutorial is a file in `assets/tutorials/`, embedded in the editor. Its
+//! sentences live in that file. A label of the editor in a sentence is its
+//! key in the string table, as in `Choose {ComponentAdd}.`, so a label that
+//! is renamed changes in the tutorial too.
+
+// The panel that shows a tutorial is the next user of this module.
+#![cfg_attr(not(test), expect(dead_code))]
+
+use super::component_dock::Pane;
+use crate::strings::Text;
+use serde::{de::Error, Deserialize, Deserializer};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::LazyLock,
+};
+
+#[cfg(test)]
+#[path = "tutorial_tests.rs"]
+mod tests;
+
+/// Longest text of a step as the panel shows it, in characters.
+const TEXT_LIMIT: usize = 240;
+
+/// **Make a Cube Walk**, for a new Basic 3D project.
+static WALK: LazyLock<Tutorial> = LazyLock::new(|| {
+    Tutorial::read(include_str!("../../assets/tutorials/walk.json"))
+        .expect("the embedded walk tutorial is valid")
+});
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Tutorial {
+    id: String,
+    title: String,
+    steps: Vec<Step>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Step {
+    id: String,
+    title: String,
+    /// What to do, with the editor's labels filled in.
+    #[serde(deserialize_with = "sentences")]
+    text: String,
+    /// The controls on the way, in order. The last one on screen is outlined.
+    target: Vec<Control>,
+    /// The step is done when all of these hold.
+    done: Vec<Condition>,
+    /// What later steps call the object this step's first condition found.
+    finds: Option<String>,
+    /// A guide page and a heading of it, as in `docs/guide/physics.md#joints`.
+    guide: Option<String>,
+}
+
+/// A place on the way to what a step asks for.
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Control {
+    Panel(Pane),
+    /// The button, menu or field with this label.
+    Label(#[serde(deserialize_with = "label")] Text),
+    /// The object's row in the Hierarchy.
+    Row(Object),
+}
+
+/// An object of the open scene.
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Object {
+    /// The object with this name.
+    Named(String),
+    /// The object an earlier step found, whatever its name is now.
+    Found(String),
+}
+
+/// What a step waits for.
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Condition {
+    Selected {
+        object: Object,
+    },
+    HasComponent {
+        object: Object,
+        component: Part,
+    },
+    FieldEquals {
+        object: Object,
+        field: Field,
+        value: f32,
+    },
+    FieldDiffers {
+        object: Object,
+        field: Field,
+        value: f32,
+    },
+    AssetExists {
+        starter: Starter,
+    },
+    /// An Input Action of kind Axis with a key for both directions.
+    InputAxisExists {
+        id: String,
+    },
+    Playing,
+    Stopped,
+    /// The object is this far, in metres, from where Play started it.
+    Moved {
+        object: Object,
+        distance: f32,
+    },
+    Saved,
+}
+
+/// A component as a tutorial needs it: one that is switched off does not count.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Part {
+    CharacterController,
+    /// A Collider with the role Blocker.
+    SolidCollider,
+    /// A Script that runs a file made from the Walk Controller starter.
+    WalkScript,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Field {
+    PositionY,
+    ScaleX,
+    ScaleZ,
+    ControllerRadius,
+    ControllerHeight,
+}
+
+/// A file the Assets menu creates.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Starter {
+    Walk,
+}
+
+impl Condition {
+    /// The object the condition is about.
+    fn object(&self) -> Option<&Object> {
+        match self {
+            Self::Selected { object }
+            | Self::HasComponent { object, .. }
+            | Self::FieldEquals { object, .. }
+            | Self::FieldDiffers { object, .. }
+            | Self::Moved { object, .. } => Some(object),
+            Self::AssetExists { .. }
+            | Self::InputAxisExists { .. }
+            | Self::Playing
+            | Self::Stopped
+            | Self::Saved => None,
+        }
+    }
+}
+
+impl Tutorial {
+    /// Read a tutorial file, or say what is wrong with it.
+    fn read(file: &str) -> Result<Self, String> {
+        let tutorial: Self = serde_json::from_str(file).map_err(|error| error.to_string())?;
+        if tutorial.steps.is_empty() {
+            return Err("a tutorial needs a step".into());
+        }
+        let mut ids = HashSet::new();
+        let mut found = HashSet::new();
+        for step in &tutorial.steps {
+            let refuse = |what: &str| Err(format!("step {}: {what}", step.id));
+            if !ids.insert(&step.id) {
+                return refuse("another step has this id");
+            }
+            if step.target.is_empty() {
+                return refuse("it has no target");
+            }
+            if step.done.is_empty() {
+                return refuse("nothing says when it is done");
+            }
+            let length = step.text.chars().count();
+            if length > TEXT_LIMIT {
+                return refuse(&format!("its text has {length} characters"));
+            }
+            let rows = step.target.iter().filter_map(|control| match control {
+                Control::Row(object) => Some(object),
+                Control::Panel(_) | Control::Label(_) => None,
+            });
+            for object in step.done.iter().filter_map(Condition::object).chain(rows) {
+                if let Object::Found(name) = object {
+                    if !found.contains(name) {
+                        return refuse(&format!("no earlier step finds {name}"));
+                    }
+                }
+            }
+            if let Some(name) = &step.finds {
+                if step.done[0].object().is_none() {
+                    return refuse("its first condition has no object to find");
+                }
+                if !found.insert(name) {
+                    return refuse(&format!("an earlier step finds {name}"));
+                }
+            }
+        }
+        Ok(tutorial)
+    }
+}
+
+/// The string table's key of this name.
+fn text_key(name: &str) -> Option<Text> {
+    static KEYS: LazyLock<HashMap<String, Text>> = LazyLock::new(|| {
+        let keys = Text::ALL.iter();
+        keys.map(|key| (format!("{key:?}"), *key)).collect()
+    });
+    KEYS.get(name).copied()
+}
+
+fn label<'de, D: Deserializer<'de>>(from: D) -> Result<Text, D::Error> {
+    let name = String::deserialize(from)?;
+    text_key(&name).ok_or_else(|| D::Error::custom(format!("no label {name}")))
+}
+
+fn sentences<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Error> {
+    fill_labels(&String::deserialize(from)?).map_err(D::Error::custom)
+}
+
+/// `text` with each `{Key}` replaced by that label. A label's own `…` is left
+/// out, as it would end up inside a sentence.
+fn fill_labels(text: &str) -> Result<String, String> {
+    let mut filled = String::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('{') {
+        let (name, after) = after.split_once('}').ok_or("a { has no }")?;
+        let key = text_key(name).ok_or_else(|| format!("no label {name}"))?;
+        filled.push_str(before);
+        filled.push_str(key.plain().trim_end_matches('…'));
+        rest = after;
+    }
+    filled.push_str(rest);
+    Ok(filled)
+}

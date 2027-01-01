@@ -1,0 +1,162 @@
+{
+  "id": "walk",
+  "title": "Make a Cube Walk",
+  "steps": [
+    {
+      "id": "select-cube",
+      "title": "Select the cube",
+      "text": "Choose Cube in the {ComponentHierarchy}. Its settings appear in the {ComponentInspector}.",
+      "target": [{ "panel": "Hierarchy" }, { "row": { "named": "Cube" } }],
+      "done": [{ "selected": { "object": { "named": "Cube" } } }],
+      "finds": "cube",
+      "guide": "docs/guide/getting-started.md#create-a-project"
+    },
+    {
+      "id": "create-script",
+      "title": "Create the walk script",
+      "text": "Open the {ComponentAssetsMenu} menu, then {ComponentCreate}, and choose {AssetNewWalkController}. Name the script Walk and press Enter.",
+      "target": [
+        { "label": "ComponentAssetsMenu" },
+        { "label": "ComponentCreate" },
+        { "label": "AssetNewWalkController" }
+      ],
+      "done": [{ "asset_exists": { "starter": "walk" } }],
+      "guide": "docs/guide/walk-controller.md#set-up-the-walker"
+    },
+    {
+      "id": "add-script",
+      "title": "Add the script to the cube",
+      "text": "Select the cube. In the {ComponentInspector}, choose {ComponentAdd}, then {ComponentScript}, then Walk.lua.",
+      "target": [
+        { "panel": "Hierarchy" },
+        { "row": { "found": "cube" } },
+        { "panel": "Inspector" },
+        { "label": "ComponentAdd" },
+        { "label": "ComponentScript" }
+      ],
+      "done": [{ "has_component": { "object": { "found": "cube" }, "component": "walk_script" } }],
+      "guide": "docs/guide/walk-controller.md#set-up-the-walker"
+    },
+    {
+      "id": "add-controller",
+      "title": "Let the cube move",
+      "text": "With the cube selected, choose {ComponentAdd}, then {ComponentCharacterController}. It moves the cube and stops it at solid objects.",
+      "target": [
+        { "panel": "Hierarchy" },
+        { "row": { "found": "cube" } },
+        { "panel": "Inspector" },
+        { "label": "ComponentAdd" },
+        { "label": "ComponentCharacterController" }
+      ],
+      "done": [
+        { "has_component": { "object": { "found": "cube" }, "component": "character_controller" } }
+      ],
+      "guide": "docs/guide/components.md#character-controller"
+    },
+    {
+      "id": "shape-cube",
+      "title": "Make the cube slim",
+      "text": "In {ComponentTransform}, set {ComponentPosition} Y to 0.55. Set {ComponentScale} X and Z to 0.4 and leave Y at 1.",
+      "target": [
+        { "panel": "Hierarchy" },
+        { "row": { "found": "cube" } },
+        { "panel": "Inspector" },
+        { "label": "ComponentScale" }
+      ],
+      "done": [
+        { "field_equals": { "object": { "found": "cube" }, "field": "position_y", "value": 0.55 } },
+        { "field_equals": { "object": { "found": "cube" }, "field": "scale_x", "value": 0.4 } },
+        { "field_equals": { "object": { "found": "cube" }, "field": "scale_z", "value": 0.4 } }
+      ],
+      "guide": "docs/guide/walk-controller.md#set-up-the-walker"
+    },
+    {
+      "id": "size-controller",
+      "title": "Fit the controller to the cube",
+      "text": "Under {ComponentCharacterController}, set {ComponentRadius} to 0.3 and {ComponentHeight} to 1.",
+      "target": [
+        { "panel": "Hierarchy" },
+        { "row": { "found": "cube" } },
+        { "panel": "Inspector" },
+        { "label": "ComponentHeight" }
+      ],
+      "done": [
+        {
+          "field_equals": { "object": { "found": "cube" }, "field": "controller_radius", "value": 0.3 }
+        },
+        {
+          "field_equals": { "object": { "found": "cube" }, "field": "controller_height", "value": 1.0 }
+        }
+      ],
+      "guide": "docs/guide/walk-controller.md#set-up-the-walker"
+    },
+    {
+      "id": "solid-ground",
+      "title": "Make the ground solid",
+      "text": "Select Ground in the {ComponentHierarchy}. Choose {ComponentAdd}, then {ComponentCollider}. Without it the cube falls.",
+      "target": [
+        { "panel": "Hierarchy" },
+        { "row": { "named": "Ground" } },
+        { "panel": "Inspector" },
+        { "label": "ComponentAdd" },
+        { "label": "ComponentCollider" }
+      ],
+      "done": [
+        { "has_component": { "object": { "named": "Ground" }, "component": "solid_collider" } }
+      ],
+      "guide": "docs/guide/components.md#collider"
+    },
+    {
+      "id": "sideways-keys",
+      "title": "Choose the sideways keys",
+      "text": "Open {ComponentEditMenu}, {LabelProjectSettings}, {InputUiInputActions}. Choose {AddAxis}. Type move_x as the {StableId}, give it A as negative and D as positive key, then choose {ApplyAction}.",
+      "target": [
+        { "label": "ComponentEditMenu" },
+        { "label": "LabelProjectSettings" },
+        { "label": "InputUiInputActions" },
+        { "label": "AddAxis" },
+        { "label": "ApplyAction" }
+      ],
+      "done": [{ "input_axis_exists": { "id": "move_x" } }],
+      "guide": "docs/guide/walk-controller.md#set-up-the-walker"
+    },
+    {
+      "id": "forward-keys",
+      "title": "Choose the forward keys",
+      "text": "Choose {AddAxis} again. Type move_z as the {StableId}, give it W as negative and S as positive key, then choose {ApplyAction}. Close {ProjectSettings}.",
+      "target": [
+        { "label": "ComponentEditMenu" },
+        { "label": "LabelProjectSettings" },
+        { "label": "InputUiInputActions" },
+        { "label": "AddAxis" },
+        { "label": "ApplyAction" }
+      ],
+      "done": [{ "input_axis_exists": { "id": "move_z" } }],
+      "guide": "docs/guide/walk-controller.md#set-up-the-walker"
+    },
+    {
+      "id": "walk",
+      "title": "Walk",
+      "text": "Choose {LabelPlay} in the toolbar. Click in the {GamePane} view, then hold W, A, S or D until the cube has walked one metre.",
+      "target": [{ "label": "LabelPlay" }, { "panel": "Game" }],
+      "done": ["playing", { "moved": { "object": { "found": "cube" }, "distance": 1.0 } }],
+      "guide": "docs/guide/play-and-build.md"
+    },
+    {
+      "id": "stop",
+      "title": "Stop the game",
+      "text": "Choose {StopPlay} in the toolbar. The cube returns to where it started.",
+      "target": [{ "label": "StopPlay" }],
+      "done": ["stopped"],
+      "guide": "docs/guide/play-and-build.md"
+    },
+    {
+      "id": "save",
+      "title": "Save the scene",
+      "text": "Open the {ComponentFileMenu} menu and choose {LabelSave}. The star beside the scene's name goes away.",
+      "target": [{ "label": "ComponentFileMenu" }, { "label": "LabelSave" }],
+      "done": ["saved"],
+      "guide": "docs/guide/getting-started.md#save-your-work"
+    }
+  ]
+}
