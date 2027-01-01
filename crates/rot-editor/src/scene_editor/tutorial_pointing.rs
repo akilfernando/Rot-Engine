@@ -23,6 +23,8 @@ pub(super) enum Place {
     Field(&'static str, Option<usize>),
     /// The row of the object the step uses.
     Row,
+    /// The asset the step uses, in a list.
+    Asset,
     /// The Inspector's padlock.
     Lock,
     Pane(Pane),
@@ -47,6 +49,8 @@ pub(super) struct Marks {
     step: &'static Step,
     /// The object of the step's row, if the scene has it.
     row: Option<String>,
+    /// The ID of the asset the step uses.
+    asset: Option<String>,
     /// The first number that is not right yet.
     field: Option<Place>,
     /// What the frame before had drawn.
@@ -102,7 +106,7 @@ impl Marks {
     fn label(&self, label: &str) -> Option<&'static str> {
         let mut labels = self.step.target.iter().filter_map(|control| match control {
             Control::Label(text) => Some(text.plain()),
-            Control::Panel(_) | Control::Row(_) | Control::OpenField => None,
+            _ => None,
         });
         labels.find(|wanted| *wanted == label)
     }
@@ -115,6 +119,7 @@ impl Marks {
             Control::Panel(pane) => matches!(place, Place::Pane(at) | Place::Tab(at) if at == pane),
             Control::Label(text) => *place == Place::Label(text.plain()),
             Control::Row(_) => *place == Place::Row,
+            Control::Asset(_) => *place == Place::Asset,
             Control::OpenField => self.field.as_ref() == Some(place),
         })
     }
@@ -169,13 +174,35 @@ pub(crate) fn mark(ui: &egui::Ui, label: &str, response: &egui::Response) {
 /// a step means when it opens.
 pub(crate) fn mark_choice(ui: &egui::Ui, label: &str, response: &egui::Response) {
     mark(ui, label, response);
+    let wanted = ui.data_mut(|data| {
+        let marks = data.get_temp_mut_or_default::<Option<Marks>>(marks_id());
+        marks.as_ref().and_then(|marks| marks.label(label))
+    });
+    if let Some(label) = wanted {
+        scroll_when_it_appears(ui, &Place::Label(label), response);
+    }
+}
+
+/// As [`mark_choice`], for the script `id` in the list of scripts.
+pub(crate) fn mark_script(ui: &egui::Ui, id: &str, response: &egui::Response) {
+    let wanted = ui.is_visible()
+        && ui.data_mut(|data| {
+            let marks = data.get_temp_mut_or_default::<Option<Marks>>(marks_id());
+            marks.as_ref().and_then(|marks| marks.asset.as_deref()) == Some(id)
+        });
+    if wanted {
+        keep_response(response, Place::Asset);
+        scroll_when_it_appears(ui, &Place::Asset, response);
+    }
+}
+
+fn scroll_when_it_appears(ui: &egui::Ui, place: &Place, response: &egui::Response) {
     let appears = ui.is_visible()
         && ui.data_mut(|data| {
             let marks = data.get_temp_mut_or_default::<Option<Marks>>(marks_id());
-            marks.as_ref().is_some_and(|marks| {
-                let place = marks.label(label).map(Place::Label);
-                marks.panel_before && place.is_some_and(|place| !marks.before.contains(&place))
-            })
+            marks
+                .as_ref()
+                .is_some_and(|marks| marks.panel_before && !marks.before.contains(place))
         });
     if appears {
         let still = egui::style::ScrollAnimation::none();
@@ -242,6 +269,18 @@ impl ComponentWorkspace {
         progress.step().filter(|_| progress.state() == State::Open)
     }
 
+    /// Show Me is offered in Project Settings: while the window is open, the
+    /// panel's own button cannot be reached.
+    pub(in crate::scene_editor) fn tutorial_uses_settings(&self) -> bool {
+        self.open_step().is_some_and(Step::uses_settings) && self.pane_drawn(Pane::Tutorials)
+    }
+
+    pub(in crate::scene_editor) fn show_tutorial_step(&mut self) {
+        if let Some(progress) = &mut self.tutorial {
+            progress.showing = Showing::Asked;
+        }
+    }
+
     fn tutorial_object(&self, object: &Object) -> Option<&str> {
         let found = self.tutorial.as_ref().map(Progress::found)?;
         let mut objects = self.session.scene().objects.iter();
@@ -271,7 +310,11 @@ impl ComponentWorkspace {
             panel_before: last.as_ref().is_some_and(|last| last.panel),
             row: step.target.iter().find_map(|control| match control {
                 Control::Row(object) => self.tutorial_object(object).map(str::to_owned),
-                Control::Panel(_) | Control::Label(_) | Control::OpenField => None,
+                _ => None,
+            }),
+            asset: step.target.iter().find_map(|control| match control {
+                Control::Asset(name) => self.tutorial.as_ref()?.found().get(name).cloned(),
+                _ => None,
             }),
             panel: false,
             drawn: Vec::new(),
@@ -334,6 +377,12 @@ impl ComponentWorkspace {
                     if marks.find(&place).is_some() {
                         seen = in_sight(&place).or(seen);
                         end = End::Control(place);
+                    }
+                }
+                Control::Asset(_) => {
+                    if marks.find(&Place::Asset).is_some() {
+                        seen = in_sight(&Place::Asset).or(seen);
+                        end = End::Control(Place::Asset);
                     }
                 }
                 Control::OpenField => {
@@ -437,7 +486,7 @@ impl ComponentWorkspace {
     fn focus_popped_target(&mut self, step: &Step) {
         let mut panes = step.target.iter().filter_map(|control| match control {
             Control::Panel(pane) => Some(*pane),
-            Control::Label(_) | Control::Row(_) | Control::OpenField => None,
+            _ => None,
         });
         if let Some(pane) = panes.next_back() {
             self.show_pane(pane, true);

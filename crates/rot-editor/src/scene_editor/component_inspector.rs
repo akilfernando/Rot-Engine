@@ -3622,7 +3622,7 @@ fn axis_lock_row(ui: &mut egui::Ui, label: Text, flags: &mut [bool; 3]) {
 
 #[path = "component_inspector/picker.rs"]
 mod picker;
-pub(super) use picker::ComponentPicker;
+pub(super) use picker::{script_choices, ComponentPicker};
 
 fn script_filename(source: &str) -> &str {
     source.rsplit('/').next().unwrap_or(source)

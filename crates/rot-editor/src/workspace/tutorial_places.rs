@@ -1,7 +1,7 @@
 //! Where a creator is in a tutorial, for each project folder, in the
 //! editor's own preferences. Never in the project, so it does not travel
 //! with it or show up as a change to commit.
-use super::Workspace;
+use super::{settings_fit, Workspace, MAX_SETTINGS_BYTES, MAX_WORKSPACE_BYTES};
 use serde_json::{json, Map, Value};
 use std::{
     collections::BTreeMap,
@@ -36,6 +36,34 @@ pub(super) fn json(places: &[(PathBuf, TutorialPlace)]) -> Option<Value> {
             })
             .collect()
     })
+}
+
+/// The file for these preferences. The places take what room the rest leaves:
+/// the oldest are left out first, so they never keep the rest from being
+/// saved. The open editor still knows them.
+pub(super) fn fitted(mut preferences: Value) -> Result<Vec<u8>, String> {
+    loop {
+        let bytes = serde_json::to_vec_pretty(&preferences).map_err(|e| e.to_string())?;
+        let fits = bytes.len() <= MAX_SETTINGS_BYTES
+            || bytes.len() <= MAX_WORKSPACE_BYTES && {
+                let mut settings = preferences.clone();
+                if let Some(all) = settings.as_object_mut() {
+                    all.remove("projects");
+                }
+                settings_fit(&settings)?
+            };
+        let places = preferences.get_mut("tutorials");
+        let places = places.and_then(Value::as_array_mut).filter(|_| !fits);
+        let Some(places) = places else {
+            return Ok(bytes);
+        };
+        places.pop();
+        if places.is_empty() {
+            if let Some(all) = preferences.as_object_mut() {
+                all.remove("tutorials");
+            }
+        }
+    }
 }
 
 /// `[{"project": PATH, "tutorial": ID, "step": ID, "found": {NAME: ID}}]`,
@@ -189,5 +217,72 @@ mod tests {
         assert_eq!(loaded.tutorial_place(&project(0)), None);
         assert!(loaded.tutorial_place(&project(1)).is_some());
         assert!(loaded.tutorial_place(&project(MAX_PROJECTS)).is_some());
+    }
+
+    /// A folder whose path has about 4000 bytes.
+    fn long(name: &str) -> PathBuf {
+        let mut path = PathBuf::from("/").join(name);
+        for _ in 0..20 {
+            path.push("d".repeat(199));
+        }
+        path
+    }
+
+    #[test]
+    fn long_paths_never_keep_another_preference_from_being_saved() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("editor.json");
+        let mut workspace = Workspace::at_for_test(file.clone());
+        for index in 0..40 {
+            workspace.remember_tutorial(&long(&format!("project-{index}")), place(None));
+        }
+        assert_eq!(workspace.error, "");
+        workspace.prefs.movement_speed = 7.5;
+        workspace.changed();
+        workspace.flush();
+        assert_eq!(workspace.error, "");
+        let mut loaded = Workspace::at_for_test(file.clone());
+        assert_eq!(loaded.prefs.movement_speed, 7.5);
+        let mut kept = loaded.prefs.tutorials.len();
+        assert!((5..40).contains(&kept), "{kept}");
+        for index in 0..40 {
+            // The newest are the ones that stay.
+            let place = loaded.tutorial_place(&long(&format!("project-{index}")));
+            assert_eq!(place.is_some(), index >= 40 - kept, "{index} of {kept}");
+        }
+
+        // More of something else: the history gives way, all of it at last.
+        for index in 0..10 {
+            let scene = long(&format!("recent-{index}")).join("main.scene.json");
+            loaded.prefs.recent.push(scene);
+            loaded.changed();
+            loaded.flush();
+            assert_eq!(loaded.error, "", "{index}");
+            let fewer = Workspace::at_for_test(file.clone()).prefs.tutorials;
+            assert!(fewer.len() <= kept, "{index}");
+            kept = fewer.len();
+        }
+        let none = Workspace::at_for_test(file.clone());
+        assert_eq!(none.prefs.recent.len(), 10);
+        assert!(none.prefs.tutorials.is_empty());
+        let saved: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        assert!(saved.get("tutorials").is_none());
+    }
+
+    /// Only the project history may take the file past the settings' limit.
+    #[test]
+    fn a_long_project_history_keeps_its_room() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("editor.json");
+        let mut workspace = Workspace::at_for_test(file.clone());
+        workspace.remember_tutorial(&long("walk"), place(None));
+        let scene = |index: usize| long(&format!("scene-{index}")).join("main.scene.json");
+        workspace.prefs.projects = (0..30).map(scene).collect();
+        workspace.changed();
+        workspace.flush();
+        assert_eq!(workspace.error, "");
+        let loaded = Workspace::at_for_test(file);
+        assert_eq!(loaded.prefs.projects.len(), 30);
+        assert_eq!(loaded.tutorial_place(&long("walk")), Some(&place(None)));
     }
 }

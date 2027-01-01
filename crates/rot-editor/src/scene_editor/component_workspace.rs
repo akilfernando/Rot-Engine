@@ -6601,6 +6601,8 @@ impl ComponentWorkspace {
         }
         let mut edit = None;
         let mut open = true;
+        let mut show_me = false;
+        let in_tutorial = self.tutorial_uses_settings();
         #[cfg(target_os = "linux")]
         let mut build = false;
         project_settings::settings_window(
@@ -6609,6 +6611,7 @@ impl ComponentWorkspace {
             &mut open,
             pending || self.physics_removal.is_some(),
             true,
+            in_tutorial.then_some(&mut show_me),
             |ui, page| match page {
                 ProjectPage::Project => self.show_startup_settings(ui),
                 ProjectPage::Player => {
@@ -6682,6 +6685,9 @@ impl ComponentWorkspace {
                 }
             },
         );
+        if show_me {
+            self.show_tutorial_step();
+        }
         if let Some(edit) = edit {
             use crate::input_ui::Edit;
             let result = match edit {

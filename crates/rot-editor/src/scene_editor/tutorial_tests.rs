@@ -50,11 +50,8 @@ fn every_tutorial_names_real_labels_targets_and_guides() {
         for step in &tutorial.steps {
             let name = format!("{} {}", tutorial.id, step.id);
             assert!(!step.title.is_empty() && !step.text.is_empty(), "{name}");
-            assert!(
-                !step.text.contains(['{', '}', '…']),
-                "{name}: {}",
-                step.text
-            );
+            let text = step.text.replace("{asset:script}", "");
+            assert!(!text.contains(['{', '}', '…']), "{name}: {}", step.text);
             assert!(is_page(step.guide.as_deref().unwrap()), "{name}");
         }
         for lead in &tutorial.next {
@@ -194,4 +191,23 @@ fn a_tutorial_with_a_mistake_is_refused() {
     nothing["done"] = json!(["saved"]);
     nothing["finds"] = json!("cube");
     assert!(read(&[nothing]).unwrap_err().contains("no object to find"));
+
+    // A found asset is named as one, and is no object.
+    let mut makes = step("one");
+    makes["done"] = json!([{"asset_exists": {"starter": "walk"}}]);
+    makes["finds"] = json!("script");
+    let with = |field: &str, value: Value| {
+        let mut later = step("two");
+        later[field] = value;
+        later
+    };
+    let text = with("text", json!("Choose {asset:script}."));
+    let target = with("target", json!([{"asset": "script"}]));
+    for later in [&text, &target] {
+        read(&[makes.clone(), later.clone()]).unwrap();
+        let error = read(std::slice::from_ref(later)).unwrap_err();
+        assert!(error.contains("finds the asset script"), "{error}");
+    }
+    let row = with("target", json!([{"row": {"found": "script"}}]));
+    assert!(read(&[makes, row]).unwrap_err().contains("finds script"));
 }

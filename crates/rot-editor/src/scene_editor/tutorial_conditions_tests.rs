@@ -26,6 +26,8 @@ pub(super) struct Desk {
     pub(super) dirty: bool,
     /// Where the objects of a running game are.
     pub(super) run: Option<Vec<Transform>>,
+    /// Play is about to restart, or a Stop is on its way.
+    between_runs: bool,
 }
 
 impl Desk {
@@ -45,6 +47,7 @@ impl Desk {
             actions: ActionMap::new(),
             dirty: false,
             run: None,
+            between_runs: false,
         }
     }
 
@@ -58,6 +61,7 @@ impl Desk {
             assets: self.assets_loaded.then_some(&self.assets),
             actions: &self.actions,
             playing: self.run.is_some(),
+            stopped: self.run.is_none() && !self.between_runs,
             run: self.run.as_deref().map(|transforms| Run {
                 key: Default::default(),
                 tick: 0,
@@ -258,6 +262,14 @@ fn play_saving_and_walking_are_seen() {
     let mut desk = Desk::new();
     let moved = || json!({"moved": {"object": cube(), "distance": 1.0}});
     assert!(desk.holds(json!("stopped")) && !desk.holds(json!("playing")));
+    let mut watch = Watch::default();
+    watch.changed(&desk.snapshot());
+    desk.between_runs = true;
+    assert!(!desk.holds(json!("stopped")) && !desk.holds(json!("playing")));
+    // The end of a Stop is seen, though nothing else changes.
+    assert_eq!(watch.changed(&desk.snapshot()), Change::Edit);
+    desk.between_runs = false;
+    assert_eq!(watch.changed(&desk.snapshot()), Change::Edit);
     assert!(!desk.holds(moved()));
     let index = {
         let mut objects = desk.scene.objects.iter();

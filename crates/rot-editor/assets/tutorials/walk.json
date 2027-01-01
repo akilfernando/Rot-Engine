@@ -21,18 +21,20 @@
         { "label": "AssetNewWalkController" }
       ],
       "done": [{ "asset_exists": { "starter": "walk" } }],
+      "finds": "script",
       "guide": "docs/guide/walk-controller.md#set-up-the-walker"
     },
     {
       "id": "add-script",
       "title": "Add the script to the cube",
-      "text": "Select the cube. In the {ComponentInspector}, choose {ComponentAdd}, then {ComponentScript}, then Walk.lua.",
+      "text": "Select the cube. In the {ComponentInspector}, choose {ComponentAdd}, then {ComponentScript}, then {asset:script}.",
       "target": [
         { "panel": "Hierarchy" },
         { "row": { "found": "cube" } },
         { "panel": "Inspector" },
         { "label": "ComponentAdd" },
-        { "label": "ComponentScript" }
+        { "label": "ComponentScript" },
+        { "asset": "script" }
       ],
       "done": [{ "has_component": { "object": { "found": "cube" }, "component": "walk_script" } }],
       "guide": "docs/guide/walk-controller.md#set-up-the-walker"

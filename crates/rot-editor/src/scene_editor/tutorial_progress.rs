@@ -15,7 +15,7 @@ pub(super) enum State {
     Open,
     /// It was done before it was shown, so it waits for Next.
     Done,
-    /// The scene has no object that this earlier step found.
+    /// What this earlier step found, an object or an asset, is gone.
     Missing(usize),
     /// The scene has no object of this name, such as in another project.
     Absent(&'static str),
@@ -51,6 +51,14 @@ impl Step {
         self.objects().filter_map(|object| match object {
             Object::Named(name) => Some(name.as_str()),
             Object::Found(_) => None,
+        })
+    }
+
+    /// The names of found assets that the step is about.
+    fn needed_assets(&self) -> impl Iterator<Item = &String> {
+        self.target.iter().filter_map(|control| match control {
+            Control::Asset(name) => Some(name),
+            _ => None,
         })
     }
 
@@ -183,19 +191,33 @@ impl Progress {
             let id = self.found.get(*name);
             !id.is_some_and(|id| now.scene.objects.iter().any(|object| object.id == *id))
         });
+        // An asset is not lost while the project's assets load.
+        let missing = missing.or_else(|| {
+            step.needed_assets().find(|name| {
+                let id = self.found.get(*name);
+                !id.is_some_and(|id| now.assets.is_none() || now.is_walk_script(id))
+            })
+        });
         if let Some(name) = missing {
             let mut steps = self.tutorial.steps.iter();
             let finder = steps.position(|step| step.finds.as_ref() == Some(name));
             return State::Missing(finder.expect("read checks that a step finds it"));
         }
+        let is_absent = |name: &&str| {
+            let mut objects = now.scene.objects.iter();
+            !objects.any(|object| object.name == *name)
+        };
+        // The first step says what any later one would lack.
+        let steps = &self.tutorial.steps;
+        if std::ptr::eq(step, &steps[0]) {
+            if let Some(name) = steps.iter().flat_map(Step::names).find(is_absent) {
+                return State::Absent(name);
+            }
+        }
         if step.is_done(now, &self.found) {
             return State::Done;
         }
-        let objects = &now.scene.objects;
-        let absent = step.names().find(|name| {
-            let mut names = objects.iter().map(|object| &object.name);
-            !names.any(|other| other == name)
-        });
+        let absent = step.names().find(is_absent);
         absent.map_or(State::Open, State::Absent)
     }
 }
@@ -268,7 +290,7 @@ impl ComponentWorkspace {
         let Some(progress) = &self.tutorial else {
             return;
         };
-        let playing = self.runtime.in_play_mode();
+        let playing = !self.play_has_ended();
         let covered = (playing || progress.covered) && self.covered_by_game(Pane::Tutorials);
         if covered {
             self.look_at_tutorial();

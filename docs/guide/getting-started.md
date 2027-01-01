@@ -72,6 +72,7 @@ the project, or choose **Help → Tutorials** and then **Start**.
   **Next**.
 - **Show Me** opens the panel a step uses and moves the keyboard focus to the
   control. If the Inspector is locked to another object, it unlocks it first.
+  While Project Settings is open, **Show Me** is at the bottom of that window.
   **Open Guide** opens the page about that step.
 - **Back** shows the step before, and **Skip** goes on without doing one.
 - **Leave** ends the tutorial. **Resume** in the same panel goes on where you

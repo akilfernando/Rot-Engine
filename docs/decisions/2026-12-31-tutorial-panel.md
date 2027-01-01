@@ -36,6 +36,18 @@ Decided by the agent in P5B-315, not by the user.
   the panel.
 - **The keys are the ones the text names.** Others would pass the step and fail
   in Play, so an axis needs A and D, or W and S. Further keys do no harm.
+- **An edit in Play is no Stop.** Play restarts by itself, and the stop step
+  waits until no restart and no Stop is on its way.
+- **The first step asks for every object by name**, so a scene without Ground
+  says so at once and not at the seventh step.
+- **The script step names the script that was found**, as Choose Script lists
+  it, and outlines it there. Adding another walk script also counts. Without
+  the script the step leads back to creating one.
+- **Project Settings has its own Show Me** during a step that uses the window,
+  as the panel behind it takes no input.
+- **The places give way to other preferences.** The file keeps its limits, and
+  the oldest places are left out when it is saved. The open editor still knows
+  them.
 - **Show Me focuses, it does not press.** It opens the panel, reveals the
   object's row or focuses the control; Enter is left to the creator.
 - **Start the Tutorial follows the scene it was asked for.** The choice is kept

@@ -1,7 +1,9 @@
 //! When a tutorial's step is done: each condition is a pure function of a
 //! [`Snapshot`] of what the editor knows.
 use super::{Condition, Control, Field, Object, Pane, Part, Starter, Step};
-use crate::{behavior_worker::RunKey, scene_editor::component_workspace::ComponentWorkspace};
+use crate::{
+    behavior_worker::RunKey, scene_editor::component_workspace::ComponentWorkspace, strings::Text,
+};
 use rot_assets::{AssetStateIdentity, AssetStore};
 use rot_scene::{
     component_scene::{Component, ComponentScene, ObjectNode},
@@ -31,6 +33,8 @@ pub(super) struct Snapshot<'a> {
     pub assets: Option<&'a AssetStore>,
     pub actions: &'a ActionMap,
     pub playing: bool,
+    /// Play has ended: no restart is to come and no Stop is on its way.
+    pub stopped: bool,
     pub run: Option<Run<'a>>,
 }
 
@@ -63,8 +67,14 @@ impl ComponentWorkspace {
             assets: self.assets.as_ref(),
             actions: &self.input_action_map,
             playing: self.runtime.in_play_mode(),
+            stopped: self.play_has_ended(),
             run,
         }
+    }
+
+    /// An edit in Play restarts it, with a moment in which nothing runs.
+    pub(super) fn play_has_ended(&self) -> bool {
+        !self.runtime.play_view_continues() && self.runtime.play_save_data_idle()
     }
 }
 
@@ -81,7 +91,7 @@ impl Snapshot<'_> {
         })
     }
 
-    fn is_walk_script(&self, id: &str) -> bool {
+    pub(super) fn is_walk_script(&self, id: &str) -> bool {
         self.assets
             .and_then(|assets| assets.ready_script(id))
             .is_some_and(|(_, text)| text.contains(WALK_MARK))
@@ -133,8 +143,17 @@ fn same(a: f32, b: f32) -> bool {
 }
 
 impl Condition {
-    /// The object that makes the condition true, for one about an object.
+    /// What makes the condition true, for one about an object or an asset.
     fn finds<'s>(&'s self, now: &'s Snapshot, found: &'s Found) -> Option<&'s str> {
+        if let Self::AssetExists {
+            starter: Starter::Walk,
+        } = self
+        {
+            let mut infos = now.assets?.infos();
+            return infos
+                .find(|info| now.is_walk_script(&info.id))
+                .map(|info| info.id.as_str());
+        }
         now.objects(self.object()?, found)
             .find(|node| match self {
                 Self::Selected { .. } => {
@@ -165,12 +184,8 @@ impl Condition {
             | Self::HasComponent { .. }
             | Self::FieldEquals { .. }
             | Self::FieldDiffers { .. }
-            | Self::Moved { .. } => self.finds(now, found).is_some(),
-            Self::AssetExists {
-                starter: Starter::Walk,
-            } => now
-                .assets
-                .is_some_and(|assets| assets.infos().any(|info| now.is_walk_script(&info.id))),
+            | Self::Moved { .. }
+            | Self::AssetExists { .. } => self.finds(now, found).is_some(),
             Self::InputAxisExists {
                 id,
                 negative,
@@ -181,7 +196,7 @@ impl Condition {
                     if negative.contains(less) && positive.contains(more))
             }),
             Self::Playing => now.playing,
-            Self::Stopped => !now.playing,
+            Self::Stopped => now.stopped,
             Self::Saved => now.path.is_some() && !now.dirty,
         }
     }
@@ -192,6 +207,14 @@ impl Step {
         self.done
             .iter()
             .all(|condition| condition.holds(now, found))
+    }
+
+    /// Project Settings is on the way to what the step asks for, or to close.
+    pub(super) fn uses_settings(&self) -> bool {
+        [Text::LabelProjectSettings, Text::ProjectSettingsClose]
+            .map(Control::Label)
+            .iter()
+            .any(|label| self.target.contains(label))
     }
 
     /// The Inspector is on the way to what the step asks for.
@@ -209,7 +232,7 @@ impl Step {
         })
     }
 
-    /// The name and ID of the object this step found, once it has.
+    /// The name and ID of what this step found, once it has.
     pub(super) fn found(&self, now: &Snapshot, found: &Found) -> Option<(String, String)> {
         let id = self.done[0].finds(now, found)?;
         Some((self.finds.clone()?, id.to_owned()))
@@ -240,6 +263,7 @@ struct Seen {
     assets: Option<AssetStateIdentity>,
     actions: ActionMap,
     playing: bool,
+    stopped: bool,
     tick: Option<(RunKey, u64)>,
 }
 
@@ -254,6 +278,7 @@ impl Watch {
                 && seen.dirty == now.dirty
                 && seen.assets == assets
                 && seen.playing == now.playing
+                && seen.stopped == now.stopped
                 && seen.tick == tick
                 && seen.selection == *now.selection
                 && seen.actions == *now.actions
@@ -271,6 +296,7 @@ impl Watch {
             assets,
             actions: now.actions.clone(),
             playing: now.playing,
+            stopped: now.stopped,
             tick,
         });
         if same_place {

@@ -34,7 +34,7 @@ mod pointing;
 mod pointing_tests;
 #[path = "tutorial_progress.rs"]
 mod progress;
-pub(crate) use pointing::{mark, mark_choice, mark_field};
+pub(crate) use pointing::{mark, mark_choice, mark_field, mark_script};
 pub(super) use pointing::{mark_lock, mark_pane, mark_row, mark_tab};
 pub(super) use progress::Progress;
 #[cfg(test)]
@@ -43,6 +43,9 @@ mod progress_tests;
 #[cfg(test)]
 #[path = "tutorial_tests.rs"]
 mod tests;
+
+/// How a text names a found asset, before its name and a `}`.
+const ASSET: &str = "{asset:";
 
 /// Longest text of a step as the panel shows it, in characters.
 const TEXT_LIMIT: usize = 240;
@@ -77,14 +80,15 @@ struct Lead {
 struct Step {
     id: String,
     title: String,
-    /// What to do, with the editor's labels filled in.
+    /// What to do, with the editor's labels filled in. `{asset:NAME}` stands
+    /// for a found asset as the editor lists it now.
     #[serde(deserialize_with = "sentences")]
     text: String,
     /// The controls on the way, in order. The last one on screen is outlined.
     target: Vec<Control>,
     /// The step is done when all of these hold.
     done: Vec<Condition>,
-    /// What later steps call the object this step's first condition found.
+    /// What later steps call the object or asset its first condition found.
     finds: Option<String>,
     /// A guide page and a heading of it, as in `docs/guide/physics.md#joints`.
     guide: Option<String>,
@@ -99,6 +103,8 @@ enum Control {
     Label(#[serde(deserialize_with = "label")] Text),
     /// The object's row in the Hierarchy.
     Row(Object),
+    /// The found asset in the list of Choose Script.
+    Asset(String),
     /// The first number the step sets that is not right yet.
     OpenField,
 }
@@ -107,7 +113,7 @@ impl Control {
     fn row(&self) -> Option<&Object> {
         match self {
             Self::Row(object) => Some(object),
-            Self::Panel(_) | Self::Label(_) | Self::OpenField => None,
+            Self::Panel(_) | Self::Label(_) | Self::Asset(_) | Self::OpenField => None,
         }
     }
 }
@@ -230,7 +236,8 @@ impl Tutorial {
             return Err("a tutorial needs a step".into());
         }
         let mut ids = HashSet::new();
-        let mut found = HashSet::new();
+        // Whether each name is that of an asset.
+        let mut found = HashMap::new();
         for step in &tutorial.steps {
             let refuse = |what: &str| Err(format!("step {}: {what}", step.id));
             if !ids.insert(&step.id) {
@@ -258,16 +265,28 @@ impl Tutorial {
             let rows = step.target.iter().filter_map(Control::row);
             for object in step.done.iter().filter_map(Condition::object).chain(rows) {
                 if let Object::Found(name) = object {
-                    if !found.contains(name) {
+                    if found.get(name.as_str()) != Some(&false) {
                         return refuse(&format!("no earlier step finds {name}"));
                     }
                 }
             }
+            let listed = step.target.iter().filter_map(|control| match control {
+                Control::Asset(name) => Some(name.as_str()),
+                _ => None,
+            });
+            let named = step.text.split(ASSET).skip(1);
+            let named = named.map(|rest| rest.split('}').next().unwrap_or_default());
+            for name in listed.chain(named) {
+                if found.get(name) != Some(&true) {
+                    return refuse(&format!("no earlier step finds the asset {name}"));
+                }
+            }
             if let Some(name) = &step.finds {
-                if step.done[0].object().is_none() {
+                let asset = matches!(step.done[0], Condition::AssetExists { .. });
+                if step.done[0].object().is_none() && !asset {
                     return refuse("its first condition has no object to find");
                 }
-                if !found.insert(name) {
+                if found.insert(name.as_str(), asset).is_some() {
                     return refuse(&format!("an earlier step finds {name}"));
                 }
             }
@@ -301,6 +320,12 @@ fn fill_labels(text: &str) -> Result<String, String> {
     let mut rest = text;
     while let Some((before, after)) = rest.split_once('{') {
         let (name, after) = after.split_once('}').ok_or("a { has no }")?;
+        if name.starts_with("asset:") {
+            filled.push_str(before);
+            filled.push_str(&format!("{{{name}}}"));
+            rest = after;
+            continue;
+        }
         let key = text_key(name).ok_or_else(|| format!("no label {name}"))?;
         filled.push_str(before);
         filled.push_str(key.plain().trim_end_matches('…'));

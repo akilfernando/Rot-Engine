@@ -1,12 +1,13 @@
 //! The **Tutorials** panel: the step to do now, or the tutorial to begin.
-use super::{pointing, progress::State, Step, Tutorial, WALK};
+use super::{conditions::Found, pointing, progress::State, Step, Tutorial, ASSET, WALK};
 use crate::{
     editor_theme,
-    scene_editor::component_workspace::ComponentWorkspace,
+    scene_editor::{component_inspector::script_choices, component_workspace::ComponentWorkspace},
     strings::Text,
     ui_kit::{self, tokens::*},
 };
 use eframe::egui::{self, accesskit::Live};
+use rot_assets::AssetStore;
 use rot_support::docs;
 
 /// What a button of the panel asks for.
@@ -41,7 +42,10 @@ impl ComponentWorkspace {
         };
         let (tutorial, step) = (progress.tutorial(), progress.step());
         let (index, state) = (progress.index(), progress.state());
-        describe(ui, tutorial, step, index, state);
+        let text = step.map_or_else(String::new, |step| {
+            name_assets(&step.text, progress.found(), self.assets.as_ref())
+        });
+        describe(ui, tutorial, (step, &text), index, state);
         ui.add_space(SPACE_S);
         let Some(ask) = step_buttons(ui, tutorial, step, index, state) else {
             return;
@@ -49,11 +53,7 @@ impl ComponentWorkspace {
         match ask {
             Ask::Back => self.tutorial_back(),
             Ask::Next => self.tutorial_next(),
-            Ask::Show => {
-                if let Some(progress) = &mut self.tutorial {
-                    progress.showing = pointing::Showing::Asked;
-                }
-            }
+            Ask::Show => self.show_tutorial_step(),
             Ask::Leave => self.leave_tutorial(),
             Ask::NewProject => self.new_tutorial_project(),
             Ask::Guide(guide) => self.open_guide(guide),
@@ -112,6 +112,22 @@ impl ComponentWorkspace {
     }
 }
 
+/// `text` with each found asset as Choose Script lists it now.
+fn name_assets(text: &str, found: &Found, assets: Option<&AssetStore>) -> String {
+    let mut parts = text.split(ASSET);
+    let mut named = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let (name, after) = part.split_once('}').unwrap_or((part, ""));
+        let id = found.get(name);
+        let choices = id.and(assets).map(script_choices).unwrap_or_default();
+        let mut choices = choices.into_iter();
+        let choice = choices.find(|(info, _)| Some(&info.id) == id);
+        named.push_str(choice.map_or(Text::TutorialScript.plain(), |(_, label)| label));
+        named.push_str(after);
+    }
+    named
+}
+
 fn number(tutorial: &Tutorial, index: usize) -> String {
     Text::TutorialStep
         .plain()
@@ -130,20 +146,16 @@ fn tipped(ui: &mut egui::Ui, label: Text, tip: Text) -> bool {
 fn describe(
     ui: &mut egui::Ui,
     tutorial: &Tutorial,
-    step: Option<&Step>,
+    (step, text): (Option<&Step>, &str),
     index: usize,
     state: State,
 ) {
     let secondary = editor_theme::colors(ui).secondary;
     let quiet = |text: &str| egui::RichText::new(text).size(TEXT_SMALL).color(secondary);
     ui.label(quiet(&tutorial.title));
-    let (place, title, text) = match step {
-        Some(step) => (
-            number(tutorial, index),
-            step.title.as_str(),
-            step.text.as_str(),
-        ),
-        None => (String::new(), Text::TutorialFinished.plain(), ""),
+    let (place, title) = match step {
+        Some(step) => (number(tutorial, index), step.title.as_str()),
+        None => (String::new(), Text::TutorialFinished.plain()),
     };
     if step.is_some() {
         ui.label(quiet(&place));
@@ -152,7 +164,11 @@ fn describe(
     let note = match state {
         State::Open => None,
         State::Done => Some(Text::TutorialDone.plain().to_owned()),
-        State::Missing(_) => Some(Text::TutorialMissing.plain().to_owned()),
+        State::Missing(finder) => {
+            let object = tutorial.steps[finder].done[0].object();
+            let note = object.map_or(Text::TutorialMissingScript, |_| Text::TutorialMissing);
+            Some(note.plain().to_owned())
+        }
         State::Absent(name) => Some(Text::TutorialAbsent.plain().replace("{name}", name)),
     };
     // One ID for every step, so a reader follows one region.

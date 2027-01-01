@@ -534,3 +534,28 @@ fn a_step_done_while_the_panel_is_hidden_waits_for_next() {
         assert_eq!(here(&window), (1, State::Open));
     }
 }
+
+/// Cube alone is not enough: a later step needs the Ground.
+#[test]
+fn a_scene_without_the_ground_is_told_at_the_first_step() {
+    let mut window = Window::new();
+    window.select("Ground");
+    window.editor.command(Action::Delete);
+    window.select("Cube");
+    window.start();
+    let status = window.status().to_owned();
+    assert!(start_of(&status, 0), "{status}");
+    let absent = Text::TutorialAbsent.plain().replace("{name}", "Ground");
+    assert!(status.ends_with(&absent), "{status}");
+    assert!(window.button("Next").is_none());
+    assert!(!window
+        .button(Text::LabelNewProject.plain())
+        .unwrap()
+        .is_disabled());
+
+    // With a Ground the step is as it would be at the start.
+    window.editor.command(Action::Undo);
+    window.select("Cube");
+    window.frame(vec![]);
+    assert!(window.button("Next").is_some(), "{}", window.status());
+}

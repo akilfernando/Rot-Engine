@@ -15,13 +15,24 @@ impl Window {
         marks_of(&self.ctx)
     }
 
-    fn way(&self) -> (End, Option<Mark>) {
+    pub(super) fn way(&self) -> (End, Option<Mark>) {
         let marks = self.marks().expect("a step that is open");
         self.editor.tutorial_way(&marks)
     }
 
     fn outlined(&self) -> Option<Place> {
         self.way().1.map(|mark| mark.place)
+    }
+
+    /// Have the walk script, as its step finds it.
+    fn give_script(&mut self) {
+        let starter = include_str!("../../assets/walk_controller.lua");
+        let root = self.editor.startup_project.as_ref().unwrap().root();
+        std::fs::create_dir_all(root.join("Assets")).unwrap();
+        std::fs::write(root.join("Assets/Walk.lua"), starter).unwrap();
+        let assets = self.editor.assets.as_mut().unwrap();
+        assets.import("walk", "Assets/Walk.lua").unwrap();
+        self.show_step("create-script");
     }
 
     fn show_step(&mut self, id: &str) {
@@ -40,6 +51,7 @@ impl Window {
             Control::Panel(pane) => Place::Pane(*pane),
             Control::Label(text) => Place::Label(text.plain()),
             Control::Row(_) => Place::Row,
+            Control::Asset(_) => Place::Asset,
             Control::OpenField => {
                 let field = |place: &Place| matches!(place, Place::Field(..));
                 return marks.drawn.iter().any(|mark| field(&mark.place));
@@ -60,6 +72,7 @@ fn every_target_is_drawn() {
         match step.id.as_str() {
             // The first step is done once its row is selected.
             "select-cube" => window.editor.select(None),
+            "add-script" => window.give_script(),
             "stop" => {
                 window.editor.command(Action::Play);
                 window.until("Play", |window| window.editor.runtime.in_play_mode());
@@ -81,6 +94,8 @@ fn every_target_is_drawn() {
             let (end, seen) = window.way();
             let mark = seen.unwrap_or_else(|| panic!("{}: nothing outlined at {end:?}", step.id));
             window.click_at(mark.rect.center());
+            window.frame(vec![]);
+            // A list scrolls to the choice after its first frame.
             window.frame(vec![]);
         }
         assert!(
@@ -174,6 +189,7 @@ fn show_me_opens_a_hidden_panel_and_focuses_the_control() {
     window.start();
     window.select("Cube");
     window.frame(vec![]);
+    window.give_script();
     window.editor.hide_pane(Pane::Inspector);
     window.show_step("add-script");
     assert_eq!(window.way().0, End::Hidden(Pane::Inspector));
@@ -278,6 +294,9 @@ fn the_list_of_components_opens_at_the_choice() {
         window.select("Cube");
         window.frame(vec![]);
         window.select(object);
+        if step == "add-script" {
+            window.give_script();
+        }
         window.show_step(step);
         assert_on(&window, "Add Component");
         window.click("Add Component");

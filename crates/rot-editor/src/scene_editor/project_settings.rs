@@ -74,6 +74,7 @@ pub(super) fn settings_window(
     open: &mut bool,
     locked: bool,
     player_available: bool,
+    show_me: Option<&mut bool>,
     mut body_ui: impl FnMut(&mut egui::Ui, ProjectPage),
 ) {
     let screen = ctx.content_rect();
@@ -145,14 +146,23 @@ pub(super) fn settings_window(
                 });
             });
             let row = egui::vec2(ui.available_width(), CONTROL_HEIGHT);
-            let right = egui::Layout::right_to_left(egui::Align::Center);
-            ui.allocate_ui_with_layout(row, right, |ui| {
-                let label = Text::ProjectSettingsClose.plain();
-                let button = ui
-                    .button(label)
-                    .on_hover_text(Text::ProjectSettingsCloseTip.plain());
-                crate::scene_editor::mark_for_tutorial(ui, label, &button);
-                close = button.clicked();
+            let left = egui::Layout::left_to_right(egui::Align::Center);
+            ui.allocate_ui_with_layout(row, left, |ui| {
+                if let Some(show_me) = show_me {
+                    *show_me = ui
+                        .button(Text::TutorialShowMe.plain())
+                        .on_hover_text(Text::TutorialShowMeSettingsTip.plain())
+                        .clicked();
+                }
+                let right = egui::Layout::right_to_left(egui::Align::Center);
+                ui.with_layout(right, |ui| {
+                    let label = Text::ProjectSettingsClose.plain();
+                    let button = ui
+                        .button(label)
+                        .on_hover_text(Text::ProjectSettingsCloseTip.plain());
+                    crate::scene_editor::mark_for_tutorial(ui, label, &button);
+                    close = button.clicked();
+                });
             });
         });
     *open &= !close;

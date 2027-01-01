@@ -61,9 +61,27 @@ impl Window {
             window.editor.runtime.input_owned()
         });
         assert_eq!(self.step(), Some("walk"));
-        self.frame(key(true));
-        self.until("one metre", |window| window.step() != Some("walk"));
-        self.frame(key(false));
+        // A change that the editor sees late restarts Play. The new run has
+        // no keyboard until the game is clicked, and no key that is held.
+        let run = |window: &Self| window.editor.tutorial_snapshot().run.map(|run| run.key);
+        while self.step() == Some("walk") {
+            self.until("the game's controls", |window| {
+                window.editor.runtime.input_owned() && run(window).is_some()
+            });
+            let pressed = run(self);
+            self.frame(key(true));
+            self.until("one metre", |window| {
+                let now = run(window);
+                window.step() != Some("walk") || now.is_some() && now != pressed
+            });
+            self.frame(key(false));
+            if self.step() == Some("walk") {
+                self.until("the restarted Play", |window| {
+                    window.editor.runtime.is_playing()
+                });
+                self.editor.command(Action::FocusRuntime);
+            }
+        }
     }
 
     fn finished(&mut self) {
@@ -77,8 +95,8 @@ impl Window {
     }
 }
 
-/// The tutorial at its walk step, with all that comes before done.
-fn ready_to_walk() -> Window {
+/// The tutorial after its second step, with the walk script saved as `name`.
+fn with_script(name: &str) -> Window {
     let mut window = Window::new();
     window.start();
     window.at_open("select-cube");
@@ -94,10 +112,15 @@ fn ready_to_walk() -> Window {
         .queue_new_script(project, folder, template);
     window.frame(vec![]);
     window.frame(vec![]);
-    window.type_text("Walk");
+    window.type_text(name);
     window.key(Key::Enter);
-
     window.at_open("add-script");
+    window
+}
+
+/// The tutorial at its walk step, with all that comes before done.
+fn ready_to_walk() -> Window {
+    let mut window = with_script("Walk");
     window.select("Cube");
     let owner = window.editor.draft.as_ref().unwrap().id.clone();
     let source = window.walk_script().unwrap();
@@ -166,11 +189,96 @@ fn the_walk_tutorial_can_be_finished() {
     window.editor.command(Action::FocusRuntime);
     window.walk();
 
+    // An edit restarts Play by itself. That is no Stop.
     window.at_open("stop");
+    let run = |window: &Window| {
+        let run = window.editor.tutorial_snapshot().run;
+        run.map(|run| run.key)
+    };
+    let first = run(&window).expect("a running game");
+    let revision = window.editor.session.revision();
+    let mut added = {
+        let mut objects = window.editor.session.scene().objects.iter();
+        objects
+            .find(|object| object.name == "Ground")
+            .unwrap()
+            .clone()
+    };
+    added.id = "second-ground".into();
+    for part in &mut added.components {
+        part.id = format!("second-{}", part.id);
+    }
+    added.transform.translation[0] += 50.0;
+    window.editor.session.put_object(revision, added).unwrap();
+    window.editor.refresh();
+    window.until("Play to restart", |window| {
+        assert_eq!(window.step(), Some("stop"));
+        window.editor.runtime.is_playing() && run(window).is_some_and(|key| key != first)
+    });
+    window.at_open("stop");
+
     window.click("Stop");
     window.at_open("save");
     window.editor.command(Action::Save);
     window.finished();
+}
+
+/// The step names the script the creator made, whatever it is called.
+#[test]
+fn a_walk_script_of_another_name_is_the_one_to_add() {
+    let mut window = with_script("Mover");
+    let status = window.status().to_owned();
+    assert!(status.contains("then Mover.lua."), "{status}");
+    window.select("Cube");
+    window.frame(vec![]);
+    window.click("Add Component");
+    window.type_text("Script");
+    window.key(Key::Enter);
+    window.until("the list of scripts", |window| {
+        let seen = window.way().1;
+        seen.is_some_and(|mark| mark.place == super::pointing::Place::Asset)
+    });
+    window.frame(vec![]);
+    // The one in the list, not the file in Assets.
+    let listed = window.way().1.unwrap().rect;
+    let mut nodes = window.nodes.iter().map(|(_, node)| node);
+    assert!(nodes.any(|node| {
+        node.label() == Some("Mover.lua") && listed.contains(super::pane_tests::center(node))
+    }));
+    window.click_at(listed.center());
+    window.at_open("add-controller");
+
+    // Another of this name: both are listed by their paths.
+    let project = window.editor.startup_project.as_ref().unwrap();
+    let root = project.root().to_path_buf();
+    let mover = window.walk_script().unwrap();
+    let source = |window: &Window, id: &str| {
+        let mut infos = window.editor.assets.as_ref().unwrap().infos();
+        infos.find(|info| info.id == id).unwrap().source.clone()
+    };
+    let path = source(&window, &mover);
+    std::fs::create_dir_all(root.join("Assets/Other")).unwrap();
+    std::fs::write(root.join("Assets/Other/Mover.lua"), "-- empty").unwrap();
+    let assets = window.editor.assets.as_mut().unwrap();
+    assets.import("other", "Assets/Other/Mover.lua").unwrap();
+    window.click("Back");
+    let status = window.status().to_owned();
+    assert!(status.contains(&format!("then {path}.")), "{status}");
+
+    // Without the file the way leads back to making one.
+    std::fs::remove_file(root.join(&path)).unwrap();
+    let assets = window.editor.assets.as_mut().unwrap();
+    let _ = assets.refresh(&mover);
+    window.until("the lost script", |window| {
+        matches!(window.state(), State::Missing(1))
+    });
+    let status = window.status().to_owned();
+    assert!(status.contains("walk script"), "{status}");
+    window.click("Back");
+    assert_eq!(
+        (window.step(), window.state()),
+        (Some("create-script"), State::Open)
+    );
 }
 
 /// A maximized Game covers the Tutorials panel while the cube walks.
@@ -389,7 +497,10 @@ fn the_tutorial_works_with_keys_alone() {
     assert_eq!((window.step(), window.state()), (Some("walk"), State::Open));
     assert!(window.editor.project_settings.is_some());
     assert_on(&window, "Close Settings");
-    window.press("Close Settings");
+    window.show_me();
+    assert_eq!(window.focused(), Some("Close Settings"));
+    window.key(Key::Enter);
+    window.frame(vec![]);
     assert!(window.editor.project_settings.is_none());
 
     window.at_open("walk");

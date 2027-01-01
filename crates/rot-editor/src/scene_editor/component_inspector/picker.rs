@@ -1,7 +1,7 @@
 //! Add Component and Choose Script share one popup and one search field.
 use super::{script_filename, AddComponent, Component, ObjectNode, RigidBodyType, Text};
 use crate::{
-    scene_editor::{component_workspace, mark_choice, mark_for_tutorial},
+    scene_editor::{component_workspace, mark_choice, mark_for_tutorial, mark_script},
     ui_kit,
     workspace::Action,
 };
@@ -18,6 +18,34 @@ pub(in crate::scene_editor) struct ComponentPicker {
     tool: Option<Action>,
 }
 
+/// The scripts that can be chosen, each as the list names it: by its file,
+/// or by its path where another has the same file name.
+pub(in crate::scene_editor) fn script_choices(
+    assets: &rot_assets::AssetStore,
+) -> Vec<(&rot_assets::AssetInfo, &str)> {
+    let scripts: Vec<_> = assets
+        .infos()
+        .filter(|info| {
+            info.kind == rot_assets::AssetKind::Script
+                && info.status == rot_assets::AssetStatus::Ready
+        })
+        .collect();
+    let mut names = BTreeMap::new();
+    for info in &scripts {
+        *names.entry(script_filename(&info.source)).or_insert(0usize) += 1;
+    }
+    let named = scripts.into_iter().map(|info| {
+        let basename = script_filename(&info.source);
+        let label = if names[basename] > 1 {
+            info.source.as_str()
+        } else {
+            basename
+        };
+        (info, label)
+    });
+    named.collect()
+}
+
 fn chosen(ui: &mut egui::Ui, label: &str, script: Option<(&str, &str)>) -> bool {
     // Asset refreshes and changes to the object can reorder the choices.
     // Keep focus with the entry and never transfer it to its replacement.
@@ -32,8 +60,9 @@ fn chosen(ui: &mut egui::Ui, label: &str, script: Option<(&str, &str)>) -> bool 
             }
         })
         .inner;
-    if script.is_none() {
-        mark_choice(ui, label, &response);
+    match script {
+        Some((id, _)) => mark_script(ui, id, &response),
+        None => mark_choice(ui, label, &response),
     }
     if response.gained_focus() {
         response.scroll_to_me(None);
@@ -129,30 +158,13 @@ impl ComponentPicker {
                 .max_height(height);
             let choices = ui_kit::visible_scrollbar(ui, list, |ui| {
                 if self.picking_script {
-                    let scripts: Vec<_> = assets
-                        .into_iter()
-                        .flat_map(rot_assets::AssetStore::infos)
-                        .filter(|info| {
-                            info.kind == rot_assets::AssetKind::Script
-                                && info.status == rot_assets::AssetStatus::Ready
-                        })
-                        .collect();
-                    let mut names = BTreeMap::new();
-                    for info in &scripts {
-                        *names.entry(script_filename(&info.source)).or_insert(0usize) += 1;
-                    }
+                    let scripts = assets.map(script_choices).unwrap_or_default();
                     let mut found = false;
-                    for info in scripts
+                    for (info, label) in scripts
                         .into_iter()
-                        .filter(|info| info.source.to_ascii_lowercase().contains(&search))
+                        .filter(|(info, _)| info.source.to_ascii_lowercase().contains(&search))
                     {
                         found = true;
-                        let basename = script_filename(&info.source);
-                        let label = if names[basename] > 1 {
-                            info.source.as_str()
-                        } else {
-                            basename
-                        };
                         let selected = chosen(ui, label, Some((&info.id, &info.source)));
                         if selected || (submit && add.is_none()) {
                             add = Some(AddComponent::Script {

@@ -1579,13 +1579,7 @@ impl Preferences {
             .as_object_mut()
             .ok_or("Preferences must be an object.")?
             .remove("projects");
-        if bytes.len() > MAX_SETTINGS_BYTES
-            && (raw_projects.is_none()
-                || serde_json::to_vec_pretty(&v)
-                    .map_err(|e| e.to_string())?
-                    .len()
-                    > MAX_SETTINGS_BYTES)
-        {
+        if bytes.len() > MAX_SETTINGS_BYTES && (raw_projects.is_none() || !settings_fit(&v)?) {
             return Err(
                 "Editor settings exceed 64 KiB; reduce recent context before saving.".into(),
             );
@@ -1900,6 +1894,12 @@ impl Preferences {
         })
     }
 }
+/// Whether the preferences without the project history are within their limit.
+fn settings_fit(settings: &Value) -> Result<bool, String> {
+    let bytes = serde_json::to_vec_pretty(settings).map_err(|e| e.to_string())?;
+    Ok(bytes.len() <= MAX_SETTINGS_BYTES)
+}
+
 /// Players beside Play by project folder: `[{"project": PATH, "players":
 /// 2..4}]`, at most ten, each folder once.
 fn play_players(value: &Value) -> Result<Vec<(PathBuf, u8)>, String> {
@@ -2336,7 +2336,7 @@ impl Workspace {
         if current != self.storage.baseline {
             return Err("Preferences changed outside the editor. Reopen it to save.".into());
         }
-        let bytes = serde_json::to_vec_pretty(&self.prefs.json()).map_err(|e| e.to_string())?;
+        let bytes = tutorial_places::fitted(self.prefs.json())?;
         Preferences::parse(&bytes)?;
         let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
         temp.write_all(&bytes)
