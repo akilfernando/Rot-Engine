@@ -577,7 +577,8 @@ fn outline(points: &[[f64; 3]], faces: &[[u32; 3]], asset: Option<Weak<Mesh>>) -
 }
 
 /// A terrain's border, and some lines over the ground between that follow its
-/// heights. None runs where the ground is open on both sides.
+/// heights. A piece that would pass a square with no ground on either side is
+/// left out, so no line runs over a hole.
 fn ground_lines(mesh: &Arc<Mesh>, grid: &rot_scene::HeightGrid) -> CachedMesh {
     let [columns, rows] = grid.samples();
     let holes = grid.holes();
@@ -609,16 +610,16 @@ fn ground_lines(mesh: &Arc<Mesh>, grid: &rot_scene::HeightGrid) -> CachedMesh {
         for line in stops(across, GROUND_LINES) {
             let border = line == 0 || line + 1 == across;
             for piece in stops(length, GROUND_PIECES).windows(2) {
-                let beside = |side: usize| {
-                    (piece[0]..piece[1]).any(|at| {
-                        if along_x {
-                            solid(at, side)
-                        } else {
-                            solid(side, at)
-                        }
-                    })
+                let ground = |side: usize, at: usize| {
+                    if along_x {
+                        solid(at, side)
+                    } else {
+                        solid(side, at)
+                    }
                 };
-                if !beside(line) && !line.checked_sub(1).is_some_and(beside) {
+                if (piece[0]..piece[1])
+                    .any(|at| !ground(line, at) && (line == 0 || !ground(line - 1, at)))
+                {
                     continue;
                 }
                 let start = wire.vertices.len();

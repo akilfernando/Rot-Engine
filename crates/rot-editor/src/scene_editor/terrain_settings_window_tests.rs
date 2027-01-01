@@ -291,15 +291,15 @@ fn apply_resamples_the_file_as_one_undo_step_and_the_window_stays() {
     window(&mut editor).draft = Some(Settings {
         size: [128.0, 64.0],
         height: 20.0,
-        samples: [257, 129],
+        samples: [257, 257],
     });
     editor.apply_terrain_settings();
     assert_eq!(answered(&mut editor, &ctx), None);
     let is = terrain(dir.path(), FILE);
     assert_eq!((is.size, is.height), ([128.0, 64.0], 20.0));
-    assert_eq!((is.columns, is.rows), (257, 129));
+    assert_eq!((is.columns, is.rows), (257, 257));
     for (column, row) in [(0, 0), (31, 77), (128, 128)] {
-        let apart = is.height_at(column * 2, row) - was.height_at(column, row);
+        let apart = is.height_at(column * 2, row * 2) - was.height_at(column, row);
         assert!(apart.abs() < 0.001, "{apart}");
     }
     assert_eq!(editor.session.history_position().0, steps + 1);
@@ -323,6 +323,92 @@ fn apply_resamples_the_file_as_one_undo_step_and_the_window_stays() {
     editor.update_terrain_settings();
     let shown = window(&mut editor).draft.unwrap();
     assert_eq!(shown, Settings::of(&was), "the rows follow the file");
+}
+
+/// Put `made` in the place of the open window's terrain file.
+fn replace(editor: &mut ComponentWorkspace, ctx: &egui::Context, root: &Path, made: &Terrain) {
+    let source = window(editor).source.clone();
+    let edit = TerrainEdit::Replace {
+        before: bytes(root, source.to_str().unwrap()).into(),
+        after: made.to_bytes().unwrap().into(),
+        label: Text::TerrainSculpt,
+        source,
+    };
+    assert!(editor.submit_terrain_settings(Ok(edit)));
+    assert_eq!(answered(editor, ctx), None);
+}
+
+#[test]
+fn samples_that_would_lose_a_peak_are_refused_and_finer_ones_keep_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    let (mut editor, _) = opened(dir.path(), &ctx);
+    let mut peak = Terrain::flat([8.0; 2], 8.0, 3, 3).unwrap();
+    peak.heights[4] = 60_000;
+    replace(&mut editor, &ctx, dir.path(), &peak);
+    let kept = bytes(dir.path(), FILE);
+    let steps = editor.session.history_position();
+    window(&mut editor).draft.as_mut().unwrap().samples = [4, 4];
+    editor.apply_terrain_settings();
+    let said = answered(&mut editor, &ctx).expect("it is refused");
+    assert!(said.contains("3 by 3, 5 by 5, 7 by 7"), "{said}");
+    assert!(bytes(dir.path(), FILE) == kept);
+    assert_eq!(editor.session.history_position(), steps);
+
+    window(&mut editor).draft.as_mut().unwrap().samples = [5, 5];
+    editor.apply_terrain_settings();
+    assert_eq!(answered(&mut editor, &ctx), None);
+    let fine = terrain(dir.path(), FILE);
+    assert_eq!((fine.columns, fine.rows), (5, 5));
+    assert_eq!(fine.heights[2 * 5 + 2], 60_000);
+    assert_eq!(editor.session.history_position().0, steps.0 + 1);
+}
+
+#[test]
+fn a_join_past_what_the_ground_can_hold_makes_no_file_and_no_undo_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    let (mut editor, first) = opened(dir.path(), &ctx);
+    editor.add_terrain_neighbor(TerrainSide::East);
+    assert_eq!(answered(&mut editor, &ctx), None);
+    let second = editor.selection.iter().next().unwrap().clone();
+    // 5 units and then 7 at the edge: 9 would come next, of 8 at most.
+    open(&mut editor, &first);
+    let mut steep = terrain(dir.path(), FILE);
+    let last = steep.columns - 1;
+    for (index, height) in steep.heights.iter_mut().enumerate() {
+        let units = if index % (last + 1) == last { 7.0 } else { 5.0 };
+        *height = (units / steep.height * 65_535.0) as u16;
+    }
+    replace(&mut editor, &ctx, dir.path(), &steep);
+    let files = |root: &Path| std::fs::read_dir(root.join("Assets")).unwrap().count();
+    let now = |editor: &ComponentWorkspace| {
+        (
+            files(dir.path()),
+            bytes(dir.path(), FILE),
+            bytes(dir.path(), SECOND),
+            editor.session.history_position(),
+            editor.session.scene().objects.len(),
+        )
+    };
+    let before = now(&editor);
+    open(&mut editor, &second);
+    editor.match_open_terrain(None);
+    let said = answered(&mut editor, &ctx).expect("it is refused");
+    assert!(said.contains("must reach 9.00"), "{said}");
+    assert!(now(&editor) == before);
+
+    // With nothing beside it, the first terrain cannot be carried on either.
+    let mut moved = object(&editor, &second);
+    moved.transform.translation[0] += 100.0;
+    put(&mut editor, moved);
+    let before = now(&editor);
+    open(&mut editor, &first);
+    editor.add_terrain_neighbor(TerrainSide::East);
+    let said = answered(&mut editor, &ctx).expect("it is refused");
+    assert!(said.contains("rises to 9.00"), "{said}");
+    assert!(now(&editor) == before);
+    assert!(editor.terrain_placement.is_none() && editor.terrain_beside.is_none());
 }
 
 #[test]
@@ -471,11 +557,11 @@ fn enter_applies_escape_closes_and_the_window_fits_a_small_screen() {
         .memory(|memory| memory.area_rect(egui::Id::unique("terrain_settings")))
         .expect("the window is drawn");
     assert!(area.width() < 360.0 && area.bottom() < 640.0, "{area:?}");
-    window(&mut editor).draft.as_mut().unwrap().samples = [65, 65];
+    window(&mut editor).draft.as_mut().unwrap().samples = [257, 257];
     frame(&mut editor, &ctx, Some(Key::Enter));
     assert!(editor.terrain_settings.busy(), "Enter applies");
     assert_eq!(answered(&mut editor, &ctx), None);
-    assert_eq!(terrain(dir.path(), FILE).columns, 65);
+    assert_eq!(terrain(dir.path(), FILE).columns, 257);
 
     window(&mut editor).focus = true;
     window(&mut editor).draft.as_mut().unwrap().height = 99.0;

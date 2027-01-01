@@ -3,7 +3,7 @@
 use crate::{canonical_u64, exact_keys};
 use serde_json::{json, Map, Value};
 
-pub(crate) const DESCRIPTION: &str = "Change the terrain an object shows. Do one thing in each call. size, height, columns and rows resample heights, paint and holes in one Undo step: the ground is stretched to a new size, keeps its height, and a height below its highest ground is refused. add_neighbor writes a new .terrain that carries the edge on that side on, places an object there with the same material and collider, and returns its object_id. match_edges makes this terrain's edges meet the terrains that stand edge to edge with it, also in other open scenes, in height, slope and paint; only this terrain changes, in one Undo step. true takes every side, a side such as -X only that one: when neighbors differ at a corner, keep one terrain and match each next one on the sides that touch those already done. Neighbors need the same turn, scale, sample spacing and edge length; error.message says what differs. Returns asset_id, source and asset_revision.";
+pub(crate) const DESCRIPTION: &str = "Change the terrain an object shows. Do one thing in each call. size, height, columns and rows change the terrain in one Undo step: the ground is stretched to a new size, keeps its height, and a height below its highest ground is refused. Samples keep its shape: columns - 1 and rows - 1 may both grow by one whole factor, up to 513 samples; for other counts error.message names those that work. add_neighbor writes a new .terrain that carries the edge on that side on, places an object there with the same material and collider, and returns its object_id. match_edges makes this terrain's edges meet the terrains that stand edge to edge with it, also in other open scenes, in height, slope and paint; only this terrain changes, in one Undo step. true takes every side, a side such as -X only that one: when neighbors differ at a corner, keep one terrain and match each next one on the sides that touch those already done. Neighbors need the same turn, scale, sample spacing and edge length; error.message says what differs, or the height it takes. Returns asset_id, source, asset_revision and changed, which is false when nothing had to be written.";
 
 const SIDES: [&str; 4] = ["-X", "+X", "-Z", "+Z"];
 
@@ -67,7 +67,7 @@ pub(crate) fn valid(args: &Map<String, Value>) -> bool {
 
 pub(crate) fn add_schema(properties: &mut Map<String, Value>, decimal: &Value) {
     let extent = json!({"type":"number","minimum":0.01,"maximum":10000});
-    let samples = |axis: &str| json!({"type":"integer","minimum":2,"maximum":513,"description":format!("Samples along {axis}. Left out, it stays.")});
+    let samples = |axis: &str| json!({"type":"integer","minimum":2,"maximum":513,"description":format!("Samples along {axis}. Left out, it stays; change columns and rows together.")});
     let mut height = extent.clone();
     height["description"] =
         json!("The highest the ground can reach, in units. Left out, it stays.");

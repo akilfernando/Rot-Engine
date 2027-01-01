@@ -256,15 +256,26 @@ Distance of 60 m and a light wind.
 1. Select the object that shows the terrain and choose the Scene view's
    **Tools → Terrain Settings…**.
 2. Set **Width** and **Length** in units along X and Z, **Height**, the
-   highest the ground can reach, and **Samples X** and **Samples Z**, up to
-   513 each. The window says how far apart the samples are.
+   highest the ground can reach, and choose the **Samples** along X and Z.
+   The window says how far apart they are.
 3. Choose **Apply** or press Enter. The file changes as one **Change
    Terrain** step on Undo.
 
 A new footprint stretches the ground and its paint, and every place keeps its
-height. A **Height** below the highest ground is refused. Fewer samples lose
-small shapes, and a hole smaller than the new squares may close. Move or
-paint again what stood on ground that was stretched, such as plants.
+height. A **Height** below the highest ground is refused. Move or paint again
+what stood on ground that was stretched, such as plants.
+
+**Samples** offers the numbers the terrain has and those that cut every square
+into 2 by 2, 3 by 3 and so on, up to 513 a side. A terrain of 129 by 129 can
+have 257 by 257, 385 by 385 or 513 by 513. So every peak, edge and hole stays
+where it is, and you can sculpt finer shapes between. Other numbers, and fewer
+samples, would change the ground and are not offered.
+
+A file holds heights in 65,535 steps from 0 to **Height**, and the share of
+each layer in 255. Between two steps it takes the nearer one. With a Height of
+100 that moves the ground by less than a thousandth of a unit, and a share of
+paint by less than one in a hundred. A much greater Height makes the steps
+coarser for good.
 
 ## Put terrains side by side
 
@@ -285,8 +296,16 @@ this one count.
 
 Terrains can be matched when they stand edge to edge with the same turn,
 scale and distance between samples, and their shared edges are equally long.
-Otherwise the window says what is wrong, and nothing changes. Give their
-materials the same layers in the same order, as paint is matched by layer.
+Otherwise the window says what is wrong, and nothing changes.
+
+Both **Add Neighbor** and **Match All Edges** carry the slope of an edge on by
+one sample, and need room for it. Where the ground rises from 5 to 7 units at
+an edge, 9 comes next, and the window names that as the least **Height**.
+Where it would fall below 0, make the slope at the edge gentler, or for a
+match put the selected terrain's object lower.
+
+Give the materials of both terrains the same layers in the same order, as
+paint is matched by layer.
 
 Where four terrains share a corner, two neighbors of one terrain may have
 different heights there. It cannot meet both, and the window says so. Join

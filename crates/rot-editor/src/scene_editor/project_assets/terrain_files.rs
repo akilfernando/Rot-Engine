@@ -117,6 +117,8 @@ pub(super) struct TerrainJob {
 pub(super) enum Written {
     New(PathBuf),
     Changed(TerrainStroke),
+    /// The file is already as asked, which the text says. Nothing failed.
+    Unchanged(Text),
 }
 
 impl ProjectAssets {
@@ -199,7 +201,7 @@ pub(super) fn write(
                 .resampled(size, height, columns, rows)
                 .map_err(|error| error.to_string())?;
             if made == terrain {
-                return Err(Text::TerrainShapeSame.plain().into());
+                return Ok(Written::Unchanged(Text::TerrainShapeSame));
             }
             let after = made.to_bytes().map_err(|error| error.to_string())?;
             let label = Text::HistoryTerrainSettings;
@@ -229,10 +231,12 @@ pub(super) fn write(
                     rise: beside.rise,
                 })
                 .collect();
-            let made = terrain
+            let Some(made) = terrain
                 .matched(&beside)
                 .map_err(|error| error.to_string())?
-                .ok_or(Text::TerrainMatchSame.plain())?;
+            else {
+                return Ok(Written::Unchanged(Text::TerrainMatchSame));
+            };
             let after = made.to_bytes().map_err(|error| error.to_string())?;
             let label = Text::TerrainMatchEdges;
             publish(store, source, label, before.into(), after.into(), active)

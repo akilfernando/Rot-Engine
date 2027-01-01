@@ -135,6 +135,26 @@ fn the_ranges_hold_the_triangles_of_the_chunks_in_view_and_the_count_is_true() {
         .all(|pair| pair[0].end < pair[1].start));
 }
 
+/// What a light draws of the first group once its indices are on the card,
+/// by the choice shadow passes make.
+fn in_light(prepared: &PreparedDraws, light: Option<&Frustum>) -> Vec<Range<u32>> {
+    let group = &prepared.groups[0];
+    assert!(group.terrain.is_some());
+    match group.select_in_light(group.terrain.as_ref(), 7, light) {
+        Parts::Chunks(ranges) => ranges,
+        Parts::Whole(_) => panic!("a prepared terrain is drawn in chunks"),
+    }
+}
+
+/// A light straight above `at` that sees 40 by 40 units.
+fn lamp(at: f32) -> Option<Frustum> {
+    let (eye, to) = (Vec3::new(at, 200.0, 0.0), Vec3::new(at, 0.0, 0.0));
+    Frustum::from_view_projection(
+        Mat4::orthographic_rh(-20.0, 20.0, -20.0, 20.0, 0.1, 500.0)
+            * Mat4::look_at_rh(eye, to, Vec3::Z),
+    )
+}
+
 #[test]
 fn shadows_use_the_steps_of_the_camera() {
     let meshes = hills();
@@ -147,23 +167,18 @@ fn shadows_use_the_steps_of_the_camera() {
     let end = *draw.starts.last().unwrap();
     // A light that sees everything draws every chunk, also those behind the
     // camera, from the same indices.
-    let all = draw.ranges(Mat4::IDENTITY, None);
+    let all = in_light(&prepared, None);
     assert!(matches!(&all[..], [one] if *one == (0..end)));
     assert!(count(&draw.in_view) < end);
     // One that sees a part draws that part, wherever the camera looks.
-    let light = Mat4::orthographic_rh(-20.0, 20.0, -20.0, 20.0, 0.1, 500.0)
-        * Mat4::look_at_rh(
-            Vec3::new(-100.0, 200.0, 0.0),
-            Vec3::new(-100.0, 0.0, 0.0),
-            Vec3::Z,
-        );
-    let light = Frustum::from_view_projection(light);
-    let part = draw.ranges(Mat4::IDENTITY, light.as_ref());
+    let light = lamp(-100.0);
+    let part = in_light(&prepared, light.as_ref());
     assert!(!part.is_empty() && count(&part) < end);
     let seen = |ranges: &[Range<u32>], at: u32| ranges.iter().any(|range| range.contains(&at));
     assert!(part.iter().all(|range| !seen(&draw.in_view, range.start)));
 
-    // All of it behind the camera: nothing in view, every chunk for the light.
+    // All of it behind the camera: nothing in view, and a light there still
+    // draws its chunks, at the steps the camera chose.
     let away = build(
         in_pixels(&scene),
         &meshes,
@@ -176,7 +191,27 @@ fn shadows_use_the_steps_of_the_camera() {
     };
     assert!(draw.in_view.is_empty() && away.groups[0].visible_range.is_empty());
     assert_eq!(away.triangles, 0);
-    assert_eq!(draw.ranges(Mat4::IDENTITY, None).len(), 1);
+    assert!(draw.steps.iter().any(|&step| step > 1));
+    let mut indices = Vec::new();
+    draw.write_indices(&mut indices);
+    let all = in_light(&away, None);
+    assert!(matches!(&all[..], [one] if *one == (0..indices.len() as u32)));
+    let part = in_light(&away, light.as_ref());
+    assert!(!part.is_empty() && count(&part) < indices.len() as u32);
+    let mut wanted = Vec::new();
+    for (chunk, start) in draw.starts[..draw.steps.len()].iter().enumerate() {
+        if seen(&part, *start) {
+            (draw.detail.chunks).triangles(chunk, &draw.steps, &mut wanted);
+        }
+    }
+    let drawn: Vec<u32> = (part.iter())
+        .flat_map(|range| &indices[range.start as usize..range.end as usize])
+        .copied()
+        .collect();
+    assert_eq!(drawn, wanted);
+    // Until its indices are there, the whole mesh stands in.
+    let group = &away.groups[0];
+    assert_eq!(group.select_in_light(None, 7, None), Parts::Whole(7));
 }
 
 #[test]

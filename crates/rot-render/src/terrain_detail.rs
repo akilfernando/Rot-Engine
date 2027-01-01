@@ -10,14 +10,17 @@
 //!   its triangle gives it instead of its own. How wrong that is, from 0 to
 //!   1, is the share of the ground painted with another layer, or the change
 //!   of the normal if that is more. Added up along a row or column of a drawn
-//!   square and times the distance between samples, it is a width: that much
-//!   ground, across the thing that is lost, looks entirely wrong. A path one
-//!   sample wide is one sample of width, however it runs. Paint that fades
+//!   square and times the distance between samples, it is a length: that much
+//!   ground looks entirely wrong along X, and that much along Z. Both count.
+//!   A path down a column is one sample of its rows and all of a square's
+//!   column, and the square ends where the path goes on, so that the shorter
+//!   of the two says nothing of how well it can be seen. Paint that fades
 //!   evenly over the ground is next to none.
 //!
 //! A step is good when none of these is a pixel long on screen, times the
 //! view's LOD Bias. So a path stays for as long as it is a pixel wide, and
-//! ground painted in soft shades still gets coarser with distance.
+//! somewhat longer, and ground painted in soft shades still gets coarser with
+//! distance.
 use std::sync::{mpsc, Arc, OnceLock, Weak};
 
 use glam::{Mat4, Vec3, Vec4};
@@ -368,15 +371,9 @@ impl<'a> Ground<'a> {
                 most.y = (most.y)
                     .max(wrong.above - side.below)
                     .max(side.above - wrong.below);
-                // What is lost is as wide as it is across, not along: a path
-                // down a column is one sample of each row it crosses.
-                let across = (wrong.row + side.row) * self.apart[0];
-                let down = (wrong.column + side.row) * self.apart[1];
-                if across <= down {
-                    most.x = most.x.max(across);
-                } else {
-                    most.z = most.z.max(down);
-                }
+                // Both ways, as the camera may see one of them far shorter.
+                most.x = most.x.max((wrong.row + side.row) * self.apart[0]);
+                most.z = most.z.max((wrong.column + side.row) * self.apart[1]);
             }
         }
         Departure(most)

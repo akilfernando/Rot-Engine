@@ -123,6 +123,8 @@ pub(super) struct ImportResult {
     pub(super) created_terrain: Option<(String, PathBuf)>,
     /// What a terrain edit wrote, for the shared Undo history.
     pub(super) terrain_stroke: Option<TerrainStroke>,
+    /// A terrain edit that succeeded with nothing to write, and why.
+    pub(super) unchanged: Option<crate::strings::Text>,
 }
 
 #[cfg(any(target_os = "linux", windows))]
@@ -990,6 +992,7 @@ fn run(
         let mut created_material = None;
         let mut created_terrain = None;
         let mut terrain_stroke = None;
+        let mut unchanged = None;
         let mut import_cancelled = false;
         match queued.try_recv() {
             Ok(Job::Refresh) => {
@@ -1135,6 +1138,10 @@ fn run(
                         paths.insert(stroke.source.clone());
                         reimport = Some(stroke.source.clone());
                         terrain_stroke = Some(stroke);
+                        Vec::new()
+                    }
+                    Ok(terrain_files::Written::Unchanged(why)) => {
+                        unchanged = Some(why);
                         Vec::new()
                     }
                     Err(error) => vec![error],
@@ -1512,6 +1519,7 @@ fn run(
                 created_material,
                 created_terrain,
                 terrain_stroke,
+                unchanged,
             });
             _context.request_repaint();
         }

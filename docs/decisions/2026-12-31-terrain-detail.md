@@ -5,11 +5,19 @@ pixel. The rest are the building agent's choices, not the user's.
 
 **Paint counts by the width of what is lost.** Each sample a coarser step
 leaves out is wrong by some share, from 0 to 1. Added up across a drawn
-square, times the distance between samples, that is a width of ground that
-looks entirely wrong. It must stay under a pixel. A path one sample wide
-therefore stays for as long as it is a pixel wide, whichever way it runs, and
-soft paint still gets coarser with distance. A rule that kept every painted
-chunk in full would have kept most terrains in full.
+square, times the distance between samples, that is a length of ground that
+looks entirely wrong, one along X and one along Z. Both must stay under a
+pixel. A path one sample wide therefore stays for as long as it is a pixel
+wide, whichever way it runs, and soft paint still gets coarser with distance.
+A rule that kept every painted chunk in full would have kept most terrains in
+full.
+
+At first only the shorter of the two lengths counted, as a path is as wide as
+it is across. The lead found on 2027-01-01 that this loses paint where a
+sample is many pixels one way and a part of one the other. Counting both keeps
+paths somewhat longer than they need: painted hills seen from their middle
+went from 23.9% to 28.4% of their triangles, and Long Valley from its first
+camera from 26.2% to 30.7%. The brief asks for under a third.
 
 **The light counts the same way.** The normals of the samples left out are
 compared too. Ripples too low to move a pixel can still shade the ground, and
@@ -57,11 +65,24 @@ entries. Undo stops there with the reason. Taking such steps out without a
 word would have left a gap that nobody could explain.
 
 **A new footprint stretches the ground**, as in Unity, and every place keeps
-its height in units. Finer samples lie on the triangles drawn before, so they
-add no new shape. A Height below the highest ground is refused, not cut off.
+its height in units. A Height below the highest ground is refused, not cut
+off.
+
+**Samples only change in ways that keep the shape** (the lead, 2027-01-01).
+Both numbers of squares grow by the same whole factor. Then every old sample
+stays one, and the new ones lie on the triangles drawn before. The worker
+checks this on the file it is about to change, for the window and for MCP.
 
 **A new neighbor** starts with the slope of the shared edge, which levels out
 over 32 samples, and carries the edge's paint all the way.
+
+**The first row in from an edge is needed, not hoped for.** Without it the
+light changes at the join. If it would lie above Height or below 0, Add
+Neighbor and Match Edges are refused before anything is written, and the
+reason names the Height to set or what else helps. Two steps of a file's
+65,535 are let pass, as rounding alone can ask for them. Beside a corner that
+two neighbors share, the compromise below still holds, and further in the
+slope may flatten at the limit.
 
 **Match Edges takes every neighbor at once.** The change fades over 32
 samples, or half the terrain if that is less. The whole shared edge must line
@@ -107,8 +128,9 @@ about 10%. The rows marked with a star come from a busier run.
 | First tick with a navigation grid of 512 by 512 cells | 185 ms |
 | Later ticks | 0.01 ms |
 
-Painted hills seen by someone in their middle draw 23.9% of their 524,288
-triangles.
+Painted hills seen by someone in their middle draw 28.4% of their 524,288
+triangles since both lengths of lost paint count. These timings are from
+before that, when it was 23.9%.
 
 **Stamps.** A stamp is the editor's CPU work from the pointer to the mesh it
 hands to the view, with a brush of radius 32. The upload is not in it.

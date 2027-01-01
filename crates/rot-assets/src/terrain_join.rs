@@ -1,6 +1,6 @@
 //! Terrains side by side: ground that carries on from another terrain's
 //! edge, and edges changed to meet the terrains beside them.
-use super::{resample::share, Terrain};
+use super::{resample::share, Terrain, TERRAIN_EXTENT};
 use crate::{error, AssetError};
 
 /// How many samples in from an edge a change to it has faded away.
@@ -73,6 +73,12 @@ impl Terrain {
     pub fn neighbor(&self, side: TerrainSide) -> Result<Self, AssetError> {
         self.validate()?;
         let (length, depths) = self.edge(side);
+        let next = (0..length).map(|along| {
+            let [edge, inside] =
+                [0, 1].map(|depth| f64::from(self.heights[self.sample(side, along, depth)]));
+            2.0 * edge - inside
+        });
+        self.can_hold(next, Past::NewEdge)?;
         let mut made = Self {
             heights: vec![0; self.heights.len()],
             weights: self.weights.clone(),
@@ -141,6 +147,14 @@ impl Terrain {
             }
             .map(|side| edges.iter().any(|edge| edge.side == side))
         };
+        let wanted = edges.iter().flat_map(|edge| {
+            let (length, _) = self.edge(edge.side);
+            let next = (0..length)
+                .filter(move |&along| !beside_corner(along, length, ends(edge)))
+                .map(|along| edge.levels[along] + edge.slopes[along]);
+            edge.levels.iter().copied().chain(next)
+        });
+        self.can_hold(wanted, Past::Match)?;
         if edges.iter().all(|edge| self.meets(edge, ends(edge))) {
             return Ok(None);
         }
@@ -159,11 +173,50 @@ impl Terrain {
         (0..length).all(|along| {
             let at = |depth| self.sample(edge.side, along, depth);
             let paint = (self.weights.as_ref()).map_or([0; 3], |weights| weights[at(0)]);
-            let corner = (ends[0] && along < 2) || (ends[1] && length - 1 - along < 2);
+            let corner = beside_corner(along, length, ends);
             self.heights[at(0)] == edge.heights[along]
                 && paint == edge.weights[along]
                 && (corner || self.heights[at(1)] == edge.inner(along))
         })
+    }
+
+    /// Whether this terrain can have all of `wanted`, in the steps a file
+    /// holds; if not, what would help.
+    fn can_hold(&self, wanted: impl Iterator<Item = f64>, past: Past) -> Result<(), AssetError> {
+        let most = f64::from(u16::MAX);
+        let (lowest, highest) = wanted.fold((0.0_f64, 0.0_f64), |(low, high), height| {
+            (low.min(height), high.max(height))
+        });
+        if lowest < -ROUNDING {
+            return Err(error(match past {
+                Past::NewEdge => {
+                    "Past this edge the ground falls below 0. Soften the slope at the edge."
+                }
+                Past::Match => {
+                    "To meet, ground must go below 0. Lower this terrain or soften the edge."
+                }
+            }));
+        }
+        if highest <= most + ROUNDING {
+            return Ok(());
+        }
+        // Up to the next hundredth; what the file's steps round away is not
+        // worth another one.
+        let units = (highest - ROUNDING) / most * f64::from(self.height);
+        let units = (units * 100.0).ceil() / 100.0;
+        if units > f64::from(*TERRAIN_EXTENT.end()) {
+            return Err(error(
+                "The ground must rise past 10000, the most a Height can be. Soften the edge.",
+            ));
+        }
+        Err(error(match past {
+            Past::NewEdge => format!(
+                "Past this edge the ground rises to {units:.2}. Height must be at least that."
+            ),
+            Past::Match => {
+                format!("To meet, ground must reach {units:.2}. Height must be at least that.")
+            }
+        }))
     }
 
     /// What `neighbor` asks of this terrain's edge.
@@ -193,6 +246,7 @@ impl Terrain {
         let rise = f64::from(rise) / f64::from(self.height) * f64::from(u16::MAX);
         let mut edge = Edge {
             side,
+            levels: Vec::with_capacity(length),
             heights: Vec::with_capacity(length),
             slopes: Vec::with_capacity(length),
             weights: Vec::with_capacity(length),
@@ -201,13 +255,8 @@ impl Terrain {
             let at = other.sample(facing, along, 0);
             let height = f64::from(other.heights[at]) * scale;
             let inside = f64::from(other.heights[other.sample(facing, along, 1)]) * scale;
-            let level = (height + rise).round();
-            if !(0.0..=f64::from(u16::MAX)).contains(&level) {
-                return Err(error(
-                    "The neighbor's edge is above or below what this terrain can hold.",
-                ));
-            }
-            edge.heights.push(level as u16);
+            edge.levels.push(height + rise);
+            edge.heights.push(stored(height + rise));
             edge.slopes.push(height - inside);
             edge.weights
                 .push((other.weights.as_ref()).map_or([0; 3], |weights| weights[at]));
@@ -307,9 +356,31 @@ impl Missing {
     }
 }
 
+/// How far past what a file can hold a height may be, in its steps: what
+/// rounding an edge and the sample in from it can make of a height that fits.
+const ROUNDING: f64 = 2.0;
+
+/// What a height is wanted for.
+#[derive(Clone, Copy)]
+enum Past {
+    /// Ground that goes on from an edge into a new terrain.
+    NewEdge,
+    /// An edge that meets its neighbor, and the row in from it.
+    Match,
+}
+
+/// Whether a sample along an edge is next to a corner where another neighbor
+/// has a say. `ends` says which ends have one.
+fn beside_corner(along: usize, length: usize, ends: [bool; 2]) -> bool {
+    (ends[0] && along < 2) || (ends[1] && length - 1 - along < 2)
+}
+
 /// A neighbor's edge in the heights of the terrain that is changed.
 struct Edge {
     side: TerrainSide,
+    /// The heights it has, which may be more than the terrain can hold until
+    /// that is checked, and as the file would hold them.
+    levels: Vec<f64>,
     heights: Vec<u16>,
     /// The rise from the neighbor's last step to the edge.
     slopes: Vec<f64>,

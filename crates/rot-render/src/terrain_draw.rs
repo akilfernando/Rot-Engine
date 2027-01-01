@@ -183,11 +183,23 @@ impl DrawGroup {
 
     /// What a light sees of it, also behind the camera.
     pub(super) fn parts_in_light(&self, mesh: &GpuMesh, frustum: Option<&Frustum>) -> Parts {
-        match (self.ready_terrain(), self.instances.first()) {
-            (Some((terrain, _)), Some(instance)) => {
+        let terrain = self.ready_terrain().map(|(terrain, _)| terrain);
+        self.select_in_light(terrain, mesh.count, frustum)
+    }
+
+    /// The choice itself, which needs no graphics card: `terrain` is this
+    /// group's once its indices are there, `count` all of the mesh.
+    fn select_in_light(
+        &self,
+        terrain: Option<&TerrainDraw>,
+        count: u32,
+        frustum: Option<&Frustum>,
+    ) -> Parts {
+        match (terrain, self.instances.first()) {
+            (Some(terrain), Some(instance)) => {
                 Parts::Chunks(terrain.ranges(Mat4::from_cols_array_2d(&instance.model), frustum))
             }
-            _ => Parts::Whole(mesh.count),
+            _ => Parts::Whole(count),
         }
     }
 

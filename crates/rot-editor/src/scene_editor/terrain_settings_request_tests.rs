@@ -114,15 +114,16 @@ fn terrain_settings_calls_do_what_the_window_does_as_ai_steps() {
         assert_eq!((step.label, step.origin), (Some(label), HistoryOrigin::Ai));
     };
 
-    // What is left out stays: only the length and its samples change.
+    // What is left out stays: only the length and the samples change.
     let flat = file("Terrain.terrain");
-    let more = json!({"size":[64,128],"rows":257});
+    let more = json!({"size":[64,128],"columns":257,"rows":257});
     let done = call(&mut editor, &ground, more);
     assert_eq!(done["ok"], true, "{done}");
     assert_eq!(done["result"]["source"], "Assets/Terrain.terrain");
     let made = Terrain::parse(&file("Terrain.terrain")).unwrap();
     assert_eq!((made.size, made.height), ([64.0, 128.0], 8.0));
-    assert_eq!((made.columns, made.rows), (129, 257));
+    assert_eq!((made.columns, made.rows), (257, 257));
+    assert_eq!(done["result"]["changed"], true, "{done}");
     check_step(&editor, "Change Terrain");
 
     let count = editor.session.scene().objects.len();
@@ -138,12 +139,30 @@ fn terrain_settings_calls_do_what_the_window_does_as_ai_steps() {
     assert_eq!(placed.transform.translation[2], 128.0);
     check_step(&editor, "Add Neighbor");
 
-    // The side is taken now, the edges meet and the ground is higher than
-    // that: each is refused and nothing is written.
+    // The edges meet already and the settings are those it has: that is no
+    // failure, and nothing is written.
     let steps = editor.session.history_position();
+    let kept = file("Terrain.terrain");
+    for more in [
+        json!({"match_edges":true}),
+        json!({"match_edges":"+Z"}),
+        json!({"height":8}),
+    ] {
+        let done = call(&mut editor, &ground, more.clone());
+        assert_eq!(done["ok"], true, "{more}: {done}");
+        assert_eq!(done["result"]["changed"], false, "{more}: {done}");
+        assert_eq!(done["result"]["source"], "Assets/Terrain.terrain");
+        assert_eq!(editor.asset_import_error, None);
+        assert!(file("Terrain.terrain") == kept);
+        assert_eq!(editor.session.history_position(), steps);
+    }
+
+    // The side is taken now, the ground is higher than that and the samples
+    // would change its shape: each is refused and nothing is written.
     for (more, code) in [
         (json!({"add_neighbor":"+Z"}), "terrain_refused"),
-        (json!({"match_edges":true}), "asset_error"),
+        (json!({"rows":129}), "asset_error"),
+        (json!({"columns":258,"rows":258}), "asset_error"),
         (json!({"match_edges":"-X"}), "terrain_refused"),
         (json!({"height":0.01}), "asset_error"),
     ] {
@@ -153,6 +172,7 @@ fn terrain_settings_calls_do_what_the_window_does_as_ai_steps() {
     let missing = call(&mut editor, "nothing", json!({"match_edges":true}));
     assert_eq!(missing["error"]["code"], "object_not_found", "{missing}");
     assert_eq!(editor.session.history_position(), steps);
+    assert!(file("Terrain.terrain") == kept);
     assert!(editor.terrain_placement.is_none() && editor.terrain_beside.is_none());
 
     // Raise the second one through its file, then match it.
@@ -171,9 +191,17 @@ fn terrain_settings_calls_do_what_the_window_does_as_ai_steps() {
     .unwrap();
     let done = call(&mut editor, &second, json!({"match_edges":"-Z"}));
     assert_eq!(done["ok"], true, "{done}");
+    assert_eq!(done["result"]["changed"], true, "{done}");
     check_step(&editor, "Match Edges");
+    // Asked again, it has nothing to do.
+    let (steps, met) = (editor.session.history_position(), file("Terrain 2.terrain"));
+    let done = call(&mut editor, &second, json!({"match_edges":"-Z"}));
+    assert_eq!(done["ok"], true, "{done}");
+    assert_eq!(done["result"]["changed"], false, "{done}");
+    assert_eq!(editor.session.history_position(), steps);
+    assert!(file("Terrain 2.terrain") == met);
     let joined = Terrain::parse(&file("Terrain 2.terrain")).unwrap();
-    assert_eq!(joined.heights[..129], made.heights[256 * 129..]);
+    assert_eq!(joined.heights[..257], made.heights[256 * 257..]);
 
     for _ in 0..3 {
         settle(&mut editor, &ctx);

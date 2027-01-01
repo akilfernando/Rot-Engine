@@ -201,3 +201,36 @@ fn a_mesh_under_the_limit_keeps_every_edge() {
     assert!(all > 100);
     assert_eq!(outline(&vertices, &faces, None).edges.len(), all);
 }
+
+#[test]
+fn no_piece_of_a_line_runs_over_a_hole() {
+    let side = MAX_TERRAIN_SAMPLES;
+    let cells = side - 1;
+    let middle = cells / 2;
+    // The pieces that pass `holes`, among all there are along the middle row.
+    let passing = |open: &[[usize; 2]]| {
+        let mut ground = hills();
+        let mut holes = vec![false; cells * cells];
+        for [column, row] in open {
+            holes[row * cells + column] = true;
+        }
+        ground.holes = Some(holes);
+        let mesh = Arc::new(ground.to_mesh().unwrap());
+        let wire = ground_lines(&mesh, &rot_scene::height_grid(&mesh).unwrap());
+        let (x, z) = (4.5, 0.0);
+        let along = (wire.inner.iter())
+            .map(|edge| edge.map(|at| wire.vertices[at]))
+            .filter(|[a, b]| a.z == z && b.z == z)
+            .collect::<Vec<_>>();
+        let over = along.iter().filter(|[a, b]| a.x < x && x < b.x).count();
+        (over, along.len())
+    };
+    // Column `middle + 4` lies within a piece of eight squares.
+    let [above, below] = [[middle + 4, middle - 1], [middle + 4, middle]];
+    let (over, all) = passing(&[[0, 0]]);
+    assert_eq!((over, all), (1, 64));
+    // Ground on one side still holds the line; a hole across it does not.
+    assert_eq!(passing(&[above]), (1, all));
+    assert_eq!(passing(&[below]), (1, all));
+    assert_eq!(passing(&[above, below]), (0, all - 1));
+}

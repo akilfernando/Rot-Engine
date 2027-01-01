@@ -482,13 +482,15 @@ impl ComponentWorkspace {
     }
 
     /// Answer a waiting `terrain_create`, `terrain_sculpt` or
-    /// `terrain_settings` with the worker's result. A terrain that was asked
-    /// for beside another is placed first.
+    /// `terrain_settings` with the worker's result; `changed` is false when
+    /// the file was already as asked. A terrain that was asked for beside
+    /// another is placed first.
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn finish_terrain_create(
         &mut self,
         errors: &[String],
         created: Option<(String, std::path::PathBuf)>,
+        changed: bool,
     ) {
         let Some(TerrainReply {
             token,
@@ -518,6 +520,7 @@ impl ComponentWorkspace {
                 let mut answer = json!({
                     "asset_id": id,
                     "source": source.to_string_lossy(),
+                    "changed": changed,
                     "asset_revision": self
                         .assets
                         .as_ref()

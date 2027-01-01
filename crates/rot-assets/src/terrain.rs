@@ -38,6 +38,7 @@ mod remesh;
 #[path = "terrain_resample.rs"]
 mod resample;
 pub use join::{TerrainNeighbor, TerrainSide};
+pub use resample::terrain_sample_counts;
 
 /// A grid of heights over a rectangle centred on the origin.
 #[derive(Clone, Debug, PartialEq)]

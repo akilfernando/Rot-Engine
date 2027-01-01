@@ -14,10 +14,51 @@ fn between(at: usize, new: usize, old: usize) -> (usize, f64) {
     }
 }
 
+/// The samples along X and Z that a terrain of `samples` can be given without
+/// a change to its shape: those it has, and those where every square is cut
+/// into 2 by 2, 3 by 3 and so on, as many as fit. Every sample then stays one,
+/// and the new ones lie on the triangles between them. With any other numbers
+/// a peak would fall between two samples and be lost.
+pub fn terrain_sample_counts([columns, rows]: [usize; 2]) -> Vec<[usize; 2]> {
+    (1..)
+        .map(|parts| [columns, rows].map(|side| side.saturating_sub(1) * parts + 1))
+        .take_while(|made| {
+            made.iter()
+                .all(|side| (2..=MAX_TERRAIN_SAMPLES).contains(side))
+        })
+        .collect()
+}
+
+/// Why other samples than `counts` are refused.
+fn counts_in_words(counts: &[[usize; 2]]) -> String {
+    let name = |[columns, rows]: &[usize; 2]| format!("{columns} by {rows}");
+    let names = |some: &[[usize; 2]]| some.iter().map(name).collect::<Vec<_>>().join(", ");
+    match counts {
+        [only] => format!(
+            "This terrain keeps its {} samples; more do not fit.",
+            name(only)
+        ),
+        [few @ .., last] if few.len() < 4 => {
+            format!("Samples can be {} or {}.", names(few), name(last))
+        }
+        [first, second, third, .., last] => format!(
+            "Samples can be {}, and so on up to {}.",
+            names(&[*first, *second, *third]),
+            name(last)
+        ),
+        _ => "The terrain has no samples to keep.".into(),
+    }
+}
+
 impl Terrain {
     /// The same ground over `size`, with room up to `height` and `columns` by
     /// `rows` samples. It is stretched to a new footprint and every place
-    /// keeps its height in units; a range too low for it is refused.
+    /// keeps its height in units; a range too low for it is refused, and so
+    /// are samples that are none of [`terrain_sample_counts`].
+    ///
+    /// A file holds heights in 65,535 steps and paint in 255. What falls
+    /// between two of them is rounded, by half a step at most; paint whose
+    /// shares would then be more than the whole loses a little of each.
     pub fn resampled(
         &self,
         size: [f32; 2],
@@ -26,11 +67,9 @@ impl Terrain {
         rows: usize,
     ) -> Result<Self, AssetError> {
         self.validate()?;
-        let samples = 2..=MAX_TERRAIN_SAMPLES;
-        if !samples.contains(&columns) || !samples.contains(&rows) {
-            return Err(error(format!(
-                "Samples must be whole numbers from 2 to {MAX_TERRAIN_SAMPLES}."
-            )));
+        let counts = terrain_sample_counts([self.columns, self.rows]);
+        if !counts.contains(&[columns, rows]) {
+            return Err(error(counts_in_words(&counts)));
         }
         if ![size[0], size[1], height]
             .iter()
@@ -164,15 +203,6 @@ mod tests {
                 );
             }
         }
-        // And back: every sample falls on one of the first.
-        let back = fine.resampled([40.0, 24.0], 10.0, 21, 13).unwrap();
-        assert_eq!(
-            (&back.weights, &back.holes),
-            (&terrain.weights, &terrain.holes)
-        );
-        for (is, was) in back.heights.iter().zip(&terrain.heights) {
-            assert!(is.abs_diff(*was) <= 1);
-        }
         // A new footprint stretches the ground and leaves its heights.
         let wide = terrain.resampled([80.0, 24.0], 10.0, 21, 13).unwrap();
         assert_eq!(
@@ -182,10 +212,57 @@ mod tests {
                 ..terrain.clone()
             }
         );
-        // Other proportions stay between the lowest and the highest.
-        let odd = terrain.resampled([40.0, 24.0], 10.0, 34, 5).unwrap();
-        assert!(odd.heights.iter().max() <= terrain.heights.iter().max());
-        assert_eq!(odd.heights[33], terrain.heights[20], "a corner");
+    }
+
+    #[test]
+    fn only_counts_that_keep_the_shape_are_taken() {
+        // A peak in the middle of 3 by 3 samples.
+        let mut peak = Terrain::flat([8.0; 2], 10.0, 3, 3).unwrap();
+        peak.heights = vec![0; 9];
+        peak.heights[4] = 60_000;
+        peak.weights = Some(vec![[0, 0, 0]; 9]);
+        peak.weights.as_mut().unwrap()[4] = [200, 30, 0];
+        let refused = |terrain: &Terrain, columns, rows| {
+            let why = terrain.resampled(terrain.size, terrain.height, columns, rows);
+            why.expect_err(&format!("{columns} by {rows}")).to_string()
+        };
+        // 4 by 4 has no sample where the peak stands.
+        for (columns, rows) in [(4, 4), (5, 3), (3, 5), (5, 7), (2, 2), (2, 3)] {
+            let why = refused(&peak, columns, rows);
+            assert!(
+                why.contains("3 by 3, 5 by 5, 7 by 7, and so on up to 513 by 513"),
+                "{why}"
+            );
+            assert!(why.len() <= 80, "{why}");
+        }
+        let fine = peak.resampled([8.0; 2], 10.0, 5, 5).unwrap();
+        assert_eq!(fine.heights[2 * 5 + 2], 60_000);
+        assert_eq!(fine.weights.as_ref().unwrap()[2 * 5 + 2], [200, 30, 0]);
+        // The same ground everywhere, also between the samples.
+        for (x, z) in [(0.0, 0.0), (1.0, 1.0), (-1.3, 2.1), (3.9, -0.4)] {
+            let apart =
+                fine.mesh_height_at_point(x, z).unwrap() - peak.mesh_height_at_point(x, z).unwrap();
+            assert!(apart.abs() < 0.0002, "{apart} at {x} {z}");
+        }
+        let most = peak.resampled([8.0; 2], 10.0, 513, 513).unwrap();
+        assert_eq!(most.heights[256 * 513 + 256], 60_000);
+
+        // Each side grows by the same factor, as far as both fit.
+        let long = Terrain::flat([8.0; 2], 10.0, 129, 65).unwrap();
+        let counts = [[129, 65], [257, 129], [385, 193], [513, 257]];
+        for [columns, rows] in counts {
+            long.resampled([8.0; 2], 10.0, columns, rows).unwrap();
+        }
+        assert_eq!(crate::terrain_sample_counts([129, 65]), counts);
+        assert!(refused(&long, 257, 65).contains("129 by 65, 257 by 129, 385 by 193 or 513 by 257"));
+        let full = Terrain::flat([8.0; 2], 10.0, 513, 257).unwrap();
+        assert!(refused(&full, 257, 129).contains("keeps its 513 by 257 samples"));
+        // Every list fits in one line.
+        for cells in 1..513 {
+            let terrain = Terrain::flat([8.0; 2], 10.0, cells + 1, cells + 1).unwrap();
+            let why = refused(&terrain, if cells == 1 { 3 } else { 2 }, 2);
+            assert!(why.len() <= 80, "{why}");
+        }
     }
 
     #[test]

@@ -191,6 +191,31 @@ fn painted(samples: usize, share: impl Fn(usize, usize) -> u8) -> Terrain {
     terrain
 }
 
+/// The least paint the drawn triangles show at a sample of `path`: 1 is all
+/// of it.
+fn path_shown(
+    mesh: &Mesh,
+    detail: &TerrainDetail,
+    samples: usize,
+    steps: &[usize],
+    path: fn(usize, usize) -> bool,
+) -> f32 {
+    let colors = mesh.colors.as_ref().unwrap();
+    let mut least = f32::INFINITY;
+    for chunk in 0..steps.len() {
+        places(detail, samples, chunk, steps, |[column, row], corners| {
+            if column.fract() == 0.0 && row.fract() == 0.0 && path(column as usize, row as usize) {
+                let shown = corners
+                    .iter()
+                    .map(|&(index, share)| f32::from(colors[index][0]) / 65_535.0 * share)
+                    .sum();
+                least = least.min(shown);
+            }
+        });
+    }
+    least
+}
+
 #[test]
 fn a_thin_painted_path_stays() {
     let samples = 129;
@@ -202,11 +227,9 @@ fn a_thin_painted_path_stays() {
         |column, row| column == row + 3,
         |column, row| column + row == 101,
     ];
-    for path in paths {
+    for (at, path) in paths.into_iter().enumerate() {
         let terrain = painted(samples, |column, row| 255 * u8::from(path(column, row)));
         let (mesh, detail) = detail(&terrain);
-        let colors = mesh.colors.as_ref().unwrap();
-        let mut gone = false;
         for height in [30.0, 200.0, 800.0, 3000.0] {
             let steps = detail.steps(
                 Mat4::IDENTITY,
@@ -215,29 +238,41 @@ fn a_thin_painted_path_stays() {
             assert!(steps.iter().any(|&step| step > 1), "bare ground is coarse");
             // One sample in pixels, seen from straight above.
             let wide = PIXELS[1] * 0.5 / 0.5_f32.tan() / height;
-            for chunk in 0..steps.len() {
-                places(&detail, samples, chunk, &steps, |[column, row], corners| {
-                    if column.fract() != 0.0
-                        || row.fract() != 0.0
-                        || !path(column as usize, row as usize)
-                    {
-                        return;
-                    }
-                    let shown: f32 = corners
-                        .iter()
-                        .map(|&(index, share)| f32::from(colors[index][0]) / 65_535.0 * share)
-                        .sum();
-                    if wide >= 1.0 {
-                        assert!(
-                            shown > 0.99,
-                            "{shown} at {column} {row}, {wide} pixels wide"
-                        );
-                    }
-                    gone |= shown < 0.5;
-                });
-            }
+            let shown = path_shown(&mesh, &detail, samples, &steps, path);
+            assert!(
+                wide < 1.0 || shown > 0.99,
+                "{shown} of path {at}, {wide} pixels wide"
+            );
         }
-        assert!(gone, "far away, where it is a third of a pixel, it may go");
+        // Far away, where a sample is a twentieth of a pixel, it may go, and
+        // the ground is as coarse as it gets.
+        let view = camera(Vec3::new(0.1, 20_000.0, 0.0), Vec3::ZERO, 1.0);
+        let steps = detail.steps(Mat4::IDENTITY, &view);
+        assert!(path_shown(&mesh, &detail, samples, &steps, path) < 0.5);
+        assert!(steps.iter().all(|&step| step >= 8), "{steps:?}");
+
+        // 512 by 32 units in a picture of 512 by 32 pixels: a sample is four
+        // pixels along X and a quarter of one along Z. A square reaches less
+        // far down the picture than the path in it, so that it is small one
+        // way says nothing of the other.
+        for (size, pixels) in [
+            ([512.0, 32.0], [512.0, 32.0]),
+            ([32.0, 512.0], [32.0, 512.0]),
+        ] {
+            let stretched = Terrain {
+                size,
+                ..terrain.clone()
+            };
+            let (mesh, detail) = self::detail(&stretched);
+            let [x, z] = size.map(|side| side * 0.5);
+            let clip = Mat4::orthographic_rh(-x, x, -z, z, 0.1, 500.0)
+                * Mat4::look_at_rh(Vec3::Y * 200.0, Vec3::ZERO, Vec3::NEG_Z);
+            let view = DetailView::new(clip, [0.0, -1.0, 0.0, 0.0], pixels, 1.0);
+            let steps = detail.steps(Mat4::IDENTITY, &view);
+            let shown = path_shown(&mesh, &detail, samples, &steps, path);
+            assert!(shown > 0.99, "{shown} of path {at} at {size:?}: {steps:?}");
+            assert!(steps.iter().any(|&step| step > 1), "bare ground is coarse");
+        }
     }
 }
 
@@ -377,6 +412,7 @@ fn ground_made_by_shape_terrain_is_drawn_with_a_share_of_its_triangles() {
         weights: None,
         ..shaped.clone()
     });
+    println!("painted {painted}, bare {bare}");
     assert!(painted < 1.0 / 3.0 && bare <= painted, "{painted} {bare}");
 }
 
@@ -411,6 +447,7 @@ fn the_long_valley_sample_draws_a_share_of_its_triangles() {
         whole += mesh.indices.len() / 3;
     }
     assert_eq!(whole, 524_288);
+    println!("{shown} of {whole}");
     assert!(shown < whole / 3, "{shown} of {whole}");
 }
 

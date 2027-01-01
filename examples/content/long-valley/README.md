@@ -8,7 +8,7 @@ turns round near each end.
   metre. They stand edge to edge at X 0. Their shared edge has the same
   heights and paint, and the ground goes straight through it, so no line
   shows where they meet.
-- Both are drawn in chunks. From the camera's first place about a quarter of
+- Both are drawn in chunks. From the camera's first place under a third of
   their 524,288 triangles are left at a height of 1080 pixels. The path
   keeps its shape for as long as it can be seen.
 - Select **East** and choose the Scene view's **Tools → Terrain Settings…**.

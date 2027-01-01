@@ -7,13 +7,12 @@ use super::component_collider::terrain_sculpt::shown_mesh;
 use super::terrain_shape_rows::{row, units};
 use super::ComponentWorkspace;
 use crate::editor_theme;
+use crate::scene_editor::combo_focus::ComboFocus;
 use crate::scene_editor::project_assets::{Beside, TerrainEdit};
 use crate::strings::Text;
-use eframe::egui::{self, DragValue, Key};
+use eframe::egui::{self, Key};
 use glam::{DMat3, DMat4, DQuat, DVec3, EulerRot};
-use rot_assets::{
-    AssetStateIdentity, Mesh, Terrain, TerrainSide, MAX_TERRAIN_SAMPLES, TERRAIN_EXTENT,
-};
+use rot_assets::{AssetStateIdentity, Mesh, Terrain, TerrainSide, TERRAIN_EXTENT};
 use rot_scene::component_scene::{Component, ComponentScene, Geometry, ObjectNode};
 use rot_scene::{ColliderShape, SceneError};
 use std::path::{Path, PathBuf};
@@ -494,15 +493,11 @@ impl ComponentWorkspace {
     }
 
     /// The asset worker answered. The window stays for the next change.
-    pub(super) fn settle_terrain_settings(&mut self, errors: &[String]) {
+    pub(super) fn settle_terrain_settings(&mut self, errors: &[String], unchanged: Option<Text>) {
         if let Some(open) = (self.terrain_settings.open.as_mut()).filter(|open| open.waiting) {
             open.waiting = false;
             open.error = errors.first().cloned();
-            open.note = None;
-            if open.error.as_deref() == Some(Text::TerrainMatchSame.plain()) {
-                open.error = None;
-                open.note = Some(Text::TerrainMatchSame);
-            }
+            open.note = unchanged;
             open.seen = None;
         }
     }
@@ -528,7 +523,8 @@ impl ComponentWorkspace {
                 let mut focused = false;
                 if let Some(draft) = &mut open.draft {
                     ui.add_enabled_ui(!open.waiting, |ui| {
-                        focused = settings_rows(ui, draft, std::mem::take(&mut open.focus));
+                        let kept = open.file.map_or(draft.samples, |file| file.samples);
+                        focused = settings_rows(ui, draft, kept, std::mem::take(&mut open.focus));
                     });
                 }
                 // Enter and Escape are this window's while one of its rows
@@ -611,7 +607,13 @@ impl ComponentWorkspace {
 
 /// The rows. Returns whether one of them has the keyboard, or had it until
 /// this frame's Enter or Escape.
-fn settings_rows(ui: &mut egui::Ui, draft: &mut Settings, focus: bool) -> bool {
+/// `samples` are the file's: the choice is what keeps the shape they have.
+fn settings_rows(
+    ui: &mut egui::Ui,
+    draft: &mut Settings,
+    samples: [usize; 2],
+    focus: bool,
+) -> bool {
     let mut focused = false;
     let mut first = focus;
     let mut note = |response: egui::Response| {
@@ -633,15 +635,28 @@ fn settings_rows(ui: &mut egui::Ui, draft: &mut Settings, focus: bool) -> bool {
     ] {
         row(ui, name, tip, |ui| note(units(ui, value, TERRAIN_EXTENT)));
     }
-    let [columns, rows] = &mut draft.samples;
-    for (name, tip, value) in [
-        (Text::TerrainSamplesX, Text::TerrainSamplesXTip, columns),
-        (Text::TerrainSamplesZ, Text::TerrainSamplesZTip, rows),
-    ] {
-        row(ui, name, tip, |ui| {
-            note(ui.add(DragValue::new(value).range(2..=MAX_TERRAIN_SAMPLES)))
-        });
-    }
+    // The list has Enter and Escape for itself.
+    row(ui, Text::TerrainSamples, Text::TerrainSamplesTip, |ui| {
+        let name = |[columns, rows]: [usize; 2]| {
+            (Text::TerrainSamplesCount.plain())
+                .replace("{x}", &columns.to_string())
+                .replace("{z}", &rows.to_string())
+        };
+        let keys = ComboFocus::capture(ui, "terrain_samples");
+        let mut picked = false;
+        let response = egui::ComboBox::from_id_salt("terrain_samples")
+            .selected_text(name(draft.samples))
+            .show_ui(ui, |ui| {
+                for counts in rot_assets::terrain_sample_counts(samples) {
+                    picked |= ui
+                        .selectable_value(&mut draft.samples, counts, name(counts))
+                        .clicked();
+                }
+            })
+            .response;
+        keys.restore(ui, &response, picked);
+        response
+    });
     let apart = |axis: usize| {
         let step = draft.size[axis] / (draft.samples[axis] - 1) as f32;
         format!("{}", (step * 1000.0).round() / 1000.0)

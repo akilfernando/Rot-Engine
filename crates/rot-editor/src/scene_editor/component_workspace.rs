@@ -2320,13 +2320,14 @@ impl ComponentWorkspace {
                     created_material,
                     created_terrain,
                     terrain_stroke,
+                    unchanged,
                 }) => {
                     self.asset_import = None;
                     #[cfg(target_os = "linux")]
                     self.finish_native_visual_script_save(&errors);
                     self.settle_terrain_stroke(&errors);
                     self.settle_terrain_shape(&errors);
-                    self.settle_terrain_settings(&errors);
+                    self.settle_terrain_settings(&errors, unchanged);
                     if let Some(stroke) = terrain_stroke {
                         self.record_terrain_stroke(stroke);
                     }
@@ -2334,7 +2335,7 @@ impl ComponentWorkspace {
                         if errors.is_empty() {
                             self.poll_assets(ctx);
                         }
-                        self.finish_terrain_create(&errors, created_terrain);
+                        self.finish_terrain_create(&errors, created_terrain, unchanged.is_none());
                     } else if self.terrain_placement.is_some() {
                         if errors.is_empty() {
                             self.poll_assets(ctx);
@@ -2359,8 +2360,6 @@ impl ComponentWorkspace {
                     let moved = self.asset_move.take();
                     self.asset_import_error = match errors.as_slice() {
                         [] => None,
-                        // Nothing failed. Who asked has the answer already.
-                        [only] if only == Text::TerrainMatchSame.plain() => None,
                         [first] => Some(first.clone()),
                         [first, rest @ ..] => {
                             Some(format!("{first} ({} more import errors)", rest.len()))
@@ -2402,12 +2401,19 @@ impl ComponentWorkspace {
                             None,
                         );
                     }
-                    self.finish_terrain_create(&["The project asset worker stopped.".into()], None);
+                    self.finish_terrain_create(
+                        &["The project asset worker stopped.".into()],
+                        None,
+                        false,
+                    );
                     self.terrain_placement = None;
                     self.terrain_beside = None;
                     self.settle_terrain_stroke(&["The project asset worker stopped.".into()]);
                     self.settle_terrain_shape(&["The project asset worker stopped.".into()]);
-                    self.settle_terrain_settings(&["The project asset worker stopped.".into()]);
+                    self.settle_terrain_settings(
+                        &["The project asset worker stopped.".into()],
+                        None,
+                    );
                 }
                 Err(TryRecvError::Empty) => {}
             }

@@ -299,7 +299,7 @@ fn neighbors_that_cannot_be_met_say_why_and_nothing_changes() {
             rise: 15.0,
             ..beside(East, &same)
         }],
-        "above or below",
+        "reach ",
     );
     refused(&[beside(East, &same), beside(East, &same)], "same side");
     let higher = ground(40, 40, [0, -39], 11.0, 0.0);
@@ -339,4 +339,121 @@ fn a_new_neighbor_carries_the_edge_on_and_meets_it() {
     // Bare ground stays bare.
     ours.weights = None;
     assert_eq!(ours.neighbor(TerrainSide::East).unwrap().weights, None);
+}
+
+/// 9 by 9 samples and 8 units high: level at `inside` along every column, and
+/// at `edge` on the last one, toward +X.
+fn rim(inside: f32, edge: f32) -> Terrain {
+    let mut terrain = Terrain::flat([8.0; 2], 8.0, 9, 9).unwrap();
+    for (index, height) in terrain.heights.iter_mut().enumerate() {
+        let units = if index % 9 == 8 { edge } else { inside };
+        *height = (units / 8.0 * 65_535.0).round() as u16;
+    }
+    terrain
+}
+
+/// Level ground that may stand past that edge.
+fn plain(units: f32) -> Terrain {
+    rim(units, units)
+}
+
+#[test]
+fn ground_that_cannot_go_on_past_an_edge_is_refused_with_what_would_help() {
+    use TerrainSide::*;
+    let check = |why: AssetError, parts: &[&str]| {
+        let why = why.to_string();
+        for part in parts {
+            assert!(why.contains(part), "{why}");
+        }
+        assert!(why.len() <= 80, "{why}");
+    };
+    // 5, then 7, asks for 9 on the other side, and 8 is the most there is.
+    let steep = rim(5.0, 7.0);
+    check(
+        steep.neighbor(East).unwrap_err(),
+        &["rises to 9.00", "Height must be at least that"],
+    );
+    let beside_it = [beside(West, &steep)];
+    check(
+        plain(7.0).matched(&beside_it).unwrap_err(),
+        &["reach 9.00", "Height must be at least that"],
+    );
+    // Also when the edge is there already, and the next row as high as it can
+    // be: that is no match.
+    let mut flat_top = plain(7.0);
+    for row in 0..9 {
+        flat_top.heights[row * 9 + 1] = u16::MAX;
+    }
+    check(
+        flat_top.matched(&beside_it).unwrap_err(),
+        &["Height must be at least"],
+    );
+    // With just that height both work, whatever is rounded on the way.
+    let room = |terrain: &Terrain| terrain.resampled([8.0; 2], 9.0, 9, 9).unwrap();
+    let (tall, other) = (room(&steep), room(&plain(7.0)));
+    let made = tall.neighbor(East).unwrap();
+    assert!((made.height_at(1, 4) - 9.0).abs() < 0.001);
+    let met = other.matched(&beside_it).unwrap().unwrap();
+    assert!((met.height_at(1, 4) - 9.0).abs() < 0.001);
+    assert_eq!(met.matched(&beside_it).unwrap(), None);
+
+    // 3, then 1, asks for 1 below nothing.
+    let falls = rim(3.0, 1.0);
+    check(
+        falls.neighbor(East).unwrap_err(),
+        &["falls below 0", "Soften"],
+    );
+    check(
+        plain(1.0).matched(&[beside(West, &falls)]).unwrap_err(),
+        &["below 0", "Lower this terrain or soften"],
+    );
+    // Lowered by 2 it has the room.
+    let lowered = TerrainNeighbor {
+        rise: 2.0,
+        ..beside(West, &falls)
+    };
+    let met = plain(3.0).matched(&[lowered]).unwrap().unwrap();
+    assert!((met.height_at(1, 4) - 1.0).abs() < 0.001);
+    // The edge itself may be out of reach too.
+    for (rise, part) in [(6.0, "reach 15.00"), (-9.0, "below 0")] {
+        let one = TerrainNeighbor {
+            rise,
+            ..beside(West, &steep)
+        };
+        check(plain(7.0).matched(&[one]).unwrap_err(), &[part]);
+    }
+    // No Height is enough for this one.
+    let one = TerrainNeighbor {
+        rise: 9_999.0,
+        ..beside(West, &steep)
+    };
+    check(plain(7.0).matched(&[one]).unwrap_err(), &["10000"]);
+}
+
+#[test]
+fn a_corner_two_neighbors_share_stays_a_compromise() {
+    use TerrainSide::*;
+    // Only the sample beside the corner asks for more than there is.
+    let mut west = plain(7.0);
+    for row in 0..2 {
+        west.heights[row * 9 + 7] = rim(5.0, 7.0).heights[0];
+    }
+    let north = plain(7.0);
+    let ours = plain(6.0);
+    assert!(ours.matched(&[beside(West, &west)]).is_err());
+    let both = [beside(West, &west), beside(North, &north)];
+    let made = ours.matched(&both).unwrap().unwrap();
+    check_edge_heights(&made, West, &west);
+    check_edge_heights(&made, North, &north);
+    assert_eq!(made.matched(&both).unwrap(), None);
+}
+
+fn check_edge_heights(one: &Terrain, side: TerrainSide, other: &Terrain) {
+    for along in 0..one.edge(side).0 {
+        let there = other.sample(side.opposite(), along, 0);
+        assert_eq!(
+            one.heights[one.sample(side, along, 0)],
+            other.heights[there]
+        );
+    }
 }
