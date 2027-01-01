@@ -845,12 +845,36 @@ fn a_loop_of_too_few_places_stays_open() {
         ..line(&[a, b])
     };
     assert_eq!(placed(&line(&[a, b])), placed(&open));
-    assert_eq!(placed(&line(&[a, b, a])), placed(&open));
     assert!(placed(&line(&[a, a])).is_empty());
     assert!(placed(&line(&[a, a, a])).is_empty());
     // Closed by hand already: the same loop, without caps.
     assert_eq!(placed(&line(&[a, b, c, a])), placed(&line(&[a, b, c])));
     assert_eq!(placed(&line(&[a, b, c])).len(), 4);
+}
+
+/// A line that goes there and back is no loop, and keeps its way back.
+#[test]
+fn a_loop_that_only_goes_there_and_back_keeps_its_end() {
+    let plain = LineRenderer {
+        points: vec![[0.0; 3], [2.0, 0.0, 0.0], [0.0; 3]],
+        ..Default::default()
+    };
+    let textured = LineRenderer {
+        texture: Some("rope".into()),
+        texture_mode: TextureMode::Stretch,
+        start_width: 0.2,
+        end_width: 0.6,
+        ..plain.clone()
+    };
+    for open in [plain, textured] {
+        let looped = LineRenderer {
+            looped: true,
+            ..open.clone()
+        };
+        assert_eq!(placed(&open).len(), 3);
+        assert_eq!(placed(&looped), placed(&open));
+        assert!(!looped.closes());
+    }
 }
 
 /// Loops with sharp corners: one that folds, an even triangle, one that is not

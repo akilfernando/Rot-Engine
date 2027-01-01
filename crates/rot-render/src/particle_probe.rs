@@ -1034,6 +1034,35 @@ fn ribbon_shape_gpu_probe() {
     );
 }
 
+/// A square with sides of 1 around the middle, closed, as wide as by default.
+fn square_loop() -> rot_scene::ribbon::LineRenderer {
+    rot_scene::ribbon::LineRenderer {
+        points: vec![
+            [-0.5, -0.5, 0.0],
+            [0.5, -0.5, 0.0],
+            [0.5, 0.5, 0.0],
+            [-0.5, 0.5, 0.0],
+        ],
+        looped: true,
+        ..Default::default()
+    }
+}
+
+/// A camera without perspective that looks at the middle from `toward`.
+fn looking_from(toward: glam::Vec3) -> TransformCameraPose {
+    TransformCameraPose {
+        eye: (toward * 5.0).to_array(),
+        forward: (-toward).to_array(),
+        up: [0.0, 1.0, 0.0],
+        projection: TransformProjection::Orthographic { vertical_size: 3.0 },
+        aspect_ratio: None,
+        clip: Some(CameraClip {
+            near: 0.1,
+            far: Some(100.0),
+        }),
+    }
+}
+
 #[test]
 #[ignore = "offscreen Vulkan readback of a texture around a loop with sharp corners"]
 fn ribbon_loop_picture_gpu_probe() {
@@ -1056,20 +1085,23 @@ fn ribbon_loop_picture_gpu_probe() {
         texture: Some("halves".into()),
         ..Default::default()
     };
-    let mut points = Vec::new();
-    line.ribbon(&line.points, glam::Mat4::IDENTITY, &[], &mut points);
-    let picture = line.picture().unwrap();
-    let mut frame = ParticleFrame::default();
-    assert!(push_ribbon_system(
-        &mut frame,
-        None,
-        ParticleBlend::Alpha,
-        Some((&picture, 0.0)),
-        &points
-    ));
-    let mut scene = SceneDrawFrame::new(plain_scene(), None);
-    scene.set_particles(Some(Arc::new(frame)));
-    let image = harness.draw(&scene, &textures, true);
+    let around = |line: &LineRenderer| {
+        let mut points = Vec::new();
+        line.ribbon(&line.points, glam::Mat4::IDENTITY, &[], &mut points);
+        let picture = line.picture().unwrap();
+        let mut frame = ParticleFrame::default();
+        assert!(push_ribbon_system(
+            &mut frame,
+            None,
+            ParticleBlend::Alpha,
+            Some((&picture, 0.0)),
+            &points
+        ));
+        let mut scene = SceneDrawFrame::new(plain_scene(), None);
+        scene.set_particles(Some(Arc::new(frame)));
+        scene
+    };
+    let image = harness.draw(&around(&line), &textures, true);
     for side in 0..3 {
         let (from, to) = (corners[side], corners[(side + 1) % 3]);
         let along = (to - from).normalize();
@@ -1083,6 +1115,29 @@ fn ribbon_loop_picture_gpu_probe() {
             assert!(inside[0] > 200 && inside[2] < 40, "{inside:?}");
             assert!(outside[2] > 200 && outside[0] < 40, "{outside:?}");
         }
+    }
+
+    // Almost edge-on, where a corner leans past its stretch. One place on each
+    // side, in the order they are drawn: the lower and upper ones show their
+    // outer half, the right and left ones their inner half.
+    let square = LineRenderer {
+        start_width: 0.6,
+        end_width: 0.6,
+        texture: Some("halves".into()),
+        ..square_loop()
+    };
+    let camera = looking_from(glam::Vec3::new(8.0, 4.0, 1.0) / 9.0);
+    let lit = ShadingMode::Lit;
+    let image = harness.draw_from(&around(&square), &textures, true, lit, camera);
+    for (x, y, [full, none]) in [
+        (-0.15, -0.47, [2, 0]),
+        (0.05, -0.25, [0, 2]),
+        (0.15, 0.47, [2, 0]),
+        (-0.05, 0.25, [0, 2]),
+    ] {
+        let pixel = harness.pixel(&image, x, y);
+        eprintln!("from the side at {x} {y}: {pixel:?}");
+        assert!(pixel[full] > 200 && pixel[none] < 40, "{pixel:?}");
     }
 }
 
@@ -1106,17 +1161,7 @@ fn ribbon_loop_side_view_gpu_probe() {
         assert!(push_ribbon_system(&mut frame, None, blend, None, &points));
         let mut scene = SceneDrawFrame::new(plain_scene(), None);
         scene.set_particles(Some(Arc::new(frame)));
-        let camera = TransformCameraPose {
-            eye: (toward * 5.0).to_array(),
-            forward: (-toward).to_array(),
-            up: [0.0, 1.0, 0.0],
-            projection: TransformProjection::Orthographic { vertical_size: 3.0 },
-            aspect_ratio: None,
-            clip: Some(CameraClip {
-                near: 0.1,
-                far: Some(100.0),
-            }),
-        };
+        let camera = looking_from(toward);
         harness.draw_from(&scene, &BTreeMap::new(), true, ShadingMode::Lit, camera)
     };
     let straight = LineRenderer {
@@ -1128,26 +1173,19 @@ fn ribbon_loop_side_view_gpu_probe() {
         let (x, z) = degrees.to_radians().sin_cos();
         glam::Vec3::new(x, 0.0, z)
     };
-    // Each place is well inside what the fold covered three times.
+    // Each place is three pixels or more inside what a fold would cover again.
     for (width, toward, places) in [
         (
             1.2,
             glam::Vec3::new(0.8, 0.0, 0.6),
-            [(0.22, -0.33), (-0.197, 0.325)],
+            [(0.12, -0.22), (-0.12, 0.22)],
         ),
-        (0.8, turned(60.0), [(0.123, -0.395), (-0.157, 0.405)]),
+        (0.8, turned(70.0), [(0.1, -0.33), (-0.1, 0.33)]),
     ] {
         let square = LineRenderer {
-            points: vec![
-                [-0.5, -0.5, 0.0],
-                [0.5, -0.5, 0.0],
-                [0.5, 0.5, 0.0],
-                [-0.5, 0.5, 0.0],
-            ],
-            looped: true,
             start_width: width,
             end_width: width,
-            ..Default::default()
+            ..square_loop()
         };
         let image = draw(square, toward);
         for (x, y) in places {

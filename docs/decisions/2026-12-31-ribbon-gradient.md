@@ -51,15 +51,17 @@ Chosen by the agent for P5B-311 on 2026-12-31; the user can change any of it.
 - **Loop.** The way back from the last point to the first is part of the
   length, so widths, colours, a curve and a gradient run over it and meet at
   the first point. Give both ends the same look for a loop without a step.
-- **Corners of a loop.** Each lies halfway between the way in and the way out,
-  so a loop never folds over, its edges keep their sides and its texture meets
-  itself unmirrored. An open line still folds where it turns back sharply, as
-  before.
+- **Corners of a loop.** Each lies halfway between the way in and the way out
+  as the camera sees them. Both stretches at a corner get the same line across
+  it, so the edges keep their sides and the texture meets itself unmirrored in
+  any view. Seen from the front this is the same as halfway in space. An open
+  line still folds where it turns back sharply, as before.
 - **Tight loops.** Where a loop is too small for its width, or is seen from the
   side, the shader ends an edge where the lines across the two corners of its
-  stretch meet in that view. The loop is filled up to there, and no stretch
-  covers itself. An earlier way, splitting corners by how the loop looks from
-  the front, still folded when the camera went round it.
+  stretch meet in that view, perspective included. The loop is filled up to
+  there, and no stretch covers itself. Two cases are left: a corner that turns
+  straight back as seen, to within about 0.02 degrees, and a flat loop seen
+  exactly edge-on. This was checked with a numerical model of the shader.
 - **Loop on a line that stays open.** It changes nothing of how it is drawn, and
   End Cap can be set. The Inspector judges by the saved points.
 - **Copies in a loop.** A tiled texture shows a whole number of copies, the

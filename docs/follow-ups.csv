@@ -1517,6 +1517,8 @@ Particles and effects,left out,"Line and Trail Renderer corner vertices, HDR col
 Particles and effects,left out,"Particle trails have no texture, width curve or gradient; Line and Trail Renderers do",P5B-311,small,open
 Particles and effects,not verified,"Run again on a graphics card after the change to loops and texture repeats: the six ribbon GPU probes, ribbon_loop_side_view_gpu_probe first",P5B-311,small,open
 Particles and effects,left out,"An open Line Renderer whose corners in a row turn more than 90 degrees the same way or bend tighter than its width crosses its own edges; loops do not",P5B-311,small,open
+Particles and effects,not verified,"Run full_ribbons_timing and plain_ribbons_timing again on the merged code; the code after 38f3cb9d0 was not timed",P5B-311,small,open
+Particles and effects,not verified,"Nobody has looked at the ribbons sample in Play or edited a gradient by mouse and keyboard: add, drag, recolor and remove a stop, Escape in a drag, one undo",P5B-311,user,open
 Audio,flaw,"scene_inspect lists every snapshot whole; dozens of them with effects on many buses could pass the 64 KB reply limit, and an agent then cannot inspect the scene",P5B-308,small,done
 Audio,left out,"Mixer snapshots cannot be blended by weight, leave single values out or hold a bus's Duck",P5B-308,small,open
 Audio,not verified,"Nobody has listened to a snapshot moving effects, in Harbor Bell (N) or on a real device; offline renders were measured only",P5B-308,user,open

@@ -562,13 +562,18 @@ impl LineRenderer {
             out.push(RibbonPoint::at(position, 0.0));
         }
         let closed = self.looped && {
-            // A last point at the first is the same place twice.
-            while out.len() > 1 && out[out.len() - 1].position.distance(out[0].position) <= near {
-                out.pop();
-                along.pop();
+            // A last point at the first is the same place twice. A line with
+            // too few others is no loop and keeps it.
+            let places = out
+                .iter()
+                .rposition(|point| point.position.distance(out[0].position) > near)
+                .map_or(0, |last| last + 1);
+            if places >= 3 {
+                out.truncate(places);
+                along.truncate(places);
+                total = along[places - 1];
             }
-            total = along.last().copied().unwrap_or(0.0);
-            out.len() >= 3
+            places >= 3
         };
         if closed {
             out[0].part = RibbonPart::Seam;

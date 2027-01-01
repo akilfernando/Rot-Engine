@@ -164,10 +164,12 @@ fn vs_trail_picture(
     );
 }
 
-// A corner of one stretch of a loop: [`trail_corner`], and an edge ends where
-// the lines across the stretch's two ends meet in this view. A loop that is
-// too small for its width, or looks it from the side, is filled up to there
-// rather than folded over, and each stretch keeps its own side of the line.
+// A corner of one stretch of a loop: [`trail_corner`], with two differences.
+// The line across a corner lies halfway between the two ways as seen, so both
+// stretches there share it and neither turns over. And an edge ends where the
+// lines across the stretch's two ends meet in this view: a loop that is too
+// small for its width, or looks it from the side, is filled up to there rather
+// than folded over.
 fn loop_corner(
     vertex: u32,
     a_point: vec4<f32>,
@@ -183,29 +185,53 @@ fn loop_corner(
     }
     let at_b = vertex == 2u || vertex >= 4u;
     let side = corner.across;
-    let middle = (a_point.xyz + b_point.xyz) * 0.5;
-    let view = normalize(toward_camera(middle));
-    let way = a_point.xyz - b_point.xyz;
-    let left = cross(way, view);
-    var a_across = ribbon_across(a_tangent.xyz, toward_camera(a_point.xyz)) * abs(a_point.w);
-    var b_across = ribbon_across(b_tangent.xyz, toward_camera(b_point.xyz)) * abs(b_point.w);
-    // Seen from the side, a corner can lean past the stretch.
-    a_across = select(a_across, -a_across, dot(a_across, left) < 0.0);
-    b_across = select(b_across, -b_across, dot(b_across, left) < 0.0);
-    // Where the two lines meet, as a share of each one's half width.
-    let turn = dot(cross(a_across, b_across), view);
-    let meet_a = dot(cross(b_across, way), view);
-    let meet_b = dot(cross(a_across, way), view);
-    let meets = select(meet_a, meet_b, at_b) / select(turn, 1.0, turn == 0.0);
+    let to_b = b_point.xyz - a_point.xyz;
+    let way = -to_b / max(length(to_b), 1e-12);
+    let a_view = toward_camera(a_point.xyz);
+    let b_view = toward_camera(b_point.xyz);
+    let a_across = loop_across(a_tangent.xyz, way, a_view) * abs(a_point.w);
+    let b_across = loop_across(b_tangent.xyz, way, b_view) * abs(b_point.w);
+    // Where this end's line meets the plane through the eye and the other
+    // end's line, as a share of the half width.
+    let point = select(a_point.xyz, b_point.xyz, at_b);
+    let across = select(a_across, b_across, at_b);
+    let other = select(cross(b_view, b_across), cross(a_view, a_across), at_b);
+    let turn = dot(other, across);
+    let meets = dot(other, select(to_b, -to_b, at_b)) / select(turn, 1.0, turn == 0.0);
     var reach = 1.0;
     if turn != 0.0 && meets * side > 0.0 {
         reach = min(abs(meets), 1.0);
     }
-    let point = select(a_point.xyz, b_point.xyz, at_b);
     corner.across = side * reach;
-    corner.world = point + select(a_across, b_across, at_b) * corner.across;
+    corner.world = point + across * corner.across;
     corner.position = camera.view_projection * vec4<f32>(corner.world, 1.0);
     return corner;
+}
+
+// Across a corner of a loop, one long or nothing. `way` is the stretch's own
+// way, and the corner's tangent is halfway between it and the other stretch's.
+fn loop_across(tangent: vec3<f32>, way: vec3<f32>, to_camera: vec3<f32>) -> vec3<f32> {
+    let view = normalize(to_camera);
+    let own = as_seen(way, view);
+    let sum = own + as_seen(2.0 * dot(tangent, way) * tangent - way, view);
+    if dot(sum, sum) > 1e-8 {
+        return normalize(cross(sum, view));
+    }
+    if dot(own, own) == 0.0 {
+        return ribbon_across(tangent, to_camera);
+    }
+    // Straight back as seen: along the stretch, and both stretches have to
+    // choose the same end. Where the tangent does not tell, an axis does.
+    let lean = dot(own, cross(tangent, view));
+    let axis = select(select(own.z, own.y, abs(own.y) > 1e-3), own.x, abs(own.x) > 1e-3);
+    return select(own, -own, select(lean, axis, abs(lean) < 1e-3) < 0.0);
+}
+
+// A way as it looks along `view`, one long, or nothing where it points there.
+fn as_seen(way: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
+    let flat_way = way - view * dot(way, view);
+    let size = length(flat_way);
+    return select(vec3<f32>(0.0), flat_way / max(size, 1e-12), size > 1e-5);
 }
 
 fn toward_camera(point: vec3<f32>) -> vec3<f32> {

@@ -138,6 +138,15 @@ fn addresses(sampling: u8) -> [wgpu::AddressMode; 2] {
     }
 }
 
+/// The smallest level a sampler reads: an atlas page stops where its padding
+/// does, everything else goes on to the last.
+fn smallest_level(sampling: u8) -> f32 {
+    match sampling >> 2 {
+        levels @ 1.. if sampling < RIBBONS => f32::from(levels),
+        _ => wgpu::SamplerDescriptor::default().lod_max_clamp,
+    }
+}
+
 /// The sampler for a picture on an atlas page: the picture's own filter,
 /// clamped, and no level past the one its padding holds for.
 pub(super) fn page_sampling(material: u8, page: &rot_assets::atlas::Page) -> u8 {
@@ -609,10 +618,7 @@ impl MaterialGpu {
                     } else {
                         wgpu::MipmapFilterMode::Nearest
                     },
-                    lod_max_clamp: match mode >> 2 {
-                        0 => wgpu::SamplerDescriptor::default().lod_max_clamp,
-                        levels => f32::from(levels),
-                    },
+                    lod_max_clamp: smallest_level(mode),
                     ..Default::default()
                 })
             })
@@ -1176,6 +1182,20 @@ mod sampling_tests {
             effective_sampling(LINEAR_CLAMP, Some(&smooth_repeat)),
             LINEAR_CLAMP
         );
+    }
+
+    #[test]
+    fn only_atlas_pages_stop_at_a_level() {
+        let all = wgpu::SamplerDescriptor::default().lod_max_clamp;
+        for sampling in (0..4).chain([RIBBON - 1, RIBBON]) {
+            assert_eq!(smallest_level(sampling), all, "sampler {sampling}");
+        }
+        for levels in 1..=MAX_PAGE_LEVELS {
+            for sampling in 0..4 {
+                let page = sampling | levels << 2;
+                assert_eq!(smallest_level(page), f32::from(levels), "sampler {page}");
+            }
+        }
     }
 
     /// A ribbon's texture goes on along it whatever the texture's own Edges,
