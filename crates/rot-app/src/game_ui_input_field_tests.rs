@@ -639,7 +639,7 @@ fn multiline_mixed_end_paints_at_the_row_edge_and_uses_that_column() {
             let view = &views["name"];
             let rows = &view.laid.galley.rows;
             let right = rows[0].rect().right();
-            assert_at(caret_left(&moved), view.origin.x + right);
+            assert_at(multiline_caret_left(&moved), view.origin.x + right);
             view.laid
                 .caret_at(Vec2::new(right, rows[1].rect().center().y))
                 .at
@@ -675,7 +675,7 @@ fn multiline_mixed_end_stays_on_the_upper_row_of_a_soft_wrap() {
         let mark = view.laid.field_caret_rect(selection.field_place());
         assert_eq!(mark.top(), rows[0].rect().top());
         assert_at(
-            caret_left(&moved),
+            multiline_caret_left(&moved),
             (view.origin.x + rows[0].rect().right()).min(RIGHT),
         );
         rows[1].rect().top()
@@ -1265,11 +1265,19 @@ fn mixed_rig(field: UiInputField) -> Rig {
 
 /// Where the lit caret was painted.
 fn caret_left(pass: &Pass) -> f32 {
+    caret_left_matching_width(pass, |width| width == 2.0)
+}
+
+fn multiline_caret_left(pass: &Pass) -> f32 {
+    caret_left_matching_width(pass, |width| (width - 2.0).abs() <= 1.0 / 32.0)
+}
+
+fn caret_left_matching_width(pass: &Pass, matches: impl Fn(f32) -> bool) -> f32 {
     let color = rgba(UiInputField::default().text_color);
     let carets: Vec<_> = pass
         .fills
         .iter()
-        .filter(|(rect, fill)| *fill == color && (rect.width() - 2.0).abs() <= 1.0 / 32.0)
+        .filter(|(rect, fill)| *fill == color && matches(rect.width()))
         .collect();
     assert_eq!(carets.len(), 1, "{:?}", pass.fills);
     carets[0].0.left()
@@ -1423,7 +1431,7 @@ fn multiline_rows_align_to_the_side_of_the_language_or_their_text() {
     rig.frame
         .show_language(&Arc::default(), &Arc::from("ar"), true);
     let empty = rig.pass(Vec::new());
-    assert_at(caret_left(&empty), RIGHT);
+    assert_at(multiline_caret_left(&empty), RIGHT);
     assert_at(
         rig.nav.field_views.borrow()["name"].laid.galley.rows[0]
             .rect()
@@ -1436,7 +1444,7 @@ fn multiline_rows_align_to_the_side_of_the_language_or_their_text() {
     // short and long rows must be in the same column in both layouts.
     let moved = rig.pass(vec![text("WWWW\nW"), plain(Key::ArrowUp)]);
     assert_eq!(rig.caret(), (4, ""));
-    assert_at(caret_left(&moved), RIGHT);
+    assert_at(multiline_caret_left(&moved), RIGHT);
 
     let mut rig = mixed_rig(UiInputField {
         text: "שלום\nabc".into(),
@@ -1467,7 +1475,7 @@ fn multiline_rows_align_to_the_side_of_the_language_or_their_text() {
     ]);
     assert!(pressed.input.pointer, "click at {point:?}");
     assert_eq!(rig.caret(), (0, ""));
-    assert_at(caret_left(&pressed), RIGHT);
+    assert_at(multiline_caret_left(&pressed), RIGHT);
 }
 
 #[test]

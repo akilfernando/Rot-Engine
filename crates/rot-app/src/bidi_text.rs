@@ -652,13 +652,12 @@ impl Rows {
         row.visuals.glyph_vertex_range = 0..vertices;
         row.visuals.mesh_bounds = row.visuals.mesh.calc_bounds();
         let left = match self.direction {
-            LayoutDirection::InputField { align_right } => {
-                if align_right || right_to_left {
-                    (job.wrap.max_width - pen).max(0.0)
-                } else {
-                    0.0
-                }
+            // Kept trailing spaces in a right-to-left row hang off its left edge.
+            LayoutDirection::InputField { .. } if right_to_left => job.wrap.max_width - pen,
+            LayoutDirection::InputField { align_right: true } => {
+                (job.wrap.max_width - pen).max(0.0)
             }
+            LayoutDirection::InputField { align_right: false } => 0.0,
             LayoutDirection::Text(_) => match job.halign {
                 Align::Min => 0.0,
                 Align::Center => round(-pen * 0.5),
