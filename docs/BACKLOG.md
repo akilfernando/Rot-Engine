@@ -82,6 +82,10 @@ All former Codex lanes are open to Claude.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-321](briefs/P5B-321.md) | Prefabs keep their size and save refreshed copies | ready |
+| [P5B-322](briefs/P5B-322.md) | Keyboard edits act on the focused pane | ready |
+| [P5B-323](briefs/P5B-323.md) | Linux builds start the saved game | ready |
+| [P5B-324](briefs/P5B-324.md) | Rerun a Play Check while tuning a scene | ready |
 
 ### AI authoring
 
