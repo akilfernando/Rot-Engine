@@ -76,8 +76,8 @@ impl Window {
     }
 }
 
-#[test]
-fn the_walk_tutorial_can_be_finished() {
+/// The tutorial at its walk step, with all that comes before done.
+fn ready_to_walk() -> Window {
     let mut window = Window::new();
     window.start();
     window.at_open("select-cube");
@@ -154,6 +154,12 @@ fn the_walk_tutorial_can_be_finished() {
     }
 
     window.at_open("walk");
+    window
+}
+
+#[test]
+fn the_walk_tutorial_can_be_finished() {
+    let mut window = ready_to_walk();
     window.editor.command(Action::Play);
     window.until("Play", |window| window.editor.runtime.in_play_mode());
     window.editor.command(Action::FocusRuntime);
@@ -164,6 +170,38 @@ fn the_walk_tutorial_can_be_finished() {
     window.at_open("save");
     window.editor.command(Action::Save);
     window.finished();
+}
+
+/// A maximized Game covers the Tutorials panel while the cube walks.
+#[test]
+fn the_walk_counts_while_the_game_is_maximized() {
+    for by_hand in [false, true] {
+        let mut window = ready_to_walk();
+        window.editor.workspace.prefs.maximize_on_play = !by_hand;
+        window.editor.show_pane(Pane::Game, true);
+        window.frame(vec![]);
+        window.editor.command(Action::Play);
+        window.until("Play", |window| window.editor.runtime.in_play_mode());
+        if by_hand {
+            window.editor.maximize_pane(Pane::Game);
+        }
+        window.editor.command(Action::FocusRuntime);
+        window.until("a maximized Game", |window| {
+            !window.editor.pane_drawn(Pane::Tutorials)
+        });
+        window.walk();
+        assert!(!window.editor.pane_drawn(Pane::Tutorials), "{by_hand}");
+        assert!(window.editor.covered_by_game(Pane::Tutorials));
+        // A panel that the arrangement behind it does not show is not covered.
+        assert!(!window.editor.covered_by_game(Pane::Profiler));
+
+        window.at_open("stop");
+        window.click("Stop");
+        if by_hand {
+            window.editor.restore_pane();
+        }
+        window.at_open("save");
+    }
 }
 
 fn tab(pressed: bool) -> egui::Event {

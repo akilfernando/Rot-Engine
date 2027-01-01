@@ -79,7 +79,8 @@ the project, or choose **Help → Tutorials** and then **Start**.
   writes nothing about it into the project.
 
 You can use the whole editor while the tutorial runs, and Undo as usual. It
-goes on only while the **Tutorials** panel is shown.
+goes on only while the **Tutorials** panel is shown, or while a maximized
+**Game** covers it in Play.
 
 ## Find your way around
 

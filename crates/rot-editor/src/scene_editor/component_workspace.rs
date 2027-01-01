@@ -6798,6 +6798,7 @@ impl ComponentWorkspace {
         self.begin_tutorial_marks(ui.ctx());
         let opened = self.draw_workspace(ui, draw_viewport, ai, close_already_handled);
         self.finish_tutorial_marks(ui);
+        self.look_at_covered_tutorial();
         opened
     }
 

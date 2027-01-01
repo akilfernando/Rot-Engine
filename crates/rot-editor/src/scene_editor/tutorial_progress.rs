@@ -257,6 +257,17 @@ impl ComponentWorkspace {
         look
     }
 
+    /// A maximized Game hides the panel, and what happens in Play cannot be
+    /// seen afterwards.
+    pub(in crate::scene_editor) fn look_at_covered_tutorial(&mut self) {
+        if self.tutorial.is_some()
+            && self.runtime.in_play_mode()
+            && self.covered_by_game(Pane::Tutorials)
+        {
+            self.look_at_tutorial();
+        }
+    }
+
     /// A project just made with Start the Tutorial begins with its first step.
     pub(in crate::scene_editor) fn start_tutorial_of_new_project(&mut self) {
         let scene = self.workspace.tutorial_scene.as_ref();

@@ -7,7 +7,8 @@ Decided by the agent in P5B-315, not by the user.
   Inspector, Assets and Game, and a tab would be hidden by one of them. The
   panel can be moved like any other.
 - **A step is looked at only while the panel is drawn.** A step nobody sees
-  does not go by, and a closed panel costs nothing.
+  does not go by, and a closed panel costs nothing. The one exception is a
+  maximized Game in Play: it covers the panel just when the cube walks.
 - **What was done before does not run past.** A step that was done when it was
   shown waits for Next. What another scene holds, or what assets bring as they
   load, counts as done before.
