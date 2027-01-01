@@ -42,6 +42,14 @@ but a draw for every chunk in every pass, shadows included.
 **Shadows use the camera's steps** and skip the chunks a light does not see.
 Chunks behind the camera stay in them.
 
+**Only a terrain is a terrain.** A mesh made from a `.terrain` file says so,
+and the mark goes with it through the import cache, a brush stroke and the
+cooked file of a build. At first any mesh laid out as a grid with an even
+texture was taken for one. An imported grid with colors of its own, such as a
+panel cut out by their alpha, could then lose them far away and in its
+thumbnail. A terrain that was cached or cooked without the mark is made again.
+A game built before has to be built again to draw its terrains in steps.
+
 **In full as before** are terrains with a Mesh LOD list, in a Foliage group,
 with baked light, that blend, or whose material moves its vertices: a coarse
 ground would move other points, and leave out points that hold baked light.
@@ -87,8 +95,11 @@ slope may flatten at the limit.
 
 **Match Edges takes every neighbor at once.** The change fades over 32
 samples, or half the terrain if that is less. The whole shared edge must line
-up. Two neighbors must agree at a corner, as only the selected terrain
-changes.
+up. Two neighbors must agree at a corner, in height and in paint, as only the
+selected terrain changes. Heights may be two of a file's steps apart, as
+another Height can round them that far. Paint is copied as it is, so it must
+be equal. Four samples from an edge to the opposite one are enough: each edge
+needs the two rows that a match is made of.
 
 **One side can be matched alone.** Four terrains that all differ at their
 shared corner would each be refused, and the two that differ stand diagonally,
@@ -105,12 +116,23 @@ second Match Edges changes nothing.
 **A neighbor is a terrain that stands there.** Match Edges looks at where
 enabled terrain objects stand, in this scene and in those open beside it, not
 at a stored link. More than half of the shorter edge must be shared, within
-one and a half samples. Such a terrain that is off by more than a fiftieth of
-a sample, turned, scaled or showing the same file is named with the reason.
+one and a half samples, counted the way the side faces, as samples may be
+further apart along Z than along X. A terrain that near to two sides stands at
+the nearest. One that is off by more than a fiftieth of a sample, turned,
+scaled or showing the same file is named with the reason.
 
 **Terrain Settings stays open** after Apply, as the next step is often a
 neighbor or a match. It shares its place with Shape Terrain and Sculpt
 Terrain, and only one of the three is open.
+
+## Hosted checks
+
+GitHub's run 53151132609 at commit 151fe06ca passed on Linux. On Windows the
+Agent prefab check ran out of time waiting for **Open Prefab**, under the
+workflow from before the user's decision "Linux first, and proof before
+breadth" (`2027-01-01-linux-first.md`). Why is not known. It counts as not
+verified on Windows: nothing shows that the terrain work caused it, nor that
+it is harmless. By that decision it does not hold up this package.
 
 ## Release timings
 

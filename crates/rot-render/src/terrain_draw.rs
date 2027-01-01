@@ -16,7 +16,6 @@ use rot_assets::Mesh;
 
 use crate::{
     frustum::{self, Frustum},
-    terrain_chunks::CHUNK,
     terrain_detail::{terrain_detail, DetailView, TerrainDetail},
     DrawGroup, GpuMesh,
 };
@@ -35,21 +34,6 @@ pub(super) struct TerrainDraw {
     indices: OnceLock<wgpu::Buffer>,
 }
 
-/// Whether a mesh starts as a terrain does. It keeps the many meshes that
-/// are not one from being looked up.
-fn may_be_terrain(mesh: &Mesh) -> bool {
-    let (vertices, &[here, south, east, again, below, across, ..]) =
-        (&mesh.vertices, mesh.indices.as_slice())
-    else {
-        return false;
-    };
-    vertices.len() > CHUNK * CHUNK
-        && vertices[0].position[2] == vertices[1].position[2]
-        && vertices[0].position[0] < vertices[1].position[0]
-        && (east, again) == (here + 1, here + 1)
-        && (below, across) == (south, south + 1)
-}
-
 impl TerrainDraw {
     /// How `view` draws `mesh` where it stands in `world`, if it is a terrain
     /// whose chunks are known by now. `seen` is false for one that only
@@ -61,7 +45,7 @@ impl TerrainDraw {
         frustum: Option<&Frustum>,
         seen: bool,
     ) -> Option<Self> {
-        if !may_be_terrain(mesh) {
+        if !mesh.terrain {
             return None;
         }
         let detail = terrain_detail(mesh)?;

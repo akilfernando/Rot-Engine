@@ -160,8 +160,6 @@ fn stands_at(
             high[axis] = high[axis].max(value);
         }
     }
-    // A gap or an overlap up to one and a half samples is a slip of the hand.
-    let near = ours.step[0].max(ours.step[1]) * 1.5;
     let half = ours.size.map(|size| size / 2.0);
     let (side, gap) = [
         (TerrainSide::West, 0, -half[0] - high[0]),
@@ -170,13 +168,17 @@ fn stands_at(
         (TerrainSide::South, 1, low[1] - half[1]),
     ]
     .into_iter()
-    .find_map(|(side, axis, gap)| {
+    .filter(|&(_, axis, gap): &(TerrainSide, usize, f64)| {
         // More than half of the shorter edge, so not only at a corner.
         let along = 1 - axis;
         let shared = high[along].min(half[along]) - low[along].max(-half[along]);
         let shorter = ours.size[along].min(high[along] - low[along]);
-        (gap.abs() <= near && shared > shorter / 2.0).then_some((side, gap))
-    })?;
+        // A gap or an overlap up to one and a half samples, counted the way
+        // the side faces, is a slip of the hand.
+        gap.abs() <= ours.step[axis] * 1.5 && shared > shorter / 2.0
+    })
+    .min_by(|one, other| one.2.abs().total_cmp(&other.2.abs()))
+    .map(|(side, _, gap)| (side, gap))?;
     if !DMat3::from_mat4(place).abs_diff_eq(DMat3::IDENTITY, 1e-4) {
         return Some((side, Err(Text::TerrainMatchTurned)));
     }

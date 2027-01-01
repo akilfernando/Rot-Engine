@@ -353,10 +353,13 @@ fn only_a_terrain_has_detail() {
     let terrain = hills(65);
     let mesh = terrain.to_mesh().unwrap();
     assert!(terrain_detail(&Arc::new(mesh.clone())).is_some());
-    // A model laid out as a grid with a texture of its own.
-    let mut model = mesh.clone();
-    model.texcoords.as_mut().unwrap()[70][0] += 0.1;
-    assert!(terrain_detail(&Arc::new(model)).is_none());
+    // An imported model with the same layout, and colors of its own whose
+    // alpha cuts holes.
+    let mut masked = mesh.clone();
+    masked.terrain = false;
+    let colors = (0..masked.vertices.len()).map(|at| [u16::MAX, 0, 0, (at % 2) as u16 * 65_535]);
+    masked.colors = Some(colors.collect());
+    assert!(terrain_detail(&Arc::new(masked)).is_none());
     let sphere = rot_scene::builtin_mesh(rot_scene::Primitive::Sphere);
     assert!(terrain_detail(sphere).is_none());
 }
@@ -488,6 +491,17 @@ fn bench_largest_terrain_detail() {
 
 #[test]
 fn the_worker_answers_for_a_mesh_and_passes_over_one_that_is_gone() {
+    // A lost answer fails here by name; `OnceLock::wait` would hang for good.
+    let wait = |answer: &Answer, what: &str| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while answer.get().is_none() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the worker never answered for {what}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    };
     let ask = |mesh: Weak<Mesh>| {
         let answer = Answer::default();
         worker().send((mesh, Arc::clone(&answer))).unwrap();
@@ -504,7 +518,9 @@ fn the_worker_answers_for_a_mesh_and_passes_over_one_that_is_gone() {
         rot_scene::Primitive::Sphere,
     )));
     // In the order they were asked for.
-    assert!(sphere.wait().is_none());
+    wait(&known, "the terrain");
+    wait(&sphere, "the sphere");
+    assert!(sphere.get().unwrap().is_none());
     assert_eq!(known.get().unwrap().as_ref().unwrap().boxes.len(), 4);
     assert!(gone.get().is_none());
 }

@@ -447,6 +447,7 @@ mod tests {
                 skin_weights: None,
                 colors: None,
                 shapes: Vec::new(),
+                terrain: false,
             }),
         )]);
         let mixed = [sun_id.clone(), "geometry".into()];
@@ -514,6 +515,7 @@ mod tests {
                 })
                 .to_vec(),
                 shapes: Vec::new(),
+                terrain: false,
             }),
         )]);
         assert!(

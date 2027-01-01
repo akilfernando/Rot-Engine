@@ -249,6 +249,7 @@ impl Terrain {
             skin_weights: None,
             colors: self.colors(),
             shapes: Vec::new(),
+            terrain: true,
         })
     }
 
@@ -1743,7 +1744,24 @@ mod store_tests {
         store.refresh("hills").unwrap();
         let peaked = store.mesh_snapshots()["hills"].clone();
         assert_eq!(peaked.vertices[12].position, [0.0, 2.0, 0.0]);
+        assert!(peaked.terrain);
+        let info = store.asset_info("hills").unwrap().clone();
         drop(store);
+        let reopened = AssetStore::open(root.path()).unwrap();
+        assert_eq!(reopened.mesh_snapshots()["hills"], peaked);
+
+        // A cache from before a mesh said that it is a terrain is not enough.
+        drop(reopened);
+        let mut unmarked = (*peaked).clone();
+        unmarked.terrain = false;
+        let (hash, policy) = (info.hash.unwrap(), info.mesh_normal_policy.unwrap());
+        let cached = root.path().join(format!(
+            ".rot-cache/meshes/v{}-{hash}.bin",
+            policy.cache_version()
+        ));
+        assert!(cached.is_file());
+        let old = crate::encode_mesh_cache(&hash, &unmarked, policy).unwrap();
+        std::fs::write(cached, old).unwrap();
         let reopened = AssetStore::open(root.path()).unwrap();
         assert_eq!(reopened.mesh_snapshots()["hills"], peaked);
 

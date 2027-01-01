@@ -166,6 +166,7 @@ impl MadeMesh {
                 skin_weights: None,
                 colors: None,
                 shapes: Vec::new(),
+                terrain: false,
             }),
             length: 0.0,
             coarse: false,

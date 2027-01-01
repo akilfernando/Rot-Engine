@@ -204,6 +204,32 @@ fn neighbors_whose_slopes_disagree_at_a_corner_still_meet_without_a_cliff() {
     assert_eq!(made.matched(&neighbors).unwrap(), None);
 }
 
+#[test]
+fn neighbors_with_other_paint_at_a_corner_are_refused_and_named() {
+    use TerrainSide::*;
+    let ours = ground(40, 40, [0, 0], 8.0, 1.3);
+    let west = ground(40, 40, [-39, 0], 9.0, 0.2);
+    let mut north = ground(40, 40, [0, -39], 9.0, 0.2);
+    let agree = [beside(West, &west), beside(North, &north)];
+    let met = ours.matched(&agree).unwrap().unwrap();
+    // The same height at the corner, and one layer a single step apart.
+    north.weights.as_mut().unwrap()[39 * 40][1] += 1;
+    for neighbors in [
+        [beside(West, &west), beside(North, &north)],
+        [beside(North, &north), beside(West, &west)],
+    ] {
+        // Also where one of the two is met already.
+        for terrain in [&ours, &met] {
+            let why = terrain.matched(&neighbors).unwrap_err().to_string();
+            assert!(why.contains("differ at a corner"), "{why}");
+        }
+    }
+    // A side at a time works, and each has its own paint then.
+    let first = ours.matched(&[beside(West, &west)]).unwrap().unwrap();
+    let second = first.matched(&[beside(North, &north)]).unwrap().unwrap();
+    check_edge(&second, North, &north);
+}
+
 /// Grounds of their own in a square of `side` by `side`, joined as the guide
 /// says: the first stays, and each next one is matched to those before it,
 /// a side at a time.
@@ -260,21 +286,68 @@ fn terrains_that_all_differ_at_a_corner_are_joined_a_side_at_a_time() {
 #[test]
 fn the_smallest_terrain_meets_four_neighbors() {
     use TerrainSide::*;
-    let ours = ground(5, 5, [0, 0], 8.0, 1.3);
-    let around = [
-        (West, [-4, 0]),
-        (East, [4, 0]),
-        (North, [0, -4]),
-        (South, [0, 4]),
-    ]
-    .map(|(side, at)| (side, ground(5, 5, at, 9.0, 0.2)));
-    let neighbors = around.each_ref().map(|(side, one)| beside(*side, one));
-    let made = ours.matched(&neighbors).unwrap().unwrap();
-    for (side, other) in &around {
-        check_edge(&made, *side, other);
-        check_light(&made, *side, other, 2);
+    for samples in [4, 5] {
+        let past = samples as i32 - 1;
+        let ours = ground(samples, samples, [0, 0], 8.0, 1.3);
+        let around = [
+            (West, [-past, 0]),
+            (East, [past, 0]),
+            (North, [0, -past]),
+            (South, [0, past]),
+        ]
+        .map(|(side, at)| (side, ground(samples, samples, at, 9.0, 0.2)));
+        let neighbors = around.each_ref().map(|(side, one)| beside(*side, one));
+        let made = ours.matched(&neighbors).unwrap().unwrap();
+        for (side, other) in &around {
+            check_edge(&made, *side, other);
+            check_light(&made, *side, other, 2);
+        }
+        assert!(steepest(&made) < 1.2);
+        assert_eq!(made.matched(&neighbors).unwrap(), None);
     }
-    assert!(steepest(&made) < 1.2);
+}
+
+#[test]
+fn four_samples_are_enough_to_meet_a_neighbor() {
+    for side in TerrainSide::ALL {
+        let (ours, other) = if side.along_z() {
+            (ground(4, 40, [0, 0], 8.0, 0.4), [4, 40])
+        } else {
+            (ground(40, 4, [0, 0], 8.0, 0.4), [40, 4])
+        };
+        let other = ground(other[0], other[1], [200, 31], 9.0, 2.0);
+        let made = ours.matched(&[beside(side, &other)]).unwrap().unwrap();
+        made.validate().unwrap();
+        check_edge(&made, side, &other);
+        check_light(&made, side, &other, 0);
+        // The edge on the other side keeps its own match.
+        check_edge(&made, side.opposite(), &mirrored(&ours, side));
+        assert_eq!(made.matched(&[beside(side, &other)]).unwrap(), None);
+        // That one may have a neighbor too: each has two rows.
+        let back = ground(other.columns, other.rows, [90, 7], 8.0, 1.0);
+        let both = [beside(side, &other), beside(side.opposite(), &back)];
+        let made = ours.matched(&both).unwrap().unwrap();
+        for one in both {
+            check_edge(&made, one.side, one.terrain);
+            check_light(&made, one.side, one.terrain, 0);
+        }
+        assert_eq!(made.matched(&both).unwrap(), None);
+    }
+}
+
+/// A terrain whose edge toward `side` is the opposite edge of `one`.
+fn mirrored(one: &Terrain, side: TerrainSide) -> Terrain {
+    let mut made = one.clone();
+    let (length, _) = one.edge(side);
+    for along in 0..length {
+        let (to, from) = (
+            one.sample(side, along, 0),
+            one.sample(side.opposite(), along, 0),
+        );
+        made.heights[to] = one.heights[from];
+        made.weights.as_mut().unwrap()[to] = one.weights.as_ref().unwrap()[from];
+    }
+    made
 }
 
 #[test]
@@ -304,11 +377,11 @@ fn neighbors_that_cannot_be_met_say_why_and_nothing_changes() {
     refused(&[beside(East, &same), beside(East, &same)], "same side");
     let higher = ground(40, 40, [0, -39], 11.0, 0.0);
     refused(&[beside(East, &same), beside(North, &higher)], "corner");
-    let narrow = ground(40, 4, [0, 0], 8.0, 0.0);
+    let narrow = ground(40, 3, [0, 0], 8.0, 0.0);
     let error = narrow
         .matched(&[beside(North, &ground(40, 40, [0, -39], 8.0, 0.0))])
         .unwrap_err();
-    assert!(error.to_string().contains("at least 5 samples"));
+    assert!(error.to_string().contains("at least 4 samples"));
     assert_eq!(ours.matched(&[]).unwrap(), None);
 }
 

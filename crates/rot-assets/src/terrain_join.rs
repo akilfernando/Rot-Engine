@@ -121,7 +121,7 @@ impl Terrain {
         }
         // The edges along Z come first, and take each corner they share from
         // the edge along X: only this terrain is changed, so both neighbors
-        // must want the same height there.
+        // must want the same height and paint there.
         edges.sort_by_key(|edge| !edge.side.along_z());
         let turned = edges.partition_point(|edge| edge.side.along_z());
         let (first, second) = edges.split_at_mut(turned);
@@ -130,13 +130,16 @@ impl Terrain {
                 let along = |last: bool, length: usize| if last { length - 1 } else { 0 };
                 let to = along(other.side == TerrainSide::South, self.rows);
                 let from = along(one.side == TerrainSide::East, self.columns);
-                if one.heights[to].abs_diff(other.heights[from]) > 2 {
+                // Another Height may round the heights apart; paint is copied
+                // as it is, so any difference is one.
+                if one.heights[to].abs_diff(other.heights[from]) > 2
+                    || one.weights[to] != other.weights[from]
+                {
                     return Err(error(
                         "Two neighbors differ at a corner. Match one side of each terrain in turn.",
                     ));
                 }
                 one.heights[to] = other.heights[from];
-                one.weights[to] = other.weights[from];
             }
         }
         let ends = |edge: &Edge| {
@@ -228,8 +231,8 @@ impl Terrain {
         } = *neighbor;
         other.validate()?;
         let (length, depths) = self.edge(side);
-        if depths < 5 {
-            return Err(error("Match Edges needs at least 5 samples a side."));
+        if depths < 4 {
+            return Err(error("Match Edges needs at least 4 samples a side."));
         }
         let (ours, theirs) = (self.step(), other.step());
         let same = |axis: usize| (ours[axis] - theirs[axis]).abs() <= ours[axis] * 1e-4;
@@ -275,8 +278,9 @@ impl Terrain {
     fn meet(&mut self, edge: &Edge, ends: [bool; 2]) {
         let side = edge.side;
         let (length, depths) = self.edge(side);
-        // Never past the middle, so the opposite edge keeps its own match.
-        let fade = FADE.min((depths - 1) / 2);
+        // Never past the middle, so the opposite edge keeps its own match, and
+        // at least the two rows that a match is made of.
+        let fade = FADE.min((depths - 1) / 2).max(2);
         let beside = FADE.min((length - 1) / 2);
         let ends = if side.along_z() { [false; 2] } else { ends };
         if self.weights.is_none() && edge.weights.iter().any(|share| *share != [0; 3]) {

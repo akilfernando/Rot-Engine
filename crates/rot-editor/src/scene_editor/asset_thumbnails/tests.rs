@@ -478,7 +478,11 @@ fn terrain_picture(samples: usize, painted: bool, open: bool) -> egui::ColorImag
     // The half at -Z has no ground.
     let hole = |index: usize| index / cells < cells / 2;
     ground.holes = open.then(|| (0..cells * cells).map(hole).collect());
-    let mesh = Arc::new(ground.to_mesh().unwrap());
+    mesh_picture(ground.to_mesh().unwrap())
+}
+
+fn mesh_picture(mesh: rot_assets::Mesh) -> egui::ColorImage {
+    let mesh = Arc::new(mesh);
     let work = Work {
         key: Key {
             id: "ground".into(),
@@ -493,6 +497,26 @@ fn terrain_picture(samples: usize, painted: bool, open: bool) -> egui::ColorImag
         textures: BTreeMap::new(),
     };
     render::render(work, || false).unwrap()
+}
+
+#[test]
+fn an_imported_grid_keeps_the_thumbnail_of_a_model() {
+    // A model with the layout of a terrain. Its colors are colors, and it is
+    // red where their alpha shows it.
+    let ground = rot_assets::Terrain::flat([64.0; 2], 8.0, 65, 65).unwrap();
+    let mut model = ground.to_mesh().unwrap();
+    let alpha = |at: usize| if at % 65 < 32 { u16::MAX } else { 0 };
+    let colors = (0..model.vertices.len()).map(|at| [u16::MAX, 0, 0, alpha(at)]);
+    model.colors = Some(colors.collect());
+    model.terrain = false;
+    assert!(rot_scene::height_grid(&Arc::new(model.clone())).is_some());
+    // The same triangles in another order are no grid to anybody.
+    let mut other = model.clone();
+    other.indices.rotate_left(6);
+    assert!(rot_scene::height_grid(&Arc::new(other.clone())).is_none());
+    let (model, other) = (mesh_picture(model), mesh_picture(other));
+    assert!(other.pixels.iter().any(|one| one.r() > 2 * one.g().max(1)));
+    assert!(model == other, "drawn as the model it is");
 }
 
 #[test]

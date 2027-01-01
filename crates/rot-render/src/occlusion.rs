@@ -1195,6 +1195,7 @@ mod tests {
             skin_weights: None,
             colors: None,
             shapes: Vec::new(),
+            terrain: false,
         }
     }
 
@@ -1398,6 +1399,7 @@ mod tests {
             skin_weights: None,
             colors: None,
             shapes: Vec::new(),
+            terrain: false,
         })
         .unwrap()
     }

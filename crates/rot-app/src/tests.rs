@@ -399,6 +399,7 @@ fn content_rejects_missing_references_and_invalid_mesh_before_rendering() {
         skin_weights: None,
         colors: None,
         shapes: Vec::new(),
+        terrain: false,
     });
     let large_count = rot_assets::MAX_RESOLVED_BYTES / large_mesh.payload_bytes();
     let remaining = rot_assets::MAX_RESOLVED_BYTES - large_count * large_mesh.payload_bytes();
@@ -419,6 +420,7 @@ fn content_rejects_missing_references_and_invalid_mesh_before_rendering() {
         skin_weights: None,
         colors: None,
         shapes: Vec::new(),
+        terrain: false,
     });
     let mut meshes: MeshMap = (0..large_count)
         .map(|index| (format!("large-{index:02}"), large_mesh.clone()))

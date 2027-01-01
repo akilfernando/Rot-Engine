@@ -95,20 +95,13 @@ fn worker() -> &'static mpsc::Sender<(Weak<Mesh>, Answer)> {
 
 impl TerrainDetail {
     fn find(mesh: &Arc<Mesh>) -> Option<Self> {
-        let grid = height_grid(mesh)?;
-        let [columns, rows] = grid.samples();
-        // A model may be laid out as a grid too. Coarser squares fit it only
-        // if its texture runs evenly over it, as a terrain's does.
-        let even = |(index, uv): (usize, &[f32; 2])| {
-            let (column, row) = (index % columns, index / columns);
-            (uv[0] - column as f32 / (columns - 1) as f32).abs() < 1e-4
-                && (uv[1] - 1.0 + row as f32 / (rows - 1) as f32).abs() < 1e-4
-        };
-        if !mesh.shapes.is_empty()
-            || !(mesh.texcoords.as_ref()).is_some_and(|uvs| uvs.iter().enumerate().all(even))
-        {
+        // A model may be laid out as a grid too. What its colors and texture
+        // show is its own, and a coarser grid would change it.
+        if !mesh.terrain {
             return None;
         }
+        let grid = height_grid(mesh)?;
+        let [columns, rows] = grid.samples();
         let chunks = Chunks::new(columns, rows, grid.holes().to_vec());
         if chunks.len() == 1 && chunks.coarsest(0) == 1 {
             return None;

@@ -10675,6 +10675,7 @@ mod tests {
                     })
                     .to_vec(),
                 shapes: Vec::new(),
+                terrain: false,
             };
             rot_assets::validate_mesh(&mesh).unwrap();
             let meshes = BTreeMap::from([("fit-source".into(), Arc::new(mesh))]);
@@ -10921,6 +10922,7 @@ mod tests {
                     .to_vec(),
                 indices: vec![0, 1, 2],
                 shapes: Vec::new(),
+                terrain: false,
             })
         };
         let mut front = scene.objects[0].clone();
@@ -11137,6 +11139,7 @@ mod tests {
                 .collect(),
             indices: vec![0, 1, 2],
             shapes: Vec::new(),
+            terrain: false,
         });
         let meshes = BTreeMap::from([("triangle".into(), mesh)]);
         let camera = Camera::fit(&scene, &meshes, 1.0).unwrap();
@@ -11197,6 +11200,7 @@ mod tests {
                     .to_vec(),
                 indices: vec![0, 1, 2],
                 shapes: Vec::new(),
+                terrain: false,
             };
             rot_assets::validate_mesh(&mesh).unwrap();
             let meshes = BTreeMap::from([("triangle".into(), Arc::new(mesh))]);

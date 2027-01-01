@@ -497,6 +497,50 @@ fn a_neighbor_that_cannot_be_joined_says_why() {
 }
 
 #[test]
+fn a_neighbor_stands_at_the_nearest_side_within_that_sides_spacing() {
+    use TerrainSide::*;
+    let at = |x, z| DMat4::from_translation(DVec3::new(x, 0.0, z));
+    // Samples 1 apart along X and 16 along Z.
+    let ours = Footprint {
+        size: [32.0, 512.0],
+        step: [1.0, 16.0],
+    };
+    let stands = |other, place| stands_at(ours, other, place).map(|one| one.0);
+    // 20 samples away along X is not beside. 20 along Z is a little over one.
+    for (place, side) in [
+        (at(-52.0, 0.0), None),
+        (at(52.0, 0.0), None),
+        (at(-33.0, 0.0), Some(West)),
+        (at(33.0, 0.0), Some(East)),
+        (at(0.0, -532.0), Some(North)),
+        (at(0.0, 532.0), Some(South)),
+    ] {
+        assert_eq!(stands(ours, place), side);
+    }
+    // A short one over most of the north edge, which it is 10 units past. Its
+    // end is 20 units from the east edge, and no neighbor of that.
+    let short = Footprint {
+        size: [32.0, 16.0],
+        step: [1.0, 16.0],
+    };
+    assert_eq!(stands(short, at(12.0, -254.0)), Some(North));
+    // Near two sides of a terrain of a few samples, the nearest one counts.
+    let few = Footprint {
+        size: [2.0; 2],
+        step: [1.0; 2],
+    };
+    for (x, z, side) in [
+        (-0.9, -0.6, West),
+        (-0.6, -0.9, North),
+        (0.9, 0.6, East),
+        (0.6, 0.9, South),
+    ] {
+        let found = stands_at(few, few, at(x, z)).map(|one| one.0);
+        assert_eq!(found, Some(side), "{x} {z}");
+    }
+}
+
+#[test]
 fn a_disabled_terrain_is_no_neighbor_and_the_same_file_twice_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = egui::Context::default();

@@ -192,6 +192,7 @@ fn mesh(uv: bool, vertices: usize, indices: usize) -> rot_assets::Mesh {
         skin_weights: None,
         colors: None,
         shapes: Vec::new(),
+        terrain: false,
     };
     for (vertex, position) in
         mesh.vertices

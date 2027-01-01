@@ -56,7 +56,8 @@ pub(super) fn render(work: Work, canceled: impl Fn() -> bool) -> Option<egui::Co
         WorkSource::Texture(texture) => return texture_image(texture.upgrade()?.as_ref(), edge),
         WorkSource::Mesh(mesh) => {
             let mesh = mesh.upgrade()?;
-            let mesh = match rot_scene::height_grid(&mesh) {
+            let grid = (mesh.terrain).then(|| rot_scene::height_grid(&mesh));
+            let mesh = match grid.flatten() {
                 Some(grid) => Arc::new(coarse_ground(&mesh, &grid)),
                 None => mesh,
             };
@@ -139,6 +140,7 @@ fn coarse_ground(mesh: &Mesh, grid: &rot_scene::HeightGrid) -> Mesh {
         skin_weights: None,
         colors: None,
         shapes: Vec::new(),
+        terrain: false,
     }
 }
 

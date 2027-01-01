@@ -1543,3 +1543,4 @@ Assets and import,flaw,"The thumbnail of a mesh over 12,288 triangles leaves out
 "Terrain, foliage, water",left out,"Terrain Settings offers only sample counts that keep the shape: approximate resizing to any count, and fewer samples, would need a preview of what the ground loses",P5B-314,package,open
 "Terrain, foliage, water",not verified,"Nobody has looked at or used the Samples list of Terrain Settings in an editor window, by mouse or by keyboard",P5B-314,user,open
 "Terrain, foliage, water",not verified,"Release timings since paint counts along both axes: run bench_largest_terrain_detail again; the recorded ones are from when hills drew 23.9% of their triangles, not 28.4%",P5B-314,small,open
+Build and platforms,not verified,"Windows, run 53151132609 at 151fe06ca: the Agent prefab smoke timed out waiting for Open Prefab; cause unknown, neither tied to terrain nor shown to be harmless",P5B-314,small,open

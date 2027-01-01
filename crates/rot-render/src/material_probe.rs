@@ -366,6 +366,7 @@ fn verify_mesh_budget_swap(device: &wgpu::Device, queue: &wgpu::Queue) {
             skin_weights: None,
             colors: None,
             shapes: Vec::new(),
+            terrain: false,
         })
     };
     let large = mesh(rot_assets::MAX_VERTICES);

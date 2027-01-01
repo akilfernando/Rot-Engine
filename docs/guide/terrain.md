@@ -296,6 +296,8 @@ this one count.
 
 Terrains can be matched when they stand edge to edge with the same turn,
 scale and distance between samples, and their shared edges are equally long.
+The one that changes needs at least 4 samples from that edge to the opposite
+one.
 Otherwise the window says what is wrong, and nothing changes.
 
 Both **Add Neighbor** and **Match All Edges** carry the slope of an edge on by
@@ -308,7 +310,7 @@ Give the materials of both terrains the same layers in the same order, as
 paint is matched by layer.
 
 Where four terrains share a corner, two neighbors of one terrain may have
-different heights there. It cannot meet both, and the window says so. Join
+different heights or paint there. It cannot meet both, and the window says so. Join
 such terrains in turn:
 
 1. Leave the first as it is.
@@ -337,7 +339,7 @@ leave out and keeps more of its triangles than smooth hills.
 
 A Mesh Renderer with its own **LOD** list or with baked light, a material that
 is Transparent or moves its vertices, and a terrain in a Foliage group are
-drawn whole.
+drawn whole. So is an imported model, also one laid out as a grid.
 Colliders, navigation, foliage and light bakes always use the full ground.
 
 ## Limits
