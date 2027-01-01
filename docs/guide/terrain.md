@@ -274,9 +274,9 @@ paint again what stood on ground that was stretched, such as plants.
    edge with the first. Its ground goes on from the shared edge and levels
    out. Undo removes the object; the file stays in **Assets**.
 2. Sculpt and paint both. A brush stops at the edge of its terrain.
-3. Select one of the two and choose **Match Edges** in its Terrain Settings.
+3. Select one of the two and choose **Match All Edges** in its Terrain Settings.
 
-**Match Edges** changes only the selected terrain, as one Undo step. Its
+**Match All Edges** changes only the selected terrain, as one Undo step. Its
 edges take the heights and paint of the terrains beside it, and the ground
 next to them takes their slope, so that the light agrees too. The change
 fades into the ground over 32 samples. It takes all four sides at once, or

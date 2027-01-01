@@ -2359,6 +2359,8 @@ impl ComponentWorkspace {
                     let moved = self.asset_move.take();
                     self.asset_import_error = match errors.as_slice() {
                         [] => None,
+                        // Nothing failed. Who asked has the answer already.
+                        [only] if only == Text::TerrainMatchSame.plain() => None,
                         [first] => Some(first.clone()),
                         [first, rest @ ..] => {
                             Some(format!("{first} ({} more import errors)", rest.len()))

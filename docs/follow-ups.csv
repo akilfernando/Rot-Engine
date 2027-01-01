@@ -1530,7 +1530,6 @@ Extensibility,not verified,"No real AI app has imported a file or asked for a bu
 Build and platforms,not verified,"Nobody has started a real Windows game from a build with files added by build.after; the hosted test uses a stand-in player",P5B-312,small,open
 "Terrain, foliage, water",not verified,"Time terrain at 513 x 513 in release with the ignored bench_largest_terrain_* tests; P5B-314 asks for it. A stamp over 33 ms must get cheaper; the upload is not in the bench",P5B-314,small,done
 "Terrain, foliage, water",not verified,"Terrain chunks on a real graphics adapter: run terrain_chunks_gpu_probe, look at shadows where steps meet, and take frame time in Long Valley",P5B-314,hardware,open
-"Terrain, foliage, water",not verified,"Long Valley, strokes on a 513 terrain and the join of two terrains have not been looked at in an editor window",P5B-314,user,open
 "Terrain, foliage, water",not verified,No real AI app has called terrain_settings,P5B-314,small,open
 "Terrain, foliage, water",not verified,"The 256 MB limit of terrain Undo is tested with a smaller limit, not with that many real steps",P5B-314,small,open
 "Terrain, foliage, water",left out,"A brush, a path or a shape stops at the edge of its terrain; nothing edits two terrains that stand side by side in one stroke",P5B-314,package,open
@@ -1540,3 +1539,4 @@ Editor shell,left out,Only terrain steps have a limit on what Undo holds in memo
 "Terrain, foliage, water",not verified,The hosted Windows terrain step does not run the Terrain Settings editor tests: add the filter terrain_settings_ and grep lines for its two main tests in ci.yml,P5B-314,small,open
 "Terrain, foliage, water",flaw,"Play start with a Mesh Collider of 513 x 513 samples takes 0.62 s (release, quiet computer), over twice its share of 68 ms at 257: time 257 again, then try a height field",P5B-314,package,open
 "Terrain, foliage, water",flaw,"Dragging a Stamp picture very large on a 513 x 513 terrain can take over 33 ms: 15 to 17 of 100 in release on a quiet computer, median 21.5 ms, worst 41",P5B-314,small,open
+Assets and import,flaw,"The thumbnail of a mesh over 12,288 triangles leaves out some of its triangles, so a dense model looks full of gaps; terrains are drawn coarser instead",P5B-314,small,open

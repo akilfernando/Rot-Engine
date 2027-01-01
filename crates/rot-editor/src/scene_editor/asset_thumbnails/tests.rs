@@ -453,3 +453,74 @@ fn thumbnail_scroll_and_hide_cancel_obsolete_jobs() {
     assert!(state.waiting.is_empty() && state.ready.is_empty());
     assert!(!thumbnails.has_demand && thumbnails.cache.is_empty());
 }
+
+/// A terrain's thumbnail, in hills that are the same at any sample count.
+fn terrain_picture(samples: usize, painted: bool, open: bool) -> egui::ColorImage {
+    let mut ground = rot_assets::Terrain::flat([512.0; 2], 60.0, samples, samples).unwrap();
+    let cells = samples - 1;
+    for (index, height) in ground.heights.iter_mut().enumerate() {
+        let [x, z] = [index % samples, index / samples].map(|at| at as f32 / cells as f32);
+        *height = (((x * 9.0).sin() + (z * 7.0).cos()) * 8_000.0 + 30_000.0) as u16;
+    }
+    // A band of the first layer; the rest of the ground has the base layer.
+    let paint = |index: usize| {
+        [
+            if index % samples < samples / 8 {
+                255
+            } else {
+                0
+            },
+            0,
+            0,
+        ]
+    };
+    ground.weights = painted.then(|| (0..samples * samples).map(paint).collect());
+    // The half at -Z has no ground.
+    let hole = |index: usize| index / cells < cells / 2;
+    ground.holes = open.then(|| (0..cells * cells).map(hole).collect());
+    let mesh = Arc::new(ground.to_mesh().unwrap());
+    let work = Work {
+        key: Key {
+            id: "ground".into(),
+            revision: Arc::new(Revision {
+                source: String::new(),
+                interpretation: Interpretation::Mesh(None),
+                textures: Vec::new(),
+            }),
+            edge: 96,
+        },
+        source: WorkSource::Mesh(Arc::downgrade(&mesh)),
+        textures: BTreeMap::new(),
+    };
+    render::render(work, || false).unwrap()
+}
+
+#[test]
+fn a_large_or_painted_terrain_has_a_whole_thumbnail() {
+    let look = |image: &egui::ColorImage| {
+        let drawn = image.pixels.iter().filter(|pixel| pixel.a() > 200);
+        let (count, light) = drawn.fold((0, 0), |(count, light), pixel| {
+            (count + 1, light + usize::from(pixel.g()))
+        });
+        (count, light / count.max(1))
+    };
+    // Under the triangle limit, so drawn as it is.
+    let (whole, light) = look(&terrain_picture(65, false, false));
+    assert!(whole > 1_000, "{whole} pixels");
+    for (samples, painted) in [(65, true), (257, false), (257, true), (513, true)] {
+        let (count, shade) = look(&terrain_picture(samples, painted, false));
+        assert!(
+            count * 20 > whole * 19,
+            "{samples} samples: {count} of {whole} pixels"
+        );
+        assert!(
+            shade.abs_diff(light) * 10 < light,
+            "{samples} samples, painted {painted}: {shade}, not {light}"
+        );
+    }
+    let (open, _) = look(&terrain_picture(513, true, true));
+    assert!(
+        open > whole / 4 && open < whole * 3 / 4 + whole / 10,
+        "{open}"
+    );
+}

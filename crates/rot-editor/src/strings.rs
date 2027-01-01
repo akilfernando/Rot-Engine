@@ -3191,6 +3191,7 @@ editor_text! {
     TerrainAddNeighborTip => "Add a terrain on side {side} that carries this one's edge on.",
     TerrainNeighborTaken => "A terrain already stands on that side.",
     TerrainMatchEdges => "Match Edges",
+    TerrainMatchAll => "Match All Edges",
     TerrainMatchEdgesTip => "Make this terrain's edges meet the terrains beside it. Only it changes.",
     TerrainMatchSideTip => "Meet only the terrain on side {side}, whatever stands at the others.",
     TerrainMatchSame => "The edges meet already.",

@@ -12,7 +12,7 @@ turns round near each end.
   their 524,288 triangles are left at a height of 1080 pixels. The path
   keeps its shape for as long as it can be seen.
 - Select **East** and choose the Scene view's **Tools → Terrain Settings…**.
-  **Match Edges** says that the edges meet already. Sculpt **East** at that
+  **Match All Edges** says that the edges meet already. Sculpt **East** at that
   edge, then choose it again: its ground meets **West** once more.
 
 [walk.lua](Assets/walk.lua) has the numbers of the path that

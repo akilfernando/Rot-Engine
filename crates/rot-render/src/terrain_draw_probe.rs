@@ -122,7 +122,9 @@ fn terrain_chunks_gpu_probe() {
             Vec3::new(0.0, 50.0, 180.0),
             Vec3::new(0.0, 0.0, -100.0),
         ),
-        ("far", Vec3::new(-300.0, 260.0, 700.0), Vec3::ZERO),
+        // 510 to 760 away, and yet about 15% of the picture is ground.
+        ("far", Vec3::new(-100.0, 480.0, 350.0), Vec3::ZERO),
+        // 670 to 750 away; about 13% is ground.
         ("above", Vec3::new(1.0, 700.0, 0.0), Vec3::ZERO),
     ];
     for (label, eye, to) in views {

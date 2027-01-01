@@ -46,6 +46,15 @@ fn answered(editor: &mut ComponentWorkspace, ctx: &egui::Context) -> Option<Stri
     window(editor).error.clone()
 }
 
+/// The window says so as plain text: nothing went wrong, so there is no error
+/// in it, in the status bar, in the Console or in the Sculpt Terrain bar.
+fn check_meets_already(editor: &mut ComponentWorkspace, ctx: &egui::Context) {
+    assert_eq!(answered(editor, ctx), None);
+    assert_eq!(window(editor).note, Some(Text::TerrainMatchSame));
+    assert_eq!(editor.asset_import_error, None);
+    assert_eq!(editor.error, None);
+}
+
 fn bytes(root: &Path, file: &str) -> Vec<u8> {
     std::fs::read(root.join(file)).unwrap()
 }
@@ -142,8 +151,7 @@ fn match_edges_joins_heights_slope_and_paint_in_one_undo_step() {
 
     // Once is enough.
     editor.match_open_terrain(None);
-    let said = answered(&mut editor, &ctx);
-    assert_eq!(said.as_deref(), Some(Text::TerrainMatchSame.plain()));
+    check_meets_already(&mut editor, &ctx);
     assert_eq!(editor.session.history_position().0, steps + 1);
 
     editor.command(Action::Undo);
@@ -184,12 +192,7 @@ fn the_long_valley_sample_opens_as_neighbors_that_meet_already() {
         open(&mut editor, object);
         assert_eq!(&*window(&mut editor).source, file);
         editor.match_open_terrain(None);
-        let said = answered(&mut editor, &ctx);
-        assert_eq!(
-            said.as_deref(),
-            Some(Text::TerrainMatchSame.plain()),
-            "{object}"
-        );
+        check_meets_already(&mut editor, &ctx);
         assert!(bytes(dir.path(), file) == before, "{file} is as it was");
     }
     assert_eq!(editor.session.history_position(), steps);

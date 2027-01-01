@@ -217,4 +217,29 @@ fn bench_largest_terrain_stroke() {
             );
         }
     }
+    // The selected terrain's collider outline, in view as a whole.
+    assert!(!editor.terrain_tool.active() && !editor.selection.is_empty());
+    editor.preview_world = editor.session.scene().world_matrices().unwrap();
+    let mut times = Vec::new();
+    let mut shapes = 0;
+    for _ in 0..50 {
+        let start = Instant::now();
+        let output = super::super::outlines::bound_tests::frame(
+            &ctx,
+            &mut editor,
+            glam::Vec3::new(0.0, 500.0, 0.0),
+            glam::Vec3::ZERO,
+        );
+        shapes = output.shapes.len();
+        std::hint::black_box(ctx.tessellate(output.shapes, output.pixels_per_point));
+        times.push(start.elapsed().as_secs_f64() * 1_000.0);
+    }
+    assert!(shapes > 500, "the outline is painted");
+    let first = times.remove(0);
+    times.sort_by(f64::total_cmp);
+    println!(
+        "collider outline at {side} by {side}: {shapes} shapes, first frame {first:.1} ms, then median {:.1} ms, worst {:.1} ms",
+        times[times.len() / 2],
+        times[times.len() - 1],
+    );
 }

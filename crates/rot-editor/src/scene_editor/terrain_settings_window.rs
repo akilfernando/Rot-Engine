@@ -56,6 +56,8 @@ struct Open {
     file: Option<Settings>,
     draft: Option<Settings>,
     error: Option<String>,
+    /// An answer that is no fault, such as that the edges meet already.
+    note: Option<Text>,
     /// The asset worker has a job from this window.
     waiting: bool,
     /// The first row takes the keyboard when the window opens.
@@ -78,7 +80,10 @@ impl Open {
         if self.waiting || self.seen.as_ref() == Some(&now) {
             return;
         }
-        self.seen = Some(now);
+        if self.seen.replace(now).is_some() {
+            // Something changed since the last answer.
+            self.note = None;
+        }
         let read = self
             .source
             .to_str()
@@ -402,6 +407,7 @@ impl ComponentWorkspace {
             file: None,
             draft: None,
             error: None,
+            note: None,
             waiting: false,
             focus: true,
         });
@@ -482,6 +488,7 @@ impl ComponentWorkspace {
         if let Some(open) = &mut self.terrain_settings.open {
             open.waiting = queued;
             open.error = result.err();
+            open.note = None;
         }
         queued
     }
@@ -491,6 +498,11 @@ impl ComponentWorkspace {
         if let Some(open) = (self.terrain_settings.open.as_mut()).filter(|open| open.waiting) {
             open.waiting = false;
             open.error = errors.first().cloned();
+            open.note = None;
+            if open.error.as_deref() == Some(Text::TerrainMatchSame.plain()) {
+                open.error = None;
+                open.note = Some(Text::TerrainMatchSame);
+            }
             open.seen = None;
         }
     }
@@ -558,7 +570,7 @@ impl ComponentWorkspace {
                     });
                     ui.horizontal(|ui| {
                         if ui
-                            .button(Text::TerrainMatchEdges.plain())
+                            .button(Text::TerrainMatchAll.plain())
                             .on_hover_text(Text::TerrainMatchEdgesTip.plain())
                             .clicked()
                         {
@@ -579,6 +591,8 @@ impl ComponentWorkspace {
                 });
                 if let Some(error) = &open.error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
+                } else if let Some(note) = open.note {
+                    ui.label(note.plain());
                 } else if open.waiting {
                     ui.small(Text::TerrainShapeApplying.plain());
                 }

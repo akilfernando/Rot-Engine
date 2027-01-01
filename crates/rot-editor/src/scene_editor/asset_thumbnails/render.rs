@@ -55,7 +55,12 @@ pub(super) fn render(work: Work, canceled: impl Fn() -> bool) -> Option<egui::Co
     match &work.source {
         WorkSource::Texture(texture) => return texture_image(texture.upgrade()?.as_ref(), edge),
         WorkSource::Mesh(mesh) => {
-            parts.push(Part::new(mesh.upgrade()?, &default_material));
+            let mesh = mesh.upgrade()?;
+            let mesh = match rot_scene::height_grid(&mesh) {
+                Some(grid) => Arc::new(coarse_ground(&mesh, &grid)),
+                None => mesh,
+            };
+            parts.push(Part::new(mesh, &default_material));
         }
         WorkSource::Material(material) => parts.push(Part::new(
             Arc::clone(rot_scene::builtin_mesh(rot_scene::Primitive::Sphere)),
@@ -97,6 +102,44 @@ pub(super) fn render(work: Work, canceled: impl Fn() -> bool) -> Option<egui::Co
         }
     }
     draw(&parts, &resolved_textures, edge, canceled)
+}
+
+/// A terrain with few enough squares to draw them all. Its vertex colors are
+/// left out: they say which layer shows, not what color it has.
+fn coarse_ground(mesh: &Mesh, grid: &rot_scene::HeightGrid) -> Mesh {
+    const SQUARES: usize = 64;
+    let [columns, rows] = grid.samples();
+    let holes = grid.holes();
+    let stops = |samples: usize| {
+        let last = samples - 1;
+        let step = last.div_ceil(SQUARES);
+        (0..last).step_by(step).chain([last]).collect::<Vec<_>>()
+    };
+    let (across, down) = (stops(columns), stops(rows));
+    let samples = (down.iter()).flat_map(|row| across.iter().map(move |at| row * columns + at));
+    let vertices = samples.map(|at| mesh.vertices[at].clone()).collect();
+    let mut indices = Vec::new();
+    for (row, z) in down.windows(2).enumerate() {
+        for (column, x) in across.windows(2).enumerate() {
+            let solid = holes.is_empty()
+                || (z[0]..z[1]).any(|z| (x[0]..x[1]).any(|x| !holes[z * (columns - 1) + x]));
+            if solid {
+                let here = (row * across.len() + column) as u32;
+                let south = here + across.len() as u32;
+                indices.extend([here, south, here + 1, here + 1, south, south + 1]);
+            }
+        }
+    }
+    Mesh {
+        vertices,
+        indices,
+        texcoords: None,
+        tangents: None,
+        skin_joints: None,
+        skin_weights: None,
+        colors: None,
+        shapes: Vec::new(),
+    }
 }
 
 fn model_pose(model: &ModelPreview) -> (BTreeMap<&str, Mat4>, Vec<Vec<Mat4>>) {

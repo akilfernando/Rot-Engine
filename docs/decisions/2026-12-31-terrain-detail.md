@@ -124,6 +124,14 @@ touch. The first one after taking up a brush makes the whole mesh, which takes
 41 ms by itself. The Stamp brush is over the limit when its one picture is
 dragged very large, here to a radius of about 200: it then touches most rows.
 
+**The outline of a selected terrain** shows its border and every 32nd row and
+column of a terrain of this size, at most 17 lines each way, in pieces that
+follow the heights. Every sample edge made 1.2 million lines and a frame of
+about 800 ms in the editor window. Now it is 2,432 shapes: 1.0 ms a frame on
+the CPU and 8.5 ms for the first, in release on 2027-01-01 at a load of about
+7, without the window's upload. Any other mesh paints at most 2,048 edges; a
+denser one shows those of a coarser copy, and its collider stays as it is.
+
 **The collider takes more than its share.** The 68 ms at 257 by 257 samples in
 the brief is from 2026-12-01 (commit 0f47bfe42). Four times the samples would
 make about 270 ms, not 620. By the code it is not another thing that was
