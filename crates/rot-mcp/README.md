@@ -153,6 +153,15 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   from `asset_inspect`. Use a separate asset ID if the source is also used
   as Base Color. When the import is ready, set `roughness_texture` on the
   shared material, keeping the existing response and scalar roughness.
+- A project's import scripts choose the settings of a new `asset_import`
+  from `Assets/` that the call does not name. The reply lists them in
+  `script_settings`. A script's refusal is the call's `asset_error`, with
+  its file and line. `import_scripts: "not_allowed"` means the project has
+  such scripts and the creator has not allowed them: the import used the
+  defaults. Only the creator can allow them, in the editor.
+- A project's build scripts run in a build the creator allowed them for. When
+  one stops it, the `failure` has the code `build_script` and the script's
+  message in `detail`.
 - To find the current source path and import status for a known mesh,
   texture, sound or script ID from `asset_inspect`'s `assets` list,
   call `rot_tools` with `action: "call"`, `name: "asset_entry_inspect"`

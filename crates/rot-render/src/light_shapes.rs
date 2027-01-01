@@ -8,7 +8,7 @@
 //! No binding is added for them. A light's shape is one more row of the
 //! view's local light buffer, after the lights the clusters count, and the
 //! tables are a page in the array the sky's own table is bound as.
-use super::{light_cookies, lighting_gpu::LocalLightGpu, material_gpu::GpuTexture};
+use super::{ibl_gpu::Bakes, light_cookies, lighting_gpu::LocalLightGpu, material_gpu::GpuTexture};
 use rot_assets::Texture;
 use rot_scene::{AreaShape, Light, Transform};
 use std::sync::Arc;
@@ -276,7 +276,7 @@ impl Pages {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
+        bakes: &mut Bakes<'_>,
         sky_table: &wgpu::TextureView,
         cookies: &[Arc<Texture>],
     ) -> Prepared {
@@ -286,17 +286,29 @@ impl Pages {
             self.sky_table = None;
         }
         if self.sky_table.as_ref() != Some(sky_table) {
-            self.draw(device, encoder, (0, 0, TABLE), sky_table, false);
+            self.draw(device, bakes.encoder(), (0, 0, TABLE), sky_table, false);
             self.sky_table = Some(sky_table.clone());
         }
         let (pictures, fresh) = self.shelf.place(cookies);
         for index in &fresh {
             let page = pictures[*index];
             let picture = GpuTexture::new(device, queue, &cookies[*index]);
-            self.draw(device, encoder, (page, 0, PAGE), &picture.view, true);
+            self.draw(
+                device,
+                bakes.encoder(),
+                (page, 0, PAGE),
+                &picture.view,
+                true,
+            );
             for level in 1..self.texture.mip_level_count() {
                 let larger = self.level(page, level - 1);
-                self.draw(device, encoder, (page, level, PAGE >> level), &larger, true);
+                self.draw(
+                    device,
+                    bakes.encoder(),
+                    (page, level, PAGE >> level),
+                    &larger,
+                    true,
+                );
             }
         }
         Prepared {

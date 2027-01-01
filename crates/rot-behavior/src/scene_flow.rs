@@ -24,6 +24,7 @@ mod bus_tuning;
 mod load;
 #[path = "scene_window.rs"]
 mod window;
+use bus_tuning::BusEdit;
 pub(crate) use bus_tuning::{compressor_values, eq_values, Tuning as BusTuning};
 pub(crate) use load::register as register_load;
 pub use load::{SceneLoad, SCENE_LOAD_STAGES};
@@ -462,6 +463,10 @@ impl SceneFlow {
         self.kept = crate::kept::KeptMarks::new(scene, self.arrival.as_deref());
     }
 
+    pub(super) fn current_file(&self) -> &str {
+        &self.session.current_file
+    }
+
     /// The running scene's name in Scenes in Build, or its file.
     pub(super) fn current_scene_name(&self) -> String {
         let file = &*self.session.current_file;
@@ -546,22 +551,30 @@ impl SceneFlow {
         &self.session.mixer
     }
 
-    /// Count a tick of unscaled time on each bus fade. A fade waits while
-    /// its bus is paused: game audio pause holds every bus but UI and
-    /// Master, as the mixer's bus tracks stop.
+    /// Count a tick of unscaled time on each bus's fade and move of its
+    /// effects. They wait while the bus is paused: game audio pause holds
+    /// every bus but UI and Master, as the mixer's bus tracks stop.
     pub(super) fn advance_bus_fades(&mut self, dt: f64, game_paused: bool) {
-        if self.session.mixer.fades.is_empty() || dt <= 0.0 {
+        let mixer = &self.session.mixer;
+        if (mixer.fades.is_empty() && mixer.effect_fades.is_empty()) || dt <= 0.0 {
             return;
         }
-        let mixer = Arc::make_mut(&mut self.session.mixer);
-        mixer.fades.retain(|id, fade| {
+        let count = |id: &str, elapsed: &mut f32, seconds: f32| {
             let held = game_paused
                 && id != rot_scene::audio_mixer::UI_BUS
                 && id != rot_scene::audio_mixer::MASTER_BUS;
             if !held {
-                fade.elapsed += dt as f32;
+                *elapsed += dt as f32;
             }
-            fade.elapsed < fade.seconds
+            *elapsed < seconds
+        };
+        let mixer = Arc::make_mut(&mut self.session.mixer);
+        mixer
+            .fades
+            .retain(|id, fade| count(id, &mut fade.elapsed, fade.seconds));
+        mixer.effect_fades.retain(|id, fade| {
+            fade.step = dt as f32;
+            count(id, &mut fade.elapsed, fade.seconds)
         });
     }
 
@@ -825,25 +838,15 @@ impl SceneFlow {
                         || self.session.mixer.fades.contains_key(&bus.id)
                 })
             });
-        let changes_filter = self.session.mixer.settings.buses.iter().any(|bus| {
-            writes
-                .bus_low_pass
-                .get(&bus.id)
-                .is_some_and(|cutoff| *cutoff != bus.low_pass_hz)
-                || writes
-                    .bus_high_pass
-                    .get(&bus.id)
-                    .is_some_and(|cutoff| *cutoff != bus.high_pass_hz)
-                || writes
-                    .bus_reverb
-                    .get(&bus.id)
-                    .is_some_and(|amount| *amount != bus.reverb)
-                || writes
-                    .bus_echo
-                    .get(&bus.id)
-                    .is_some_and(|amount| *amount != bus.echo)
-        }) || bus_tuning::changes(&self.session.mixer.settings.buses, &writes);
-        if changes_volume || changes_filter || paused != self.session.mixer.paused {
+        let effects = bus_tuning::changed(&self.session.mixer, &writes.bus_edits);
+        let snapshot = writes
+            .snapshot
+            .filter(|name| self.session.mixer.snapshot.as_ref() != Some(name));
+        if changes_volume
+            || !effects.is_empty()
+            || snapshot.is_some()
+            || paused != self.session.mixer.paused
+        {
             let reached: HashMap<String, f32> = writes
                 .bus_fade
                 .keys()
@@ -851,6 +854,9 @@ impl SceneFlow {
                 .collect();
             let mixer = Arc::make_mut(&mut self.session.mixer);
             mixer.paused = paused;
+            if snapshot.is_some() {
+                mixer.snapshot = snapshot;
+            }
             for bus in &mut mixer.settings.buses {
                 if let Some(volume) = writes.bus_volume.get(&bus.id) {
                     bus.volume = *volume;
@@ -871,20 +877,8 @@ impl SceneFlow {
                         mixer.fades.remove(&bus.id);
                     }
                 }
-                if let Some(cutoff) = writes.bus_low_pass.get(&bus.id) {
-                    bus.low_pass_hz = *cutoff;
-                }
-                if let Some(cutoff) = writes.bus_high_pass.get(&bus.id) {
-                    bus.high_pass_hz = *cutoff;
-                }
-                if let Some(amount) = writes.bus_reverb.get(&bus.id) {
-                    bus.reverb = *amount;
-                }
-                if let Some(amount) = writes.bus_echo.get(&bus.id) {
-                    bus.echo = *amount;
-                }
             }
-            bus_tuning::commit(&mut mixer.settings.buses, &writes);
+            bus_tuning::commit(mixer, effects);
         }
         if let Some(language) = writes.locale_language.as_deref() {
             self.save_language(language);
@@ -952,15 +946,10 @@ pub(super) struct SceneWrites {
     bus_volume: HashMap<String, f32>,
     /// Seconds over which a bus moves to its `bus_volume`.
     bus_fade: HashMap<String, f32>,
-    /// A bus's new low-pass cutoff, or `None` to clear it.
-    bus_low_pass: HashMap<String, Option<f32>>,
-    /// The same for its high-pass.
-    bus_high_pass: HashMap<String, Option<f32>>,
-    bus_reverb: HashMap<String, f32>,
-    bus_echo: HashMap<String, f32>,
-    /// Changes to buses' equalisers, compressors and reverb and echo
-    /// tuning, in the order they were made.
+    /// Changes to buses' effects, in the order they were made.
     bus_edits: Vec<(String, bus_tuning::BusEdit)>,
+    /// The mixer snapshot switched to, by name.
+    snapshot: Option<String>,
     mixer_paused: Option<bool>,
     /// Strings added to a language, in the order they were added.
     locale_tables: Vec<(String, BTreeMap<String, String>)>,
@@ -1487,7 +1476,7 @@ impl SceneCallback {
     }
 
     pub(super) fn bus_reverb(&self, name: &str) -> mlua::Result<f32> {
-        Ok(self.bus(name)?.reverb)
+        Ok(self.bus_effects(name)?.reverb)
     }
 
     pub(super) fn set_bus_reverb(&self, name: &str, amount: f64) -> mlua::Result<()> {
@@ -1503,15 +1492,12 @@ impl SceneCallback {
             ));
         }
         let id = bus.id.clone();
-        self.writes
-            .borrow_mut()
-            .bus_reverb
-            .insert(id, amount as f32);
+        self.stage_effect(id, BusEdit::Reverb(amount as f32));
         Ok(())
     }
 
     pub(super) fn bus_echo(&self, name: &str) -> mlua::Result<f32> {
-        Ok(self.bus(name)?.echo)
+        Ok(self.bus_effects(name)?.echo)
     }
 
     pub(super) fn set_bus_echo(&self, name: &str, amount: f64) -> mlua::Result<()> {
@@ -1527,12 +1513,12 @@ impl SceneCallback {
             ));
         }
         let id = bus.id.clone();
-        self.writes.borrow_mut().bus_echo.insert(id, amount as f32);
+        self.stage_effect(id, BusEdit::Echo(amount as f32));
         Ok(())
     }
 
     pub(super) fn bus_low_pass(&self, name: &str) -> mlua::Result<Option<f32>> {
-        Ok(self.bus(name)?.low_pass_hz)
+        Ok(self.bus_effects(name)?.low_pass_hz)
     }
 
     pub(super) fn set_bus_low_pass(&self, name: &str, cutoff: Option<f64>) -> mlua::Result<()> {
@@ -1551,15 +1537,12 @@ impl SceneCallback {
             ));
         }
         let id = bus.id.clone();
-        self.writes
-            .borrow_mut()
-            .bus_low_pass
-            .insert(id, cutoff.map(|hz| hz as f32));
+        self.stage_effect(id, BusEdit::LowPass(cutoff.map(|hz| hz as f32)));
         Ok(())
     }
 
     pub(super) fn bus_high_pass(&self, name: &str) -> mlua::Result<Option<f32>> {
-        Ok(self.bus(name)?.high_pass_hz)
+        Ok(self.bus_effects(name)?.high_pass_hz)
     }
 
     pub(super) fn set_bus_high_pass(&self, name: &str, cutoff: Option<f64>) -> mlua::Result<()> {
@@ -1578,10 +1561,7 @@ impl SceneCallback {
             ));
         }
         let id = bus.id.clone();
-        self.writes
-            .borrow_mut()
-            .bus_high_pass
-            .insert(id, cutoff.map(|hz| hz as f32));
+        self.stage_effect(id, BusEdit::HighPass(cutoff.map(|hz| hz as f32)));
         Ok(())
     }
 
@@ -1603,9 +1583,10 @@ impl SceneCallback {
     }
 
     /// `host.audio.set_snapshot`: fade every bus the snapshot names to its
-    /// volume there over `seconds`, as one `fade_bus` a bus. A bus added
-    /// since the snapshot was made keeps its volume; a bus it names that
-    /// was removed is passed over.
+    /// volume there over `seconds`, as one `fade_bus` a bus, and move its
+    /// effects to those the snapshot holds. A bus added since the snapshot
+    /// was made is left alone; a bus it names that was removed is passed
+    /// over. Effects are not saved, as no other effect a script sets is.
     pub(super) fn set_snapshot(&self, name: &str, seconds: f64) -> mlua::Result<()> {
         let max = f64::from(rot_scene::component_audio::MAX_FADE_SECONDS);
         if !(0.0..=max).contains(&seconds) {
@@ -1638,7 +1619,26 @@ impl SceneCallback {
                 writes.bus_fade.remove(id);
             }
         }
+        for (id, effects) in snapshot.effects_in(settings) {
+            // As with volumes, what was staged before the snapshot is dropped.
+            writes.bus_edits.retain(|(staged, _)| staged != id);
+            let edit = BusEdit::Snapshot(effects, seconds as f32, self.unscaled_dt as f32);
+            writes.bus_edits.push((id.to_owned(), edit));
+        }
+        writes.snapshot = Some(snapshot.name.clone());
         Ok(())
+    }
+
+    /// `host.audio.snapshots`: the project's snapshots by name, in the order
+    /// the Audio Mixer lists them.
+    pub(super) fn snapshots(&self) -> Vec<String> {
+        let snapshots = &self.mixer.settings.snapshots;
+        snapshots.iter().map(|found| found.name.clone()).collect()
+    }
+
+    /// `host.audio.snapshot`: the last snapshot a script switched to.
+    pub(super) fn snapshot(&self) -> Option<String> {
+        self.mixer.snapshot.clone()
     }
 
     pub(super) fn set_mixer_paused(&self, paused: bool) {

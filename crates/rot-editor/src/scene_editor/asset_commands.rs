@@ -65,6 +65,20 @@ pub(super) fn asset_arguments<'a>(
     Ok(map)
 }
 
+/// The settings an `asset_import` call names, by their names in a sidecar.
+/// Import scripts choose the others.
+pub(super) fn named_settings(map: &serde_json::Map<String, Value>) -> Vec<&'static str> {
+    let names = [
+        ("normal_policy", "mesh_normal_policy"),
+        ("texture_role", "texture_role"),
+        ("sound_load_type", "sound_load_type"),
+        ("sound_compression", "sound_encoding"),
+        ("sound_quality", "sound_encoding"),
+    ];
+    let named = names.into_iter().filter(|(key, _)| map.contains_key(*key));
+    named.map(|(_, name)| name).collect()
+}
+
 pub(super) fn asset_mutation(
     store: &AssetStore,
     op: &str,

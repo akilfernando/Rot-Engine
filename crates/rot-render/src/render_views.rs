@@ -124,6 +124,8 @@ pub(super) struct ViewResources {
     pub(super) samples: Option<crate::accumulate::Accumulator>,
     /// Motion vectors while motion blur or TAA runs; empty otherwise.
     pub(super) velocity: crate::post_velocity::View,
+    /// The pictures of a view that mirrors its own; empty otherwise.
+    pub(super) reflections: crate::screen_reflections::View,
     pub(super) particles: Option<particles::ParticleGpu>,
     pub(super) world_ui: world_ui::View,
     /// While the view draws a Lit sprite or tilemap.
@@ -227,6 +229,7 @@ impl ViewResources {
             post,
             samples: None,
             velocity: Default::default(),
+            reflections: Default::default(),
             particles: None,
             world_ui: Default::default(),
             lights_2d: None,

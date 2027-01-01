@@ -386,8 +386,7 @@ pub(crate) fn fit_spot_shadow(
     } else {
         Vec3::Y
     };
-    let near = (range * 0.01).clamp(0.05, 0.5).min(range * 0.5);
-    let far = range.max(near + 0.05);
+    let [near, far] = local_clip(range);
     let fov = (2.0 * outer_degrees)
         .to_radians()
         .clamp(0.05, std::f32::consts::PI - 0.02);
@@ -395,12 +394,24 @@ pub(crate) fn fit_spot_shadow(
     vp.is_finite().then_some((vp, far - near))
 }
 
+/// The near and far planes of a Spot or Point Light's shadow maps.
+fn local_clip(range: f32) -> [f32; 2] {
+    let near = (range * 0.01).clamp(0.05, 0.5).min(range * 0.5);
+    [near, range.max(near + 0.05)]
+}
+
+/// How a Point Light map's depth changes with the inverse of the distance
+/// along its axis: depth is a constant plus this over the distance.
+pub(crate) fn point_depth_scale(range: f32) -> f32 {
+    let [near, far] = local_clip(range);
+    near * far / (near - far)
+}
+
 pub(crate) fn fit_point_shadow_faces(position: Vec3, range: f32) -> Option<[(Mat4, f32); 6]> {
     if !position.is_finite() || !range.is_finite() || range <= 0.0 {
         return None;
     }
-    let near = (range * 0.01).clamp(0.05, 0.5).min(range * 0.5);
-    let far = range.max(near + 0.05);
+    let [near, far] = local_clip(range);
     let proj = Mat4::perspective_rh(std::f32::consts::FRAC_PI_2, 1.0, near, far);
     let faces = [
         (Vec3::X, Vec3::NEG_Y),

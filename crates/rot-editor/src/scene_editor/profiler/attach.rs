@@ -30,11 +30,22 @@ pub(super) const REDRAW: Duration = Duration::from_millis(100);
 /// Command replies the pane keeps on screen.
 const REPLIES: usize = 6;
 
-/// The Attach to Running Game menu.
+/// What the menu's button and its games say when the pointer rests on them.
+pub(in crate::scene_editor) struct Tips {
+    pub(in crate::scene_editor) button: Text,
+    pub(in crate::scene_editor) game: Text,
+}
+
+pub(super) const PROFILER_TIPS: Tips = Tips {
+    button: Text::ProfileAttachTip,
+    game: Text::ProfileAttachGameTip,
+};
+
+/// The Attach to Running Game menu, in the Profiler and the Script Debugger.
 #[derive(Default)]
-pub(super) struct Menu {
+pub(in crate::scene_editor) struct Menu {
     /// Where games keep their logs; tests use a folder of their own.
-    pub(super) root: Option<PathBuf>,
+    pub(in crate::scene_editor) root: Option<PathBuf>,
     /// The builds listed when the menu opened, or on Refresh.
     games: Option<Vec<Running>>,
 }
@@ -47,7 +58,11 @@ impl Menu {
 
     /// The button and its list of running builds, newest first. Returns
     /// the build chosen.
-    pub(super) fn ui(&mut self, ui: &mut egui::Ui) -> Option<Running> {
+    pub(in crate::scene_editor) fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        tips: &Tips,
+    ) -> Option<Running> {
         let mut chosen = None;
         // Refresh keeps the list open; choosing a game closes it.
         let config = egui::containers::menu::MenuConfig::new()
@@ -73,17 +88,15 @@ impl Menu {
                     }
                     for running in games {
                         let label = format!("{} · process {}", running.game, running.pid);
-                        if ui
-                            .button(label)
-                            .on_hover_text(Text::ProfileAttachGameTip.plain())
-                            .clicked()
-                        {
+                        if ui.button(label).on_hover_text(tips.game.plain()).clicked() {
                             chosen = Some(running.clone());
                             ui.close();
                         }
                     }
                 });
-        response.on_hover_text(Text::ProfileAttachTip.plain());
+        response
+            .on_hover_text(tips.button.plain())
+            .on_disabled_hover_text(tips.button.plain());
         if inner.is_none() {
             // Closed: list again when it next opens.
             self.games = None;

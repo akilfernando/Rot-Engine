@@ -1865,7 +1865,7 @@ survive scene loads and restarts. A new Play session clears the script pause.
 | `host.audio.set_bus_volume(name, volume)` | Stage a linear gain from 0 to 1. Use the current display name. Names are case-sensitive. |
 | `host.audio.bus_volume(name)` | Read the committed gain. During a fade, the level the fade has reached. A write in the same callback leaves the getter unchanged until commit. |
 | `host.audio.set_bus_low_pass(name, hz)` | Stage a low-pass filter on a bus: sound above `hz` is muffled. Use 20 to 20000, or `nil` to remove the filter. The change fades in, lasts for the session and is not saved. Master cannot have one. |
-| `host.audio.bus_low_pass(name)` | Read the committed cutoff in hertz, or `nil` without a filter. |
+| `host.audio.bus_low_pass(name)` | Read the committed cutoff in hertz, or `nil` without a filter. While a snapshot moves the bus, this and the other effect readers give the value reached. |
 | `host.audio.set_bus_high_pass(name, hz)` | Stage a high-pass filter on a bus: sound below `hz` is thinned out. Use 20 to 20000, or `nil` to remove the filter. The change fades in, lasts for the session and is not saved. Master cannot have one. |
 | `host.audio.bus_high_pass(name)` | Read the committed high-pass cutoff in hertz, or `nil` without a filter. |
 | `host.audio.set_bus_reverb(name, amount)` | Stage reverb on a bus: `amount` from 0 to 1 is the share of the bus that rings on, and 0 turns it off. The change fades in, lasts for the session and is not saved. Master cannot have it. Inside an Audio Reverb Zone for the bus, the zone's amount replaces this one; across the zone's Blend Distance the reverb moves from the zone's amount back to this one. |
@@ -1886,7 +1886,9 @@ survive scene loads and restarts. A new Play session clears the script pause.
 | `host.audio.bus_compressor(name)` | Read the committed compressor as a table of those five fields, or `nil` without one. |
 | `host.audio.set_paused(paused)` | Stage a Boolean game-audio pause. The UI bus stays active during game pause. |
 | `host.audio.fade_bus(name, volume, seconds)` | Move a bus to a gain from 0 to 1 over 0 to 600 seconds, from the level it has reached. The target is saved, not a level on the way. A later `set_bus_volume` or `fade_bus` takes over from where the fade got to. The fade counts real time and waits while game audio is paused, except on Master and UI. |
-| `host.audio.set_snapshot(name, seconds)` | Fade every bus to its volume in the project's mixer snapshot `name` over 0 to 600 seconds, as one `fade_bus` a bus: the targets are saved, and a later `set_bus_volume` or `fade_bus` on one bus takes over that bus. A bus added after the snapshot was made keeps its volume; a bus it names that was removed is passed over. An unknown name is an error that lists the snapshot names. A bus's Duck is not part of a snapshot and scripts cannot read how far it holds a bus down. |
+| `host.audio.set_snapshot(name, seconds)` | Move the mix to the project's mixer snapshot `name` over 0 to 600 seconds. Volumes move as one `fade_bus` a bus: the targets are saved, and a later `set_bus_volume` or `fade_bus` on one bus takes over that bus. Effects the snapshot holds move on the same clock and are not saved: frequencies by ratio, the rest evenly, and the echo time once, at the start. An effect that is off starts or ends at a setting that changes nothing. A later call such as `set_bus_low_pass` takes over its own effect, and the others go on. A snapshot of volumes only leaves effects as they are. A bus added after the snapshot was made is left alone; a bus it names that was removed is passed over. An unknown name is an error that lists the snapshot names. A bus's Duck is not part of a snapshot and scripts cannot read how far it holds a bus down. |
+| `host.audio.snapshots()` | Read the names of the project's mixer snapshots as a list, in the order the Audio Mixer shows them. It is empty when there are none. |
+| `host.audio.snapshot()` | Read the name of the last snapshot `set_snapshot` switched to, or `nil` before the first in this session. It stays through scene changes, and a later change to one bus does not clear it. It is not saved. |
 | `host.audio.crossfade(from, to, seconds [, options])` | Fade the Audio Source `from` out and stop it, and fade `to` in, over 0 to 600 seconds. With `{on = "beat"}` or `{on = "bar"}` both begin on the next [beat or bar](#beat-clock), and `to` starts there from its sound's First Beat, whether or not it was playing. `to` starts from silence if it is stopped, or from its level if it is playing. Both follow equal-power curves, so the total loudness stays level while they cross. `from` and `to` must be different sources. |
 
 Unknown bus names and invalid values raise a Lua error. Mixer changes commit
@@ -2192,7 +2194,7 @@ language, and a narrow no-break space is written as a no-break space.
 
 A game starts at the **Quality** level set in Project Settings → Player.
 Low, Medium and High each set anti-aliasing, a render scale, the largest Sun
-shadow map, a LOD bias and the most a scene's Light Shafts take; Default uses the project's **Render Scale** and
+shadow map, a LOD bias and the most a scene's Light Shafts and Screen Reflections take; Default uses the project's **Render Scale** and
 the renderer's own values. A settings menu can change the level or the
 render scale while the game runs. The choice is saved with the game's
 settings, like rebinding, and used again at the next launch. A built game
@@ -2200,7 +2202,7 @@ that has no save store keeps the choice across Reset only.
 
 | Signature | Behavior |
 | --- | --- |
-| `host.quality.get()` | A table: `level` (`"Default"`, `"Low"`, `"Medium"` or `"High"`), `render_scale`, `anti_aliasing` (samples, or `nil` for the renderer's own), `shadow_resolution` (pixels, or `nil` for each light's own), `lod_bias` and `light_shafts` (the most a scene's Light Shafts take: `"Off"`, `"Low"`, `"Medium"` or `"High"`, or `nil` for the scene's own). It counts a change made earlier in the same callback. |
+| `host.quality.get()` | A table: `level` (`"Default"`, `"Low"`, `"Medium"` or `"High"`), `render_scale`, `anti_aliasing` (samples, or `nil` for the renderer's own), `shadow_resolution` (pixels, or `nil` for each light's own), `lod_bias`, and `light_shafts` and `screen_reflections` (the most a scene's take: `"Off"`, `"Low"`, `"Medium"` or `"High"`, or `nil` for the scene's own). It counts a change made earlier in the same callback. |
 | `host.quality.set(name)` | Stage a level by name, in any case: `"Low"`, `"Medium"`, `"High"` or `"Default"`. The level's own render scale comes with it. Any other name errors with `Unknown quality level`. |
 | `host.quality.set_render_scale(value)` | Stage a render scale from 0.5 to 1 over the current level's, until the next `set`. Anything else errors with `Render scale must be a number from 0.5 to 1`. |
 
@@ -3607,6 +3609,24 @@ A file in the project's `Editor/` folder returns `{ name = "...", run = function
 | `editor.report_progress(label, fraction)` | As `editor.report`, drawn as a bar filled to `fraction` (clamped to 0 to 1); prints `label: 50%` outside a panel. |
 | `print(...)` | Writes a line to the Console. |
 
+### Import and build functions
+
+A file in `Editor/` may also declare `import = function(asset) ... end` and `build = { before = function(build) ... end, after = function(build) ... end }`, with or without `run`. They run by themselves once a person allows the project's scripts, with `print` but without the `editor` table. A build from the command line needs `--scripts run` or `--scripts skip`. See [Choose settings for new files](guide/editor-scripts.md#choose-settings-for-new-files) and [Check a build and add files](guide/editor-scripts.md#check-a-build-and-add-files).
+
+| Name | Behavior |
+| --- | --- |
+| `asset.path`, `asset.folder`, `asset.name`, `asset.extension` | The new file, such as `Assets/Pixel/brick.png`, and its parts. |
+| `asset.kind` | `"texture"`, `"mesh"`, `"model"`, `"sound"` or `"script"`. |
+| `asset.refuse(message)` | Keeps the file out of the project. **Assets** shows the message. |
+| `build.configuration`, `build.development`, `build.format` | The configuration's name, whether it is a Development Build, and `"folder"` or `"archive"`. |
+| `build.scenes`, `build.version` | The scene files, the first one first, and the Product Version or `nil`. |
+| `build.date`, `build.time` | When the build started, in UTC: `"2026-12-31"` and `"18:05:09"`. |
+| `build.stop(message)` | Ends the build. Nothing is published. |
+| `build.write_file(path, text)` | `after` only. Adds a text file of at most 1 MiB to the build. Refused for a path the build already has. |
+| `build.copy_file(project_path, path)` | `after` only. Adds a copy of a project file of at most 64 MiB to the build, under the same rules. |
+
+`import` returns a table of settings, or nothing. `before` and `after` return nothing.
+
 ### Drawing in a panel or the Inspector
 
 `panel.draw = function(canvas, context) ... end` draws a box under a panel's buttons; `inspector.draw = function(canvas, object, properties) ... end` draws one at the end of each Script section using `inspector.script`. `height` beside `draw` sets the box's height, 16 to 240 points (120 by default); the width is the pane's. An `inspector` with `draw` needs no `buttons` and no `run`. A panel's `context` has `arguments`, `selection` (`{ id, name }` for each selected object, the active one first) and `report` (the last report's lines as `{ kind, text, value, object }`). An Inspector drawing's `object` has `id`, `name` and `component`, and `properties` holds the Script's values over its declared defaults, in Play as well. A drawing runs only while its box is shown, and again when what it reads changes. No `editor` table. Each pass: 1,000,000 instructions, 16 MiB, 16 printed lines and 1,024 shapes; an error or a stopped pass keeps the last drawing and shows why under it. See [Draw in a panel or the Inspector](guide/editor-scripts.md#draw-in-a-panel-or-the-inspector).
@@ -3621,6 +3641,48 @@ x runs right and y down from the box's top left; a coordinate outside the box is
 | `canvas.rect(x, y, width, height, options)` | A rectangle outline, or a filled one in `"accent"` by default with `fill = true`. |
 | `canvas.circle(x, y, radius, options)` | A circle outline, or a filled one with `fill = true`. |
 | `canvas.text(x, y, text, options)` | One line of plain text, at most 256 bytes, centred vertically on `y`. `options.size` is 8 to 32 points (13 by default) and `options.align` is `"left"`, `"center"` or `"right"` of `x`. |
+
+## Play tests
+
+A `.lua` file in the project's `Tests/` folder returns `{ scene = "level-1.scene.json", tests = { ["The door opens"] = function(t) ... end } }`. **Window → Run All Play Checks** and `rot-editor --test` start the scene afresh for each test, in name order, and run its function with `t`. The file is not part of the game and has no `host`; its other globals are a Script's. See [Write a play test](guide/play-and-build.md#write-a-play-test).
+
+The function runs between two ticks of the game. Only a wait moves the game on. The first check that is not true, or the first wrong call, ends that test; `pcall` cannot catch it.
+
+| Call | Behavior |
+| --- | --- |
+| `t:press(action, value?)` | Holds an Input Action from the next tick until `t:release`. A Button takes no value, a one-axis action -1, 0 or 1 (1 when left out), a two-axis action `{x, y}`. |
+| `t:release(action)` | Lets go of the action. Nothing happens when it is not held. |
+| `t:tap(action, value?)` | As `t:press`, for the next tick only. It does not wait. |
+| `t:wait(seconds)` | Plays the game this long, in whole ticks and at least one. Every wait fails while `host.ui.pause(true)` holds the game. |
+| `t:wait_ticks(count)` | Plays this many ticks, 1 or more. |
+| `t:wait_until(check, seconds)` | Plays until `check()` gives a value other than `false` or `nil`, and returns that value. The test fails when the time is over first. `check` cannot wait itself. |
+| `t:object(name)` | The object with this name, or `nil`. Two objects with the name are an error that lists their IDs. |
+| `t:object_by_id(id)` | The object with this ID, or `nil`. |
+| `t:count(name)` | How many objects have this name. |
+| `t:variable(name)` | A [Game Variable](#game-variables). |
+| `t:scene()` | The running scene's file, or `nil` once the game has quit. |
+| `t:tick()` | The ticks played so far, over all scenes. |
+| `t:expect(value, text?)` | Fails when `value` is `false` or `nil`. `text` names the check in the result. |
+| `t:expect_equal(actual, expected, text?)` | Fails when the two differ. Tables are compared by what they hold. |
+| `t:expect_near(actual, expected, tolerance, text?)` | Fails when two numbers, or the numbers of two lists, are further apart than `tolerance`. |
+| `print(...)` | Adds a line to the test's result. |
+
+An object can only be read:
+
+| Field | Value |
+| --- | --- |
+| `object.id`, `object.name` | Its ID and name. |
+| `object.position` | Its world position, `{x, y, z}`. |
+| `object.enabled` | Whether it is on. |
+| `object.text` | The text the player sees on it, or `nil`. |
+| `object:state(field)` | A value its script keeps with `host.state`. |
+| `object:get(component, field)` | A component's value, such as `object:get("Light", "intensity")`, or `nil` when the object lacks it. |
+
+Using an object after it was destroyed, or after the game went to another scene, is an error. What the test holds is let go when the scene changes; press it again. After `host.quit()` the test goes on and can check `t:scene()`, but reading the game is an error.
+
+A press of the Start Button of Project Settings takes one tick and goes to its scene, without kept objects. `host.ui.start()` does the same, but not while the game is paused.
+
+A test takes at most 36,000 ticks and 60 seconds; one that is done later does not pass. The code between two waits has the instructions of one editor script run.
 
 ## Profiling callbacks
 

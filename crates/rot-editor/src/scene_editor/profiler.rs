@@ -5,7 +5,7 @@
 //! capture a Development Build saved opens read-only in place of the ring,
 //! and so do the frames of a running one the pane is attached to.
 
-mod attach;
+pub(super) mod attach;
 pub(super) mod memory;
 mod scripts;
 pub(super) use scripts::Action as ScriptAction;
@@ -501,7 +501,7 @@ impl Profiler {
                         .button(Text::ProfileOpenCapture.plain())
                         .on_hover_text("Open a capture a Development Build saved")
                         .clicked();
-                    attach_to = self.attach.ui(ui);
+                    attach_to = self.attach.ui(ui, &attach::PROFILER_TIPS);
                 }
                 ui.selectable_value(&mut self.tab, Tab::Overview, Text::ProfileOverview.plain());
                 ui.selectable_value(

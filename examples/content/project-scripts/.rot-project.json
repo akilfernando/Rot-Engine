@@ -1,0 +1,13 @@
+{
+  "game_identity": {
+    "id": "d3cc9ac2cbbf16892e02761643ec21a5"
+  },
+  "startup_scene": {
+    "file": "crate.scene.json",
+    "scene_id": "project-scripts"
+  },
+  "player": {
+    "title": "Project Scripts",
+    "product_version": "1.0.0"
+  }
+}

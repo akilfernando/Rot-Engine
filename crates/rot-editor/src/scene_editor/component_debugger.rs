@@ -13,6 +13,8 @@ use std::path::Path;
 #[path = "component_debugger_actions.rs"]
 mod actions;
 use actions::{ActionScript, Resaved, SavedAction};
+#[path = "component_debugger_attach.rs"]
+mod attached;
 
 const STATE_FILE: &str = ".rot-editor-debugger.json";
 const MAX_BREAKPOINTS: usize = 256;
@@ -65,9 +67,31 @@ pub(super) struct Debugger {
     stop: Option<StopId>,
     frame: usize,
     compiled_for: Option<(u64, Option<u64>)>,
+    /// Attach to Running Game, and the game attached to.
+    menu: crate::scene_editor::profiler::attach::Menu,
+    game: Option<attached::Game>,
+    /// Why no game is attached any more.
+    game_note: Option<String>,
+    /// Each breakpoint's file as the attached game names it, and its hash.
+    built: BTreeMap<String, (String, String)>,
 }
 
 impl Debugger {
+    /// The debugger of another scene of the same project: a game stays
+    /// attached when the creator opens another scene.
+    pub(super) fn after(prior: Option<&mut Self>) -> Self {
+        let (menu, game, game_note) = prior.map_or_else(Default::default, |prior| {
+            let menu = std::mem::take(&mut prior.menu);
+            (menu, prior.game.take(), prior.game_note.take())
+        });
+        Self {
+            menu,
+            game,
+            game_note,
+            ..Default::default()
+        }
+    }
+
     fn load(root: &Path) -> Result<Saved, String> {
         let file = root.join(STATE_FILE);
         match file.symlink_metadata() {
@@ -126,6 +150,7 @@ impl ComponentWorkspace {
                 ),
             }
         }
+        self.poll_debugged_game();
         self.sync_debugger_points();
         if self.runtime.take_debugger_open() {
             self.show_pane(Pane::ScriptDebugger, false);
@@ -414,11 +439,23 @@ impl ComponentWorkspace {
                 Some(point)
             })
             .chain(action_points)
-            .collect();
+            .collect::<Vec<_>>();
+        self.send_game_points(&points, &actions);
         self.runtime.replace_debugger_points(points, actions);
     }
 
     pub(super) fn debugger_command(&mut self, action: Action) {
+        if let Some(game) = &self.debugger.game {
+            match action {
+                Action::DebugContinue => game.resume(Resume::Continue),
+                Action::DebugStep => game.resume(Resume::Next),
+                Action::DebugStepInto => game.resume(Resume::StepInto),
+                Action::DebugStepOut => game.resume(Resume::StepOut),
+                Action::DebugStop => self.let_go_of_game(None),
+                _ => {}
+            }
+            return;
+        }
         match action {
             Action::DebugContinue => self.runtime.request_debug_resume(Resume::Continue),
             Action::DebugStep => self.runtime.request_debug_resume(Resume::Next),
@@ -432,11 +469,38 @@ impl ComponentWorkspace {
         }
     }
 
+    /// Which debugger commands do something now: Continue, the steps, and
+    /// Stop Play or Detach.
+    pub(super) fn debugger_commands(&self) -> (bool, bool, bool) {
+        use rot_app::debug_link::Run;
+        match &self.debugger.game {
+            Some(game) => {
+                let run = game.run();
+                let stopped = matches!(run, Run::Stopped(_));
+                (stopped || run == Run::Paused, stopped, true)
+            }
+            None => {
+                let stopped = self.runtime.debug_snapshot().is_some();
+                (stopped, stopped, stopped)
+            }
+        }
+    }
+
+    /// The name of a script in the stop shown: the attached game has names of
+    /// its own for the project's files.
+    fn stopped_script_label(&self, id: &str) -> String {
+        self.game_script_path(id)
+            .unwrap_or_else(|| self.debugger_script_label(id).to_owned())
+    }
+
     pub(super) fn debugger_location(&self, stop: &StopSnapshot) -> String {
-        let source = self.debugger_script_label(&stop.source_id);
-        if let Some((script, action)) =
+        let source = &self.stopped_script_label(&stop.source_id);
+        let action = if self.debugger.game.is_some() {
+            self.game_action_at(&stop.source_id, stop.line)
+        } else {
             self.action_at(&stop.source_id, Some(&stop.source_hash), stop.line)
-        {
+        };
+        if let Some((script, action)) = action {
             return Text::DebuggerStoppedAtAction
                 .plain()
                 .replace("{action}", &script.title(&action.path));
@@ -545,7 +609,14 @@ impl ComponentWorkspace {
         }
     }
 
-    pub(super) fn open_console_source(&mut self, location: crate::console::Location) {
+    pub(in crate::scene_editor) fn open_console_source(
+        &mut self,
+        location: crate::console::Location,
+    ) {
+        if super::component_play_tests::is_play_test(&location) {
+            self.open_play_test(&location);
+            return;
+        }
         #[cfg(target_os = "linux")]
         if let Some((asset, hash)) = location.asset {
             self.open_project_error_source(asset, hash, Some(location.line));
@@ -560,44 +631,63 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn debugger_ui(&mut self, ui: &mut egui::Ui, blocked: bool) {
-        let stop = self.runtime.debug_snapshot();
+        let attached = self.debugger.game.is_some();
+        let stop = match &self.debugger.game {
+            Some(game) => game.stop(),
+            None => self.runtime.debug_snapshot(),
+        };
+        let (can_continue, can_step, can_stop) = self.debugger_commands();
         if stop.as_ref().map(|stop| stop.stop) != self.debugger.stop {
             self.debugger.stop = stop.as_ref().map(|stop| stop.stop);
             self.debugger.frame = 0;
         }
 
         ui.horizontal_wrapped(|ui| {
-            for (label, action, tip) in [
+            for (label, action, tip, enabled) in [
                 (
                     Text::Continue.plain(),
                     Action::DebugContinue,
                     Text::DebuggerContinueTip,
+                    can_continue,
                 ),
                 (
                     Text::LabelStep.plain(),
                     Action::DebugStep,
                     Text::DebuggerStepTip,
+                    can_step,
                 ),
                 (
                     Text::DebuggerStepInto.plain(),
                     Action::DebugStepInto,
                     Text::DebuggerStepIntoTip,
+                    can_step,
                 ),
                 (
                     Text::DebuggerStepOut.plain(),
                     Action::DebugStepOut,
                     Text::DebuggerStepOutTip,
+                    can_step,
                 ),
-                (
-                    Text::StopPlay.plain(),
-                    Action::DebugStop,
-                    Text::DebuggerStopTip,
-                ),
+                if attached {
+                    (
+                        Text::ProfileDetach.plain(),
+                        Action::DebugStop,
+                        Text::DebuggerDetachTip,
+                        can_stop,
+                    )
+                } else {
+                    (
+                        Text::StopPlay.plain(),
+                        Action::DebugStop,
+                        Text::DebuggerStopTip,
+                        can_stop,
+                    )
+                },
             ] {
                 let shortcut = self.workspace.shortcut_hint(action);
                 let response = ui
                     .add_enabled(
-                        stop.is_some() && !blocked,
+                        enabled && !blocked,
                         egui::Button::new(label).shortcut_text(&shortcut),
                     )
                     .on_hover_text(tip.plain().replace("{shortcut}", &shortcut));
@@ -606,10 +696,12 @@ impl ComponentWorkspace {
                     self.command(action);
                 }
             }
+            self.debugged_game_ui(ui, blocked);
             if let Some(stop) = &stop {
                 ui.label(self.debugger_location(stop));
             }
         });
+        self.debugged_game_notes(ui);
         ui.separator();
 
         egui::ScrollArea::vertical()
@@ -645,7 +737,7 @@ impl ComponentWorkspace {
         ui.strong(Text::DebuggerCallStack.plain());
         for (index, frame) in stop.frames.iter().enumerate() {
             let source = frame.source.as_deref().map(|source| {
-                self.debugger_script_label(
+                self.stopped_script_label(
                     source
                         .strip_prefix("@rot/")
                         .or_else(|| source.strip_prefix('@'))
@@ -657,7 +749,10 @@ impl ComponentWorkspace {
                 .source
                 .as_deref()
                 .and_then(|source| source.strip_prefix("@rot/"))
-                .and_then(|source| self.action_at(source, None, frame.line))
+                .and_then(|source| match self.debugger.game {
+                    Some(_) => self.game_action_at(source, frame.line),
+                    None => self.action_at(source, None, frame.line),
+                })
                 .map(|(script, action)| script.title(&action.path));
             let label = match (source, frame.line) {
                 (Some(source), Some(_)) if action.is_some() => {
@@ -797,6 +892,16 @@ impl ComponentWorkspace {
         }
     }
 
+    /// Says that the attached game runs other text than this file has now.
+    fn changed_mark(&self, ui: &mut egui::Ui, source: &str) {
+        if self.changed_since_build(source) {
+            ui.add(egui::Label::new(
+                egui::RichText::new(Text::DebuggerChanged.plain()).weak(),
+            ))
+            .on_hover_text(Text::DebuggerChangedTip.plain());
+        }
+    }
+
     fn breakpoint_list(&mut self, ui: &mut egui::Ui, blocked: bool) {
         ui.strong(Text::DebuggerBreakpoints.plain());
         let mut edit_point = None;
@@ -888,6 +993,9 @@ impl ComponentWorkspace {
                             .clicked()
                         {
                             edit_point = Some((point.source.clone(), point.line, None));
+                        }
+                        if point.enabled {
+                            self.changed_mark(ui, &point.source);
                         }
                     });
                 });

@@ -30,6 +30,8 @@ pub(crate) mod line_diff;
 mod random_tests;
 mod repository;
 mod run;
+#[cfg(all(test, unix))]
+mod safety_tests;
 mod scene_diff;
 mod staged;
 

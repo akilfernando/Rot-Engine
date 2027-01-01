@@ -59,6 +59,27 @@ The editor's Play and the shipped player run the same runtime.
   session while the draft uses the normal editing tools. Publishing commits the
   asset and its linked instances together. `component_build/placed_prefabs.rs`
   pins current assets and resolves them in transient copies of saved scenes.
+- **Play tests:** `rot-behavior/src/play_test.rs` steps a game for a test in
+  a project's `Tests/` folder. The test is a coroutine in a Lua state of its
+  own (`play_test/script.rs`), with an editor script's globals and limits;
+  each wait gives back the ticks to step, with the input the test holds
+  (`play_test/input.rs`). It never runs inside a tick, so what it reads
+  (`play_test/read.rs`) is committed. A component's field is read through the
+  getter a game script uses (`component_read.rs`), for `RUNTIME_FIELDS` only.
+  A scene the game loads starts in `scene_change.rs`, which Play Checks use
+  too; the caller of `run_play_test` prepares the scene file. Only play tests
+  bring the clips of kept objects along, so saved Play Checks keep their
+  results. A script of a kept object is named as in the scene it came from.
+  Run All and `--test` run them from `play_checks/suite/play_tests.rs` in
+  `rot-editor`, which reads `Tests/` and prepares each scene as Play does.
+  `component_play_tests.rs` writes the starter and opens a failed test.
+- **Script debugger:** `rot-behavior/src/debug.rs` stops Lua and copies the
+  stop; `coroutine_hooks.rs` arms coroutines that wait when it attaches in
+  mid-run. `behavior_ui/runtime_debug.rs` holds the editor's own Play. For a
+  running Development Build, `rot-app/src/debug_link.rs` has the game's
+  `Port` and the editor's `Debugger` over the Profiler's link,
+  `debug_wire.rs` the stop as text, `debug_scripts.rs` the scene's scripts,
+  and `scene_editor/component_debugger_attach.rs` the pane's side.
 - **Several scenes open:** `ComponentWorkspace::session` is always the active
   scene. `scene_editor/open_scenes.rs` holds the others as parked documents,
   the same type Prefab Mode parks (`parked_document.rs`), and
@@ -151,6 +172,11 @@ The editor's Play and the shipped player run the same runtime.
   scene's fog after the view under water. Its shader is put together from
   parts of the surface shader's own files, so shadows and Cookies have one
   source. `light_shafts_probe.rs` holds it to a CPU sum.
+- **Screen reflections:** `rot-render/src/screen_reflections.rs` runs between
+  the opaque and the blended draws. `surfaces.rs` beside it draws the meshes
+  that mirror a second time, with a shader cut from the surface shader, to
+  learn what each pixel mirrors; the rest reads that picture through
+  `surface_at` alone. `reference.rs` is the same march on the CPU.
 - **Terrain:** `rot-assets/src/terrain.rs` reads a `.terrain` height file
   and builds its mesh. `parse_mesh_source` picks it by extension for
   import, packaging and the player. `terrain_shape.rs` beside it holds the
@@ -465,6 +491,27 @@ collider tool, vertex snap and the transform gizmo, and a release queues
 stage in `editor_script_file_moves.rs`, a child of `editor_script_files.rs`,
 and commit after the text files with no-replace renames. See
 [the decision](decisions/2026-12-02-editor-scripts.md).
+
+A file's `import(asset)` chooses settings for new files.
+`rot-behavior/src/editor_script_import.rs` calls it,
+`scene_editor/import_scripts.rs` runs the project's scripts in order, and
+`rot-assets/src/project_first_import.rs` (the `ImportRules` trait) checks
+what they chose before a sidecar is written and remembers refused files.
+They run on the asset worker (`project_assets.rs`), which gets the scripts
+only once a person allowed them (`editor_script_permission.rs`).
+**Apply Import Scripts** (`component_asset_scripts.rs`) asks the same scripts
+about imported textures and sounds: `rot-assets/src/project_import_plan.rs`
+turns the answers into edits, and `component_asset_batch.rs` makes them one
+Undo step. An app's `asset_import` asks them in `finish_asset_write`, before
+the import is prepared (`rot-assets/src/project_import_request.rs`).
+
+A file's `build.before` and `build.after` run once for each build.
+`rot-behavior/src/editor_script_build.rs` calls them and
+`component_build/scripts.rs` holds the rules for the files `after` adds.
+`publish_output` runs `before` ahead of staging and `after` when every file
+of the build is staged. Play's players use `cook` alone, so they run neither. A command-line build
+(`build_observed`) runs these and `import` only with `--scripts run`.
+See [the decision](decisions/2026-12-31-import-and-build-scripts.md).
 
 ### 4.3b Run a hosted agent turn
 

@@ -620,21 +620,21 @@ impl ComponentWorkspace {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Answer {
+pub(in crate::scene_editor) enum Answer {
     /// Cancel, Escape or a click beside the question.
     Close,
     Second,
     Primary,
 }
 
-pub(super) struct Shown {
+pub(in crate::scene_editor) struct Shown {
     pub answer: Option<Answer>,
     #[cfg(test)]
     pub drawn: Vec<(String, egui::Id)>,
 }
 
 /// A list of names in a question, scrolling when it is long.
-pub(super) fn names(ui: &mut egui::Ui, id: &str, names: &[String]) {
+pub(in crate::scene_editor) fn names(ui: &mut egui::Ui, id: &str, names: &[String]) {
     ui.add_space(4.0);
     let height = ui.text_style_height(&egui::TextStyle::Body);
     egui::ScrollArea::vertical()
@@ -651,10 +651,22 @@ pub(super) fn names(ui: &mut egui::Ui, id: &str, names: &[String]) {
 
 /// A question with Cancel, a second answer when it differs from the first,
 /// and the first answer.
-pub(super) fn ask(
+pub(in crate::scene_editor) fn ask(
+    ctx: &egui::Context,
+    id: &str,
+    labels: [Text; 3],
+    focus: bool,
+    body: impl FnOnce(&mut egui::Ui),
+) -> Shown {
+    ask_with_tips(ctx, id, labels, [None; 3], focus, body)
+}
+
+/// The same, with a hover tip for each answer that has one.
+pub(in crate::scene_editor) fn ask_with_tips(
     ctx: &egui::Context,
     id: &str,
     [cancel, second, primary]: [Text; 3],
+    [cancel_tip, second_tip, primary_tip]: [Option<Text>; 3],
     focus: bool,
     body: impl FnOnce(&mut egui::Ui),
 ) -> Shown {
@@ -668,10 +680,13 @@ pub(super) fn ask(
             ui.set_width(room.clamp(260.0, 460.0));
             body(ui);
             let mut labels = vec![cancel.plain()];
+            let mut tips = vec![cancel_tip];
             if second.plain() != primary.plain() {
                 labels.push(second.plain());
+                tips.push(second_tip);
             }
             labels.push(primary.plain());
+            tips.push(primary_tip);
             let count = labels.len();
             ui_kit::dialog_footer(ui, &labels.clone(), |ui| {
                 for (index, label) in labels.into_iter().enumerate() {
@@ -680,6 +695,10 @@ pub(super) fn ask(
                         ui_kit::primary_button(ui, label)
                     } else {
                         ui_kit::button(ui, label)
+                    };
+                    let button = match tips[index] {
+                        Some(tip) => button.on_hover_text(tip.plain()),
+                        None => button,
                     };
                     // Enter gives the answer that changes nothing.
                     if index == 0 && focus {

@@ -1,7 +1,12 @@
 # Architecture and project decisions
 
+- [The script debugger on a running build](2026-12-31-debug-a-running-build.md) records how P5B-313 stops a Development Build from the editor, and when the game lets go.
+- [Import and build scripts](2026-12-31-import-and-build-scripts.md) records how P5B-312 asks a person before a project's import and build scripts run, and what the answer covers.
+- [Play tests in Lua](2026-12-30-play-tests.md) records how P5B-310 plays a game from a test, what a wait means and what a test cannot catch.
+- [Screen-space reflections](2026-12-30-screen-space-reflections.md) records how P5B-303 learns what each pixel mirrors, and what the other way would cost.
 - [Particles on the graphics card](2026-12-30-gpu-particles.md) records how P5B-306 counts particles in the game, moves them on the card and gives them back after a lost device.
 - [Assets loaded by address](2026-12-30-assets-by-address.md) records how P5B-307 reads an asset while the game runs, on which tick a script is told, and when the asset goes.
+- [Mixer snapshots with effects](2026-12-30-snapshots-with-effects.md) records how P5B-308 moves a bus's effects between snapshots, and why it has a filter of its own.
 - [Folders in the Hierarchy](2026-12-30-hierarchy-folders.md) records where P5B-305 keeps folders, what an older editor says to them, and why a game never sees one.
 - [Walkable ground that follows the level](2026-12-30-ground-that-follows-the-level.md) records how P5B-302 bakes only what changed on a worker, and keeps every run the same.
 - [Large worlds in parts](2026-12-30-large-worlds.md) records how P5B-297 brings and removes scenes by distance, on which tick, and what is kept of them.

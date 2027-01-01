@@ -6,7 +6,7 @@ use rot_scene::quality::{
     LodBias, PlayerQuality, QualityLevel, QualityLevels, RenderScale, MAX_LOD_BIAS,
     MAX_RENDER_SCALE, MIN_LOD_BIAS, MIN_RENDER_SCALE, SHADOW_RESOLUTIONS,
 };
-use rot_scene::ShaftLimit;
+use rot_scene::{ReflectionLimit, ShaftLimit};
 
 fn title(level: PlayerQuality) -> Text {
     match level {
@@ -129,6 +129,15 @@ fn fields(ui: &mut egui::Ui, level: PlayerQuality, values: &mut QualityLevel) {
         Some(Text::PlayerLightShaftsHint),
         &mut values.light_shafts,
         &ShaftLimit::ALL,
+        |limit| limit.name().to_owned(),
+    );
+    choice(
+        ui,
+        &format!("player-{}-screen-reflections", level.name()),
+        Text::ScenePostReflections,
+        Some(Text::PlayerReflectionsHint),
+        &mut values.screen_reflections,
+        &ReflectionLimit::ALL,
         |limit| limit.name().to_owned(),
     );
 }

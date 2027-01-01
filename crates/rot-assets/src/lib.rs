@@ -112,6 +112,9 @@ pub use project_files::{
     TIMELINE_FILE_EXTENSION,
 };
 pub use project_files::{publish_project_rig2d, read_project_rig2d};
+pub use project_files::{
+    ChosenSettings, FirstImports, ImportRefusal, ImportRules, NewSource, PlannedImports,
+};
 pub use terrain::{
     publish_project_terrain, read_project_image, read_project_terrain, ShapedTerrain, Terrain,
     TerrainBrush, TerrainBrushMode, TerrainErosion, TerrainJoin, TerrainNoise, TerrainPaintRules,
@@ -2574,7 +2577,10 @@ fn lock(root: &Path) -> Result<AssetLock, AssetError> {
         return Err(error("asset lock path must be a regular file"));
     }
     file.try_lock_exclusive().map_err(|e| {
-        if e.kind() == std::io::ErrorKind::WouldBlock {
+        // Windows has its own error for a lock that somebody else holds.
+        if e.kind() == std::io::ErrorKind::WouldBlock
+            || e.raw_os_error() == fs2::lock_contended_error().raw_os_error()
+        {
             error("asset catalog Busy: another operation holds its lock; retry explicitly")
         } else {
             e.into()

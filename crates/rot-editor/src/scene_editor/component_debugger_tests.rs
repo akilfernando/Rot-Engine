@@ -7,7 +7,7 @@ use rot_scene::{Scene, Session};
 use serde_json::json;
 use std::time::{Duration, Instant};
 
-const LIFT: &str = "local function rise(level)
+pub(super) const LIFT: &str = "local function rise(level)
     local next = level + 1
     return next
 end
@@ -19,13 +19,13 @@ on_update = function(t, p, dt, host)
 end}
 ";
 
-struct Rig {
-    ctx: egui::Context,
-    time: f64,
+pub(super) struct Rig {
+    pub(super) ctx: egui::Context,
+    pub(super) time: f64,
 }
 
 impl Rig {
-    fn frame(
+    pub(super) fn frame(
         &mut self,
         editor: &mut ComponentWorkspace,
         events: Vec<egui::Event>,
@@ -78,7 +78,7 @@ impl Rig {
         editor.runtime.debug_snapshot().unwrap()
     }
 
-    fn key(&mut self, editor: &mut ComponentWorkspace, key: egui::Key, shift: bool) {
+    pub(super) fn key(&mut self, editor: &mut ComponentWorkspace, key: egui::Key, shift: bool) {
         let modifiers = egui::Modifiers {
             shift,
             ..Default::default()
@@ -103,7 +103,7 @@ impl Rig {
     }
 
     /// Click the control whose text is exactly `label`.
-    fn click(&mut self, editor: &mut ComponentWorkspace, label: &str) {
+    pub(super) fn click(&mut self, editor: &mut ComponentWorkspace, label: &str) {
         let shapes = self.frame(editor, Vec::new());
         let at = shapes
             .iter()
@@ -125,7 +125,7 @@ impl Rig {
     }
 }
 
-fn project(root: &std::path::Path) -> std::path::PathBuf {
+pub(super) fn project(root: &std::path::Path) -> std::path::PathBuf {
     std::fs::create_dir(root.join("Assets")).unwrap();
     std::fs::write(root.join("Assets/Lift.lua"), LIFT).unwrap();
     let mut assets = rot_assets::AssetStore::open(root).unwrap();
@@ -163,7 +163,7 @@ fn project(root: &std::path::Path) -> std::path::PathBuf {
     path
 }
 
-fn open(path: &std::path::Path) -> ComponentWorkspace {
+pub(super) fn open(path: &std::path::Path) -> ComponentWorkspace {
     ComponentWorkspace::new(path.to_path_buf(), ComponentSession::open(path).unwrap())
 }
 

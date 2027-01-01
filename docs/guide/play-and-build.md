@@ -189,19 +189,82 @@ rot-editor --test ~/Games/Canopy --scene level-1.scene.json
 rot-editor --test ~/Games/Canopy --json
 ```
 
-It prints one line per scene and a summary. `--json` prints one object with
+It prints one line per scene and per play test, and a summary. `--json` prints one object with
 each scene's `status` (`passed`, `failed`, `script_error`, `stale`,
 `invalid`, `timed_out`, `cancelled` or `no_check`), its failures, the script
-file and line of a script error and the check's full report. Progress and
+file and line of a script error and the check's full report. Its `tests` list
+has one entry for each [play test](#write-a-play-test), with the same kinds of
+`status`. `--scene` runs only the check and the tests that start in that
+scene. Progress and
 asset warnings go to standard error. Ctrl+C stops the run.
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | No check failed; scenes without a check do not count |
-| 1 | A check failed, hit a script error, timed out, is invalid or is out of date |
+| 0 | No check or play test failed; scenes without a check do not count |
+| 1 | A check or play test failed, hit a script error or timed out, or a check is invalid or out of date |
 | 2 | Bad arguments; the usage is printed |
 | 3 | The project, the named scene or its assets can't be read |
 | 130 | Stopped with Ctrl+C |
+
+### Write a play test
+
+A Play Check compares the end of one recording. A **play test** is a Lua
+file that plays the game: it presses actions, waits, reads the game and says
+what must be true at any moment. It does not go out of date when a scene
+changes.
+
+1. Open the scene the test starts in and choose **Assets → Create → Play
+   Test**. It writes `Tests/play-test.lua` in the project folder. Rename the
+   file as you like; every `.lua` file directly in `Tests` is read.
+2. Double-click the new row in the **Console** to open the file, or open it
+   in your code editor.
+3. Write what happens and what must be true:
+
+```lua
+return {
+    scene = "level-1.scene.json",
+
+    tests = {
+        ["The door opens"] = function(t)
+            local door = t:object("Door")
+            t:press("move", 1)
+            t:wait_until(function() return door.position[2] > 2 end, 3)
+            t:release("move")
+            t:expect_equal(t:variable("doors_open"), 1)
+        end,
+    },
+}
+```
+
+4. Choose **Window → Run All Play Checks**. The tests follow the Play Checks
+   in the list, one row each. A failure shows the file and line, the tick and
+   both values.
+
+Click the place under a failure, or double-click its Console row, to open the
+file at that line in your code editor. A script error in the game names the
+game's script and line and opens that. The code editor is the one set under
+**Preferences → External Tools**.
+
+Each test starts its scene afresh, and the tests of a file run in name order. A
+test follows the game when it loads another of the Default configuration's
+**Scenes in Build**, with its Game Variables and kept objects, and when it
+presses the **Start Button** of Project Settings. An object read before the
+change must be read again. Saves stay in memory, so a test never sees or
+changes a player's. The language is the project's default and local time is
+UTC, on every computer. When `strings.csv` or `localized-assets.csv` cannot be
+read, the tests go on without it, as Play does, and the run warns once.
+
+A test takes at most 36,000 ticks (ten minutes of play) and 60 seconds of real
+time. After that it is **Timed out**, and the row names the wait it was in. A
+test that is done only after its time does not pass either. A game faster than
+real time plays most tests in well under a second.
+
+`Tests` is not part of the game: a build leaves it out. A test plays with
+Input Actions only. It cannot click a Canvas, move an object or change a
+value. A game that pauses itself with `host.ui.pause(true)` can therefore not
+go on, and the next wait fails and says so. The calls are listed in [Play tests](../LUA-API.md#play-tests), and
+[`Tests/counter.lua`](../../examples/content/button-counter/Tests/counter.lua)
+in the Button Counter sample is a complete file.
 
 ## Profile editor frames
 
@@ -232,8 +295,10 @@ frame costs.
   is idle. A new recording interval starts with its first successful
   present, so that frame has no prior interval.
 - **GPU Scene (ms)** uses GPU timestamps from the start of the shadow pass
-  through the end of the color pass, or the color pass by itself. UI, post
-  effects, composite and presentation are outside that span. Some frames
+  through the end of the last color pass, or the color passes by themselves.
+  With Screen Reflections the span includes them, as they lie between the
+  opaque and the transparent draws. UI, post effects, composite and
+  presentation are outside it. Some frames
   wait for results, skip timing while three earlier readbacks are still
   busy, or draw without a scene callback. A frame the Frame Debugger
   captures is not timed and shows **Frame Debugger Capture**. A device
@@ -259,13 +324,15 @@ Open **GPU Passes** to see the selected frame's GPU time for each render
 pass, in the order the frame ran them: **Particles** (moving those that
 Simulate on GPU), **Shadows** (every cascade and the
 local shadow atlas together), **Light Clusters**, **Scene Color** (opaque
-and transparent draws together), **Selection Mask**, **Velocity**,
+and transparent draws together), **Screen Reflections** (between those two,
+so Scene Color then has two rows), **Selection Mask**, **Velocity**,
 **Underwater**, **Light Shafts**, **Temporal AA**, **Ambient Occlusion** (with its blur, and
 before Underwater when both run), **Depth of Field**, **Motion Blur**, **Auto
 Exposure**, **Lens Flares** and **Bloom**. A pass the frame did not
 run is not listed. The names match the Frame Debugger's. Each time runs
 from the pass's first GPU timestamp to its last, so the list adds up to
-about the frame's GPU span, not to GPU Scene, which stops at Scene Color.
+about the frame's GPU span, not to GPU Scene, which stops at the last Scene
+Color.
 
 **Composite and UI** is always **Not Measured**: the final composite and
 the editor or game UI are drawn in the UI's own pass, which has no
@@ -361,11 +428,47 @@ Enter. The line runs at the start of the game's next tick, and what that
 tick logged appears below the line. `help` lists the game's commands. An
 older build without commands shows no command line. The link carries only
 the line's text, and the game splits it into words for the script; nothing
-is run as Lua. A build that is not a Development Build has no link, so it
-takes no commands; a line that reaches it some other way, such as in a
-replayed input file, is refused with a warning and runs nothing. A
-packaged Play Check whose recording has typed commands fails in such a
-build with a message that it needs a Development Build.
+is run as Lua. A normal build has no link, so it takes no commands, unless
+it is started with `--development`: then it has the Profiler, its link and
+typed commands, as a Development Build has. A line that reaches a normal
+build some other way, such as in a replayed input file, is refused with a
+warning and runs nothing. A packaged Play Check whose recording has typed
+commands fails in such a build with a message that it needs a Development
+Build.
+
+### Debug the scripts of a running build
+
+The editor's Script Debugger can stop a running Development Build at a
+breakpoint, for a fault that shows only in the built game:
+
+1. In Rot Yard's Lift scene, open **Window → Script Debugger** and add a
+   breakpoint at line 16 of `Assets/Sliding Gate Motion.lua`.
+2. Make a Development Build and start it. Click **Profiler** in its toolbar,
+   as the link is open only while the Profiler is on.
+3. In the Script Debugger, click **Attach to Running Game** and choose the
+   game. It stops at line 16, and the pane opens with its **Call Stack**,
+   **Watches** and **Locals**, where `held` is the state of the button.
+4. Use **Step**, **Step Into**, **Step Out** and **Continue** as in Play.
+   After a step past the end of a callback the pane says **Paused**: the
+   game waits between two ticks until **Continue**. At a stop in a Visual
+   Script the pane names the action; the Visual Script window does not open.
+5. Click **Detach** (**Shift+F5**). The game goes on without the debugger.
+   It also goes on when the editor closes.
+
+While a script is stopped, the game's window is frozen. It does not draw and
+cannot be closed, and the system may say that it is not responding: use
+**Detach** or **Continue** first. Sound that is playing goes on. A network
+game loses its connection after 5 seconds.
+
+Breakpoints stay through Reset and scene loads, and can be added and removed
+while attached. **Changed since this build** beside a breakpoint means that
+the file is not the one the game was built with, so it never stops there:
+build again. `on_start` never stops.
+
+One editor at a time can debug a game. Attach is off during Play, and
+starting Play detaches. A normal build never offers its scripts to the
+debugger, even when it is started with `--development`. Like the Profiler's
+link, this works only on the same computer and for the same user.
 
 ### See what is using memory
 
@@ -696,6 +799,8 @@ before building.
    A **Development Build** is marked in the report.
    Warnings name omitted scenes and missing prefabs inside placed prefabs.
    The game still uses the prefab’s saved objects.
+   A project's own scripts can
+   [check a build and add files to it](editor-scripts.md#check-a-build-and-add-files).
    Use **Page Down** and **Page Up** to read a long report.
    Choose **Open Build Folder** or **Show Archive** to find the output.
    **Escape** or **Close** returns to the editor. Reopen the report from
@@ -792,14 +897,14 @@ borderless fullscreen in either mode. If
 Escape releases gameplay controls, click the game to resume input.
 Your game's authored Escape menu can also manage focus and cursor capture.
 **Quality** is the level a game starts at. Low, Medium and High each set
-five values, shown under **Low Quality**, **Medium Quality** and **High
+six values, shown under **Low Quality**, **Medium Quality** and **High
 Quality** on the **Player** page:
 
-| Level | **Anti-Aliasing** | **Render Scale** | **Shadow Resolution** | **LOD Bias** | **Light Shafts** |
-| --- | --- | --- | --- | --- | --- |
-| Low | Off | 0.7 | 512 | 0.5 | Low |
-| Medium | MSAA 2× | 0.85 | 1024 | 0.75 | Medium |
-| High | MSAA 4× | 1.0 | 2048 | 1.0 | High |
+| Level | **Anti-Aliasing** | **Render Scale** | **Shadow Resolution** | **LOD Bias** | **Light Shafts** | **Screen Reflections** |
+| --- | --- | --- | --- | --- | --- | --- |
+| Low | Off | 0.7 | 512 | 0.5 | Low | Low |
+| Medium | MSAA 2× | 0.85 | 1024 | 0.75 | Medium | Medium |
+| High | MSAA 4× | 1.0 | 2048 | 1.0 | High | High |
 
 Anti-aliasing is the most samples a scene may use; a scene's own
 **Anti-Aliasing** setting can ask for fewer. **Shadow Resolution** is the
@@ -807,7 +912,8 @@ largest Sun shadow map. Below 1, **LOD Bias** changes meshes with LOD levels
 to simpler ones sooner; above 1 it keeps detail further away. **Light
 Shafts** is the most a scene's
 [**Shaft Quality**](look.md#light-shafts-in-fog) may be, and **Off** draws
-none; it never turns them on or raises them. Each value
+none; it never turns them on or raises them. **Screen Reflections** does the
+same for a scene's [**Mirror Quality**](look.md#screen-reflections). Each value
 can be edited; a changed value is saved in the project and the rest keep
 the defaults. Default leaves anti-aliasing, shadows and LODs to the scene
 and its lights and uses the **Render Scale** under **Quality**, which can
@@ -934,6 +1040,10 @@ in the editor.
 - `--development` makes a Development Build. Without it the command builds
   a normal game, whatever the Build dialog remembers for the project,
   unless `--config` names a configuration that has it on.
+- `--scripts` is needed when the project has
+  [import or build scripts](editor-scripts.md#check-a-build-and-add-files).
+  `run` runs them for this build and `skip` builds without them. In a project
+  with none it does nothing. What they print goes to standard error.
 - The destination must be new and outside the project's `Assets` folder.
 - When the build ends, it prints the destination, the format, the number of
   scenes and files, their total size, the five largest files and the time
@@ -949,7 +1059,7 @@ in the editor.
 | --- | --- |
 | 0 | Built |
 | 1 | The build failed for another reason; the message says why |
-| 2 | Bad arguments; the usage is printed |
+| 2 | Bad arguments, or `--scripts` is needed; the message says which |
 | 3 | The project or one of its scenes can't be read; the message names the file |
 | 4 | The destination exists, is inside `Assets` or can't be written |
 | 5 | The player is missing beside the editor |

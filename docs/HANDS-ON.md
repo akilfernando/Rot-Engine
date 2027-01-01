@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 182 open rows of size `user` in
-[follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
+This covers all 188 open rows of size `user` in
+[follow-ups.csv](follow-ups.csv) on 2026-12-31. They are of three kinds:
 
-- **Hands-on checks** (164 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (170 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 692 minutes of checks plus
+  grouped so each project is opened once. About 715 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 182 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, AR1, AS1, AT1, AU1, AV1, AV2, AW1, AX1, AY1, AZ1, BA1, BB1, BC1, BC2, BD1, BE1, BF1, BG1, BH1, BI1, BJ1, BK1, BL1, BM1, BN1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, AR1, AS1, AT1, AU1, AV1, AV2, AW1, AX1, AY1, AZ1, BA1, BB1, BC1, BC2, BD1, BE1, BF1, BG1, BH1, BI1, BJ1, BK1, BL1, BM1, BN1, BO1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16, and BP1 and BP2 on 2026-12-31) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -233,11 +233,11 @@ A1 and A2 happen while you create the project, so they come first.
 - Works: With the compressor on, the bell does not jump out over the music and Master's strip shows a reduction bar when it rings. Without the EQ the music sounds fuller in the bass and duller on top. A larger **Size** makes the bell ring on for longer. The echo repeats about twice a second. Nothing clicks, pops or distorts.
 - Fault: No audible change from a setting, a harsh or pumping sound, a click when Play starts or a setting changes, or the reduction bar staying empty while the bell rings.
 
-### D6. Audio — Nobody has listened to a ducked bus or a snapshot change, in the editor or Harbor Bell (4 min)
-- Open: the copy. Needs an editor installed from main after P5B-249, and sound on.
-- Do: **This plays sound.** 1. Press **Play** and listen as the bell rings over the music. 2. Click in the Game view and press B to ring the bell again. 3. Press M, wait two seconds, and press M again. Press **Stop**. 4. Choose **Window → Audio Mixer**. In the **Snapshots** list choose **Apply** on each snapshot and watch the faders. 5. On the **Music** strip find **Duck**, raise how far it drops, and play again.
-- Works: The music dips under the bell without a click or a pump and comes back smoothly afterwards. M moves the whole mix between the two snapshots over about a second and a half. In Play the Music strip shows how far it is being held down. A larger drop is clearly quieter.
-- Fault: A click or a jump at the start or end of the dip, music that pumps with each bell stroke, a dip that comes back too soon or too late to sound natural, a snapshot change that jumps instead of fading, or Duck fields you cannot make sense of from their labels and tips.
+### D6. Audio — Nobody has listened to a ducked bus or a snapshot change, or looked at a snapshot's effects in the Audio Mixer (9 min)
+- Open: the copy. Needs an editor installed from main after P5B-308, and sound on.
+- Do: **This plays sound.** 1. Press **Play** and listen as the bell rings over the music. 2. Click in the Game view and press B to ring the bell again. 3. Press M, wait two seconds, and press M again. Press **Stop**. 4. Choose **Window → Audio Mixer**. In the **Snapshots** list choose **Apply** on each snapshot and watch the faders. 5. On the **Music** strip find **Duck**, raise how far it drops, and play again. 6. In Play press N, wait two seconds, and press N again; watch the strips meanwhile. 7. Stop, choose **Muffled** in the **Snapshots** list and look at its **Effects** and the **FX** marks.
+- Works: The music dips under the bell without a click or a pump and comes back smoothly afterwards. M moves the whole mix between the two snapshots over about a second and a half. In Play the Music strip shows how far it is being held down. A larger drop is clearly quieter. N moves everything to a dull, distant sound over a second and back without a click, and the filter values on the strips move with it.
+- Fault: A click or a jump at the start or end of the dip, music that pumps with each bell stroke, a dip that comes back too soon or too late to sound natural, a snapshot change that jumps instead of fading, a bus that swells halfway through N, or Duck fields you cannot make sense of from their labels and tips.
 
 ### D7. Audio — Nobody has listened to Harbor Bell's passing Motorboat or the Radio behind the Sea Wall; only offline renders were measured (4 min)
 - Open: the copy; take a fresh one if yours is older than P5B-258. Needs an editor installed from main after P5B-258. **This plays sound**: turn **Mute Audio** off in the Game view first.
@@ -1272,6 +1272,32 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/model-gallery ~/rot
 - Do: 1. Select `Assets/atoll.prefab` and read **Address** in the Inspector. 2. Press **Play**, open **Window → Profiler**, then **Memory**, and take a snapshot. 3. Stop, select **Stand**, tick **load_everything**, play and take another. 4. Build the game and read the build's lines.
 - Works: A new landscape stands ready every second and a half. The first snapshot names about two addresses, the second all twenty.
 - Fault: The stand is empty for a moment, the game hitches at a change, or the rows do not match what is shown.
+
+## BO. Screen Reflections copy (`~/rot-hands-on/screen-reflections`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/screen-reflections ~/rot-hands-on/`, and open `screen-reflections.scene.json`. Needs an editor installed from main after P5B-303.
+
+### BO1. Post-processing — A wet floor that mirrors the room (5 min)
+- Open: the copy above.
+- Do: 1. Press **Play** and watch the green cart in the floor. 2. Under **Edit → Scene Display** untick **Screen Reflections** and tick it again, then change **Mirror Quality** and **Thickness**. 3. Fly around the room in the Scene view.
+- Works: Signs, walls, rail, ball and cart are mirrored in the right places, and the mirror fades out where the picture ends.
+- Fault: The mirror flickers, shows doubled or smeared things at the usual Thickness, or ends in a hard line.
+
+## BP. Project Scripts copy (`~/rot-hands-on/project-scripts`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/project-scripts ~/rot-hands-on/`, and open `crate.scene.json`. Needs an editor installed from main after P5B-312.
+
+### BP1. Extensibility — Scripts that run at an import and a build (8 min)
+- Open: the copy above. **Allow Project Scripts?** appears.
+- Do: 1. Choose **Not Now** with the keyboard. Then choose **File → Build…**, build to `~/rot-hands-on/builds/project-scripts` and choose **Allow** when the dialog asks. 2. In a file manager, copy `Incoming/Barrel.png` into `Assets/Pixel`, and again as `old barrel.png`. Select both in **Assets**. 3. Rename the second to `old_barrel.png`. 4. Select `Barrel.png`, change its filter, then right-click it and choose **Apply Import Scripts**. Press Ctrl+Z. 5. Clear **Product Version** in **Edit → Project Settings… → Player** and build again.
+- Works: Both questions name the two scripts and work by keyboard. The build has `version.txt` and `licence.txt`. The barrel gets the Pixel filter and the label **Pixel Art**, the name with a space is refused with the reason, and the renamed file is imported. Apply sets the filter back and Ctrl+Z undoes that. The last build stops and says to set a version.
+- Fault: A question has no focus or returns after **Allow**, a refusal is hard to find in **Assets**, or the stopped build leaves a folder behind.
+
+### BP2. Extensibility — An AI app imports and builds with project scripts (5 min)
+- Open: the same copy after BP1, with the scripts allowed, a **Product Version** set and your MCP app connected as in A7.
+- Do: 1. Ask the app: "Copy Incoming/Barrel.png to Assets/Pixel/Keg.png, import it as a texture and tell me its filter and labels." 2. Ask it to build the game to `~/rot-hands-on/builds/project-scripts-ai` and answer in the editor. 3. Turn the project off under **Project Scripts** in **Preferences, General** and ask for another build.
+- Works: The app reports the Pixel filter and the label **Pixel Art**. The first build has `version.txt`. For the second, the editor asks you about the scripts, not the app.
+- Fault: The picture gets the default settings, the app is not told why a file was refused, or it can allow the scripts itself.
 
 ## Decisions and things only you can supply
 

@@ -2955,6 +2955,32 @@ mod tests {
     }
 
     #[test]
+    fn a_project_with_audio_snapshots_of_volumes_saves_the_same_bytes() {
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join(SETTINGS);
+        // As written before snapshots could hold effects.
+        let saved = r#"{"audio":{"buses":[{"id":"master","name":"Master","volume":1.0},{"id":"music","name":"Music","volume":0.8,"low_pass_hz":3000.0,"reverb":0.25},{"id":"sfx","name":"SFX","volume":1.0}],"snapshots":[{"name":"Calm","volumes":{"master":1.0,"music":0.6,"sfx":0.5}},{"name":"Lively","volumes":{"master":1.0,"music":1.0,"sfx":1.0}}]}}"#;
+        std::fs::write(&path, saved).unwrap();
+        let directory = ProjectDirectory::capture(project.path()).unwrap();
+        let observed = directory.observe().unwrap();
+        let audio = observed.audio_settings().unwrap();
+        assert!(audio.snapshots.iter().all(|one| one.effects.is_empty()));
+        // An edit and its opposite each write the whole file.
+        let mut louder = audio.clone();
+        louder.buses[1].volume = 0.9;
+        observed
+            .replace_audio_settings(&audio, louder.clone())
+            .unwrap();
+        assert_ne!(std::fs::read_to_string(&path).unwrap(), saved);
+        directory
+            .observe()
+            .unwrap()
+            .replace_audio_settings(&louder, audio)
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), saved);
+    }
+
+    #[test]
     fn guarded_physics_settings_preserve_deleted_slots_after_reset() {
         let folder = tempfile::tempdir().unwrap();
         let project = ProjectDirectory::capture(folder.path()).unwrap();

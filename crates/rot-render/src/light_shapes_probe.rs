@@ -141,6 +141,13 @@ pub(crate) fn shoot_with(
         .collect()
 }
 
+/// The surface shader's `rot_diffuse_share` in f64.
+pub(crate) fn diffuse_share(nv: f64, roughness: f64) -> f64 {
+    let alpha = roughness.clamp(0.08, 1.0).powi(2);
+    let slant = 1.0 - nv.clamp(0.0, 1.0);
+    1.0 - slant.powi(5) / (1.0 + (6.0 + 54.0 * alpha) * alpha * slant * slant)
+}
+
 /// The surface shader's `direct_response` in f64.
 fn response(material: Floor, n: DVec3, view: DVec3, light: DVec3) -> DVec3 {
     let albedo = DVec3::new(0.6, 0.5, 0.4);
@@ -160,7 +167,8 @@ fn response(material: Floor, n: DVec3, view: DVec3, light: DVec3) -> DVec3 {
     let lambda = nl * (nv * nv * (1.0 - a2) + a2).sqrt() + nv * (nl * nl * (1.0 - a2) + a2).sqrt();
     let f0 = DVec3::splat(0.04).lerp(albedo, metallic);
     let fresnel = f0 + (DVec3::ONE - f0) * (1.0 - vh).powi(5);
-    let diffuse = albedo * (1.0 - metallic) * (DVec3::ONE - fresnel) / std::f64::consts::PI;
+    let diffuse = albedo * (1.0 - metallic) * (DVec3::ONE - fresnel) / std::f64::consts::PI
+        * diffuse_share(nv, f64::from(roughness));
     (diffuse + fresnel * (d * 0.5 / lambda)) * nl
 }
 

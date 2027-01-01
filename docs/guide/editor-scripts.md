@@ -63,7 +63,8 @@ script as **Tools: \<name>**, with **…** at the end if the script has
 `arguments`.
 
 Scripts in `Editor/` are not part of your game. A build includes only the
-scripts under `Assets/`.
+scripts under `Assets/`. A script can still
+[check a build or add files to it](#check-a-build-and-add-files).
 
 ## Give a command a shortcut
 
@@ -521,6 +522,163 @@ through a temporary file and a rename, or in several writes.
 - **Edit → Preferences… → General → Reload Editor Scripts When Saved** turns
   this off. **Tools → Reload Editor Scripts** works either way.
 
+## Choose settings for new files
+
+A script with an `import` function chooses the import settings of files that
+are new in `Assets/`. This one treats every texture in a `Pixel` folder as
+pixel art, and keeps out names with spaces:
+
+```lua
+return {
+    name = "Import Rules",
+    import = function(asset)
+        if asset.name:find(" ") then
+            asset.refuse("Use a name without spaces.")
+        end
+        if asset.kind == "texture" and asset.folder:find("/Pixel") then
+            return { texture_filter = "pixel", texture_max_size = 512 }
+        end
+    end,
+}
+```
+
+The editor asks once per project whether its scripts may run by themselves.
+Until you choose **Allow**, new files get the default settings and the
+Console says so. The answer is a switch in **Preferences, General**.
+
+| `asset` | For `Assets/Pixel/brick.png` |
+| --- | --- |
+| `path` | `Assets/Pixel/brick.png` |
+| `folder` | `Assets/Pixel` |
+| `name` | `brick` |
+| `extension` | `png` |
+| `kind` | `texture`; or `mesh`, `model`, `sound`, `script` |
+
+Return a table of settings, or nothing to keep the defaults. The names are
+the ones in the file's `.rotmeta`:
+
+| Kind | Settings |
+| --- | --- |
+| `texture` | `texture_role`, `texture_max_size`, `texture_filter`, `texture_edges`, `texture_compression` |
+| `mesh` | `mesh_normal_policy`; for an `.obj` also `import_scale` |
+| `model` | `import_scale`, `lods`, `retarget_from`, `humanoid` |
+| `sound` | `sound_load_type`, `sound_encoding`, `sound_beat` |
+| All | `labels`; `address` where the Inspector has one |
+
+- Files with an `import` function run in name order. A later file wins for
+  each setting it returns.
+- `asset.refuse(message)` keeps the file out, whatever the other scripts
+  return. So does an error or a setting the kind does not have. **Assets**
+  shows the message with the script, and with the line where Lua knows it.
+  The file is tried again when it or an import script changes.
+- An allowed script that does not load, or is over 64 KiB, keeps new files out
+  too if its text assigns `import`. They are imported once you mend it. So does
+  any script the system won't let the editor read.
+- Only a file's first import asks. Settings you change later stay, and a
+  changed script does not touch files that are already imported.
+  [Apply it yourself](#apply-import-scripts-again) when you want that.
+- `import` has `print` but no `editor` table. It can't read files or change
+  the scene. A script that reaches [its limits](#what-a-run-can-do) runs
+  again when an import script changes.
+
+### Files an AI app imports
+
+An app that calls `asset_import` for a file in `Assets/` gets the scripts'
+settings too. A setting the call names wins over the scripts, and the reply
+lists what the scripts set in `script_settings`. A refusal is the call's
+error. `asset_texture_settings` and `asset_refresh` run no script. An app
+can't allow the scripts: until you do, its reply has
+`"import_scripts": "not_allowed"`.
+
+### Apply import scripts again
+
+To use the scripts on textures and sounds that are already imported,
+right-click one, or a folder, and choose **Apply Import Scripts**. With
+several assets selected, the command is in the Inspector too. A folder
+includes the folders inside it.
+
+The command replaces the settings the scripts return and keeps the others.
+All changes are one step in **Undo**. An asset the scripts refuse stays as
+it is, and the Console names it. A texture keeps its role
+(`texture_role`), which only the first import sets. Models, meshes and
+scripts are left out.
+
+## Check a build and add files
+
+A file in `Editor/` can run before and after each build you start with
+**File → Build…**, like `IPreprocessBuildWithReport` and
+`IPostprocessBuildWithReport` in Unity. Declare one function or both:
+
+```lua
+return {
+    name = "Release",
+    build = {
+        before = function(build)
+            if not build.development and not build.version then
+                build.stop("Set a Product Version first.")
+            end
+        end,
+        after = function(build)
+            build.write_file("version.txt", (build.version or "dev") .. " " .. build.date)
+            build.copy_file("Legal/LICENCE.txt", "licence.txt")
+        end,
+    },
+}
+```
+
+| `build` | Example |
+| --- | --- |
+| `configuration` | `Default`, or the build configuration's name |
+| `development` | `true` for a **Development Build** |
+| `format` | `folder` or `archive` |
+| `scenes` | `{ "title.scene.json", "cave.scene.json" }`, the first one first |
+| `version` | The **Product Version**, or `nil` without one |
+| `date`, `time` | `2026-12-31` and `18:05:09`, when the build started, in UTC |
+
+- `build.stop(message)` stops the build. So do an error, a limit and
+  **Cancel Build**. Nothing is published then, and **Error Details** shows
+  the message with the script and its line.
+- `build.write_file(path, text)` and `build.copy_file(project_path, path)`
+  are for `after` only. `path` is in the build folder, and `project_path` is
+  in the project. Folders are made as needed.
+- A script can't replace or rename a file of the build, or add one whose
+  name differs from another only by case. Paths can't use `..`, hidden or
+  linked files, or names Windows reserves.
+- The scripts of one build add at most 256 files and 256 MiB. A text is at
+  most 1 MiB, a copied file 64 MiB, and a path 6 folders deep.
+- Files run in name order. `print` goes to the Console. There is no `editor`
+  table: a build script can't change the scene or the project.
+
+The **Project Scripts** sample
+([`examples/content/project-scripts`](../../examples/content/project-scripts/README.md))
+has an import script and a build script to try.
+
+If you have not allowed the project's scripts, the **Build** dialog asks.
+**Allow** runs them from then on. **Not Now** builds without them, and the
+finished build has a warning. **Cancel** goes back to the dialog. When an AI
+app requests a build, you answer the same question.
+
+An allowed script that does not load stops the build if its text assigns
+`build`. The finished build names any other file in `Editor/` that was not
+read, such as one over 64 KiB.
+
+**Play** never runs these functions, with one player or several.
+
+A build [from the command line](play-and-build.md#build-from-the-command-line)
+has nobody to ask. If a script in `Editor/` declares `import` or `build`, say
+what to do:
+
+```sh
+rot-editor --build ~/Games/Canopy --out ~/Releases/canopy --scripts run
+rot-editor --build ~/Games/Canopy --out ~/Releases/canopy --scripts skip
+```
+
+`run` allows the scripts for that build only, including `import` for new
+files the build finds. `skip` builds without them, with a warning. New files
+then get the default settings and keep them. Without the flag the command
+stops with exit code 2, names the scripts and changes nothing. Your answer in
+the editor does not count here, and the flag does not change it.
+
 ## Run a script from the command line
 
 For a nightly job, a terminal or CI, run one script on a saved scene with
@@ -576,10 +734,16 @@ rot-editor --run ~/Games/Canopy --script tidy --scene level-2.scene.json \
 Every code but 0 leaves the scene and `Assets/` as they were. The limits are
 the ones **Tools** uses. As when you open a project, loading it may write
 missing `.rotmeta` files for new assets and leaves small hidden lock files.
+New assets get the default settings and keep them. If the project has an
+`import` function, the command warns when that happens. To use it, open the
+project in the editor first.
 
-Only your own command runs a script. Opening, building, testing or importing
-a project runs none, a build configuration can't name one, and AI apps have
-no tool for it.
+Only your own command calls `run`. Opening, building, testing or importing
+a project does not, a build configuration can't name a script, and AI apps
+have no tool for it. Two parts run by themselves once you allow them:
+[`import`](#choose-settings-for-new-files) for a new file and
+[`build`](#check-a-build-and-add-files) for a build. `--run` and `--test`
+run neither.
 
 This script tidies the project, then builds two configurations in turn (see
 [Several builds of one project](play-and-build.md#package-the-game-on-linux-or-windows)).

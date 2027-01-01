@@ -51,11 +51,13 @@ fn host_quality_reads_and_switches_the_level_from_the_next_tick() {
                 assert(now.render_scale == 1 and now.anti_aliasing == 4)
                 assert(now.shadow_resolution == 2048 and now.lod_bias == 1)
                 assert(now.light_shafts == "High")
+                assert(now.screen_reflections == "High")
                 host.quality.set("low")
                 local staged = host.quality.get()
                 assert(staged.level == "Low" and staged.anti_aliasing == 1)
                 assert(staged.shadow_resolution == 512 and staged.lod_bias == 0.5)
                 assert(staged.light_shafts == "Low")
+                assert(staged.screen_reflections == "Low")
             elseif now.level == "Low" and now.render_scale ~= 0.5 then
                 host.quality.set_render_scale(0.5)
                 assert(host.quality.get().render_scale == 0.5)

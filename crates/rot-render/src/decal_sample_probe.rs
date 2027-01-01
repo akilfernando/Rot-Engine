@@ -190,8 +190,10 @@ fn decal_sample_gpu_probe() {
                 darker += i32::from(change < -30);
             }
         }
+        eprintln!("{samples}x crack: {brighter} brighter, {darker} darker of 800");
+        // Without its Normal Map the two images agree and both counts are 0.
         assert!(
-            brighter > 20 && darker > 20,
+            brighter > 12 && darker > 40,
             "{samples}x crack: {brighter} brighter, {darker} darker of 800"
         );
         // The wet patch shows the sun's highlight where it reflects it

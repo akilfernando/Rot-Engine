@@ -14,7 +14,8 @@ use std::time::Instant;
 use crate::build_size::{size, SizeReport};
 
 const USAGE: &str =
-    "Usage: rot-editor --build PROJECT --out DESTINATION [--format folder|archive] [--development] [--json]
+    "Usage: rot-editor --build PROJECT --out DESTINATION [--format folder|archive] [--development]
+                  [--scripts run|skip] [--json]
        rot-editor --build PROJECT --config NAME [--out DESTINATION] [...]
 
   --build PROJECT     the project folder to build (its saved scenes and settings)
@@ -23,6 +24,8 @@ const USAGE: &str =
                       a configuration with an output folder does not need it
   --format FORMAT     folder (default) or archive (Linux only)
   --development       a Development Build: the game opens with its development controls
+  --scripts CHOICE    run or skip the project's import and build scripts; needed when
+                      it has any. run allows them for this build only
   --json              print one JSON object on stdout instead of the text report
 
 Exit codes: 0 built, 1 build failed, 2 bad arguments, 3 project or scene unreadable,
@@ -39,6 +42,8 @@ struct Arguments {
     archive: Option<bool>,
     development: bool,
     json: bool,
+    /// Whether the project's own scripts run; `None` when not said.
+    scripts: Option<bool>,
 }
 
 /// Whether the command line asks for a headless build.
@@ -51,6 +56,7 @@ fn parse(args: &[String]) -> Result<Arguments, String> {
     let mut out = None;
     let mut config = None;
     let mut format = None;
+    let mut scripts = None;
     let mut json = false;
     let mut development = false;
     let mut args = args.iter();
@@ -60,6 +66,7 @@ fn parse(args: &[String]) -> Result<Arguments, String> {
             "--out" => &mut out,
             "--config" => &mut config,
             "--format" => &mut format,
+            "--scripts" => &mut scripts,
             "--json" if !json => {
                 json = true;
                 continue;
@@ -95,6 +102,12 @@ fn parse(args: &[String]) -> Result<Arguments, String> {
         Some("archive") => return Err("--format archive is available on Linux only".into()),
         Some(other) => return Err(format!("--format must be folder or archive, not {other}")),
     };
+    let scripts = match scripts.as_deref() {
+        None => None,
+        Some("run") => Some(true),
+        Some("skip") => Some(false),
+        Some(other) => return Err(format!("--scripts must be run or skip, not {other}")),
+    };
     Ok(Arguments {
         project: PathBuf::from(project),
         config,
@@ -102,6 +115,7 @@ fn parse(args: &[String]) -> Result<Arguments, String> {
         archive,
         development,
         json,
+        scripts,
     })
 }
 
@@ -118,12 +132,16 @@ fn named(out: PathBuf, archive: bool) -> PathBuf {
 fn build(
     arguments: &Arguments,
     player: &Path,
-    cancel: &AtomicBool,
+    cancel: &Arc<AtomicBool>,
     progress: impl FnMut(&str),
 ) -> Result<crate::scene_editor::ProjectBuild, crate::scene_editor::ProjectBuildError> {
-    use crate::scene_editor::{build_project_with, ConfiguredProject};
+    use crate::scene_editor::{build_project_with, BuildRun, ConfiguredProject};
     let absolute = |path: &Path| std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
     let project = absolute(&arguments.project);
+    let run = BuildRun {
+        cancel: cancel.clone(),
+        scripts: arguments.scripts,
+    };
     let Some(config) = &arguments.config else {
         let archive = arguments.archive.unwrap_or(false);
         let out = arguments.out.clone().expect("--out without --config");
@@ -133,7 +151,7 @@ fn build(
             archive,
             arguments.development,
             player,
-            cancel,
+            &run,
             progress,
         );
     };
@@ -149,7 +167,7 @@ fn build(
         archive,
         development,
         player,
-        cancel,
+        &run,
         progress,
     )
 }
@@ -338,6 +356,7 @@ mod tests {
                 archive: None,
                 development: false,
                 json: false,
+                scripts: None,
             }
         );
         let parsed = parse(&args("--json --out dist/game --format folder --build game")).unwrap();
@@ -371,6 +390,25 @@ mod tests {
             "scenes": 1, "files": 1, "bytes": 900, "seconds": 0.5, "largest": [],
         });
         assert!(text(&report).contains("  Config   Demo\n"));
+    }
+
+    #[test]
+    fn project_scripts_run_or_are_skipped_by_name() {
+        let parsed = |choice: &str| {
+            parse(&args(&format!("--build p --out x --scripts {choice}")))
+                .map(|arguments| arguments.scripts)
+        };
+        assert_eq!(parsed("run"), Ok(Some(true)));
+        assert_eq!(parsed("skip"), Ok(Some(false)));
+        assert_eq!(
+            parsed("yes").unwrap_err(),
+            "--scripts must be run or skip, not yes"
+        );
+        assert_eq!(parsed("").unwrap_err(), "--scripts needs a value");
+        assert_eq!(
+            parsed("run --scripts skip").unwrap_err(),
+            "--scripts is repeated"
+        );
     }
 
     #[test]
@@ -411,6 +449,7 @@ mod tests {
             left_out: vec!["Room 2.scene.json".into()],
             missing_prefabs: Vec::new(),
             check_warning: None,
+            script_warnings: Vec::new(),
         };
         let report = report(&build, 0.5).unwrap();
         let warnings = report["warnings"].as_array().expect("a warnings list");
