@@ -130,6 +130,22 @@ trait Handle: 'static {
             .and_then(|states| states.changes.get(self.id()).copied())
             .unwrap_or_default())
     }
+
+    /// The alpha a color without one keeps: the last this callback set, or
+    /// what it was when the callback began.
+    fn alpha(&self, snapshot: &CallbackSnapshot) -> mlua::Result<f32> {
+        let before = self.change(snapshot)?.color[3];
+        let writes = snapshot.writes.borrow();
+        let staged = writes
+            .particles
+            .iter()
+            .rev()
+            .find_map(|command| match command.action {
+                Action::RibbonColor(color) if command.id == self.id() => Some(color[3]),
+                _ => None,
+            });
+        Ok(staged.unwrap_or(before))
+    }
 }
 
 impl Handle for LineHandle {
@@ -186,7 +202,7 @@ fn look_methods<T: Handle, M: UserDataMethods<T>>(methods: &mut M) {
     });
     methods.add_method("set_color", |lua, handle, color: Table| {
         let snapshot = current_callback(lua)?;
-        let alpha = handle.change(&snapshot)?.color[3];
+        let alpha = handle.alpha(&snapshot)?;
         let color = read_color4(&color, "set_color", alpha)?;
         stage(&snapshot, handle.id(), Action::RibbonColor(color))
     });

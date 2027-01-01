@@ -66,7 +66,9 @@ Chosen by the agent for P5B-311 on 2026-12-31; the user can change any of it.
   of its two triangles is gone, and texture positions carried by the corners no
   longer match the next stretch. The shader works them out at each pixel from
   the distances to the lines across both ends. Ending the edge 0.1 to 20
-  percent short of the point was tried in the model and did not match.
+  percent short of the point was tried in the model and did not match. The
+  place across the texture is worked out the same way, as the two ends of a
+  stretch reach that point at different heights where their widths differ.
 - **Loop on a line that stays open.** It changes nothing of how it is drawn, and
   End Cap can be set. The Inspector judges by the saved points.
 - **Copies in a loop.** A tiled texture shows a whole number of copies, the
@@ -114,3 +116,8 @@ shows for plain ribbons.
 
 The code after `38f3cb9d0` was not timed. What keeps the edges of tight loops
 apart runs in the shader and not in this tick.
+
+**Timing still open.** These figures do not stand for the code as it is now. The
+revision to time is the repair after `de60fb8d4`, "P5B-311 Match uneven loops
+and keep a staged alpha". Its figures, taken in quiet hours, go here; until then
+the row in [follow-ups.csv](../follow-ups.csv) stays open.

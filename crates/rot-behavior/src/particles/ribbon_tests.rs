@@ -1010,6 +1010,47 @@ fn a_script_changes_the_width_color_and_texture_of_both_ribbons() {
     assert_eq!(looks(&fresh)[0].0, 0.5);
 }
 
+/// The first color of the trail, then of the line.
+fn colors_after(scene: &ComponentScene, ticks: usize) -> [[f32; 4]; 2] {
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(scene, 0).unwrap();
+    steps(&mut engine, &mut runtime, ticks);
+    let looks = looks(&runtime);
+    [looks[0].1, looks[1].1]
+}
+
+#[test]
+fn a_line_color_without_alpha_keeps_the_alpha_staged_before_it() {
+    let scene = both_scene(
+        r#"
+        if ticks == 5 then
+            trail:set_color({ 1, 1, 1, 0.9 })
+            line:set_color({ 1, 0, 0, 0.75 })
+            line:set_color({ 0.5, 1, 0, 0.25 })
+            -- Another ribbon's color is not this one's.
+            trail:set_color({ 0, 0, 1, 0.5 })
+            line:set_color({ 0, 1, 1 })
+        end"#,
+    );
+    assert_eq!(colors_after(&scene, 5)[1], [0.0, 1.0, 1.0, 0.25]);
+}
+
+#[test]
+fn a_trail_color_without_alpha_keeps_the_alpha_staged_before_it() {
+    let scene = both_scene(
+        r#"
+        if ticks == 5 then
+            line:set_color({ 1, 1, 1, 0.9 })
+            trail:set_color({ 1, 0, 0, 0.75 })
+            trail:set_color({ 0.5, 1, 0, 0.25 })
+            -- Another ribbon's color is not this one's.
+            line:set_color({ 0, 0, 1, 0.5 })
+            trail:set_color({ 0, 1, 1 })
+        end"#,
+    );
+    assert_eq!(colors_after(&scene, 5)[0], [0.0, 1.0, 1.0, 0.25]);
+}
+
 #[test]
 fn a_texture_offset_adds_to_scroll() {
     let line = LineRenderer {

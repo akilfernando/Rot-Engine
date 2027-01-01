@@ -1144,7 +1144,7 @@ fn ribbon_loop_picture_gpu_probe() {
     // the loop, once over each side: half red and half blue at the corners, red
     // a quarter along and blue three quarters along.
     let mips = vec![[red, blue].concat(), vec![128, 0, 128, 255]];
-    let textures = BTreeMap::from([("ends".to_owned(), base_color(2, 1, mips))]);
+    let ends = BTreeMap::from([("ends".to_owned(), base_color(2, 1, mips))]);
     let wide = LineRenderer {
         start_width: 2.0,
         end_width: 2.0,
@@ -1153,7 +1153,7 @@ fn ribbon_loop_picture_gpu_probe() {
         tile_length: 1.0,
         ..square_loop()
     };
-    let image = harness.draw(&around(&wide), &textures, true);
+    let image = harness.draw(&around(&wide), &ends, true);
     for corner in &wide.points {
         let corner = glam::Vec3::from_array(*corner);
         let out = corner.normalize();
@@ -1176,6 +1176,33 @@ fn ribbon_loop_picture_gpu_probe() {
             let pixel = harness.pixel(&image, place.x, place.y);
             eprintln!("{share} along from {corner}: {pixel:?}");
             assert!(pixel[full] > 200 && pixel[none] < 80, "{pixel:?}");
+        }
+    }
+
+    // Wide loops whose width changes, so that the two ends of a stretch share
+    // the point where its inner edge ends at different heights of the texture.
+    // Both sides of the join of the third and fourth sides, the same way out:
+    // blue beyond the corner, and towards the middle mostly or all red.
+    for (start_width, end_width, blue) in [(0.2, 2.6, 60..=130), (3.6, 0.4, 0..=40)] {
+        let uneven = LineRenderer {
+            start_width,
+            end_width,
+            ..square.clone()
+        };
+        let image = harness.draw(&around(&uneven), &textures, true);
+        let out = glam::Vec3::new(-1.0, 1.0, 0.0).normalize();
+        let next = glam::Vec3::new(-out.y, out.x, 0.0) * (1.5 / 64.0);
+        let [inner, outer] = [0.3, 1.25].map(|far| {
+            [out * far - next, out * far + next]
+                .map(|place| harness.pixel(&image, place.x, place.y))
+        });
+        eprintln!("{start_width} to {end_width} wide: inner {inner:?} outer {outer:?}");
+        for pixel in inner {
+            assert!(pixel[0] > 200 && blue.contains(&pixel[2]), "{inner:?}");
+        }
+        assert!((inner[0][2] - inner[1][2]).abs() <= 30, "{inner:?}");
+        for pixel in outer {
+            assert!(pixel[2] > 200 && pixel[0] < 40, "{outer:?}");
         }
     }
 }
