@@ -44,11 +44,13 @@ Chunks behind the camera stay in them.
 
 **Only a terrain is a terrain.** A mesh made from a `.terrain` file says so,
 and the mark goes with it through the import cache, a brush stroke and the
-cooked file of a build. At first any mesh laid out as a grid with an even
-texture was taken for one. An imported grid with colors of its own, such as a
-panel cut out by their alpha, could then lose them far away and in its
-thumbnail. A terrain that was cached or cooked without the mark is made again.
-A game built before has to be built again to draw its terrains in steps.
+cooked file of a build. The outline of a selected collider asks for it too. At
+first any mesh laid out as a grid with an even texture was taken for one. An
+imported grid with colors of its own, such as a panel cut out by their alpha,
+could then lose them far away and in its thumbnail, and the outline of its
+collider could miss a hole. A terrain that was cached or cooked without the
+mark is made again. A game built before has to be built again to draw its
+terrains in steps.
 
 **In full as before** are terrains with a Mesh LOD list, in a Foliage group,
 with baked light, that blend, or whose material moves its vertices: a coarse
@@ -118,8 +120,12 @@ enabled terrain objects stand, in this scene and in those open beside it, not
 at a stored link. More than half of the shorter edge must be shared, within
 one and a half samples, counted the way the side faces, as samples may be
 further apart along Z than along X. A terrain that near to two sides stands at
-the nearest. One that is off by more than a fiftieth of a sample, turned,
-scaled or showing the same file is named with the reason.
+the nearest. One that is off by more than a millimetre in the world, turned,
+scaled or showing the same file is named with the reason, and nothing is
+matched. At first a fiftieth of a sample was let pass. On flat ground of 512
+metres with few samples that is metres, and Match Edges called them met. A
+millimetre is about what 32-bit positions round away some thousand units from
+the origin.
 
 **Terrain Settings stays open** after Apply, as the next step is often a
 neighbor or a match. It shares its place with Shape Terrain and Sculpt

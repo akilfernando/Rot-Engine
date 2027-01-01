@@ -169,6 +169,46 @@ fn a_terrain_s_lines_follow_its_heights_and_leave_out_its_holes() {
 }
 
 #[test]
+fn an_imported_grid_shows_every_edge_of_its_hole() {
+    // Level, 8 units a square, with one square open between the lines that a
+    // terrain would show.
+    let (side, open) = (65, 5);
+    let mut ground = Terrain::flat([512.0; 2], 8.0, side, side).unwrap();
+    let cells = side - 1;
+    let hole = |index: usize| index == open * cells + open;
+    ground.holes = Some((0..cells * cells).map(hole).collect());
+    let terrain = ground.to_mesh().unwrap();
+    let mut model = terrain.clone();
+    model.terrain = false;
+    assert!(rot_scene::height_grid(&Arc::new(model.clone())).is_some());
+    let (_folder, mut editor) = selected(model);
+    let painted = lines(&mut editor, ABOVE, Vec3::ZERO);
+    let at = |column: usize, row: usize| {
+        let place = [column, row].map(|sample| sample as f32 * 8.0 - 256.0);
+        RECT.center() + egui::vec2(place[0], place[1]) / 300.0 * 400.0
+    };
+    let end = open + 1;
+    for [a, b] in [
+        [at(open, open), at(end, open)],
+        [at(end, open), at(end, end)],
+        [at(end, end), at(open, end)],
+        [at(open, end), at(open, open)],
+    ] {
+        let near = |one: egui::Pos2, other: egui::Pos2| one.distance(other) < 0.1;
+        assert!(
+            painted
+                .iter()
+                .any(|[p, q]| near(*p, a) && near(*q, b) || near(*p, b) && near(*q, a)),
+            "{a} to {b}"
+        );
+    }
+    // Ground of that layout still shows lines between its borders.
+    let (_folder, mut editor) = selected(terrain);
+    let ground = lines(&mut editor, ABOVE, Vec3::ZERO);
+    assert!(ground.len() > painted.len(), "{}", ground.len());
+}
+
+#[test]
 fn another_dense_mesh_is_bounded_and_keeps_its_extent() {
     // A bumpy ground that is no terrain: its triangles run the other way.
     let mut mesh = hills().to_mesh().unwrap();

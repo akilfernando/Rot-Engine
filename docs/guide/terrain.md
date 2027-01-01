@@ -296,6 +296,7 @@ this one count.
 
 Terrains can be matched when they stand edge to edge with the same turn,
 scale and distance between samples, and their shared edges are equally long.
+A gap or an overlap of more than a millimetre is not edge to edge.
 The one that changes needs at least 4 samples from that edge to the opposite
 one.
 Otherwise the window says what is wrong, and nothing changes.

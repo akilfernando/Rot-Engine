@@ -472,7 +472,7 @@ fn a_neighbor_that_cannot_be_joined_says_why() {
         step: [0.5; 2],
     };
     let at = |x, y, z| DMat4::from_translation(DVec3::new(x, y, z));
-    let stands = |place| stands_at(ours, ours, place);
+    let stands = |place| stands_at(ours, ours, place, [1.0; 2]);
     use TerrainSide::*;
     for (place, side) in [
         (at(-64.0, 1.5, 0.0), West),
@@ -497,6 +497,73 @@ fn a_neighbor_that_cannot_be_joined_says_why() {
 }
 
 #[test]
+fn flat_terrains_match_only_where_their_edges_touch() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    let (mut editor, first) = opened(dir.path(), &ctx);
+    // 512 metres a side with a sample every 128.
+    let flat = Terrain::flat([512.0; 2], 8.0, 5, 5).unwrap();
+    replace(&mut editor, &ctx, dir.path(), &flat);
+    editor.add_terrain_neighbor(TerrainSide::East);
+    assert_eq!(answered(&mut editor, &ctx), None);
+    let second = editor.selection.iter().next().unwrap().clone();
+    let edge_to_edge = object(&editor, &second);
+    let files = || [FILE, SECOND].map(|file| bytes(dir.path(), file));
+    let kept = files();
+    // Two metres are little beside the samples, and still a gap to fall into.
+    for along_x in [2.0, -2.0, 0.01] {
+        let mut apart = edge_to_edge.clone();
+        apart.transform.translation[0] += along_x;
+        put(&mut editor, apart);
+        open(&mut editor, &second);
+        let steps = editor.session.history_position();
+        for only in [None, Some(TerrainSide::West)] {
+            editor.match_open_terrain(only);
+            let said = answered(&mut editor, &ctx);
+            let wanted = Text::TerrainMatchApart.plain().replace("{side}", "-X");
+            assert_eq!(said, Some(wanted), "{along_x}");
+            assert_eq!(window(&mut editor).note, None);
+        }
+        assert_eq!(editor.session.history_position(), steps);
+        assert!(files() == kept);
+        // It still stands there, so nothing else goes into its place.
+        open(&mut editor, &first);
+        editor.add_terrain_neighbor(TerrainSide::East);
+        let said = answered(&mut editor, &ctx);
+        assert_eq!(said.as_deref(), Some(Text::TerrainNeighborTaken.plain()));
+    }
+    put(&mut editor, edge_to_edge);
+    open(&mut editor, &second);
+    editor.match_open_terrain(None);
+    check_meets_already(&mut editor, &ctx);
+}
+
+#[test]
+fn a_gap_counts_in_the_world_and_not_in_samples() {
+    use TerrainSide::*;
+    let at = |x, z| DMat4::from_translation(DVec3::new(x, 0.0, z));
+    let ours = Footprint {
+        size: [512.0; 2],
+        step: [512.0; 2],
+    };
+    let stands = |place| stands_at(ours, ours, place, [1.0; 2]);
+    assert_eq!(stands(at(512.0, 0.0)), Some((East, Ok(0.0))));
+    // What 32-bit positions round away is no gap.
+    assert_eq!(stands(at(512.0005, 0.0005)), Some((East, Ok(0.0))));
+    for place in [at(514.0, 0.0), at(510.0, 0.0), at(512.0, 2.0)] {
+        assert_eq!(stands(place), Some((East, Err(Text::TerrainMatchApart))));
+    }
+    // Under a scale of 100 the same half a millimetre is 5 centimetres.
+    for place in [at(512.0005, 0.0), at(512.0, 0.0005)] {
+        let side = stands_at(ours, ours, place, [100.0; 2]);
+        assert_eq!(side, Some((East, Err(Text::TerrainMatchApart))));
+    }
+    // Tilted by so little that the edge is 13 mm higher at its far end.
+    let tilted = at(512.0, 0.0) * DMat4::from_rotation_x(5e-5);
+    assert_eq!(stands(tilted), Some((East, Err(Text::TerrainMatchTurned))));
+}
+
+#[test]
 fn a_neighbor_stands_at_the_nearest_side_within_that_sides_spacing() {
     use TerrainSide::*;
     let at = |x, z| DMat4::from_translation(DVec3::new(x, 0.0, z));
@@ -505,7 +572,7 @@ fn a_neighbor_stands_at_the_nearest_side_within_that_sides_spacing() {
         size: [32.0, 512.0],
         step: [1.0, 16.0],
     };
-    let stands = |other, place| stands_at(ours, other, place).map(|one| one.0);
+    let stands = |other, place| stands_at(ours, other, place, [1.0; 2]).map(|one| one.0);
     // 20 samples away along X is not beside. 20 along Z is a little over one.
     for (place, side) in [
         (at(-52.0, 0.0), None),
@@ -535,7 +602,7 @@ fn a_neighbor_stands_at_the_nearest_side_within_that_sides_spacing() {
         (0.9, 0.6, East),
         (0.6, 0.9, South),
     ] {
-        let found = stands_at(few, few, at(x, z)).map(|one| one.0);
+        let found = stands_at(few, few, at(x, z), [1.0; 2]).map(|one| one.0);
         assert_eq!(found, Some(side), "{x} {z}");
     }
 }

@@ -144,13 +144,20 @@ impl Footprint {
     }
 }
 
+/// How far apart in the world two edges may be that count as one: about what
+/// 32-bit positions round away some thousand units from the origin. However
+/// few samples a terrain has, more than that is a gap.
+const SLIP: f64 = 0.001;
+
 /// The side of `ours` that another terrain stands at, if any, and how much
 /// higher it stands, or why the two cannot be joined. `place` takes the
-/// other's own space to that of `ours`.
+/// other's own space to that of `ours`, and `unit` is how long one of ours is
+/// in the world along X and Z.
 fn stands_at(
     ours: Footprint,
     other: Footprint,
     place: DMat4,
+    unit: [f64; 2],
 ) -> Option<(TerrainSide, Result<f32, Text>)> {
     let [mut low, mut high] = [[f64::MAX; 2], [f64::MIN; 2]];
     for (x, z) in [(-0.5, -0.5), (-0.5, 0.5), (0.5, -0.5), (0.5, 0.5)] {
@@ -179,7 +186,7 @@ fn stands_at(
     })
     .min_by(|one, other| one.2.abs().total_cmp(&other.2.abs()))
     .map(|(side, _, gap)| (side, gap))?;
-    if !DMat3::from_mat4(place).abs_diff_eq(DMat3::IDENTITY, 1e-4) {
+    if !DMat3::from_mat4(place).abs_diff_eq(DMat3::IDENTITY, 1e-6) {
         return Some((side, Err(Text::TerrainMatchTurned)));
     }
     let along_z = matches!(side, TerrainSide::West | TerrainSide::East);
@@ -187,8 +194,8 @@ fn stands_at(
     let shift = [place.w_axis.x, place.w_axis.z][axis];
     // Edges of another length are refused for that when they are compared.
     let same_length = (ours.size[axis] - other.size[axis]).abs() < ours.step[axis] / 2.0;
-    let slip = ours.step[0].min(ours.step[1]) * 0.02;
-    if gap.abs() > slip || (same_length && shift.abs() > slip) {
+    let apart = |distance: f64, axis: usize| distance.abs() * unit[axis] > SLIP;
+    if apart(gap, 1 - axis) || (same_length && apart(shift, axis)) {
         return Some((side, Err(Text::TerrainMatchApart)));
     }
     Some((side, Ok(place.w_axis.y as f32)))
@@ -240,10 +247,12 @@ impl ComponentWorkspace {
                     .and_then(|at| {
                         let asset = shown_mesh(&scene.objects[at])?;
                         let footprint = self.terrain_footprint(asset)?;
-                        Some((worlds[at].inverse(), asset, footprint))
+                        let unit = [worlds[at].x_axis, worlds[at].z_axis];
+                        let unit = unit.map(|axis| axis.truncate().length());
+                        Some((worlds[at].inverse(), unit, asset, footprint))
                     });
             }
-            let Some((from_world, asset, footprint)) = ours else {
+            let Some((from_world, unit, asset, footprint)) = ours else {
                 return found;
             };
             for (other, world) in scene.objects.iter().zip(&worlds) {
@@ -257,7 +266,7 @@ impl ComponentWorkspace {
                 };
                 let Some((side, rise)) = self
                     .terrain_footprint(mesh)
-                    .and_then(|other| stands_at(footprint, other, from_world * *world))
+                    .and_then(|other| stands_at(footprint, other, from_world * *world, unit))
                 else {
                     continue;
                 };

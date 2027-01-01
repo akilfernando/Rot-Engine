@@ -421,7 +421,9 @@ impl ComponentWorkspace {
                         outlines.meshes.retain(|_, mesh| mesh.alive());
                     }
                     let wire = outlines.meshes.entry(key).or_insert_with(|| {
-                        if let Some(asset) = asset.filter(|_| !convex) {
+                        // Only ground: a model laid out as a grid shows its
+                        // own edges, with every hole.
+                        if let Some(asset) = asset.filter(|one| one.terrain && !convex) {
                             if let Some(grid) = rot_scene::height_grid(asset) {
                                 return ground_lines(asset, &grid);
                             }
