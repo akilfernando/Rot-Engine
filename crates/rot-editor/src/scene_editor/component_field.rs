@@ -501,6 +501,7 @@ pub(super) fn number_with_suffix<N: FieldNumber>(
                 .suffix(suffix),
         );
         remember_input(&response);
+        crate::scene_editor::mark_for_tutorial(ui, label.plain(), &response);
         #[cfg(test)]
         remember_test_field(ui, label, response.id);
         if !cancelled {

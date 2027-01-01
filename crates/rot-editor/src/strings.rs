@@ -4574,6 +4574,8 @@ editor_text! {
     TutorialNextTip => "Show the next step",
     TutorialSkip => "Skip",
     TutorialSkipTip => "Go on without doing this step",
+    TutorialShowMe => "Show Me",
+    TutorialShowMeTip => "Open the panel this step uses and focus the control",
     TutorialGuide => "Open Guide",
     TutorialGuideTip => "Read about this step in the documentation",
     TutorialLeave => "Leave",

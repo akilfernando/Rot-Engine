@@ -23,8 +23,15 @@ mod pane;
 #[cfg(test)]
 #[path = "tutorial_pane_tests.rs"]
 mod pane_tests;
+#[path = "tutorial_pointing.rs"]
+mod pointing;
+#[cfg(test)]
+#[path = "tutorial_pointing_tests.rs"]
+mod pointing_tests;
 #[path = "tutorial_progress.rs"]
 mod progress;
+pub(crate) use pointing::mark;
+pub(super) use pointing::{mark_pane, mark_row, mark_tab};
 pub(super) use progress::Progress;
 #[cfg(test)]
 #[path = "tutorial_progress_tests.rs"]

@@ -106,6 +106,7 @@ mod version_control;
 mod view_commands;
 
 use crate::workspace::Workspace;
+pub(crate) use component_workspace::tutorial::mark as mark_for_tutorial;
 use eframe::{
     egui,
     egui_wgpu::{WgpuSetup, WgpuSetupCreateNew},

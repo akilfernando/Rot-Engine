@@ -137,8 +137,8 @@
     {
       "id": "walk",
       "title": "Walk",
-      "text": "Choose {LabelPlay} in the toolbar. Click in the {GamePane} view, then hold W, A, S or D until the cube has walked one metre.",
-      "target": [{ "label": "LabelPlay" }, { "panel": "Game" }],
+      "text": "Open the {GamePane} tab and choose {LabelPlay} in the toolbar. Click in the game, then hold W, A, S or D until the cube has walked one metre.",
+      "target": [{ "panel": "Game" }, { "label": "LabelPlay" }],
       "done": ["playing", { "moved": { "object": { "found": "cube" }, "distance": 1.0 } }],
       "guide": "docs/guide/play-and-build.md"
     },

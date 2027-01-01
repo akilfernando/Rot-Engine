@@ -15,3 +15,11 @@ Decided by the agent in P5B-315, not by the user.
   Back leads to the step that finds an object.
 - **An edited walk script still counts**, as long as it reads `move_x` and
   `move_z` the way the starter does.
+- **Controls are marked where they are drawn.** Only those on the shown step's
+  way are kept, for one frame. The test-only `remember_test_field` stays as it
+  is: it keeps an ID for good and knows no rectangle.
+- **The outline follows the way.** It is on the tab of a panel behind another,
+  then on the object to select, then on the last control in sight. It is wider
+  than the focus ring and outside the control, so the two can be told apart.
+- **Show Me focuses, it does not press.** It opens the panel, reveals the
+  object's row or focuses the control; Enter is left to the creator.

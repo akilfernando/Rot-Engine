@@ -617,6 +617,7 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
         }
         if let Some(Tile::Pane(pane)) = tiles.get(tile_id) {
             let pane = *pane;
+            tutorial::mark_tab(pane, &response);
             let editor = &mut *self.editor;
             // A chosen tab is the pane in use, also when chosen by keyboard
             // or a screen reader.
@@ -765,6 +766,7 @@ impl ComponentWorkspace {
     pub(super) fn draw_pane(&mut self, ui: &mut egui::Ui, pane: Pane, draw: PaneDraw<'_>) {
         ui.painter()
             .rect_filled(ui.max_rect(), 0.0, draw.palette.surface);
+        tutorial::mark_pane(ui, pane);
         let env = draw.env;
         let margin = crate::ui_kit::tokens::SPACE_S as i8;
         // Window, Find and F6 focus a pane's first control: an anchor takes
@@ -2071,6 +2073,9 @@ impl ComponentWorkspace {
                             {
                                 view_change = Some((flag, !set, object.id.clone()));
                             }
+                        }
+                        if self.tutorial.is_some() {
+                            tutorial::mark_row(&object.id, &response);
                         }
                         if focus.is_some_and(|(target, _)| index == target) {
                             response.request_focus();

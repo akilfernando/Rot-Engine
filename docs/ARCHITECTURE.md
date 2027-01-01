@@ -542,6 +542,8 @@ wording and optional Rot wording. No inline string literals in panel code.
 The one exception is a tutorial: its titles and sentences are in its file in
 `rot-editor/assets/tutorials/`, read by `scene_editor/tutorial.rs`. A label in
 a sentence is its key, as in `Choose {ComponentAdd}.`, so it follows a rename.
+A control that a step points at calls `mark_for_tutorial` where it is drawn;
+`every_target_is_drawn` fails without it.
 
 ### 4.5 Add a scene-wide setting
 

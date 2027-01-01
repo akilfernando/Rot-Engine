@@ -1,4 +1,5 @@
 //! Recoverable action working copies. The caller owns Session/history authority.
+use crate::scene_editor::mark_for_tutorial;
 use crate::strings::Text;
 use eframe::egui;
 use rot_scene::input::{
@@ -847,9 +848,9 @@ impl InputUi {
                                     false,
                                 );
                             }
-                            if ui.button(Text::AddAxis.plain()).clicked()
-                                && self.claim_frame(ui.ctx())
-                            {
+                            let add_axis = ui.button(Text::AddAxis.plain());
+                            mark_for_tutorial(ui, Text::AddAxis.plain(), &add_axis);
+                            if add_axis.clicked() && self.claim_frame(ui.ctx()) {
                                 self.begin(
                                     session,
                                     None,
@@ -1310,11 +1311,13 @@ impl InputUi {
                     });
                 }
                 ui.horizontal_wrapped(|ui| {
-                    let submit = ui.button(if draft.intent == Intent::Remove {
+                    let label = if draft.intent == Intent::Remove {
                         Text::DeleteAction.plain()
                     } else {
                         Text::ApplyAction.plain()
-                    });
+                    };
+                    let submit = ui.button(label);
+                    mark_for_tutorial(ui, label, &submit);
                     let revert = ui.button(Text::ComponentCancel.plain());
                     if self.focus_first && editable && !capturing && draft.intent == Intent::Remove
                     {

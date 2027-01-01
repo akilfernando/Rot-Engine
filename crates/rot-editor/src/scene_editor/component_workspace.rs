@@ -238,7 +238,7 @@ mod scene_view_move;
 #[path = "scene_views.rs"]
 mod scene_views;
 #[path = "tutorial.rs"]
-mod tutorial;
+pub(super) mod tutorial;
 #[path = "version_control_pane.rs"]
 mod version_control_pane;
 use component_commands::{Handled, ObjectClipboard};
@@ -5381,12 +5381,12 @@ fn action_menu_item(
     action: Action,
     enabled: bool,
 ) -> bool {
-    let clicked = ui
-        .add_enabled(
-            enabled,
-            egui::Button::new(action.label()).shortcut_text(workspace.shortcut_hint(action)),
-        )
-        .clicked();
+    let item = ui.add_enabled(
+        enabled,
+        egui::Button::new(action.label()).shortcut_text(workspace.shortcut_hint(action)),
+    );
+    tutorial::mark(ui, action.label(), &item);
+    let clicked = item.clicked();
     if clicked {
         ui.close();
     }
@@ -6788,6 +6788,19 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn show_workspace_with_ai(
+        &mut self,
+        ui: &mut egui::Ui,
+        draw_viewport: bool,
+        ai: Option<&super::ai_indicator::AiStatus>,
+        close_already_handled: bool,
+    ) -> Option<OpenedScene> {
+        self.begin_tutorial_marks(ui.ctx());
+        let opened = self.draw_workspace(ui, draw_viewport, ai, close_already_handled);
+        self.finish_tutorial_marks(ui);
+        opened
+    }
+
+    fn draw_workspace(
         &mut self,
         ui: &mut egui::Ui,
         draw_viewport: bool,

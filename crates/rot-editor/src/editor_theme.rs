@@ -355,6 +355,7 @@ pub fn playback_button(
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Button, response.enabled(), active, label)
     });
+    crate::scene_editor::mark_for_tutorial(ui, label, &response);
     if ui.is_rect_visible(response.rect) {
         let color = if active && response.enabled() {
             colors(ui).accent

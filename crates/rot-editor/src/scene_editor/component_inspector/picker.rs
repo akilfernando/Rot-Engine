@@ -1,6 +1,10 @@
 //! Add Component and Choose Script share one popup and one search field.
 use super::{script_filename, AddComponent, Component, ObjectNode, RigidBodyType, Text};
-use crate::{scene_editor::component_workspace, ui_kit, workspace::Action};
+use crate::{
+    scene_editor::{component_workspace, mark_for_tutorial},
+    ui_kit,
+    workspace::Action,
+};
 use eframe::egui;
 use std::collections::BTreeMap;
 
@@ -28,6 +32,9 @@ fn chosen(ui: &mut egui::Ui, label: &str, script: Option<(&str, &str)>) -> bool 
             }
         })
         .inner;
+    if script.is_none() {
+        mark_for_tutorial(ui, label, &response);
+    }
     if response.gained_focus() {
         response.scroll_to_me(None);
     }
@@ -474,6 +481,7 @@ impl ComponentPicker {
                 .config(config)
                 .ui(ui, contents)
         };
+        mark_for_tutorial(ui, label.plain(), &button);
         if label == Text::ComponentAdd {
             button.on_hover_text(Text::ComponentAddTip.plain());
         }

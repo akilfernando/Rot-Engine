@@ -94,7 +94,8 @@ pub(super) fn settings_window(
                         .filter(|page| *page != ProjectPage::Player || player_available)
                     {
                         ui.add_enabled_ui(!locked, |ui| {
-                            ui.selectable_value(page, candidate, candidate.label());
+                            let item = ui.selectable_value(page, candidate, candidate.label());
+                            crate::scene_editor::mark_for_tutorial(ui, candidate.label(), &item);
                         });
                     }
                 });

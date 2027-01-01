@@ -1,5 +1,5 @@
 //! The **Tutorials** panel: the step to do now, or the tutorial to begin.
-use super::{progress::State, Step, Tutorial, WALK};
+use super::{pointing, progress::State, Step, Tutorial, WALK};
 use crate::{
     editor_theme,
     scene_editor::component_workspace::ComponentWorkspace,
@@ -13,6 +13,7 @@ use eframe::egui::{self, accesskit::Live};
 enum Ask {
     Back,
     Next,
+    Show,
     Guide(&'static str),
     Leave,
 }
@@ -22,6 +23,7 @@ impl ComponentWorkspace {
     /// so a step that nobody sees does not go by.
     pub(in crate::scene_editor) fn tutorials_pane(&mut self, ui: &mut egui::Ui, blocked: bool) {
         self.look_at_tutorial();
+        pointing::panel_drawn(ui.ctx());
         let area = egui::ScrollArea::vertical().auto_shrink(false);
         area.show(ui, |ui| {
             ui.add_enabled_ui(!blocked, |ui| match &self.tutorial {
@@ -45,6 +47,11 @@ impl ComponentWorkspace {
         match ask {
             Ask::Back => self.tutorial_back(),
             Ask::Next => self.tutorial_next(),
+            Ask::Show => {
+                if let Some(progress) = &mut self.tutorial {
+                    progress.showing = pointing::Showing::Asked;
+                }
+            }
             Ask::Leave => self.leave_tutorial(),
             Ask::Guide(guide) => {
                 let (path, heading) = match guide.split_once('#') {
@@ -185,6 +192,14 @@ fn step_buttons(
                 };
                 if tipped(ui, label, tip) {
                     ask = Some(Ask::Next);
+                }
+                let show = ui.add_enabled_ui(state == State::Open, |ui| {
+                    ui_kit::button(ui, Text::TutorialShowMe.plain())
+                        .on_hover_text(Text::TutorialShowMeTip.plain())
+                        .on_disabled_hover_text(Text::TutorialShowMeTip.plain())
+                });
+                if show.inner.clicked() {
+                    ask = Some(Ask::Show);
                 }
                 if let Some(guide) = &step.guide {
                     if tipped(ui, Text::TutorialGuide, Text::TutorialGuideTip) {

@@ -2,6 +2,7 @@
 //! for. The place is kept for each project folder in the preferences.
 use super::{
     conditions::{Change, Found, Snapshot, Watch},
+    pointing::Showing,
     Condition, Control, Object, Step, Tutorial,
 };
 use crate::{scene_editor::component_workspace::ComponentWorkspace, workspace::TutorialPlace};
@@ -27,6 +28,7 @@ pub(in crate::scene_editor) struct Progress {
     /// The step has not been looked at since it was shown.
     fresh: bool,
     watch: Watch,
+    pub(super) showing: Showing,
 }
 
 /// What a look at the editor changed.
@@ -63,6 +65,7 @@ impl Progress {
             state: State::Open,
             fresh: true,
             watch: Watch::default(),
+            showing: Showing::default(),
         }
     }
 
@@ -106,11 +109,16 @@ impl Progress {
         self.state
     }
 
+    pub(super) fn found(&self) -> &Found {
+        &self.found
+    }
+
     /// Show the step `index`, whether it is done or not.
     pub(super) fn show(&mut self, index: usize) {
         self.step = index.min(self.tutorial.steps.len());
         self.state = State::Open;
         self.fresh = true;
+        self.showing = Showing::default();
     }
 
     pub(super) fn next(&mut self) {

@@ -59,10 +59,9 @@ const SCRIPT_CREATION_ENTRIES: [(Text, ScriptTemplate); 3] = [
 pub(super) fn script_creation_items(ui: &mut egui::Ui, enabled: bool) -> Option<ScriptTemplate> {
     let mut choice = None;
     for (label, template) in SCRIPT_CREATION_ENTRIES {
-        if ui
-            .add_enabled(enabled, egui::Button::new(label.plain()))
-            .clicked()
-        {
+        let item = ui.add_enabled(enabled, egui::Button::new(label.plain()));
+        crate::scene_editor::mark_for_tutorial(ui, label.plain(), &item);
+        if item.clicked() {
             choice = Some(template);
             ui.close();
         }

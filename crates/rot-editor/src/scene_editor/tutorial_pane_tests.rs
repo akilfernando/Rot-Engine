@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 pub(super) struct Window {
     _folder: tempfile::TempDir,
     pub(super) editor: ComponentWorkspace,
-    ctx: egui::Context,
+    pub(super) ctx: egui::Context,
+    pub(super) shapes: Vec<egui::epaint::ClippedShape>,
     nodes: Vec<(NodeId, Node)>,
     focus: NodeId,
     repaint: Duration,
@@ -37,6 +38,7 @@ impl Window {
             _folder: folder,
             editor,
             ctx,
+            shapes: Vec::new(),
             nodes: Vec::new(),
             focus: NodeId(0),
             repaint: Duration::ZERO,
@@ -67,6 +69,7 @@ impl Window {
             },
         );
         output.textures_delta.clear();
+        self.shapes = std::mem::take(&mut output.shapes);
         self.repaint = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
         if let Some(update) = output.platform_output.accesskit_update {
             self.nodes = update.nodes;
@@ -90,39 +93,43 @@ impl Window {
         }
     }
 
-    fn names(&self) -> Vec<&str> {
+    pub(super) fn names(&self) -> Vec<&str> {
         let nodes = self.nodes.iter();
         nodes
             .filter_map(|(_, node)| node.label().or(node.value()))
             .collect()
     }
 
-    fn button(&self, name: &str) -> Option<&Node> {
+    pub(super) fn button(&self, name: &str) -> Option<&Node> {
         let mut nodes = self.nodes.iter().map(|(_, node)| node);
         nodes.find(|node| {
             node.role() == Role::Button && node.label().map(str::trim_end) == Some(name)
         })
     }
 
-    fn focused(&self) -> Option<&str> {
+    pub(super) fn focused(&self) -> Option<&str> {
         let (_, node) = self.nodes.iter().find(|(id, _)| *id == self.focus)?;
         node.label()
     }
 
     pub(super) fn key(&mut self, key: egui::Key) {
+        self.key_with(egui::Modifiers::NONE, key);
+    }
+
+    pub(super) fn key_with(&mut self, modifiers: egui::Modifiers, key: egui::Key) {
         for pressed in [true, false] {
             self.frame(vec![egui::Event::Key {
                 key,
                 physical_key: Some(key),
                 pressed,
                 repeat: false,
-                modifiers: egui::Modifiers::NONE,
+                modifiers,
             }]);
         }
         self.frame(vec![]);
     }
 
-    fn click(&mut self, name: &str) {
+    pub(super) fn click(&mut self, name: &str) {
         let node = self.button(name);
         let bounds = node
             .unwrap_or_else(|| panic!("no {name} in {:?}", self.names()))
@@ -132,6 +139,10 @@ impl Window {
             (bounds.x0 + bounds.x1) as f32 / 2.0,
             (bounds.y0 + bounds.y1) as f32 / 2.0,
         );
+        self.click_at(pos);
+    }
+
+    pub(super) fn click_at(&mut self, pos: egui::Pos2) {
         self.frame(vec![egui::Event::PointerMoved(pos)]);
         for pressed in [true, false] {
             self.frame(vec![egui::Event::PointerButton {
@@ -145,7 +156,7 @@ impl Window {
     }
 
     /// What a screen reader is told of the step.
-    fn status(&self) -> &str {
+    pub(super) fn status(&self) -> &str {
         let mut nodes = self.nodes.iter().map(|(_, node)| node);
         nodes
             .find(|node| node.role() == Role::Status && node.live() == Some(Live::Polite))
