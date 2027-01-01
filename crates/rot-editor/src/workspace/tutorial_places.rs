@@ -1,0 +1,193 @@
+//! Where a creator is in a tutorial, for each project folder, in the
+//! editor's own preferences. Never in the project, so it does not travel
+//! with it or show up as a change to commit.
+use super::Workspace;
+use serde_json::{json, Map, Value};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
+
+/// Projects whose place is remembered. The oldest one is forgotten first,
+/// which starts the tutorial again there.
+const MAX_PROJECTS: usize = 64;
+/// Objects one tutorial keeps.
+const MAX_FOUND: usize = 16;
+/// Longest ID or name, as for an object's ID in a scene.
+const MAX_ID: usize = 128;
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TutorialPlace {
+    pub tutorial: String,
+    /// The step to do next, or `None` at the end.
+    pub step: Option<String>,
+    /// IDs of the objects found so far, by the name the tutorial gives them.
+    pub found: BTreeMap<String, String>,
+}
+
+/// None without a place, so older editors read a file that has none.
+pub(super) fn json(places: &[(PathBuf, TutorialPlace)]) -> Option<Value> {
+    (!places.is_empty()).then(|| {
+        places
+            .iter()
+            .map(|(project, place)| {
+                json!({"project": project, "tutorial": place.tutorial, "step": place.step,
+                    "found": place.found})
+            })
+            .collect()
+    })
+}
+
+/// `[{"project": PATH, "tutorial": ID, "step": ID, "found": {NAME: ID}}]`,
+/// each folder once.
+pub(super) fn parse(value: &Value) -> Result<Vec<(PathBuf, TutorialPlace)>, String> {
+    let entries = value.as_array().filter(|all| all.len() <= MAX_PROJECTS);
+    entries
+        .and_then(|entries| {
+            let mut places: Vec<(PathBuf, TutorialPlace)> = Vec::with_capacity(entries.len());
+            for entry in entries {
+                let (project, place) = entry.as_object().and_then(parse_one)?;
+                if places.iter().any(|(old, _)| *old == project) {
+                    return None;
+                }
+                places.push((project, place));
+            }
+            Some(places)
+        })
+        .ok_or_else(|| "Invalid tutorials preference.".into())
+}
+
+fn parse_one(entry: &Map<String, Value>) -> Option<(PathBuf, TutorialPlace)> {
+    let id = |value: &Value| {
+        let id = value.as_str()?;
+        (!id.is_empty() && id.len() <= MAX_ID).then(|| id.to_owned())
+    };
+    let project = entry.get("project")?.as_str().map(Path::new)?;
+    if !keepable(project) || entry.len() != 4 {
+        return None;
+    }
+    let found = entry.get("found")?.as_object()?;
+    if found.len() > MAX_FOUND || found.keys().any(|name| name.len() > MAX_ID) {
+        return None;
+    }
+    let place = TutorialPlace {
+        tutorial: id(entry.get("tutorial")?)?,
+        step: match entry.get("step")? {
+            Value::Null => None,
+            step => Some(id(step)?),
+        },
+        found: found
+            .iter()
+            .map(|(name, object)| Some((name.clone(), id(object)?)))
+            .collect::<Option<_>>()?,
+    };
+    Some((project.to_path_buf(), place))
+}
+
+/// Whether the preferences can name this folder.
+fn keepable(project: &Path) -> bool {
+    project.is_absolute() && project.to_str().is_some_and(|path| path.len() <= 4096)
+}
+
+impl Workspace {
+    /// Where the creator is in a tutorial in the project in `root`.
+    pub(crate) fn tutorial_place(&self, root: &Path) -> Option<&TutorialPlace> {
+        let mut places = self.prefs.tutorials.iter();
+        places
+            .find(|(project, _)| project == root)
+            .map(|(_, place)| place)
+    }
+
+    pub(crate) fn remember_tutorial(&mut self, root: &Path, place: TutorialPlace) {
+        if !keepable(root) || self.tutorial_place(root) == Some(&place) {
+            return;
+        }
+        let places = &mut self.prefs.tutorials;
+        places.retain(|(project, _)| project != root);
+        places.insert(0, (root.to_path_buf(), place));
+        places.truncate(MAX_PROJECTS);
+        self.changed();
+        self.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Preferences;
+    use super::*;
+
+    fn place(step: Option<&str>) -> TutorialPlace {
+        TutorialPlace {
+            tutorial: "walk".into(),
+            step: step.map(Into::into),
+            found: BTreeMap::from([("cube".into(), "object-2".into())]),
+        }
+    }
+
+    #[test]
+    fn two_projects_keep_their_own_place() {
+        assert!(Preferences::default().json().get("tutorials").is_none());
+        let folder = tempfile::tempdir().unwrap();
+        let (a, b) = (folder.path().join("a"), folder.path().join("b"));
+        let file = folder.path().join("editor.json");
+        let mut workspace = Workspace::at_for_test(file.clone());
+        workspace.remember_tutorial(&a, place(Some("walk")));
+        workspace.remember_tutorial(&b, place(None));
+        workspace.remember_tutorial(Path::new("relative"), place(None));
+        let loaded = Workspace::at_for_test(file.clone());
+        assert_eq!(loaded.tutorial_place(&a), Some(&place(Some("walk"))));
+        assert_eq!(loaded.tutorial_place(&b), Some(&place(None)));
+        assert_eq!(loaded.tutorial_place(&folder.path().join("c")), None);
+        workspace.remember_tutorial(&a, place(Some("stop")));
+        let loaded = Workspace::at_for_test(file);
+        assert_eq!(loaded.tutorial_place(&a), Some(&place(Some("stop"))));
+        assert_eq!(loaded.tutorial_place(&b), Some(&place(None)));
+        assert_eq!(loaded.prefs.tutorials.len(), 2);
+    }
+
+    #[test]
+    fn a_place_that_makes_no_sense_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("editor.json");
+        let mut workspace = Workspace::at_for_test(file.clone());
+        workspace.remember_tutorial(folder.path(), place(None));
+        let saved: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        let good = &saved["tutorials"][0];
+        let with = |places: Value| {
+            let mut value = saved.clone();
+            value["tutorials"] = places;
+            Preferences::parse(&serde_json::to_vec(&value).unwrap())
+        };
+        assert!(with(json!([good])).is_ok());
+        assert!(with(json!([good, good])).is_err());
+        assert!(with(json!("walk")).is_err());
+        for (key, bad) in [
+            ("project", json!("relative")),
+            ("tutorial", json!("")),
+            ("step", json!(3)),
+            ("step", json!("x".repeat(129))),
+            ("found", json!(["object-2"])),
+            ("found", json!({"cube": 2})),
+            ("extra", json!(1)),
+        ] {
+            let mut entry = good.clone();
+            entry[key] = bad;
+            assert!(with(json!([entry])).is_err(), "{entry}");
+        }
+    }
+
+    #[test]
+    fn past_the_limit_the_oldest_project_is_forgotten() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("editor.json");
+        let mut workspace = Workspace::at_for_test(file.clone());
+        let project = |index: usize| folder.path().join(format!("project-{index}"));
+        for index in 0..=MAX_PROJECTS {
+            workspace.remember_tutorial(&project(index), place(None));
+        }
+        let loaded = Workspace::at_for_test(file);
+        assert_eq!(loaded.tutorial_place(&project(0)), None);
+        assert!(loaded.tutorial_place(&project(1)).is_some());
+        assert!(loaded.tutorial_place(&project(MAX_PROJECTS)).is_some());
+    }
+}

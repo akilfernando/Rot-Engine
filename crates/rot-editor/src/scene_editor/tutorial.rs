@@ -21,6 +21,12 @@ mod conditions;
 #[cfg(test)]
 #[path = "tutorial_conditions_tests.rs"]
 mod conditions_tests;
+#[path = "tutorial_progress.rs"]
+mod progress;
+pub(super) use progress::Progress;
+#[cfg(test)]
+#[path = "tutorial_progress_tests.rs"]
+mod progress_tests;
 #[cfg(test)]
 #[path = "tutorial_tests.rs"]
 mod tests;

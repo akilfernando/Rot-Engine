@@ -14,8 +14,10 @@ mod external_tools;
 mod open_scenes;
 mod project_scripts;
 mod script_shortcuts;
+mod tutorial_places;
 pub(crate) use open_scenes::MAX_OPEN_SCENES;
 pub use script_shortcuts::ScriptShortcutRow;
+pub(crate) use tutorial_places::TutorialPlace;
 
 const MAX_SETTINGS_BYTES: usize = 64 * 1024;
 const MAX_WORKSPACE_BYTES: usize = 1024 * 1024;
@@ -1250,6 +1252,8 @@ pub(super) struct Preferences {
     /// Whether a project's import and build scripts may run, for each
     /// project folder a person answered for, newest first.
     pub project_scripts: Vec<(PathBuf, bool)>,
+    /// The place in a tutorial for each project folder, newest first.
+    pub tutorials: Vec<(PathBuf, TutorialPlace)>,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -1338,6 +1342,7 @@ impl Default for Preferences {
             play_connections: Vec::new(),
             hierarchy_by_name: false,
             project_scripts: Vec::new(),
+            tutorials: Vec::new(),
             scale: 1.0,
             movement_speed: 4.0,
             recent: Vec::new(),
@@ -1551,6 +1556,9 @@ impl Preferences {
         if let Some(answers) = project_scripts::json(&self.project_scripts) {
             value["project_scripts"] = answers;
         }
+        if let Some(places) = tutorial_places::json(&self.tutorials) {
+            value["tutorials"] = places;
+        }
         value
     }
     fn json_without_icon_kinds(&self) -> Value {
@@ -1615,18 +1623,19 @@ impl Preferences {
             "play_connections",
             "hierarchy_sort",
             "project_scripts",
+            "tutorials",
         ];
         let map = v.as_object().ok_or("Preferences must be an object.")?;
         // content_visible, external_editor, theme, allow_ai_connections,
         // style, animate_rot_logo, Scene and Game view preferences and
         // show_version_control, reload_editor_scripts_on_save,
         // hidden_scene_icons, game_resolution, mute_game_audio, script_gizmos,
-        // play_players, mute_extra_players, play_connections, hierarchy_sort
-        // and project_scripts are optional later fields. themed_wording
+        // play_players, mute_extra_players, play_connections, hierarchy_sort,
+        // project_scripts and tutorials are optional later fields. themed_wording
         // is accepted and ignored: files saved before wording became the
         // same in every style still carry it. So is cameras: the Scene
         // view camera now lives in each scene's `scene-views` file.
-        if !(keys.len() - 25..=keys.len()).contains(&map.len())
+        if !(keys.len() - 26..=keys.len()).contains(&map.len())
             || map.keys().any(|k| !keys.contains(&k.as_str()))
             || v["format"] != "rot-editor-preferences"
             || v["version"] != 1
@@ -1874,6 +1883,9 @@ impl Preferences {
             project_scripts: v
                 .get("project_scripts")
                 .map_or(Ok(Vec::new()), project_scripts::parse)?,
+            tutorials: v
+                .get("tutorials")
+                .map_or(Ok(Vec::new()), tutorial_places::parse)?,
             scale: number("ui_scale", 0.75, 2.0)?,
             movement_speed: number("movement_speed", 0.05, 1000.0)?,
             recent,

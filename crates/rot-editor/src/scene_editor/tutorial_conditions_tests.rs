@@ -15,19 +15,21 @@ use serde_json::{json, Value};
 const STARTER: &str = include_str!("../../assets/walk_controller.lua");
 
 /// What a snapshot borrows, on a new Basic 3D project.
-struct Desk {
+pub(super) struct Desk {
     folder: tempfile::TempDir,
-    scene: ComponentScene,
-    selection: HashSet<String>,
+    pub(super) scene: ComponentScene,
+    pub(super) selection: HashSet<String>,
     assets: AssetStore,
+    assets_loaded: bool,
+    revision: u64,
     actions: ActionMap,
-    dirty: bool,
+    pub(super) dirty: bool,
     /// Where the objects of a running game are.
-    run: Option<Vec<Transform>>,
+    pub(super) run: Option<Vec<Transform>>,
 }
 
 impl Desk {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("main.scene.json");
         Template::Basic3d.save_new(&path).unwrap();
@@ -38,20 +40,22 @@ impl Desk {
             scene,
             selection: HashSet::new(),
             assets,
+            assets_loaded: true,
+            revision: 0,
             actions: ActionMap::new(),
             dirty: false,
             run: None,
         }
     }
 
-    fn snapshot(&self) -> Snapshot<'_> {
+    pub(super) fn snapshot(&self) -> Snapshot<'_> {
         Snapshot {
             path: Some(self.folder.path()),
             scene: &self.scene,
-            revision: 0,
+            revision: self.revision,
             dirty: self.dirty,
             selection: &self.selection,
-            assets: Some(&self.assets),
+            assets: self.assets_loaded.then_some(&self.assets),
             actions: &self.actions,
             playing: self.run.is_some(),
             run: self.run.as_deref().map(|transforms| Run {
@@ -63,9 +67,23 @@ impl Desk {
         }
     }
 
-    fn object(&mut self, name: &str) -> &mut ObjectNode {
+    pub(super) fn object(&mut self, name: &str) -> &mut ObjectNode {
         let mut objects = self.scene.objects.iter_mut();
         objects.find(|object| object.name == name).unwrap()
+    }
+
+    /// Count on as the editor does after an edit of `scene`.
+    pub(super) fn edited(&mut self) {
+        self.revision += 1;
+    }
+
+    pub(super) fn unload_assets(&mut self) {
+        self.assets_loaded = false;
+    }
+
+    pub(super) fn load_assets_with_walk(&mut self) {
+        self.script("walk", STARTER);
+        self.assets_loaded = true;
     }
 
     fn holds(&self, condition: Value) -> bool {
@@ -84,7 +102,7 @@ impl Desk {
     }
 }
 
-fn component(value: Value) -> ComponentInstance {
+pub(super) fn component(value: Value) -> ComponentInstance {
     serde_json::from_value(value).unwrap()
 }
 
@@ -292,9 +310,10 @@ fn a_step_is_looked_at_again_only_after_a_change() {
     let mut editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
     let mut watch = Watch::default();
     let mut changed = |editor: &ComponentWorkspace| {
-        let changed = watch.changed(&editor.tutorial_snapshot());
-        assert!(!watch.changed(&editor.tutorial_snapshot()));
-        changed
+        let change = watch.changed(&editor.tutorial_snapshot());
+        let again = watch.changed(&editor.tutorial_snapshot());
+        assert_eq!(again, Change::None);
+        change != Change::None
     };
     assert!(changed(&editor));
     assert!(!changed(&editor));

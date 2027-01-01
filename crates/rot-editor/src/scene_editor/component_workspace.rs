@@ -943,6 +943,8 @@ pub(super) struct ComponentWorkspace {
     start_target: Option<(super::project_startup::ScenePin, String)>,
     scene_picker: Option<ScenesPicker>,
     version_control: super::version_control::Tracker,
+    /// The tutorial the creator is following.
+    tutorial: Option<tutorial::Progress>,
     version_control_pane: version_control_pane::VersionControlPane,
     startup_project: Result<super::project_startup::ProjectDirectory, String>,
     #[cfg(any(unix, windows))]
@@ -1247,6 +1249,8 @@ impl ComponentWorkspace {
             .as_deref_mut()
             .and_then(|prior| prior.object_clip.take())
             .map(ObjectClipboard::inherit);
+        // A tutorial goes on in another scene of its project.
+        let tutorial = prior.as_deref_mut().and_then(|prior| prior.tutorial.take());
         let (assets, asset_error) = match prior.as_deref_mut() {
             Some(prior) => (prior.assets.take(), prior.asset_error.take()),
             None => {
@@ -1472,6 +1476,7 @@ impl ComponentWorkspace {
             start_target: None,
             scene_picker: None,
             version_control: Default::default(),
+            tutorial,
             version_control_pane: Default::default(),
             startup_project,
             #[cfg(any(unix, windows))]

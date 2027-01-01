@@ -196,6 +196,15 @@ impl Step {
     }
 }
 
+/// What is new since the last look.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Change {
+    None,
+    Edit,
+    /// Another scene is open, or the project's assets have just loaded.
+    Elsewhere,
+}
+
 /// Tells when the editor has changed in a way a condition can see, so a step
 /// is not looked at again on every frame.
 #[derive(Default)]
@@ -215,8 +224,8 @@ struct Seen {
 }
 
 impl Watch {
-    /// Whether anything is new since the last call. The first call says yes.
-    pub(super) fn changed(&mut self, now: &Snapshot) -> bool {
+    /// What is new since the last call. The first call says another scene.
+    pub(super) fn changed(&mut self, now: &Snapshot) -> Change {
         let assets = now.assets.map(AssetStore::state_identity);
         let tick = now.run.map(|run| (run.key, run.tick));
         if self.seen.as_ref().is_some_and(|seen| {
@@ -229,8 +238,11 @@ impl Watch {
                 && seen.selection == *now.selection
                 && seen.actions == *now.actions
         }) {
-            return false;
+            return Change::None;
         }
+        let same_place = self.seen.as_ref().is_some_and(|seen| {
+            seen.path.as_deref() == now.path && seen.assets.is_some() == assets.is_some()
+        });
         self.seen = Some(Seen {
             path: now.path.map(Path::to_owned),
             revision: now.revision,
@@ -241,6 +253,10 @@ impl Watch {
             playing: now.playing,
             tick,
         });
-        true
+        if same_place {
+            Change::Edit
+        } else {
+            Change::Elsewhere
+        }
     }
 }
