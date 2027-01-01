@@ -4,7 +4,7 @@ Editor shell,Close a panel and reopen it from a menu,Window menu,Window menu,com
 Editor shell,Undo and redo any edit,Undo and Redo,Undo and Redo,common,done,
 Editor shell,Browse the undo history and jump to a step,Undo History,Undo History,common,done,Window → Undo History; guide scene.md
 Editor shell,Find any command by typing its name,Search (Ctrl+K),,common,done,Command palette
-Editor shell,Rebind keyboard shortcuts,Shortcuts Manager,Keyboard Shortcuts preferences,common,done,Help → Keyboard Shortcuts
+Editor shell,Rebind keyboard shortcuts,Shortcuts Manager,Keyboard Shortcuts preferences,common,done,Help → Keyboard Shortcuts; P5B-322 planned
 Editor shell,Set personal editor preferences,Preferences,Editor Preferences,common,done,Edit → Preferences
 Editor shell,Set project-wide settings,Project Settings,Project Settings,common,done,Edit → Project Settings
 Editor shell,"Create, open and switch projects from a launcher with recent projects",Unity Hub,Project Browser,common,done,Projects hub; recent list in workspace.rs
@@ -23,8 +23,8 @@ Hierarchy,Create empty objects and basic shapes,GameObject menu,Place Actors pan
 Hierarchy,Make one object the child of another by dragging,Drag to parent,Drag to attach,common,done,
 Hierarchy,Reorder objects among their siblings,Drag to reorder,,common,done,Drag or the sibling move items in the context menu
 Hierarchy,Rename an object in place,Rename (F2),Rename (F2),common,done,
-Hierarchy,Duplicate an object,Duplicate (Ctrl+D),Duplicate (Ctrl+D),common,done,
-Hierarchy,Delete an object and its children,Delete,Delete,common,done,
+Hierarchy,Duplicate an object,Duplicate (Ctrl+D),Duplicate (Ctrl+D),common,done,P5B-322 planned
+Hierarchy,Delete an object and its children,Delete,Delete,common,done,P5B-322 planned
 Hierarchy,"Copy, cut and paste objects with their children",Copy and Paste,Copy and Paste,common,done,Also into another scene; guide scene.md
 Hierarchy,Select several objects with Ctrl and Shift,Multi-selection,Multi-selection,common,done,
 Hierarchy,Find objects by name,Hierarchy search,Outliner search,common,done,component_hierarchy_search.rs
@@ -96,7 +96,7 @@ Game view and Play,Mute the game's sound while testing,Mute Audio,,common,done,M
 Game view and Play,Run the game in its own window from the editor,Build And Run,Standalone Game,common,done,File → Build and Run
 Game view and Play,Start play from where the editor camera is,,Play From Here,common,done,Edit → Play From Scene View; the player keeps its saved rotation (P5B-183)
 Game view and Play,Write automated tests that play the game,Test Framework Play Mode tests,Functional Tests,advanced,partial,Lua tests in Tests/ press actions and check values (P5B-310); no clicks on a Canvas; P5B-319 planned
-Game view and Play,Run all play tests and list the failures,Test Runner,Session Frontend Automation,advanced,done,Run All Play Checks also runs the Lua tests in Tests/ (P5B-114 and P5B-310)
+Game view and Play,Run all play tests and list the failures,Test Runner,Session Frontend Automation,advanced,done,Run All Play Checks also runs Lua tests in Tests/; P5B-324 planned for single-check editing and runs
 Game view and Play,Run play tests from the command line or CI,Test Runner batch mode,Automation RunTests,advanced,done,rot-editor --test runs the Play Checks and the Lua tests (P5B-310)
 Game view and Play,Run physics without controlling a player,,Simulate,advanced,done,Simulate runs the game with no player input; Apply to Scene keeps places (P5B-298)
 Game view and Play,Run several players at once for a networked game,Multiplayer Play Mode,Number of Players,advanced,done,The Players choice beside Play starts 2 to 4 players on one machine (P5B-242)
@@ -114,7 +114,7 @@ Assets and import,Set a texture to pixel-sharp filtering or clamped edges,Filter
 Assets and import,Change a model's import scale,Scale Factor,Import Uniform Scale,common,done,"Import Scale on OBJ, GLB and FBX; refused while a scene or prefab places the model (P5B-142)"
 Assets and import,Create folders and rename assets without breaking references,Project window,Content Browser,common,done,New Folder and Rename in the Assets panel; .rotmeta keeps identity
 Assets and import,Move an asset to another folder,Drag in Project window,Move in Content Browser,common,done,Move to Folder for every catalog kind; refused when a file names it by path; not undoable (P5B-142)
-Assets and import,Duplicate or delete an asset,Duplicate and Delete,Duplicate and Delete,common,done,Duplicate and Delete (Move to Trash) in the Assets context menu
+Assets and import,Duplicate or delete an asset,Duplicate and Delete,Duplicate and Delete,common,done,Duplicate and Delete (Move to Trash) in the Assets context menu; P5B-322 planned
 Assets and import,Find where an asset is used,Find References In Scene,Reference Viewer,common,done,"Find Uses lists saved scenes, prefabs, materials and settings; Delete warns with it (P5B-142)"
 Assets and import,Share a folder of assets with another project,Export Package,Migrate,common,partial,Linux only; assets used from outside the folder are left out
 Assets and import,Get ready-made assets from a store,Asset Store,Fab,common,none,
@@ -122,8 +122,8 @@ Assets and import,Load assets on demand at runtime by address,Addressables,Asset
 Assets and import,Import a second UV set for lightmaps or detail,UV2 and Generate Lightmap UVs,Lightmap UV channel,advanced,none,
 Assets and import,Apply one set of import settings to many files,Presets,Bulk Edit via Property Matrix,advanced,done,Select several textures or sounds and set shared import settings as one Undo; no named presets (P5B-271)
 Assets and import,Tag assets with labels to group and filter them,Asset Labels,Collections,advanced,done,Labels in the Inspector; search label:name or use the Label filter (P5B-271)
-Prefabs,Save an object tree as a reusable asset,Prefab asset,Blueprint class from selected actors,common,done,"Save as Prefab in the Object menu, the palette and the Hierarchy menu"
-Prefabs,Place linked instances that follow the asset,Prefab instance,Blueprint actor instance,common,done,Refresh on scene switch is repaired in P5B-118
+Prefabs,Save an object tree as a reusable asset,Prefab asset,Blueprint class from selected actors,common,done,Save as Prefab in Object and the palette and Hierarchy menu; P5B-321 planned
+Prefabs,Place linked instances that follow the asset,Prefab instance,Blueprint actor instance,common,done,Refresh on scene switch is repaired in P5B-118; P5B-321 planned
 Prefabs,Edit the asset in isolation,Prefab Mode,Blueprint Editor,common,done,P5B-75
 Prefabs,"See, apply or revert a change made on one instance",Overrides dropdown,Reset to Default on a property,common,done,Overrides list with Apply and Revert per value and for all; other edits are refused (P5B-145)
 Prefabs,Put one prefab inside another,Nested Prefabs,Child Actor Component,common,done,P5B-104
@@ -480,13 +480,13 @@ Timeline and cinematics,Start a particle effect at a set time,Control Track,Niag
 Timeline and cinematics,Nest one sequence inside another,Control Track with a nested Timeline,Subsequence Track,advanced,done,A Timelines list plays another Timeline inside this one at its own speed (P5B-263)
 Timeline and cinematics,Render a sequence to video,Recorder,Movie Render Queue,advanced,partial,Render Sequence saves pictures and a WAV and shows the FFmpeg command; no video file of its own (P5B-300)
 Timeline and cinematics,Fade the screen in and out,,Fade Track,advanced,done,A Fades list covers the picture and Game UI with a colour in or out (P5B-263)
-Build and platforms,Choose the scenes and settings that go into a build,Build Profiles,Project Settings Packaging,common,done,Project Settings > Build; play-and-build.md
-Build and platforms,Build a runnable desktop game,Build,Package Project,common,done,File > Build; folder or archive
-Build and platforms,Build and launch the game in one step,Build And Run,Launch,common,done,File > Build and Run
+Build and platforms,Choose the scenes and settings that go into a build,Build Profiles,Project Settings Packaging,common,done,Project Settings > Build; play-and-build.md; P5B-323 planned
+Build and platforms,Build a runnable desktop game,Build,Package Project,common,done,File > Build; folder or archive; P5B-322 planned; P5B-323 planned
+Build and platforms,Build and launch the game in one step,Build And Run,Launch,common,done,File > Build and Run; P5B-322 planned; P5B-323 planned
 Build and platforms,"Set the game's name, version and icon",Player Settings,Project Settings Description,common,done,"Display Name, Product Version, Icon"
 Build and platforms,Set the starting window size and fullscreen mode,Resolution and Presentation,Game User Settings defaults,common,done,Initial window size and mode in Build settings
-Build and platforms,Make a debug build with extra tools,Development Build,Development configuration,common,done,P5B-94 Development Build toolbar and Stats
-Build and platforms,Build from the command line or CI,BuildPipeline.BuildPlayer in batch mode,RunUAT BuildCookRun,common,done,rot-editor --build; debug binary and Linux only (P5B-89)
+Build and platforms,Make a debug build with extra tools,Development Build,Development configuration,common,done,P5B-94 Development Build toolbar and Stats; P5B-323 planned
+Build and platforms,Build from the command line or CI,BuildPipeline.BuildPlayer in batch mode,RunUAT BuildCookRun,common,done,rot-editor --build uses the player beside the editor; P5B-323 planned
 Build and platforms,See what takes space in a build,Build Report,Size Map,common,done,Build card lists size and the five largest files
 Build and platforms,Ship only the assets the scenes use,Automatic asset stripping,Cook referenced content,common,done,component_build.rs packs referenced assets
 Build and platforms,Rebuild faster by reusing earlier work,Incremental build pipeline,Iterative cooking,common,done,.rot-cache/cook

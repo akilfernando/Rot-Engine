@@ -26,7 +26,7 @@ Shaders,not verified,Material Graph with a real AI client and in a built game,"P
 Shaders,flaw,A Sample Texture card does not show its slot or channel until selected,P5B-92,small,open
 Build and platforms,left out,Build profiles with several saved configurations,,package,done
 Build and platforms,left out,An installer,,package,open
-Build and platforms,flaw,`rot-editor --build` uses a debug binary and is Linux only,P5B-89,package,open
+Build and platforms,flaw,`rot-editor --build` uses a debug binary and is Linux only,P5B-89,package,done
 Build and platforms,flaw,The Build dialog does not refuse a destination inside `Assets`,P5B-89,small,done
 Build and platforms,not verified,Open Build Folder against a native file manager,,user,open
 Build and platforms,not verified,Stats showed dashes on Canopy's title menu in a development build; not checked on a gameplay scene,P5B-94,small,open
