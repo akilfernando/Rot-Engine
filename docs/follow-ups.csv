@@ -1541,3 +1541,5 @@ Editor shell,left out,Only terrain steps have a limit on what Undo holds in memo
 "Terrain, foliage, water",flaw,"Dragging a Stamp picture very large on a 513 x 513 terrain can take over 33 ms: 15 to 17 of 100 in release on a quiet computer, median 21.5 ms, worst 41",P5B-314,small,open
 Assets and import,flaw,"The thumbnail of a mesh over 12,288 triangles leaves out some of its triangles, so a dense model looks full of gaps; terrains are drawn coarser instead",P5B-314,small,open
 "Terrain, foliage, water",left out,"Terrain Settings offers only sample counts that keep the shape: approximate resizing to any count, and fewer samples, would need a preview of what the ground loses",P5B-314,package,open
+"Terrain, foliage, water",not verified,"Nobody has looked at or used the Samples list of Terrain Settings in an editor window, by mouse or by keyboard",P5B-314,user,open
+"Terrain, foliage, water",not verified,"Release timings since paint counts along both axes: run bench_largest_terrain_detail again; the recorded ones are from when hills drew 23.9% of their triangles, not 28.4%",P5B-314,small,open

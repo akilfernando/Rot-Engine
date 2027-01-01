@@ -43,11 +43,12 @@ but a draw for every chunk in every pass, shadows included.
 Chunks behind the camera stay in them.
 
 **In full as before** are terrains with a Mesh LOD list, in a Foliage group,
-that blend, or whose material moves its vertices: a coarse ground would move
-other points. Pictures baked for reflections show every step at 1. So does a
-terrain whose steps are not worked out yet, which takes a worker a moment. A
-stroke makes a new mesh with every stamp, so ground is in full while it is
-being shaped. A Render Sequence waits for the worker.
+with baked light, that blend, or whose material moves its vertices: a coarse
+ground would move other points, and leave out points that hold baked light.
+Pictures baked for reflections show every step at 1. So does a terrain whose
+steps are not worked out yet, which takes a worker a moment. A stroke makes a
+new mesh with every stamp, so ground is in full while it is being shaped. A
+Render Sequence waits for the worker.
 
 **A stamp works out only the rows it touched.** The mesh of the last stamp is
 brought up to the ground, with one more row on each side for the light, and is

@@ -488,17 +488,21 @@ fn bench_largest_terrain_detail() {
 
 #[test]
 fn the_worker_answers_for_a_mesh_and_passes_over_one_that_is_gone() {
-    let ask = |mesh: &Arc<Mesh>| {
+    let ask = |mesh: Weak<Mesh>| {
         let answer = Answer::default();
-        worker()
-            .send((Arc::downgrade(mesh), Arc::clone(&answer)))
-            .unwrap();
+        worker().send((mesh, Arc::clone(&answer))).unwrap();
         answer
     };
-    let gone = ask(&Arc::new(hills(65).to_mesh().unwrap()));
+    // Gone before it is asked about, however quick the worker is.
     let mesh = Arc::new(hills(65).to_mesh().unwrap());
-    let known = ask(&mesh);
-    let sphere = ask(rot_scene::builtin_mesh(rot_scene::Primitive::Sphere));
+    let weak = Arc::downgrade(&mesh);
+    drop(mesh);
+    let gone = ask(weak);
+    let mesh = Arc::new(hills(65).to_mesh().unwrap());
+    let known = ask(Arc::downgrade(&mesh));
+    let sphere = ask(Arc::downgrade(rot_scene::builtin_mesh(
+        rot_scene::Primitive::Sphere,
+    )));
     // In the order they were asked for.
     assert!(sphere.wait().is_none());
     assert_eq!(known.get().unwrap().as_ref().unwrap().boxes.len(), 4);

@@ -273,6 +273,65 @@ fn whole_terrains_and_other_scenes_are_drawn_as_before() {
 }
 
 #[test]
+fn a_terrain_with_baked_light_is_drawn_whole() {
+    let meshes = hills();
+    let scene = scene([terrain("ground", 0.0)]);
+    let vertices = meshes["hills"].vertices.len() as u32;
+    let baked = rot_scene::BakedLighting {
+        texture: "light".into(),
+        inputs: "0".repeat(64),
+        renderers: vec![rot_scene::BakedRenderer {
+            component: "baked".into(),
+            mesh: "0123456789abcdef".into(),
+            vertices,
+            offset: 0,
+            lightmap: None,
+        }],
+        layout: 0,
+    };
+    let light = rot_assets::Texture {
+        sampling: Default::default(),
+        role: rot_assets::TextureRole::BaseColor,
+        format: rot_assets::TextureFormat::Rgba16Float,
+        width: vertices,
+        height: 1,
+        mips: vec![rot_assets::TextureMip {
+            width: vertices,
+            height: 1,
+            bytes: vec![0; vertices as usize * 8],
+        }],
+    };
+    let textures = BTreeMap::from([("light".to_string(), Arc::new(light))]);
+    let eye = Vec3::new(-150.0, 40.0, 0.0);
+    let camera = Mat4::perspective_rh(1.0, PIXELS[0] / PIXELS[1], 0.1, 4000.0)
+        * Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Y);
+    let all = meshes["hills"].indices.len() as u64 / 3;
+    // The same static renderer with its entry in the bake, and without one.
+    for (component, whole) in [("baked", true), ("other", false)] {
+        let mut rows = rot_scene::StaticRowsBuilder::new(Some(&baked));
+        rows.set(0, component);
+        let rows = rows.finish();
+        let draw = DrawScene {
+            static_rows: Some(&rows),
+            ..in_pixels(&scene)
+        };
+        let prepared = build_draw_groups::<false>(
+            &draw,
+            &scene,
+            &meshes,
+            &textures,
+            &[],
+            false,
+            camera,
+            eye.extend(1.0).to_array(),
+            false,
+        );
+        assert_eq!(drawn(&prepared).is_empty(), whole, "{component}");
+        assert_eq!(prepared.triangles == all, whole, "{component}");
+    }
+}
+
+#[test]
 fn an_authored_lod_list_wins() {
     let meshes = hills();
     let scene = scene([terrain("ground", 0.0)]);

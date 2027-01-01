@@ -4970,13 +4970,16 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             base_geometry: geometry.is_base_of(object),
             fade: Some((arriving.other(), true)),
         });
-        // A terrain, unless its own LOD list, a Foliage group, blending or a
-        // material that moves its vertices says how it is drawn.
+        // A terrain, unless its own LOD list, a Foliage group, baked light,
+        // blending or a material that moves its vertices says how it is drawn.
         let mut terrain = match (&terrain_view, mesh) {
             (Some(view), Some(mesh))
                 if imported
                     && order_idx < first_foliage
                     && draw.lod_levels(order_idx).is_none()
+                    && !(baked_texels.is_some()
+                        && (draw.static_rows.and_then(|rows| rows.row(order_idx)))
+                            .is_some_and(|row| row.baked.is_some()))
                     && skin_range.1 == 0
                     && alpha_mode != rot_scene::AlphaMode::Blend
                     && vertex_pad == 0.0
