@@ -39,13 +39,11 @@ impl Scrolled {
     }
 }
 
-/// Where a trail's object was, with the trail's clock then and how far it had
-/// travelled.
+/// Where a trail's object was, with the trail's clock then.
 #[derive(Clone, Copy, Debug)]
 struct Place {
     position: Vec3,
     at: f64,
-    travelled: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -73,6 +71,9 @@ struct Trail {
     /// Where the object was, newest first. One point past the
     /// tail is kept so the tail can be placed at exactly Time.
     points: VecDeque<Place>,
+    /// How far the object had travelled at each of `points`. Only a texture
+    /// lies by it, so a trail without one keeps none.
+    travelled: VecDeque<f64>,
 }
 
 impl Trail {
@@ -85,6 +86,7 @@ impl Trail {
             emitting: authored.emitting,
             clock: 0.0,
             points: VecDeque::with_capacity(TrailRenderer::POINTS),
+            travelled: VecDeque::new(),
         }
     }
 
@@ -102,6 +104,7 @@ impl Trail {
         if self.points.len() == 1 && self.clock - self.points[0].at >= time {
             self.points.clear();
         }
+        self.travelled.truncate(self.points.len());
         if !self.emitting || !position.is_finite() {
             return;
         }
@@ -111,7 +114,9 @@ impl Trail {
             .front()
             .is_none_or(|place| self.clock - place.at >= spacing)
         {
-            let travelled = self.travelled_to(position);
+            if self.picture.is_some() {
+                self.travelled.push_front(self.travelled_to(position));
+            }
             // With the object as the head, 63 remembered points make 64.
             if self.points.len() == TrailRenderer::POINTS - 1 {
                 self.points.pop_back();
@@ -119,19 +124,17 @@ impl Trail {
             self.points.push_front(Place {
                 position,
                 at: self.clock,
-                travelled,
             });
+            self.travelled.truncate(self.points.len());
         }
     }
 
     /// How far the object has travelled at `position`, since the trail began.
-    /// Only a texture lies by it, so a trail without one does not measure.
+    /// Nothing for a trail that does not measure.
     fn travelled_to(&self, position: Vec3) -> f64 {
-        if self.picture.is_none() {
-            return 0.0;
-        }
-        let travelled = self.points.front().map_or(0.0, |place| {
-            place.travelled + f64::from(place.position.distance(position))
+        let last = self.travelled.front().zip(self.points.front());
+        let travelled = last.map_or(0.0, |(travelled, place)| {
+            travelled + f64::from(place.position.distance(position))
         });
         // A jump too long to measure starts the count again.
         if travelled.is_finite() {
@@ -141,13 +144,18 @@ impl Trail {
         }
     }
 
-    /// Measures the way along the places kept so far, for a texture that an
-    /// edit adds in Play.
-    fn measure(&mut self) {
-        let places = std::mem::take(&mut self.points);
-        for place in places.into_iter().rev() {
-            let travelled = self.travelled_to(place.position);
-            self.points.push_front(Place { travelled, ..place });
+    /// Takes the texture of `authored`, edited in Play. A first one needs the
+    /// way along the places kept so far, and without one it is let go.
+    fn show_picture(&mut self) {
+        self.picture = self.authored.picture();
+        if self.picture.is_none() {
+            self.travelled = VecDeque::new();
+        } else if self.travelled.is_empty() {
+            let places = std::mem::take(&mut self.points);
+            for place in places.into_iter().rev() {
+                self.travelled.push_front(self.travelled_to(place.position));
+                self.points.push_front(place);
+            }
         }
     }
 
@@ -163,11 +171,16 @@ impl Trail {
         let mut ended = false;
         let places = head
             .into_iter()
-            .chain(self.points.iter().map(|place| TrailPlace {
-                position: place.position,
-                age: (self.clock - place.at).max(0.0),
-                travelled: place.travelled,
-            }))
+            .chain(
+                self.points
+                    .iter()
+                    .enumerate()
+                    .map(|(index, place)| TrailPlace {
+                        position: place.position,
+                        age: (self.clock - place.at).max(0.0),
+                        travelled: self.travelled.get(index).copied().unwrap_or(0.0),
+                    }),
+            )
             .map_while(|place| {
                 if ended {
                     return None;
@@ -314,6 +327,7 @@ impl Ribbons {
             (Action::TrailClear, Some(Kind::Trail(trail))) => {
                 let changed = !trail.points.is_empty();
                 trail.points.clear();
+                trail.travelled.clear();
                 changed
             }
             (
@@ -490,11 +504,7 @@ impl Sync {
                     previous.emitting = trail.emitting;
                     previous.authored = trail.clone();
                     previous.cuts = trail.cuts();
-                    let measured = previous.picture.is_some();
-                    previous.picture = trail.picture();
-                    if !measured && previous.picture.is_some() {
-                        previous.measure();
-                    }
+                    previous.show_picture();
                 }
                 (previous, change)
             }
@@ -525,5 +535,40 @@ impl Sync {
                     |ribbon| Arc::clone(&ribbon.owner_id),
                 ),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_textured_trail_keeps_how_far_it_went() {
+        // As before ribbon textures: where, and when.
+        assert_eq!(size_of::<Place>(), size_of::<(Vec3, f64)>());
+        let mut trail = Trail::new(&TrailRenderer::default());
+        let go = |trail: &mut Trail, ticks: usize| {
+            for _ in 0..ticks {
+                let on = Vec3::new(trail.clock as f32, 0.0, 0.0);
+                trail.advance(0.1, on);
+            }
+        };
+        go(&mut trail, 100);
+        assert!(trail.points.len() > 5);
+        assert_eq!(trail.travelled.capacity(), 0);
+        trail.authored.texture = Some("rope".into());
+        trail.show_picture();
+        for ticks in [0, 1, 100] {
+            go(&mut trail, ticks);
+            assert_eq!(trail.travelled.len(), trail.points.len());
+            let ways = trail.travelled.iter().zip(&trail.points);
+            let began = trail.points[0].position.x as f64 - trail.travelled[0];
+            for (travelled, place) in ways {
+                assert!((f64::from(place.position.x) - travelled - began).abs() < 1e-4);
+            }
+        }
+        trail.authored.texture = None;
+        trail.show_picture();
+        assert_eq!(trail.travelled.capacity(), 0);
     }
 }

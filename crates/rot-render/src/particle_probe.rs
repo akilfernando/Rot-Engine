@@ -1086,6 +1086,80 @@ fn ribbon_loop_picture_gpu_probe() {
     }
 }
 
+/// A wide square loop seen from the side. Half see-through, it is the same
+/// colour as one layer wherever a stretch that folds over would cover itself.
+#[test]
+#[ignore = "offscreen Vulkan readback of a wide loop seen from the side"]
+fn ribbon_loop_side_view_gpu_probe() {
+    use rot_scene::ribbon::{push_ribbon_system, LineRenderer};
+    let harness = Harness::new([256, 192], 1);
+    let draw = |line: LineRenderer, toward: glam::Vec3| {
+        let line = LineRenderer {
+            start_color: [1.0, 0.0, 0.0, 0.5],
+            end_color: [1.0, 0.0, 0.0, 0.5],
+            ..line
+        };
+        let mut points = Vec::new();
+        line.ribbon(&line.points, glam::Mat4::IDENTITY, &[], &mut points);
+        let mut frame = ParticleFrame::default();
+        let blend = ParticleBlend::Alpha;
+        assert!(push_ribbon_system(&mut frame, None, blend, None, &points));
+        let mut scene = SceneDrawFrame::new(plain_scene(), None);
+        scene.set_particles(Some(Arc::new(frame)));
+        let camera = TransformCameraPose {
+            eye: (toward * 5.0).to_array(),
+            forward: (-toward).to_array(),
+            up: [0.0, 1.0, 0.0],
+            projection: TransformProjection::Orthographic { vertical_size: 3.0 },
+            aspect_ratio: None,
+            clip: Some(CameraClip {
+                near: 0.1,
+                far: Some(100.0),
+            }),
+        };
+        harness.draw_from(&scene, &BTreeMap::new(), true, ShadingMode::Lit, camera)
+    };
+    let straight = LineRenderer {
+        points: vec![[-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
+        ..Default::default()
+    };
+    let once = harness.pixel(&draw(straight, glam::Vec3::Z), 0.0, 0.0);
+    let turned = |degrees: f32| {
+        let (x, z) = degrees.to_radians().sin_cos();
+        glam::Vec3::new(x, 0.0, z)
+    };
+    // Each place is well inside what the fold covered three times.
+    for (width, toward, places) in [
+        (
+            1.2,
+            glam::Vec3::new(0.8, 0.0, 0.6),
+            [(0.22, -0.33), (-0.197, 0.325)],
+        ),
+        (0.8, turned(60.0), [(0.123, -0.395), (-0.157, 0.405)]),
+    ] {
+        let square = LineRenderer {
+            points: vec![
+                [-0.5, -0.5, 0.0],
+                [0.5, -0.5, 0.0],
+                [0.5, 0.5, 0.0],
+                [-0.5, 0.5, 0.0],
+            ],
+            looped: true,
+            start_width: width,
+            end_width: width,
+            ..Default::default()
+        };
+        let image = draw(square, toward);
+        for (x, y) in places {
+            let pixel = harness.pixel(&image, x, y);
+            eprintln!("{width} wide at {x} {y}: {pixel:?}, one layer {once:?}");
+            for channel in 0..3 {
+                assert!((pixel[channel] - once[channel]).abs() <= 3, "{pixel:?}");
+            }
+        }
+    }
+}
+
 /// Ribbons without options drawn with today's shader and with the one from
 /// before ribbon textures, both on this card, so it holds on any.
 #[test]

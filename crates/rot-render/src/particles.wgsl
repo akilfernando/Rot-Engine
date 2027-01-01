@@ -164,6 +164,96 @@ fn vs_trail_picture(
     );
 }
 
+// A corner of one stretch of a loop: [`trail_corner`], and an edge ends where
+// the lines across the stretch's two ends meet in this view. A loop that is
+// too small for its width, or looks it from the side, is filled up to there
+// rather than folded over, and each stretch keeps its own side of the line.
+fn loop_corner(
+    vertex: u32,
+    a_point: vec4<f32>,
+    a_tangent: vec4<f32>,
+    a_color: vec4<f32>,
+    b_point: vec4<f32>,
+    b_tangent: vec4<f32>,
+    b_color: vec4<f32>,
+) -> TrailVertex {
+    var corner = trail_corner(vertex, a_point, a_tangent, a_color, b_point, b_tangent, b_color);
+    if b_point.w < 0.0 {
+        return corner;
+    }
+    let at_b = vertex == 2u || vertex >= 4u;
+    let side = corner.across;
+    let middle = (a_point.xyz + b_point.xyz) * 0.5;
+    let view = normalize(toward_camera(middle));
+    let way = a_point.xyz - b_point.xyz;
+    let left = cross(way, view);
+    var a_across = ribbon_across(a_tangent.xyz, toward_camera(a_point.xyz)) * abs(a_point.w);
+    var b_across = ribbon_across(b_tangent.xyz, toward_camera(b_point.xyz)) * abs(b_point.w);
+    // Seen from the side, a corner can lean past the stretch.
+    a_across = select(a_across, -a_across, dot(a_across, left) < 0.0);
+    b_across = select(b_across, -b_across, dot(b_across, left) < 0.0);
+    // Where the two lines meet, as a share of each one's half width.
+    let turn = dot(cross(a_across, b_across), view);
+    let meet_a = dot(cross(b_across, way), view);
+    let meet_b = dot(cross(a_across, way), view);
+    let meets = select(meet_a, meet_b, at_b) / select(turn, 1.0, turn == 0.0);
+    var reach = 1.0;
+    if turn != 0.0 && meets * side > 0.0 {
+        reach = min(abs(meets), 1.0);
+    }
+    let point = select(a_point.xyz, b_point.xyz, at_b);
+    corner.across = side * reach;
+    corner.world = point + select(a_across, b_across, at_b) * corner.across;
+    corner.position = camera.view_projection * vec4<f32>(corner.world, 1.0);
+    return corner;
+}
+
+fn toward_camera(point: vec3<f32>) -> vec3<f32> {
+    return select(camera.view_z.xyz, camera.eye_mode.xyz - point, camera.eye_mode.w > 0.5);
+}
+
+// Across a ribbon as `trail_corner` takes it, one long or nothing.
+fn ribbon_across(tangent: vec3<f32>, to_camera: vec3<f32>) -> vec3<f32> {
+    let across = cross(tangent, to_camera);
+    let size = length(across);
+    return select(vec3<f32>(0.0), across / max(size, 1e-12), size > 1e-6);
+}
+
+@vertex
+fn vs_loop(
+    @builtin(vertex_index) vertex: u32,
+    @location(0) a_point: vec4<f32>,
+    @location(1) a_tangent: vec4<f32>,
+    @location(2) a_color: vec4<f32>,
+    @location(3) b_point: vec4<f32>,
+    @location(4) b_tangent: vec4<f32>,
+    @location(5) b_color: vec4<f32>,
+) -> TrailVertex {
+    return loop_corner(vertex, a_point, a_tangent, a_color, b_point, b_tangent, b_color);
+}
+
+@vertex
+fn vs_loop_picture(
+    @builtin(vertex_index) vertex: u32,
+    @location(0) a_point: vec4<f32>,
+    @location(1) a_tangent: vec4<f32>,
+    @location(2) a_color: vec4<f32>,
+    @location(3) b_point: vec4<f32>,
+    @location(4) b_tangent: vec4<f32>,
+    @location(5) b_color: vec4<f32>,
+    @location(6) a_along: f32,
+    @location(7) b_along: f32,
+) -> PictureVertex {
+    let corner = loop_corner(vertex, a_point, a_tangent, a_color, b_point, b_tangent, b_color);
+    return PictureVertex(
+        corner.position,
+        corner.across,
+        corner.world,
+        corner.color,
+        select(a_along, b_along, vertex == 2u || vertex >= 4u),
+    );
+}
+
 // Match the surface shader's fog using the same scene lighting packet.
 fn apply_fog(color: vec3<f32>, world_pos: vec3<f32>, view_depth: f32) -> vec3<f32> {
     let mode = ibl.fog_color_mode.w;

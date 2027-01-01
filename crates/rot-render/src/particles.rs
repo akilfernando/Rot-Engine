@@ -31,6 +31,8 @@ pub(super) struct Draw {
     /// `trail` shows `texture`: where its points start among
     /// [`ParticleFrame::trail_alongs`], and whether the texture repeats.
     picture: Option<(u32, bool)>,
+    /// `trail` is a loop.
+    looped: bool,
     /// The system Simulates on GPU, and its billboards are on the card. A
     /// view that is not drawn again keeps its draws, but not the billboards.
     simulated: Option<Weak<GpuRun>>,
@@ -51,6 +53,10 @@ enum Kind {
     Picture,
     /// [`Self::Trail`] with a texture that repeats.
     Tiled,
+    /// [`Self::Trail`] of a loop, whose edges stop where its corners meet.
+    Loop,
+    /// [`Self::Loop`] with a texture, which always repeats.
+    TiledLoop,
 }
 
 const LINEAR_CLAMP: u8 = 3;
@@ -119,6 +125,7 @@ pub(super) fn draws(
                 sheet: system.sheet && looks.is_some(),
                 trail,
                 picture,
+                looped: system.looped,
                 simulated: None,
             })
         })
@@ -139,6 +146,7 @@ pub(super) fn draws(
             sheet: system.settings.sheet_frames() > 1,
             trail: None,
             picture: None,
+            looped: false,
             simulated: Some(Arc::downgrade(&system.run)),
         })
     }));
@@ -194,6 +202,8 @@ impl Draw {
 
     fn trail_kind(&self) -> Kind {
         match self.picture {
+            None if self.looped => Kind::Loop,
+            Some(_) if self.looped => Kind::TiledLoop,
             None => Kind::Trail,
             Some((_, false)) => Kind::Picture,
             Some((_, true)) => Kind::Tiled,
@@ -639,6 +649,8 @@ fn pipeline(
         Kind::Trail => ("vs_trail", &segment, "fs_trail"),
         Kind::Picture => ("vs_trail_picture", &pictured, "fs_trail_picture"),
         Kind::Tiled => ("vs_trail_picture", &pictured, "fs_trail_tiled"),
+        Kind::Loop => ("vs_loop", &segment, "fs_trail"),
+        Kind::TiledLoop => ("vs_loop_picture", &pictured, "fs_trail_tiled"),
     };
     let blend = match blend {
         ParticleBlend::Alpha => wgpu::BlendState::ALPHA_BLENDING,
@@ -803,7 +815,7 @@ mod tests {
             }],
         });
         let textures = BTreeMap::from([("rope".to_owned(), texture)]);
-        let drawn = |id: &str, alongs: usize, repeats: Option<bool>| {
+        let shown = |id: &str, alongs: usize, repeats: Option<bool>, looped: bool| {
             let frame = ParticleFrame {
                 trail_points: vec![Default::default(); 3],
                 trail_alongs: vec![0.0; alongs],
@@ -811,6 +823,7 @@ mod tests {
                     texture: Some(id.into()),
                     trail: Some(0..3),
                     trail_picture: repeats.map(|repeats| TrailPicture { first: 1, repeats }),
+                    looped,
                     ..Default::default()
                 }],
                 ..Default::default()
@@ -818,6 +831,7 @@ mod tests {
             let draw = draws(Some(&frame), &textures, |_| false, |_| 0.0).remove(0);
             (draw.trail_variant(), draw.picture)
         };
+        let drawn = |id: &str, alongs, repeats| shown(id, alongs, repeats, false);
         let plain = drawn("rope", 0, None);
         assert_eq!(plain, (Kind::Trail as usize * 4, None));
         let once = drawn("rope", 4, Some(false));
@@ -827,6 +841,11 @@ mod tests {
         // Not loaded, or too short: the plain ribbon rather than none.
         assert_eq!(drawn("gone", 4, Some(true)), plain);
         assert_eq!(drawn("rope", 3, Some(true)), plain);
+        // A loop has its own, with and without its texture.
+        let kind = |id: &str, repeats| shown(id, 4, repeats, true).0;
+        assert_eq!(kind("rope", None), Kind::Loop as usize * 4);
+        assert_eq!(kind("gone", Some(true)), Kind::Loop as usize * 4);
+        assert_eq!(kind("rope", Some(true)), Kind::TiledLoop as usize * 4);
     }
 
     #[test]

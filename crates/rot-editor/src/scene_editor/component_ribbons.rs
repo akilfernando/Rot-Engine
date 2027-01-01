@@ -51,6 +51,7 @@ pub(in crate::scene_editor) fn line_fields(
     if let Some(on) = switch(ui, line.looped, Text::LineLoop, Text::LineLoopTip) {
         line.looped = on;
     }
+    let looped = line.closes();
     style(
         ui,
         Look {
@@ -61,7 +62,7 @@ pub(in crate::scene_editor) fn line_fields(
             end_color: &mut line.end_color,
             gradient: &mut line.gradient,
             end_cap: &mut line.end_cap,
-            looped: line.looped,
+            looped,
             texture: &mut line.texture,
             texture_mode: &mut line.texture_mode,
             tile_length: &mut line.tile_length,

@@ -727,6 +727,8 @@ pub struct DrawParticleSystem {
     pub trail: Option<std::ops::Range<usize>>,
     /// `trail` shows this system's texture. None for plain ribbons.
     pub trail_picture: Option<TrailPicture>,
+    /// `trail` is a loop, whose edges stop where its corners meet in the view.
+    pub looped: bool,
 }
 
 /// How a ribbon shows its system's texture.

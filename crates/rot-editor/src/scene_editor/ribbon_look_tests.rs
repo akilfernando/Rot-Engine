@@ -315,6 +315,14 @@ fn loop_and_end_cap_are_one_undo_step_each_and_save() {
         if is_line {
             press(&mut rig, Text::LineLoop);
             assert_eq!(rig.editor.session.history_position(), (2, 2));
+            // Two points make no loop, so there are ends to shape.
+            click(&mut rig, Text::RibbonRound.plain());
+            click(&mut rig, Text::RibbonFlat.plain());
+            assert_eq!(rig.editor.session.history_position(), (3, 3));
+            rig.editor.command(Action::Undo);
+            rig.frame(vec![]);
+            press(&mut rig, Text::LineAddPoint);
+            assert_eq!(rig.editor.session.history_position(), (3, 3));
             // The ends met: the list no longer opens.
             click(&mut rig, Text::RibbonRound.plain());
             let shapes = rig.frame(vec![]);
@@ -333,6 +341,8 @@ fn loop_and_end_cap_are_one_undo_step_each_and_save() {
         let reopened = ComponentSession::open(&rig.editor.path).unwrap();
         assert_eq!(reopened.scene(), &shown);
         if is_line {
+            // The point and Loop.
+            rig.editor.command(Action::Undo);
             rig.editor.command(Action::Undo);
         }
         assert_eq!(rig.editor.session.scene(), &rounded);

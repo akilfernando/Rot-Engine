@@ -55,10 +55,13 @@ Chosen by the agent for P5B-311 on 2026-12-31; the user can change any of it.
   so a loop never folds over, its edges keep their sides and its texture meets
   itself unmirrored. An open line still folds where it turns back sharply, as
   before.
-- **Tight loops.** Where a loop is too small for its width, two stretches do
-  not share a corner: each keeps its own way and a join fills the gap, so no
-  edge turns over and the width stays. They cover each other there, so a
-  see-through ribbon is denser at such a corner. It is judged from the front.
+- **Tight loops.** Where a loop is too small for its width, or is seen from the
+  side, the shader ends an edge where the lines across the two corners of its
+  stretch meet in that view. The loop is filled up to there, and no stretch
+  covers itself. An earlier way, splitting corners by how the loop looks from
+  the front, still folded when the camera went round it.
+- **Loop on a line that stays open.** It changes nothing of how it is drawn, and
+  End Cap can be set. The Inspector judges by the saved points.
 - **Copies in a loop.** A tiled texture shows a whole number of copies, the
   nearest to Tile Length, so that it meets itself. A line of two places, or one
   that only goes there and back, stays open.
@@ -102,5 +105,5 @@ shows for plain ribbons.
 | Every option | 72,448 | 3.9 to 4.6 ms |
 | Every option, looped | 68,608 | 4.4 to 4.6 ms |
 
-The check for tight loops came after `38f3cb9d0`, so the looped figure is
-without it.
+The code after `38f3cb9d0` was not timed. What keeps the edges of tight loops
+apart runs in the shader and not in this tick.

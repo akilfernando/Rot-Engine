@@ -763,6 +763,7 @@ impl Emitter {
                 sheet,
                 trail,
                 trail_picture: None,
+                looped: false,
             });
         } else {
             frame.trail_points.truncate(trail_start);
