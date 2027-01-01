@@ -1457,7 +1457,10 @@ Game UI,not verified,"Hand typing and the system clipboard remain unverified. Th
 Game UI,not verified,The lead checked multiline selection and password dots in a hidden editor window at d00cd0b68.,P5B-309,hardware,done
 Game UI,not verified,Standard single-line Input Field paint matched the pre-package shapes and CPU mesh data across 13 headless captures.,P5B-309,small,done
 Game UI,not verified,Input Field authoring was exercised through the in-process MCP dispatcher. Authoring through a connected client remains unverified.,P5B-309,user,open
-Build and platforms,not verified,The full Linux and Windows gate for multiline and password Input Fields was deferred to hosted CI.,P5B-309,hardware,open
+Build and platforms,not verified,GitHub tests passed for the reviewed multiline and password Input Field package.,P5B-309,hardware,done
+Game UI,flaw,A double click at the end of a line selects the line break or the next row's word.,P5B-309,small,open
+Game UI,flaw,Delete at the start of a wrapped row draws the caret on the row above.,P5B-309,small,open
+Game UI,flaw,Left and Right need one extra press at every soft wrap.,P5B-309,small,open
 Game view and Play,left out,"A Play Check does not follow the Start Button of Project Settings to its scene, as Play, a built game and a play test do",P5B-310,small,open
 Scripting,left out,"The completion files for a code editor do not know the t of a play test in Tests/",P5B-310,small,open
 Editor shell,left out,"On Windows, a Lua error in a game script names its file and line but does not open it in the code editor",P5B-310,small,open

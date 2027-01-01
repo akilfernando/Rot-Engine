@@ -314,43 +314,9 @@ enum Direction {
     Down,
 }
 
-<<<<<<< HEAD
 /// Whether a key pressed with Ctrl or Alt moves the caret, erases, selects or
 /// uses the clipboard in a text field.
 pub(crate) fn edits_text(key: egui::Key) -> bool {
-||||||| 6a51b067d
-/// Whether a focused input field keeps a key from focus moves and gameplay:
-/// every key without Ctrl, Alt or Command but Up, Down and Tab, and with
-/// them the caret and deleting keys and Ctrl+A.
-fn field_keeps(key: egui::Key, modifiers: egui::Modifiers) -> bool {
-=======
-/// Whether a key pressed with Ctrl or Alt moves the caret, erases, selects or
-/// uses the clipboard in a text field.
-pub(crate) fn edits_text(key: egui::Key) -> bool {
-    use egui::Key;
-    matches!(
-        key,
-        Key::ArrowLeft
-            | Key::ArrowRight
-            | Key::ArrowUp
-            | Key::ArrowDown
-            | Key::Home
-            | Key::End
-            | Key::Backspace
-            | Key::Delete
-            | Key::Insert
-            | Key::A
-            | Key::C
-            | Key::X
-            | Key::V
-    )
-}
-
-/// Whether a focused input field keeps a key from focus moves and gameplay:
-/// every key without Ctrl, Alt or Command but Up, Down and Tab, and with
-/// them the caret and deleting keys and Ctrl+A.
-fn field_keeps(key: egui::Key, modifiers: egui::Modifiers) -> bool {
->>>>>>> eb6046c42529da6baa2c74fab0e45ecb5aa7ebe2
     use egui::Key;
     matches!(
         key,
