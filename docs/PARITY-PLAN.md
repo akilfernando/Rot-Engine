@@ -107,13 +107,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 16 of 17 done, 1 partial | A node canvas, drag to reorder, breakpoints, vector and Collider properties; functions shared between files | 5B, 6 |
 | Localization | 2 | 14 of 14 done, 0 partial | Right-to-left text, number and date formats, places and plurals in the stopped preview | 5B |
 
-<<<<<<< HEAD
-Across the 34 areas parity.csv lists 524 common jobs: 500 done, 15 partial and 9 absent.
-||||||| eb6046c42
 Across the 34 areas parity.csv lists 524 common jobs: 501 done, 14 partial and 9 absent.
-=======
-Across the 34 areas parity.csv lists 524 common jobs: 502 done, 13 partial and 9 absent.
->>>>>>> 1df3d082650002db4151d5dce206d5f016f0cb22
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms was rated while it waited for Windows and is due
