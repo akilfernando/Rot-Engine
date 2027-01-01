@@ -134,6 +134,11 @@ Input, 2D, Post-processing, Navigation and AI, Inspector, Profiling and
 debugging, Animation, Visual scripting, Editor shell, Assets and import,
 Documentation.
 
+P5B-311 is complete: textures, width curves, gradients, loops and round ends
+for the Trail Renderer and Line Renderer. Their two rows in
+[parity.csv](parity.csv) are "Draw a trail behind a moving object" and "Draw a
+line or beam between points".
+
 ## 3. Phases
 
 Phases 1 to 4 are closed: the editor shell, real scenes, the look, and a

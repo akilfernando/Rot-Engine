@@ -5,7 +5,7 @@ This covers all 189 open rows of size `user` in
 
 - **Hands-on checks** (171 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 721 minutes of checks plus
+  grouped so each project is opened once. About 722 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -1303,10 +1303,10 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/project-scripts ~/r
 
 Copy it first: `cp -r ~/Projects/rot_engine/examples/content/ribbons ~/rot-hands-on/`, and open `ribbons.scene.json`. Needs an editor installed from main after P5B-311.
 
-### BQ1. Particles and effects — Lines and trails with a picture and a gradient (6 min)
+### BQ1. Particles and effects — Lines and trails with a picture and a gradient (7 min)
 - Open: the copy above.
-- Do: 1. Press **Play** and watch the beam, the runner's trail and the track, then stop. 2. Select **Runner** and open its **Gradient** in the Trail Renderer. Double-click below the bar to add a color stop, drag it, and change its **Color**. Click the stop again and press Delete. 3. Drag a stop and press Escape before you let go. 4. Press Escape to close, then Ctrl+Z once. 5. Open it again and do the same by keyboard: Tab to the bar, Left and Right choose a stop, Up and Down the row. Use **Add Color Stop**, type a **Location**, change **Color**, and choose **Delete Stop**.
-- Works: The beam's picture moves, the trail narrows and fades through its colors, and the track closes without a gap. Escape puts the dragged stop back and leaves the gradient open. The one undo brings back the stop you deleted and nothing else.
+- Do: 1. Select **Track**. In its Line Renderer choose the texture **Beam** uses, `pulse.png`, set **Texture Mode** to **Tile** and **Start Width** and **End Width** to 0.4. Press **Play**, watch the beam, the runner's trail and the track, and stop. 2. Select **Runner** and open its **Gradient** in the Trail Renderer. Double-click below the bar to add a color stop, drag it, and change its **Color**. Click the stop again and press Delete. 3. Drag a stop and press Escape before you let go. 4. Press Escape to close, then Ctrl+Z once. 5. Open it again and do the same by keyboard: Tab to the bar, Left and Right choose a stop, Up and Down the row. Use **Add Color Stop**, type a **Location**, change **Color**, and choose **Delete Stop**.
+- Works: The beam's picture moves, the trail narrows and fades through its colors, and the track's picture goes all the way round and closes without a gap. Escape puts the dragged stop back and leaves the gradient open. The one undo brings back the stop you deleted and nothing else.
 - Fault: A picture is mirrored or jumps where the track closes, a stop is hard to grab or see, the keyboard loses the bar, or one undo takes back more than one change.
 
 ## Decisions and things only you can supply

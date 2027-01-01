@@ -1515,8 +1515,10 @@ Assets and import,left out,"The files of a World Part inside an addressed prefab
 Particles and effects,left out,"host.save.objects holds no script changes to Line and Trail Renderers: points, emitting, width scale, color and texture offset",P5B-311,small,open
 Particles and effects,left out,"Line and Trail Renderer corner vertices, HDR colours, lighting and material shaders, and ribbons that lie flat",P5B-311,package,open
 Particles and effects,left out,"Particle trails have no texture, width curve or gradient; Line and Trail Renderers do",P5B-311,small,open
-Particles and effects,not verified,"Run again on a graphics card after the change to loops and texture repeats: the six ribbon GPU probes, ribbon_loop_side_view_gpu_probe first",P5B-311,small,open
-Particles and effects,left out,"An open Line Renderer whose corners in a row turn more than 90 degrees the same way or bend tighter than its width crosses its own edges; loops do not",P5B-311,small,open
+Particles and effects,not verified,"Run the six ribbon GPU probes on a graphics card after the changes to loops and texture repeats, the two ribbon_loop probes first; see the new one fail with the shader of 90f8452c6",P5B-311,small,open
+Particles and effects,left out,"An open Line Renderer whose corners in a row turn more than 90 degrees the same way or bend tighter than its width crosses its own edges; loops do so only in the cases below",P5B-311,small,open
+Particles and effects,flaw,"A Line Renderer loop can still fold or mismatch its texture where a corner turns straight back as seen, to within about 0.02 degrees, and where a flat loop is seen exactly edge-on",P5B-311,small,open
+Particles and effects,flaw,"The colors of a loop much wider than its sides still slant across each stretch, so a gradient can step at a corner; its texture no longer does",P5B-311,small,open
 Particles and effects,not verified,"Run full_ribbons_timing and plain_ribbons_timing again on the merged code; the code after 38f3cb9d0 was not timed",P5B-311,small,open
 Particles and effects,not verified,"Nobody has looked at the ribbons sample in Play or edited a gradient by mouse and keyboard: add, drag, recolor and remove a stop, Escape in a drag, one undo",P5B-311,user,open
 Audio,flaw,"scene_inspect lists every snapshot whole; dozens of them with effects on many buses could pass the 64 KB reply limit, and an agent then cannot inspect the scene",P5B-308,small,done

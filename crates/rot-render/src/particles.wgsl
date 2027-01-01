@@ -164,6 +164,13 @@ fn vs_trail_picture(
     );
 }
 
+struct LoopCorner {
+    vertex: TrailVertex,
+    // How far it is from the line across a, and across b. Both are shares of
+    // the stretch's length where the ribbon's middle is.
+    gone: vec2<f32>,
+};
+
 // A corner of one stretch of a loop: [`trail_corner`], with two differences.
 // The line across a corner lies halfway between the two ways as seen, so both
 // stretches there share it and neither turns over. And an edge ends where the
@@ -178,10 +185,10 @@ fn loop_corner(
     b_point: vec4<f32>,
     b_tangent: vec4<f32>,
     b_color: vec4<f32>,
-) -> TrailVertex {
+) -> LoopCorner {
     var corner = trail_corner(vertex, a_point, a_tangent, a_color, b_point, b_tangent, b_color);
     if b_point.w < 0.0 {
-        return corner;
+        return LoopCorner(corner, vec2<f32>(0.0));
     }
     let at_b = vertex == 2u || vertex >= 4u;
     let side = corner.across;
@@ -189,13 +196,17 @@ fn loop_corner(
     let way = -to_b / max(length(to_b), 1e-12);
     let a_view = toward_camera(a_point.xyz);
     let b_view = toward_camera(b_point.xyz);
-    let a_across = loop_across(a_tangent.xyz, way, a_view) * abs(a_point.w);
-    let b_across = loop_across(b_tangent.xyz, way, b_view) * abs(b_point.w);
-    // Where this end's line meets the plane through the eye and the other
-    // end's line, as a share of the half width.
+    let a_across = loop_across(a_tangent.xyz, way, a_view);
+    let b_across = loop_across(b_tangent.xyz, way, b_view);
+    // Across the planes through the eye and each end's line, which an end
+    // without width has too.
+    let a_plane = cross(a_view, a_across);
+    let b_plane = cross(b_view, b_across);
+    // Where this end's line meets the other end's plane, as a share of the
+    // half width.
     let point = select(a_point.xyz, b_point.xyz, at_b);
-    let across = select(a_across, b_across, at_b);
-    let other = select(cross(b_view, b_across), cross(a_view, a_across), at_b);
+    let across = select(a_across * abs(a_point.w), b_across * abs(b_point.w), at_b);
+    let other = select(b_plane, a_plane, at_b);
     let turn = dot(other, across);
     let meets = dot(other, select(to_b, -to_b, at_b)) / select(turn, 1.0, turn == 0.0);
     var reach = 1.0;
@@ -205,7 +216,12 @@ fn loop_corner(
     corner.across = side * reach;
     corner.world = point + across * corner.across;
     corner.position = camera.view_projection * vec4<f32>(corner.world, 1.0);
-    return corner;
+    let whole = vec2<f32>(dot(a_plane, to_b), -dot(b_plane, to_b));
+    let gone = vec2<f32>(
+        dot(a_plane, corner.world - a_point.xyz),
+        dot(b_plane, corner.world - b_point.xyz),
+    );
+    return LoopCorner(corner, gone / select(whole, vec2<f32>(1.0), whole == vec2<f32>(0.0)));
 }
 
 // Across a corner of a loop, one long or nothing. `way` is the stretch's own
@@ -255,8 +271,22 @@ fn vs_loop(
     @location(4) b_tangent: vec4<f32>,
     @location(5) b_color: vec4<f32>,
 ) -> TrailVertex {
-    return loop_corner(vertex, a_point, a_tangent, a_color, b_point, b_tangent, b_color);
+    return loop_corner(vertex, a_point, a_tangent, a_color, b_point, b_tangent, b_color).vertex;
 }
+
+// A stretch of a loop that shows a picture. Where its edge ends in one point,
+// one of its two triangles is gone, and a place along the picture carried by
+// the corners would slant across the other. So it is worked out at each pixel
+// from the lines across both ends, which the next stretches share.
+struct LoopPictureVertex {
+    @builtin(position) position: vec4<f32>,
+    @location(0) across: f32,
+    @location(1) world: vec3<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) gone: vec2<f32>,
+    // Where the picture is at a and at b.
+    @location(4) @interpolate(flat) alongs: vec2<f32>,
+};
 
 @vertex
 fn vs_loop_picture(
@@ -269,14 +299,15 @@ fn vs_loop_picture(
     @location(5) b_color: vec4<f32>,
     @location(6) a_along: f32,
     @location(7) b_along: f32,
-) -> PictureVertex {
+) -> LoopPictureVertex {
     let corner = loop_corner(vertex, a_point, a_tangent, a_color, b_point, b_tangent, b_color);
-    return PictureVertex(
-        corner.position,
-        corner.across,
-        corner.world,
-        corner.color,
-        select(a_along, b_along, vertex == 2u || vertex >= 4u),
+    return LoopPictureVertex(
+        corner.vertex.position,
+        corner.vertex.across,
+        corner.vertex.world,
+        corner.vertex.color,
+        corner.gone,
+        vec2<f32>(a_along, b_along),
     );
 }
 
@@ -410,6 +441,17 @@ fn fs_trail_picture(in: PictureVertex) -> @location(0) vec4<f32> {
 @fragment
 fn fs_trail_tiled(in: PictureVertex) -> @location(0) vec4<f32> {
     return picture(in, fract(in.along));
+}
+
+// The same around a loop.
+@fragment
+fn fs_loop_picture(in: LoopPictureVertex) -> @location(0) vec4<f32> {
+    let share = clamp(in.gone.x / max(in.gone.x + in.gone.y, 1e-12), 0.0, 1.0);
+    let along = mix(in.alongs.x, in.alongs.y, share);
+    return picture(
+        PictureVertex(in.position, in.across, in.world, in.color, along),
+        fract(along),
+    );
 }
 
 @fragment

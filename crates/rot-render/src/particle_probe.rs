@@ -1139,6 +1139,45 @@ fn ribbon_loop_picture_gpu_probe() {
         eprintln!("from the side at {x} {y}: {pixel:?}");
         assert!(pixel[full] > 200 && pixel[none] < 40, "{pixel:?}");
     }
+
+    // So wide that the inner edges end in the middle. The texture changes along
+    // the loop, once over each side: half red and half blue at the corners, red
+    // a quarter along and blue three quarters along.
+    let mips = vec![[red, blue].concat(), vec![128, 0, 128, 255]];
+    let textures = BTreeMap::from([("ends".to_owned(), base_color(2, 1, mips))]);
+    let wide = LineRenderer {
+        start_width: 2.0,
+        end_width: 2.0,
+        texture: Some("ends".into()),
+        texture_mode: rot_scene::ribbon::TextureMode::Tile,
+        tile_length: 1.0,
+        ..square_loop()
+    };
+    let image = harness.draw(&around(&wide), &textures, true);
+    for corner in &wide.points {
+        let corner = glam::Vec3::from_array(*corner);
+        let out = corner.normalize();
+        let next = glam::Vec3::new(-out.y, out.x, 0.0) * (1.5 / 64.0);
+        // On the inner and the outer half, a pixel or two from the shared line.
+        for far in [0.5, 1.4] {
+            let sides = [out * far - next, out * far + next]
+                .map(|place| harness.pixel(&image, place.x, place.y));
+            eprintln!("both sides of {corner}, {far} from the middle: {sides:?}");
+            for pixel in sides {
+                for channel in [0, 2] {
+                    assert!((150..=220).contains(&pixel[channel]), "{sides:?}");
+                }
+            }
+        }
+        // On the way to the next corner.
+        let along = glam::Vec3::new(-corner.y, corner.x, 0.0) * 2.0;
+        for (share, full, none) in [(0.25, 0, 2), (0.75, 2, 0)] {
+            let place = corner + along * share;
+            let pixel = harness.pixel(&image, place.x, place.y);
+            eprintln!("{share} along from {corner}: {pixel:?}");
+            assert!(pixel[full] > 200 && pixel[none] < 80, "{pixel:?}");
+        }
+    }
 }
 
 /// A wide square loop seen from the side. Half see-through, it is the same

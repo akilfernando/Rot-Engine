@@ -650,7 +650,7 @@ fn pipeline(
         Kind::Picture => ("vs_trail_picture", &pictured, "fs_trail_picture"),
         Kind::Tiled => ("vs_trail_picture", &pictured, "fs_trail_tiled"),
         Kind::Loop => ("vs_loop", &segment, "fs_trail"),
-        Kind::TiledLoop => ("vs_loop_picture", &pictured, "fs_trail_tiled"),
+        Kind::TiledLoop => ("vs_loop_picture", &pictured, "fs_loop_picture"),
     };
     let blend = match blend {
         ParticleBlend::Alpha => wgpu::BlendState::ALPHA_BLENDING,

@@ -62,6 +62,11 @@ Chosen by the agent for P5B-311 on 2026-12-31; the user can change any of it.
   there, and no stretch covers itself. Two cases are left: a corner that turns
   straight back as seen, to within about 0.02 degrees, and a flat loop seen
   exactly edge-on. This was checked with a numerical model of the shader.
+- **Texture in tight loops.** Where the edge of a stretch ends in one point, one
+  of its two triangles is gone, and texture positions carried by the corners no
+  longer match the next stretch. The shader works them out at each pixel from
+  the distances to the lines across both ends. Ending the edge 0.1 to 20
+  percent short of the point was tried in the model and did not match.
 - **Loop on a line that stays open.** It changes nothing of how it is drawn, and
   End Cap can be set. The Inspector judges by the saved points.
 - **Copies in a loop.** A tiled texture shows a whole number of copies, the
