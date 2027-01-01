@@ -370,6 +370,40 @@ fn ground_made_by_shape_terrain_is_drawn_with_a_share_of_its_triangles() {
     assert!(painted < 1.0 / 3.0 && bare <= painted, "{painted} {bare}");
 }
 
+/// The Long Valley sample as its own camera first shows it.
+#[test]
+fn the_long_valley_sample_draws_a_share_of_its_triangles() {
+    let sample =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/long-valley");
+    let scene =
+        rot_scene::component_scene::ComponentScene::open(sample.join("long-valley.scene.json"))
+            .unwrap();
+    let worlds = scene.world_matrices().unwrap();
+    let world = |id: &str| {
+        let index = scene.objects.iter().position(|one| one.id == id).unwrap();
+        worlds[index].as_mat4()
+    };
+    let eye = world("camera");
+    let clip = Mat4::perspective_rh(55_f32.to_radians(), PIXELS[0] / PIXELS[1], 0.1, 1500.0)
+        * eye.inverse();
+    let place = eye.w_axis.truncate().extend(1.0).to_array();
+    let view = DetailView::new(clip, place, PIXELS, 1.0);
+    let (mut shown, mut whole) = (0, 0);
+    for (id, file) in [("west", "West.terrain"), ("east", "East.terrain")] {
+        let bytes = std::fs::read(sample.join("Assets").join(file)).unwrap();
+        let (mesh, detail) = detail(&Terrain::parse(&bytes).unwrap());
+        let steps = detail.steps(world(id), &view);
+        let mut indices = Vec::new();
+        for chunk in 0..steps.len() {
+            detail.chunks.triangles(chunk, &steps, &mut indices);
+        }
+        shown += indices.len() / 3;
+        whole += mesh.indices.len() / 3;
+    }
+    assert_eq!(whole, 524_288);
+    assert!(shown < whole / 3, "{shown} of {whole}");
+}
+
 #[test]
 #[ignore = "release timing: the detail and the choice of step on the largest terrain"]
 fn bench_largest_terrain_detail() {

@@ -1,5 +1,5 @@
 //! Terrain Settings on a real project folder: what each button writes.
-use super::super::component_terrain::tests::{create, editor, settle};
+use super::super::component_terrain::tests::{create, editor, settle, wait};
 use super::*;
 use crate::workspace::Action;
 use rot_assets::{TerrainNoise, TerrainShape};
@@ -153,6 +153,46 @@ fn match_edges_joins_heights_slope_and_paint_in_one_undo_step() {
     editor.command(Action::Redo);
     assert_eq!(editor.error, None);
     assert_eq!(bytes(dir.path(), SECOND), matched);
+}
+
+#[test]
+fn the_long_valley_sample_opens_as_neighbors_that_meet_already() {
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/long-valley");
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    std::fs::create_dir(dir.path().join("Assets")).unwrap();
+    for entry in std::fs::read_dir(sample.join("Assets")).unwrap() {
+        let entry = entry.unwrap();
+        let to = dir.path().join("Assets").join(entry.file_name());
+        std::fs::copy(entry.path(), to).unwrap();
+    }
+    let path = dir.path().join("long-valley.scene.json");
+    std::fs::copy(sample.join("long-valley.scene.json"), &path).unwrap();
+    let mut editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+    editor.adopt_workspace(crate::workspace::Workspace::at_for_test(
+        dir.path().join("editor.json"),
+    ));
+    let ready = |editor: &ComponentWorkspace| editor.assets.is_some();
+    wait(&mut editor, &ctx, "the project is read", &ready);
+    settle(&mut editor, &ctx);
+    let steps = editor.session.history_position();
+    for (object, file) in [
+        ("west", "Assets/West.terrain"),
+        ("east", "Assets/East.terrain"),
+    ] {
+        let before = bytes(dir.path(), file);
+        open(&mut editor, object);
+        assert_eq!(&*window(&mut editor).source, file);
+        editor.match_open_terrain();
+        let said = answered(&mut editor, &ctx);
+        assert_eq!(
+            said.as_deref(),
+            Some(Text::TerrainMatchSame.plain()),
+            "{object}"
+        );
+        assert!(bytes(dir.path(), file) == before, "{file} is as it was");
+    }
+    assert_eq!(editor.session.history_position(), steps);
 }
 
 #[test]

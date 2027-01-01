@@ -80,7 +80,7 @@ Timeline and cinematics,left out,"Curves, multi-select, Animator state previews,
 "Terrain, foliage, water",not verified,Foam's cost per water pixel was not timed in release,P5B-100,small,open
 "Terrain, foliage, water",flaw,"Lift acts at the centre of mass, so a floating body tumbles and never rights itself",P5B-97,package,done
 "Terrain, foliage, water",flaw,Raising Buoyancy from 0 during Play needs a physics rebuild,P5B-97,small,done
-"Terrain, foliage, water",left out,"Large worlds: a grid above 257 × 257 with chunks and level of detail (LOD alone buys little at 131,072 triangles)",,package,open
+"Terrain, foliage, water",left out,"Large worlds: a grid above 257 × 257 with chunks and level of detail (LOD alone buys little at 131,072 triangles)",,package,done
 "Terrain, foliage, water",left out,A height field collider for terrain (per-layer normal maps landed in P5B-228),,package,open
 "Terrain, foliage, water",not verified,Shift-click and the menu-bar Terrain from Selected Image in a focused window,,user,open
 "Terrain, foliage, water",not verified,Painted layers in a standalone build,P5B-66,small,done
@@ -136,9 +136,9 @@ Cameras,flaw,"`bench_chase_camera_1000_static_colliders` is about 8% slower (154
 Cameras,flaw,Mouse look speed depends on the fixed tick rate (axis value × Look Speed × tick),P5B-102,small,done
 Cameras,flaw,A follow camera's look action that is deleted or retyped afterwards (behavior_action_set or remove) is caught at Play start only; scene validation does not check it,P5B-102,small,open
 Cameras,not verified,Follow camera look was not turned by input in a built game (neutral input only) or by a real AI client,P5B-102,small,open
-"Terrain, foliage, water",flaw,"Undo history has no cap and a terrain step, a stroke or Shape Terrain, holds the file twice (about 0.9 MB at 257 × 257 with layers, computed)","P5B-103, 288",small,open
+"Terrain, foliage, water",flaw,"Undo history has no cap and a terrain step, a stroke or Shape Terrain, holds the file twice (about 0.9 MB at 257 × 257 with layers, computed)","P5B-103, 288",small,done
 "Terrain, foliage, water",not verified,Terrain undo with a real AI client,P5B-103,small,open
-"Terrain, foliage, water",left out,"Resizing or resampling a terrain, and terrain settings in the Inspector",P5B-103,package,open
+"Terrain, foliage, water",left out,"Resizing or resampling a terrain, and terrain settings in the Inspector",P5B-103,package,done
 Prefabs,left out,Prefab variants,P5B-104,package,done
 Prefabs,left out,"Apply from inside Prefab Mode, and scene overrides on an inner prefab beyond an ordinary part's",P5B-104,package,open
 Prefabs,flaw,A prefab two levels up that becomes too deep after an inner edit is not caught at save; it surfaces later as a refresh error,P5B-104,small,done
@@ -1528,3 +1528,12 @@ Extensibility,not verified,"Nobody has used the Project Scripts question, Apply 
 Extensibility,flaw,"--scripts run does not keep new files out when the unreadable script is the only one in the project: they get default settings, with a warning",P5B-312,small,open
 Extensibility,not verified,"No real AI app has imported a file or asked for a build in a project with import and build scripts",P5B-312,user,open
 Build and platforms,not verified,"Nobody has started a real Windows game from a build with files added by build.after; the hosted test uses a stand-in player",P5B-312,small,open
+"Terrain, foliage, water",not verified,"Terrain at 513 x 513 in release: choosing steps, a stamp, the collider and import; the ignored bench_largest_terrain_* tests print them",P5B-314,small,open
+"Terrain, foliage, water",not verified,"Terrain chunks on a real graphics adapter: run terrain_chunks_gpu_probe, look at shadows where steps meet, and take frame time in Long Valley",P5B-314,hardware,open
+"Terrain, foliage, water",not verified,"Long Valley, strokes on a 513 terrain and the join of two terrains have not been looked at in an editor window",P5B-314,user,open
+"Terrain, foliage, water",not verified,"No real AI app has called terrain_settings, and its assertion in the two-editor transport test has not run",P5B-314,small,open
+"Terrain, foliage, water",not verified,"The 256 MB limit of terrain Undo is tested with a smaller limit, not with that many real steps",P5B-314,small,open
+"Terrain, foliage, water",left out,"A brush, a path or a shape stops at the edge of its terrain; nothing edits two terrains that stand side by side in one stroke",P5B-314,package,open
+"Terrain, foliage, water",left out,"A terrain keeps 513 samples a side and 16-bit heights from 8-bit pictures: no tiles in one file, and no 16-bit image import",P5B-314,package,open
+"Terrain, foliage, water",left out,"Chunks change step at once, without blending, and far ground uses its full textures",P5B-314,package,open
+Editor shell,left out,Only terrain steps have a limit on what Undo holds in memory; steps with other files have none,P5B-314,small,open

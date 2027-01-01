@@ -288,6 +288,10 @@ Otherwise the window says what is wrong, and nothing changes. Two neighbors
 that part at a corner must be matched to each other first. Give their materials
 the same layers in the same order, as paint is matched by layer.
 
+The [Long Valley sample](../../examples/content/long-valley/README.md) has two
+matched terrains of 513 by 257 samples and a walker who crosses from one to
+the other.
+
 A connected AI app uses `terrain_settings` for all of this; see
 [Sculpt a terrain](ai.md#sculpt-a-terrain).
 

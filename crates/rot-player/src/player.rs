@@ -71,6 +71,8 @@ mod light_shapes_sample_tests;
 #[cfg(test)]
 mod loading_screen_sample_tests;
 #[cfg(test)]
+mod long_valley_sample_tests;
+#[cfg(test)]
 mod material_instance_sample_tests;
 #[cfg(test)]
 mod material_shader_sample_tests;
