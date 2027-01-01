@@ -333,6 +333,9 @@ struct Capture {
     focus: egui::Id,
     owner: Option<egui::Id>,
     mouse_rect: Option<egui::Rect>,
+    /// The time by which the prompt must have scrolled into view. None once
+    /// it has been: from then on, scrolling it away ends the capture.
+    reveal_by: Option<f64>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -1373,10 +1376,15 @@ impl InputUi {
                 } else if let Some(capture) = &mut self.capture {
                     capture.owner = Some(response.id);
                     capture.mouse_rect = mouse_rect;
+                    let in_view = ui.clip_rect().contains_rect(response.rect)
+                        && response.interact_rect.contains_rect(response.rect);
+                    if in_view {
+                        capture.reveal_by = None;
+                    }
+                    let now = ui.input(|input| input.time);
                     if !response.enabled()
                         || !response.has_focus()
-                        || !ui.clip_rect().contains_rect(response.rect)
-                        || !response.interact_rect.contains_rect(response.rect)
+                        || (!in_view && capture.reveal_by.is_none_or(|end| now > end))
                     {
                         self.capture = None;
                         self.claim_frame(ui.ctx());
@@ -1386,7 +1394,11 @@ impl InputUi {
                         if candidate.arrow_navigation {
                             ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
                         }
-                        if let Some(button) = candidate.mouse {
+                        if !in_view {
+                            // Still scrolling there; no key counts before the
+                            // creator can see that one is asked for.
+                            response.scroll_to_me(Some(egui::Align::Center));
+                        } else if let Some(button) = candidate.mouse {
                             self.accept_captured_mouse(ui, &mut draft, button);
                         } else if let Some(key) = candidate.modifier {
                             self.accept_captured_key(ui, &mut draft, key);
@@ -1772,6 +1784,8 @@ fn key_rows_up_to(
                             focus: capture.id,
                             owner: None,
                             mouse_rect: None,
+                            // Longer than any smooth scroll of a list takes.
+                            reveal_by: Some(ui.input(|input| input.time) + 1.0),
                         });
                     }
                     if unbind.clicked() && admit {
@@ -2660,6 +2674,7 @@ mod tests {
             focus: egui::Id::unique("capture"),
             owner: None,
             mouse_rect: None,
+            reveal_by: None,
         });
         assert_eq!(ui.generation(), 0, "capture is not serialized draft state");
         ui.restore_drafts(Some(recovered), &session).unwrap();

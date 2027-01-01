@@ -453,9 +453,8 @@ impl<A: Application> Host<A> {
             self.last_action_frame = Some(frame);
             return;
         }
-        let forbidden_modifier = ctx.input(|input| {
-            crate::conflicting_modifiers(self.runtime.app().keyboard_actions(), input)
-        });
+        let forbidden_modifier =
+            crate::conflicting_modifiers(ctx, self.runtime.app().keyboard_actions());
         if forbidden_modifier && !self.runtime.app().binding_capture_active()
             || egui::Popup::is_any_open(ctx)
         {
@@ -978,8 +977,8 @@ impl<A: Application> Host<A> {
                     && ctx.memory(|memory| memory.top_modal_layer().is_none())
                     && ctx.input(|input| {
                         input.focused && !crate::escape_pressed(&input.events)
-                            && !crate::conflicting_modifiers(self.runtime.app().keyboard_actions(), input)
-                    });
+                    })
+                    && !crate::conflicting_modifiers(ctx, self.runtime.app().keyboard_actions());
                 let mut claim_game_ui = can_claim_surface
                     && (surface.response.clicked()
                         && (!split || surface.response.interact_pointer_pos()

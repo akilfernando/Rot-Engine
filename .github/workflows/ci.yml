@@ -88,6 +88,8 @@ jobs:
     name: Windows workspace check (${{ matrix.part }})
     runs-on: windows-latest
     timeout-minutes: 45
+    # Linux first (user, 2027-01-01): a failure here is shown but does not make the run red.
+    continue-on-error: true
     # Four parts run side by side. A step's `if` names the part it belongs to.
     strategy:
       fail-fast: false

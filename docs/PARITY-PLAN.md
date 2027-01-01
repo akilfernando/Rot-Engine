@@ -41,11 +41,15 @@ Parity is not a feature count. It is this test, applied area by area:
 > with the same or fewer steps, using names and shortcuts they already know,
 > on real-world content, at competitive speed, by hand or through an AI app.
 
+**Linux first (user, 2027-01-01).** Windows support can be present and is not
+assured. It blocks no row, package, phase or milestone. New features wait while
+Rot is proved and repaired ([decision](decisions/2027-01-01-linux-first.md)).
+
 Unity and Unreal are each the product of decades of work, so parity arrives
 in steps. Each step is accepted by building a reference project.
 
 - **M1: a small game, shipped.** A creator from either engine builds and
-  ships a small 3D game for Windows and Linux without help. This is the end
+  ships a small 3D game for Linux without help. This is the end
   of Phase 5A. Every everyday area in section 2 is at level 2 or above and
   the editor itself is at level 3.
 - **M2: production tools.** The world, look, motion and tooling depth that
@@ -101,13 +105,13 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Networking | 1 | 13 of 15 done, 0 partial | UDP gameplay traffic, encryption, prediction | 5B, 6 |
 | 2D | 2 | 16 of 16 done, 0 partial | Animated tiles, edge colliders, shared sprite sheets, sprite clips in Animators, 2D lights | 5B, 6 |
 | Visual scripting | 2 | 16 of 17 done, 1 partial | A node canvas, drag to reorder, breakpoints, vector and Collider properties; functions shared between files | 5B, 6 |
-| Localization | 2 | 13 of 14 done, 1 partial | The system language on Windows, right-to-left text, number and date formats, places and plurals in the stopped preview | 5B |
+| Localization | 2 | 14 of 14 done, 0 partial | Right-to-left text, number and date formats, places and plurals in the stopped preview | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 501 done, 14 partial and 9 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 502 done, 13 partial and 9 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
-and 0 at level 0. Build and platforms waits for a physical Windows machine
-and Networking for a session between two machines.
+and 0 at level 0. Build and platforms was rated while it waited for Windows and is due
+a new rating. Networking waits for a session between two machines.
 
 Four breadth-first queues are complete: nine first foundations
 (2026-12-02), twelve first steps (2026-12-03) with the first step of the FBX
@@ -160,7 +164,7 @@ that the user played with a controller. Their exits are in the
 - **Build.** Build settings (icon, version, window, quality) and Build and
   Run for both platforms.
 
-*Exit:* the platformer ships on Windows and Linux; a 50,000-object scene
+*Exit:* the platformer ships on Linux; a 50,000-object scene
 holds 60 fps; a creator finds a slow script with the profiler.
 
 **Phase 5B — Production tools.** Four groups. Their order is not set.
