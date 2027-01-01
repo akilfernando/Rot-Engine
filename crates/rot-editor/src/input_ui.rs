@@ -1005,6 +1005,7 @@ impl InputUi {
                         .char_limit(1024)
                         .interactive(draft.edited_id.is_none() && draft.intent == Intent::Set),
                 );
+                mark_for_tutorial(ui, Text::StableId.plain(), &id);
                 ui.label(Text::LabelOptional.plain());
                 let label = ui.add(
                     egui::TextEdit::singleline(&mut draft.label)

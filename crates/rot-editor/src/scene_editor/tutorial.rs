@@ -7,6 +7,7 @@
 
 use super::component_dock::Pane;
 use crate::strings::Text;
+use rot_scene::input::InputKey;
 use serde::{de::Error, Deserialize, Deserializer};
 use std::{
     collections::{HashMap, HashSet},
@@ -33,8 +34,8 @@ mod pointing;
 mod pointing_tests;
 #[path = "tutorial_progress.rs"]
 mod progress;
-pub(crate) use pointing::mark;
-pub(super) use pointing::{mark_pane, mark_row, mark_tab};
+pub(crate) use pointing::{mark, mark_choice, mark_field};
+pub(super) use pointing::{mark_lock, mark_pane, mark_row, mark_tab};
 pub(super) use progress::Progress;
 #[cfg(test)]
 #[path = "tutorial_progress_tests.rs"]
@@ -98,6 +99,17 @@ enum Control {
     Label(#[serde(deserialize_with = "label")] Text),
     /// The object's row in the Hierarchy.
     Row(Object),
+    /// The first number the step sets that is not right yet.
+    OpenField,
+}
+
+impl Control {
+    fn row(&self) -> Option<&Object> {
+        match self {
+            Self::Row(object) => Some(object),
+            Self::Panel(_) | Self::Label(_) | Self::OpenField => None,
+        }
+    }
 }
 
 /// An object of the open scene.
@@ -134,9 +146,11 @@ enum Condition {
     AssetExists {
         starter: Starter,
     },
-    /// An Input Action of kind Axis with a key for both directions.
+    /// An Input Action of kind Axis with these keys among its own.
     InputAxisExists {
         id: String,
+        negative: InputKey,
+        positive: InputKey,
     },
     Playing,
     Stopped,
@@ -168,6 +182,19 @@ enum Field {
     ScaleZ,
     ControllerRadius,
     ControllerHeight,
+}
+
+impl Field {
+    /// Its label in the Inspector, and which of X, Y and Z it is.
+    fn control(self) -> (Text, Option<usize>) {
+        match self {
+            Self::PositionY => (Text::ComponentPosition, Some(1)),
+            Self::ScaleX => (Text::ComponentScale, Some(0)),
+            Self::ScaleZ => (Text::ComponentScale, Some(2)),
+            Self::ControllerRadius => (Text::ComponentRadius, None),
+            Self::ControllerHeight => (Text::ComponentHeight, None),
+        }
+    }
 }
 
 /// A file the Assets menu creates.
@@ -219,10 +246,16 @@ impl Tutorial {
             if length > TEXT_LIMIT {
                 return refuse(&format!("its text has {length} characters"));
             }
-            let rows = step.target.iter().filter_map(|control| match control {
-                Control::Row(object) => Some(object),
-                Control::Panel(_) | Control::Label(_) => None,
-            });
+            let fields = |done: &Condition| {
+                matches!(
+                    done,
+                    Condition::FieldEquals { .. } | Condition::FieldDiffers { .. }
+                )
+            };
+            if step.target.contains(&Control::OpenField) && !step.done.iter().any(fields) {
+                return refuse("it points at a field and sets none");
+            }
+            let rows = step.target.iter().filter_map(Control::row);
             for object in step.done.iter().filter_map(Condition::object).chain(rows) {
                 if let Object::Found(name) = object {
                     if !found.contains(name) {

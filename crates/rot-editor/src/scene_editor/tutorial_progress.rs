@@ -61,10 +61,7 @@ impl Step {
     }
 
     fn objects(&self) -> impl Iterator<Item = &Object> {
-        let rows = self.target.iter().filter_map(|control| match control {
-            Control::Row(object) => Some(object),
-            Control::Panel(_) | Control::Label(_) => None,
-        });
+        let rows = self.target.iter().filter_map(Control::row);
         let conditions = self.done.iter().filter_map(Condition::object);
         conditions.chain(rows)
     }

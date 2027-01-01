@@ -1,6 +1,6 @@
 //! When a tutorial's step is done: each condition is a pure function of a
 //! [`Snapshot`] of what the editor knows.
-use super::{Condition, Field, Object, Part, Starter, Step};
+use super::{Condition, Control, Field, Object, Pane, Part, Starter, Step};
 use crate::{behavior_worker::RunKey, scene_editor::component_workspace::ComponentWorkspace};
 use rot_assets::{AssetStateIdentity, AssetStore};
 use rot_scene::{
@@ -171,9 +171,14 @@ impl Condition {
             } => now
                 .assets
                 .is_some_and(|assets| assets.infos().any(|info| now.is_walk_script(&info.id))),
-            Self::InputAxisExists { id } => now.actions.get(id).is_some_and(|action| {
+            Self::InputAxisExists {
+                id,
+                negative,
+                positive,
+            } => now.actions.get(id).is_some_and(|action| {
+                let (less, more) = (negative, positive);
                 matches!(&action.kind, ActionKind::Axis1d { negative, positive, .. }
-                    if !negative.is_empty() && !positive.is_empty())
+                    if negative.contains(less) && positive.contains(more))
             }),
             Self::Playing => now.playing,
             Self::Stopped => !now.playing,
@@ -187,6 +192,21 @@ impl Step {
         self.done
             .iter()
             .all(|condition| condition.holds(now, found))
+    }
+
+    /// The Inspector is on the way to what the step asks for.
+    pub(super) fn uses_inspector(&self) -> bool {
+        self.target.contains(&Control::Panel(Pane::Inspector))
+    }
+
+    /// The first number that is not what the step asks for.
+    pub(super) fn open_field(&self, now: &Snapshot, found: &Found) -> Option<Field> {
+        self.done.iter().find_map(|condition| match condition {
+            Condition::FieldEquals { field, .. } | Condition::FieldDiffers { field, .. } => {
+                (!condition.holds(now, found)).then_some(*field)
+            }
+            _ => None,
+        })
     }
 
     /// The name and ID of the object this step found, once it has.

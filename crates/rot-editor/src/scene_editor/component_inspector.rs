@@ -438,7 +438,7 @@ fn transform_vector(
             None => response,
         };
         component_field::remember_input(&response);
-        crate::scene_editor::mark_for_tutorial(ui, label.plain(), &response);
+        crate::scene_editor::mark_field(ui, label.plain(), Some(axis), &response);
         let drag_end = scrub.released || response.drag_stopped();
         if drag_end || (values[axis] != original && !response.dragged()) {
             component_field::note(ui, label);

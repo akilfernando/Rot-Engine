@@ -1,9 +1,13 @@
 //! The outline and Show Me, followed through every step of the walk tutorial.
-use super::pane_tests::Window;
+use super::pane_tests::{center, Window};
 use super::pointing::{marks_of, End, Mark, Marks, Place, OUTLINE};
 use super::*;
+use crate::scene_editor::project_settings::ProjectPage;
 use crate::workspace::Action;
-use eframe::egui;
+use eframe::egui::{
+    self,
+    accesskit::{Node, Role},
+};
 use rot_scene::component_scene::Component;
 
 impl Window {
@@ -36,6 +40,10 @@ impl Window {
             Control::Panel(pane) => Place::Pane(*pane),
             Control::Label(text) => Place::Label(text.plain()),
             Control::Row(_) => Place::Row,
+            Control::OpenField => {
+                let field = |place: &Place| matches!(place, Place::Field(..));
+                return marks.drawn.iter().any(|mark| field(&mark.place));
+            }
         };
         marks.drawn.iter().any(|mark| mark.place == last)
     }
@@ -177,8 +185,8 @@ fn show_me_opens_a_hidden_panel_and_focuses_the_control() {
     assert_eq!(window.focused(), Some(Text::ComponentAdd.plain()));
     window.key(egui::Key::Enter);
     window.frame(vec![]);
-    // The choices are open. Their own list may still hide Script.
-    assert_eq!(window.way().0, End::Label("Script"));
+    // The choices are open, and their list shows Script.
+    assert_eq!(window.way().0, End::Control(Place::Label("Script")));
 }
 
 #[test]
@@ -231,4 +239,157 @@ fn keys_menus_and_undo_work_while_a_tutorial_runs() {
     window.key(egui::Key::Escape);
     assert!(!open(&window));
     assert!(window.editor.tutorial.is_some());
+}
+
+/// The one outline, if it is there.
+fn outline(window: &Window) -> Option<egui::Rect> {
+    let drawn = strokes(window);
+    assert!(drawn.len() < 2, "{drawn:?}");
+    drawn.first().copied()
+}
+
+fn node(window: &Window, is: impl Fn(&Node) -> bool) -> egui::Pos2 {
+    let mut nodes = window.nodes.iter().map(|(_, node)| node);
+    center(nodes.find(|node| is(node)).expect("the control"))
+}
+
+fn assert_on(window: &Window, name: &str) {
+    let at = node(window, |node| {
+        node.label().map(str::trim_end) == Some(name) && node.role() != Role::Label
+    });
+    let drawn = outline(window).unwrap_or_else(|| panic!("no outline for {name}"));
+    assert!(drawn.contains(at), "{name} at {at:?}, outline {drawn:?}");
+    assert!(drawn.size().y < 60.0, "{name}: {drawn:?} is a whole panel");
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, window.size);
+    assert!(screen.contains_rect(drawn), "{name}: {drawn:?}");
+}
+
+/// In the list of components the choice a step means is scrolled into view.
+#[test]
+fn the_list_of_components_opens_at_the_choice() {
+    for (step, object, choice) in [
+        ("add-script", "Cube", "Script"),
+        ("add-controller", "Cube", "Character Controller"),
+        ("solid-ground", "Ground", "Collider"),
+    ] {
+        let mut window = Window::new();
+        window.size = egui::vec2(1280.0, 720.0);
+        window.start();
+        window.select("Cube");
+        window.frame(vec![]);
+        window.select(object);
+        window.show_step(step);
+        assert_on(&window, "Add Component");
+        window.click("Add Component");
+        for _ in 0..3 {
+            window.frame(vec![]);
+        }
+        assert_on(&window, choice);
+    }
+}
+
+/// The form covers the page's other controls, and Apply Action is below the
+/// part in view.
+#[test]
+fn a_form_is_outlined_where_it_goes_on() {
+    let mut window = Window::new();
+    window.size = egui::vec2(1280.0, 720.0);
+    window.start();
+    window.show_step("sideways-keys");
+    window.editor.project_settings = Some(ProjectPage::InputActions);
+    window.frame(vec![]);
+    // The window takes its place in its first frames.
+    let place = |window: &Window| window.button("Add Axis").map(center);
+    let mut last = None;
+    while last.is_none() || last != place(&window) {
+        last = place(&window);
+        window.frame(vec![]);
+    }
+    assert_on(&window, "Add Axis");
+    window.click("Add Axis");
+    window.frame(vec![]);
+    let id = node(&window, |node| {
+        node.role() == Role::TextInput && node.value() == Some("action-1")
+    });
+    assert!(outline(&window).unwrap().contains(id));
+}
+
+#[test]
+fn nothing_is_outlined_behind_a_dialog() {
+    let mut window = Window::new();
+    window.start();
+    window.show_step("create-script");
+    assert_on(&window, "Assets");
+    let project = window.editor.startup_project.as_ref().unwrap();
+    let folder = window.editor.asset_browser.import_folder();
+    let template = crate::scene_editor::project_assets::ScriptTemplate::WalkController;
+    let browser = &mut window.editor.asset_browser;
+    browser.queue_new_script(project, folder, template);
+    for _ in 0..3 {
+        window.frame(vec![]);
+    }
+    assert!(window.editor.asset_browser.file_dialog_open());
+    assert_eq!(outline(&window), None);
+
+    // Nor behind Project Settings, which the last step left open.
+    let mut window = Window::new();
+    window.start();
+    window.show_step("save");
+    window.editor.project_settings = Some(ProjectPage::InputActions);
+    window.select("Cube");
+    window.editor.command(Action::Duplicate);
+    window.frame(vec![]);
+    window.frame(vec![]);
+    assert!(window.marks().is_some(), "the step is open");
+    assert_eq!(outline(&window), None);
+}
+
+#[test]
+fn the_first_field_that_is_not_right_is_outlined() {
+    let mut window = Window::new();
+    window.start();
+    window.select("Cube");
+    window.frame(vec![]);
+    window.show_step("shape-cube");
+    for (name, change) in [
+        ("Position Y", [0.55, 1.0, 1.0]),
+        ("Scale X", [0.55, 0.4, 1.0]),
+        ("Scale Z", [0.55, 0.4, 0.5]),
+        ("Scale Z", [0.5, 0.4, 0.5]),
+        ("Position Y", [0.5, 0.4, 0.5]),
+    ] {
+        assert_on(&window, name);
+        let cube = window.editor.draft.as_mut().unwrap();
+        cube.transform.translation[1] = change[0];
+        cube.transform.scale = [change[1], 1.0, change[2]];
+        assert!(window.editor.apply());
+        window.frame(vec![]);
+        window.frame(vec![]);
+    }
+}
+
+/// The Inspector stays on the cube, so a component would go there.
+#[test]
+fn a_locked_inspector_is_unlocked_first() {
+    let mut window = Window::new();
+    window.start();
+    window.select("Cube");
+    window.frame(vec![]);
+    assert!(window.editor.set_inspector_lock(true));
+    window.show_step("solid-ground");
+    window.select("Ground");
+    window.frame(vec![]);
+    assert_on(&window, Text::InspectorUnlock.plain());
+    window.click("Show Me");
+    for _ in 0..3 {
+        window.frame(vec![]);
+    }
+    assert!(!window.editor.inspector_locked());
+    assert_eq!(window.focused(), Some(Text::ComponentAdd.plain()));
+
+    // A lock on the object the step uses is no hindrance.
+    assert!(window.editor.set_inspector_lock(true));
+    window.select("Cube");
+    window.frame(vec![]);
+    assert_on(&window, "Add Component");
 }

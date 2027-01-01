@@ -1,7 +1,7 @@
 //! Add Component and Choose Script share one popup and one search field.
 use super::{script_filename, AddComponent, Component, ObjectNode, RigidBodyType, Text};
 use crate::{
-    scene_editor::{component_workspace, mark_for_tutorial},
+    scene_editor::{component_workspace, mark_choice, mark_for_tutorial},
     ui_kit,
     workspace::Action,
 };
@@ -33,7 +33,7 @@ fn chosen(ui: &mut egui::Ui, label: &str, script: Option<(&str, &str)>) -> bool 
         })
         .inner;
     if script.is_none() {
-        mark_for_tutorial(ui, label, &response);
+        mark_choice(ui, label, &response);
     }
     if response.gained_focus() {
         response.scroll_to_me(None);

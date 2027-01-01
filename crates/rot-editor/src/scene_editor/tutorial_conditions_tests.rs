@@ -218,9 +218,10 @@ fn a_field_equals_or_differs() {
 }
 
 #[test]
-fn an_input_axis_needs_keys_both_ways() {
+fn an_input_axis_needs_the_keys_the_step_names() {
     let mut desk = Desk::new();
-    let exists = || json!({"input_axis_exists": {"id": "move_x"}});
+    let exists =
+        || json!({"input_axis_exists": {"id": "move_x", "negative": "a", "positive": "d"}});
     assert!(!desk.holds(exists()));
     for (kind, counts) in [
         (json!({"type": "button", "keys": ["a"]}), false),
@@ -230,6 +231,19 @@ fn an_input_axis_needs_keys_both_ways() {
         ),
         (
             json!({"type": "axis1d", "negative": ["a"], "positive": ["d"]}),
+            true,
+        ),
+        // The keys that Add Key offers, and the right ones turned round.
+        (
+            json!({"type": "axis1d", "negative": ["a"], "positive": ["b"]}),
+            false,
+        ),
+        (
+            json!({"type": "axis1d", "negative": ["d"], "positive": ["a"]}),
+            false,
+        ),
+        (
+            json!({"type": "axis1d", "negative": ["arrow_left", "a"], "positive": ["arrow_right", "d"]}),
             true,
         ),
     ] {

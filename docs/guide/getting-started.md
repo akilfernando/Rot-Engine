@@ -71,7 +71,8 @@ the project, or choose **Help → Tutorials** and then **Start**.
   done it, the next step appears. A step that was already done waits for
   **Next**.
 - **Show Me** opens the panel a step uses and moves the keyboard focus to the
-  control. **Open Guide** opens the page about that step.
+  control. If the Inspector is locked to another object, it unlocks it first.
+  **Open Guide** opens the page about that step.
 - **Back** shows the step before, and **Skip** goes on without doing one.
 - **Leave** ends the tutorial. **Resume** in the same panel goes on where you
   left it. Rot remembers your place in each project on this computer and

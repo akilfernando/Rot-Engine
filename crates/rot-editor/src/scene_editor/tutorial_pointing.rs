@@ -19,8 +19,12 @@ pub(super) const OUTLINE: f32 = 3.0;
 pub(super) enum Place {
     /// The button, menu or field with this label.
     Label(&'static str),
+    /// The number the step sets next: its label, and X, Y or Z of three.
+    Field(&'static str, Option<usize>),
     /// The row of the object the step uses.
     Row,
+    /// The Inspector's padlock.
+    Lock,
     Pane(Pane),
     /// The tab of a pane, also of one behind another.
     Tab(Pane),
@@ -43,8 +47,13 @@ pub(super) struct Marks {
     step: &'static Step,
     /// The object of the step's row, if the scene has it.
     row: Option<String>,
+    /// The first number that is not right yet.
+    field: Option<Place>,
+    /// What the frame before had drawn.
+    before: Vec<Place>,
     /// The Tutorials panel is drawn.
     panel: bool,
+    panel_before: bool,
     pub(super) drawn: Vec<Mark>,
 }
 
@@ -65,7 +74,9 @@ pub(super) enum End {
     Hidden(Pane),
     /// This object is to be selected.
     Object(String),
-    Label(&'static str),
+    /// The Inspector is locked to something else.
+    Locked,
+    Control(Place),
     Pane(Pane),
     Nowhere,
 }
@@ -83,25 +94,38 @@ impl Marks {
         self.drawn.iter().find(|mark| mark.place == *place)
     }
 
+    fn places(&self) -> impl Iterator<Item = Place> + '_ {
+        self.drawn.iter().map(|mark| mark.place.clone())
+    }
+
     /// `label` as the step's target has it.
     fn label(&self, label: &str) -> Option<&'static str> {
         let mut labels = self.step.target.iter().filter_map(|control| match control {
             Control::Label(text) => Some(text.plain()),
-            Control::Panel(_) | Control::Row(_) => None,
+            Control::Panel(_) | Control::Row(_) | Control::OpenField => None,
         });
         labels.find(|wanted| *wanted == label)
     }
 
     fn wants(&self, place: &Place) -> bool {
+        if *place == Place::Lock {
+            return self.step.uses_inspector();
+        }
         self.step.target.iter().any(|control| match control {
             Control::Panel(pane) => matches!(place, Place::Pane(at) | Place::Tab(at) if at == pane),
             Control::Label(text) => *place == Place::Label(text.plain()),
             Control::Row(_) => *place == Place::Row,
+            Control::OpenField => self.field.as_ref() == Some(place),
         })
     }
 }
 
-fn keep(ctx: &egui::Context, mark: Mark) {
+/// `enabled` is whether the control can be used. One that cannot, also as a
+/// dialog is in front of it, is never the one a step means.
+fn keep(ctx: &egui::Context, mark: Mark, enabled: bool) {
+    if !enabled || !ctx.memory(|memory| memory.is_above_modal_layer(mark.layer)) {
+        return;
+    }
     ctx.data_mut(|data| {
         if let Some(marks) = data.get_temp_mut_or_default::<Option<Marks>>(marks_id()) {
             // The first of a name is meant: X of a vector's three fields.
@@ -122,6 +146,7 @@ fn keep_response(response: &egui::Response, place: Place) {
             layer: response.layer_id,
             viewport: response.ctx.viewport_id(),
         },
+        response.enabled(),
     );
 }
 
@@ -138,6 +163,40 @@ pub(crate) fn mark(ui: &egui::Ui, label: &str, response: &egui::Response) {
     if let Some(label) = wanted {
         keep_response(response, Place::Label(label));
     }
+}
+
+/// As [`mark`], for a choice in a list that scrolls: the list goes to the one
+/// a step means when it opens.
+pub(crate) fn mark_choice(ui: &egui::Ui, label: &str, response: &egui::Response) {
+    mark(ui, label, response);
+    let appears = ui.is_visible()
+        && ui.data_mut(|data| {
+            let marks = data.get_temp_mut_or_default::<Option<Marks>>(marks_id());
+            marks.as_ref().is_some_and(|marks| {
+                let place = marks.label(label).map(Place::Label);
+                marks.panel_before && place.is_some_and(|place| !marks.before.contains(&place))
+            })
+        });
+    if appears {
+        let still = egui::style::ScrollAnimation::none();
+        response.scroll_to_me_animation(Some(egui::Align::Center), still);
+    }
+}
+
+/// `response` is a number named `label`, or its part `axis` of three.
+pub(crate) fn mark_field(
+    ui: &egui::Ui,
+    label: &'static str,
+    axis: Option<usize>,
+    response: &egui::Response,
+) {
+    if ui.is_visible() {
+        keep_response(response, Place::Field(label, axis));
+    }
+}
+
+pub(in crate::scene_editor) fn mark_lock(response: &egui::Response) {
+    keep_response(response, Place::Lock);
 }
 
 pub(in crate::scene_editor) fn mark_row(object: &str, response: &egui::Response) {
@@ -164,6 +223,7 @@ pub(in crate::scene_editor) fn mark_pane(ui: &egui::Ui, pane: Pane) {
             layer: ui.layer_id(),
             viewport: ui.ctx().viewport_id(),
         },
+        ui.is_enabled(),
     );
 }
 
@@ -192,13 +252,26 @@ impl ComponentWorkspace {
         Some(&object.id)
     }
 
+    fn tutorial_field(&self, step: &Step) -> Option<Place> {
+        if !step.target.contains(&Control::OpenField) {
+            return None;
+        }
+        let found = self.tutorial.as_ref().map(Progress::found)?;
+        let (label, axis) = step.open_field(&self.tutorial_snapshot(), found)?.control();
+        Some(Place::Field(label.plain(), axis))
+    }
+
     /// Before a frame is drawn: what it is to mark.
     pub(in crate::scene_editor) fn begin_tutorial_marks(&self, ctx: &egui::Context) {
+        let last = Marks::of(ctx);
         let marks = self.open_step().map(|step| Marks {
             step,
+            field: self.tutorial_field(step),
+            before: last.iter().flat_map(Marks::places).collect(),
+            panel_before: last.as_ref().is_some_and(|last| last.panel),
             row: step.target.iter().find_map(|control| match control {
                 Control::Row(object) => self.tutorial_object(object).map(str::to_owned),
-                Control::Panel(_) | Control::Label(_) => None,
+                Control::Panel(_) | Control::Label(_) | Control::OpenField => None,
             }),
             panel: false,
             drawn: Vec::new(),
@@ -213,6 +286,12 @@ impl ComponentWorkspace {
             let mark = marks.find(place);
             mark.filter(|mark| mark.rect.is_positive()).cloned()
         };
+        if self.inspector_locked() && marks.step.uses_inspector() {
+            let mut rows = marks.step.target.iter().filter_map(Control::row);
+            if rows.any(|object| !self.inspects(object)) {
+                return (End::Locked, in_sight(&Place::Lock));
+            }
+        }
         let mut end = End::Nowhere;
         let mut seen = None;
         let mut controls = marks.step.target.iter().peekable();
@@ -221,19 +300,19 @@ impl ComponentWorkspace {
                 Control::Panel(pane) => {
                     // An object that is selected needs no Hierarchy.
                     if let Some(Control::Row(object)) = controls.peek() {
-                        if self.only_selected(object) {
+                        if self.inspects(object) {
                             controls.next();
                             continue;
                         }
                     }
                     if marks.find(&Place::Pane(*pane)).is_none() {
-                        return (End::Hidden(*pane), in_sight(&Place::Tab(*pane)));
+                        return (End::Hidden(*pane), in_sight(&Place::Tab(*pane)).or(seen));
                     }
                     end = End::Pane(*pane);
-                    seen = in_sight(&Place::Pane(*pane));
+                    seen = in_sight(&Place::Pane(*pane)).or(seen);
                 }
                 Control::Row(object) => {
-                    if self.only_selected(object) {
+                    if self.inspects(object) {
                         continue;
                     }
                     if let Some(id) = &marks.row {
@@ -245,23 +324,42 @@ impl ComponentWorkspace {
                 Control::Label(text) => {
                     let place = Place::Label(text.plain());
                     if marks.find(&place).is_some() {
-                        end = End::Label(text.plain());
                         seen = in_sight(&place).or(seen);
+                        end = End::Control(place);
+                    }
+                }
+                Control::OpenField => {
+                    if let Some(place) = marks.field.as_ref().filter(|at| marks.find(at).is_some())
+                    {
+                        seen = in_sight(place).or(seen);
+                        end = End::Control(place.clone());
                     }
                 }
             }
         }
+        // Show Me goes to the control that is outlined, if one is.
+        if let (
+            End::Control(at),
+            Some(Mark {
+                place, id: Some(_), ..
+            }),
+        ) = (&mut end, &seen)
+        {
+            *at = place.clone();
+        }
         (end, seen)
     }
 
-    /// The Inspector shows this object. It shows an asset or a folder first.
-    fn only_selected(&self, object: &Object) -> bool {
-        self.selection.len() == 1
-            && self.asset_browser.selected.is_none()
-            && self.current_folder.is_none()
+    /// The Inspector shows this object alone. Without a lock it shows an
+    /// asset or a folder first.
+    fn inspects(&self, object: &Object) -> bool {
+        let elsewhere = self.asset_browser.selected.is_some() || self.current_folder.is_some();
+        let inspected = self.inspected();
+        inspected.len() == 1
+            && (self.inspector_locked() || !elsewhere)
             && self
                 .tutorial_object(object)
-                .is_some_and(|id| self.selection.contains(id))
+                .is_some_and(|id| inspected.contains(id))
     }
 
     /// After a frame is drawn: outline the control and do what Show Me asked.
@@ -277,6 +375,10 @@ impl ComponentWorkspace {
             // The step changed in this frame. Its controls are marked in the next.
             ctx.request_repaint();
             return;
+        }
+        if self.tutorial_field(marks.step) != marks.field {
+            // Likewise the next number.
+            ctx.request_repaint();
         }
         let (end, seen) = self.tutorial_way(&marks);
         if let Some(mark) = seen.filter(|mark| mark.viewport == egui::ViewportId::ROOT) {
@@ -305,8 +407,13 @@ impl ComponentWorkspace {
                 self.hierarchy_search.clear();
                 self.hierarchy_search_reveal = Some(id);
             }
-            End::Label(label) => {
-                let mark = marks.find(&Place::Label(label));
+            End::Locked => {
+                if self.set_inspector_lock(false) {
+                    self.tutorial.as_mut().expect("it runs").showing = Showing::Asked;
+                }
+            }
+            End::Control(place) => {
+                let mark = marks.find(&place);
                 match mark.and_then(|mark| mark.id.map(|id| (id, mark.viewport))) {
                     Some((id, egui::ViewportId::ROOT)) => {
                         ctx.memory_mut(|memory| memory.request_focus(id));
@@ -322,7 +429,7 @@ impl ComponentWorkspace {
     fn focus_popped_target(&mut self, step: &Step) {
         let mut panes = step.target.iter().filter_map(|control| match control {
             Control::Panel(pane) => Some(*pane),
-            Control::Label(_) | Control::Row(_) => None,
+            Control::Label(_) | Control::Row(_) | Control::OpenField => None,
         });
         if let Some(pane) = panes.next_back() {
             self.show_pane(pane, true);

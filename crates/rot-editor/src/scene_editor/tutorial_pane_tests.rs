@@ -22,6 +22,7 @@ pub(super) struct Window {
     pub(super) focus: NodeId,
     repaint: Duration,
     time: f64,
+    pub(super) size: egui::Vec2,
 }
 
 impl Window {
@@ -46,6 +47,7 @@ impl Window {
             focus: NodeId(0),
             repaint: Duration::ZERO,
             time: 0.0,
+            size: egui::vec2(1600.0, 1000.0),
         };
         window.until("the assets", |window| window.editor.assets.is_some());
         window.editor.select(None);
@@ -60,10 +62,7 @@ impl Window {
         let mut output = self.ctx.run_ui(
             egui::RawInput {
                 focused: true,
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1600.0, 1000.0),
-                )),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
                 time: Some(self.time),
                 events,
                 ..Default::default()
@@ -182,7 +181,7 @@ impl Window {
     }
 }
 
-fn center(node: &Node) -> egui::Pos2 {
+pub(super) fn center(node: &Node) -> egui::Pos2 {
     let bounds = node.bounds().unwrap();
     egui::pos2(
         (bounds.x0 + bounds.x1) as f32 / 2.0,
@@ -467,4 +466,21 @@ fn the_end_leads_on_to_the_guide_and_the_sample() {
         address.ends_with("/examples/content/button-counter/README.md"),
         "{address}"
     );
+}
+
+/// The Windows checks click Agent in a window of this size.
+#[test]
+fn the_window_menu_keeps_agent_in_a_short_window() {
+    let mut window = Window::new();
+    window.size = egui::vec2(1024.0, 560.0);
+    for _ in 0..4 {
+        window.frame(vec![]);
+    }
+    window.click("Window");
+    let mut nodes = window.nodes.iter().map(|(_, node)| node);
+    let agent = Action::ToggleAgent.label();
+    let item = nodes
+        .find(|node| node.role() == Role::CheckBox && node.label() == Some(agent))
+        .unwrap();
+    assert!(center(item).y < window.size.y, "{:?}", item.bounds());
 }

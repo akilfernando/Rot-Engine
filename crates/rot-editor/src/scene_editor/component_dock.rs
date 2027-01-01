@@ -1667,9 +1667,9 @@ impl ComponentWorkspace {
             (Action::ToggleAnimator, Pane::Animator),
             (Action::ToggleBehaviorTree, Pane::BehaviorTree),
             (Action::ToggleVersionControl, Pane::VersionControl),
-            (Action::Tutorials, Pane::Tutorials),
             #[cfg(any(target_os = "linux", windows))]
             (Action::ToggleAgent, Pane::Agent),
+            (Action::Tutorials, Pane::Tutorials),
         ] {
             let mut shown = self.pane_visible(pane);
             let before = shown;

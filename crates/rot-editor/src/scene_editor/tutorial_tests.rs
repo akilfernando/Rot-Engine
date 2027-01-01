@@ -84,8 +84,19 @@ fn the_walk_tutorial_names_what_the_template_and_the_starter_have() {
         if let Some(Object::Named(name)) = condition.object() {
             assert!(scene.contains(&format!("\"{name}\"")), "no object {name}");
         }
-        if let Condition::InputAxisExists { id } = condition {
+        if let Condition::InputAxisExists {
+            id,
+            negative,
+            positive,
+        } = condition
+        {
             assert!(starter.contains(&format!("host.axis(\"{id}\")")), "{id}");
+            // The step waits for the keys its text asks for.
+            let step = WALK.steps.iter().find(|step| step.done.contains(condition));
+            let text = &step.unwrap().text;
+            let [negative, positive] = [negative, positive].map(|key| key.id().to_uppercase());
+            let asked = format!("give it {negative} as negative and {positive} as positive key");
+            assert!(text.contains(&asked), "{asked}: {text}");
             actions += 1;
         }
     }

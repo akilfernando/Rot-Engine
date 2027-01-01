@@ -21,6 +21,16 @@ Decided by the agent in P5B-315, not by the user.
 - **The outline follows the way.** It is on the tab of a panel behind another,
   then on the object to select, then on the last control in sight. It is wider
   than the focus ring and outside the control, so the two can be told apart.
+- **Only a control that can be used is outlined.** One that is disabled or
+  behind a dialog is passed over. Of several numbers, the outline is on the
+  first that is not right yet.
+- **The list of components opens at the choice.** It is scrolled there once,
+  when it opens, so the creator can scroll on.
+- **Show Me unlocks the Inspector** when it is locked to something else than
+  the step's object. Until then the padlock is outlined, and no control inside
+  the panel.
+- **The keys are the ones the text names.** Others would pass the step and fail
+  in Play, so an axis needs A and D, or W and S. Further keys do no harm.
 - **Show Me focuses, it does not press.** It opens the panel, reveals the
   object's row or focuses the control; Enter is left to the creator.
 - **Start the Tutorial follows the scene it was asked for.** The choice is kept

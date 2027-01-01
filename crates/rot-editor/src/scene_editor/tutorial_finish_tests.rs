@@ -283,25 +283,20 @@ fn the_tutorial_works_with_keys_alone() {
     window.add(Text::ComponentCharacterController.plain());
 
     window.at_open("shape-cube");
-    window.reach("Position Y");
-    window.select_all_and_type("0.55");
-    window.key(Key::Enter);
-    window.show_me();
-    // Scale X.
-    window.select_all_and_type("0.4");
-    window.key(Key::Enter);
-    window.reach("Scale Z");
-    window.select_all_and_type("0.4");
-    window.key(Key::Enter);
+    // Position Y, Scale X and Scale Z: each time the next that is not right.
+    for number in ["0.55", "0.4", "0.4"] {
+        window.show_me();
+        window.select_all_and_type(number);
+        window.key(Key::Enter);
+    }
 
     window.at_open("size-controller");
-    window.show_me();
-    window.select_all_and_type("1");
-    window.key(Key::Enter);
-    window.show_me();
-    window.tab_back();
-    window.select_all_and_type("0.3");
-    window.key(Key::Enter);
+    // Radius, then Height.
+    for number in ["0.3", "1"] {
+        window.show_me();
+        window.select_all_and_type(number);
+        window.key(Key::Enter);
+    }
 
     window.at_open("solid-ground");
     window.show_me();

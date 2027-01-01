@@ -61,7 +61,7 @@
         { "panel": "Hierarchy" },
         { "row": { "found": "cube" } },
         { "panel": "Inspector" },
-        { "label": "ComponentScale" }
+        "open_field"
       ],
       "done": [
         { "field_equals": { "object": { "found": "cube" }, "field": "position_y", "value": 0.55 } },
@@ -78,7 +78,7 @@
         { "panel": "Hierarchy" },
         { "row": { "found": "cube" } },
         { "panel": "Inspector" },
-        { "label": "ComponentHeight" }
+        "open_field"
       ],
       "done": [
         {
@@ -115,29 +115,31 @@
         { "label": "LabelProjectSettings" },
         { "label": "InputUiInputActions" },
         { "label": "AddAxis" },
+        { "label": "StableId" },
         { "label": "ApplyAction" }
       ],
-      "done": [{ "input_axis_exists": { "id": "move_x" } }],
+      "done": [{ "input_axis_exists": { "id": "move_x", "negative": "a", "positive": "d" } }],
       "guide": "docs/guide/walk-controller.md#set-up-the-walker"
     },
     {
       "id": "forward-keys",
       "title": "Choose the forward keys",
-      "text": "Choose {AddAxis} again. Set {StableId} to move_z, give it W as negative and S as positive key, then choose {ApplyAction}. Close {ProjectSettings}.",
+      "text": "Choose {AddAxis} again. Set {StableId} to move_z, give it W as negative and S as positive key, then choose {ApplyAction}.",
       "target": [
         { "label": "ComponentEditMenu" },
         { "label": "LabelProjectSettings" },
         { "label": "InputUiInputActions" },
         { "label": "AddAxis" },
+        { "label": "StableId" },
         { "label": "ApplyAction" }
       ],
-      "done": [{ "input_axis_exists": { "id": "move_z" } }],
+      "done": [{ "input_axis_exists": { "id": "move_z", "negative": "w", "positive": "s" } }],
       "guide": "docs/guide/walk-controller.md#set-up-the-walker"
     },
     {
       "id": "walk",
       "title": "Walk",
-      "text": "Open the {GamePane} tab and choose {LabelPlay} in the toolbar. Click in the game, then hold W, A, S or D until the cube has walked one metre.",
+      "text": "Close {ProjectSettings}. Open the {GamePane} tab and choose {LabelPlay} in the toolbar. Click in the game, then hold W, A, S or D until the cube has walked one metre.",
       "target": [{ "panel": "Game" }, { "label": "LabelPlay" }],
       "done": ["playing", { "moved": { "object": { "found": "cube" }, "distance": 1.0 } }],
       "guide": "docs/guide/play-and-build.md"
