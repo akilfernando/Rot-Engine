@@ -314,6 +314,28 @@ enum Direction {
     Down,
 }
 
+/// Whether a key pressed with Ctrl or Alt moves the caret, erases, selects or
+/// uses the clipboard in a text field.
+pub(crate) fn edits_text(key: egui::Key) -> bool {
+    use egui::Key;
+    matches!(
+        key,
+        Key::ArrowLeft
+            | Key::ArrowRight
+            | Key::ArrowUp
+            | Key::ArrowDown
+            | Key::Home
+            | Key::End
+            | Key::Backspace
+            | Key::Delete
+            | Key::Insert
+            | Key::A
+            | Key::C
+            | Key::X
+            | Key::V
+    )
+}
+
 /// Whether the field handles a key before focus moves and gameplay.
 fn field_keeps(key: egui::Key, modifiers: egui::Modifiers, multiline: bool) -> bool {
     use egui::Key;
@@ -2757,6 +2779,50 @@ mod tests {
         assert_eq!(nav.focus.as_deref(), Some("ok"));
         pass(&ctx, &mut nav, &frame, Vec::new(), None);
         assert!(!text_captured(&ctx), "typing is over");
+    }
+
+    /// Both hosts take the keyboard back from the game on a Ctrl or Alt the
+    /// game does not use. In an input field Ctrl+Left and Ctrl+V are typing.
+    #[test]
+    fn ctrl_in_a_field_keeps_the_keyboard_until_a_shortcut_the_field_has_no_use_for() {
+        let conflicts = |typing: bool, pressed_key: Option<(egui::Key, bool)>, modifiers| {
+            let ctx = egui::Context::default();
+            let mut nav = GameUiNavigation::default();
+            let frame = input_frame(UiInputField::default(), None);
+            if typing {
+                pass(&ctx, &mut nav, &frame, Vec::new(), None);
+            }
+            let mut events = vec![egui::Event::ModifiersChanged(modifiers)];
+            events.extend(pressed_key.map(|(key, pressed)| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            }));
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut conflict = false;
+            let mut output = ctx.run_ui(input, |ui| {
+                conflict = crate::conflicting_modifiers(ui.ctx(), None);
+            });
+            output.textures_delta.clear();
+            conflict
+        };
+        use egui::{Key, Modifiers};
+        let ctrl = Modifiers::CTRL | Modifiers::COMMAND;
+        for modifiers in [ctrl, Modifiers::ALT] {
+            assert!(conflicts(false, None, modifiers), "no field");
+            assert!(!conflicts(true, None, modifiers), "held alone");
+            for key in [Key::ArrowLeft, Key::Home, Key::Backspace, Key::A, Key::V] {
+                assert!(conflicts(false, Some((key, true)), modifiers), "{key:?}");
+                assert!(!conflicts(true, Some((key, true)), modifiers), "{key:?}");
+            }
+            assert!(conflicts(true, Some((Key::S, true)), modifiers));
+            assert!(!conflicts(true, Some((Key::S, false)), modifiers));
+        }
     }
 
     #[test]

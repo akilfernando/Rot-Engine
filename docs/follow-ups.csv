@@ -1451,10 +1451,10 @@ Hierarchy,flaw,"An older editor refuses a scene with folders by naming the unkno
 Networking,flaw,a_loopback_host_answers_only_loopback_and_at_most_20_a_second failed once in a loaded full run and passed 3 of 3 alone,P5B-305,small,done
 Documentation,not verified,authoring_guides_filter_and_open_the_reference_without_editing_the_scene stalled at asset worker shutdown after its wake failed with EPERM. Three reference render tests did not run.,P5B-309,small,open
 Game UI,not verified,"Left and Right use one visual order for the whole field in mixed-direction text. Row crossings in multiline fields are untested.",P5B-309,small,done
-Game UI,not verified,The full-workspace Input Field Inspector uses the same asset worker teardown. It was not rerun after the wake refusal. The isolated Inspector checks passed.,P5B-309,small,open
-Game UI,not verified,Run bench_multiline_input_field_typing_at_max_length in release for Latin and Arabic and record machine load. Typing cost is unmeasured.,P5B-309,small,open
-Game UI,not verified,"Hand typing, system clipboard paste, and caret screenshots for Notes and Password in native editor Play and a packaged game remain unverified.",P5B-309,user,open
-Game UI,not verified,Multiline selection and password dots were checked as headless paint shapes. Rendering on a graphics adapter is unverified.,P5B-309,hardware,open
+Game UI,not verified,The full-workspace Inspector test remains open after the asset worker wake refusal. The lead verified the Input Field Inspector rows in a hidden editor window.,P5B-309,small,open
+Game UI,not verified,"4096 chars at d00cd0b68 in release on one Intel Core Ultra 9 275HX (24 threads, load 2–3). Latin medians 1.99/1.98 ms (10.6 once, otherwise ≤3.2). Arabic 2.81/2.93 ms (max 3.9).",P5B-309,small,done
+Game UI,not verified,"Hand typing and the system clipboard remain unverified. The lead checked the Notes and Password sample in a hidden editor window with injected input.",P5B-309,user,open
+Game UI,not verified,The lead checked multiline selection and password dots in a hidden editor window at d00cd0b68.,P5B-309,hardware,done
 Game UI,not verified,Standard single-line Input Field paint matched the pre-package shapes and CPU mesh data across 13 headless captures.,P5B-309,small,done
 Game UI,not verified,Input Field authoring was exercised through the in-process MCP dispatcher. Authoring through a connected client remains unverified.,P5B-309,user,open
 Build and platforms,not verified,The full Linux and Windows gate for multiline and password Input Fields was deferred to hosted CI.,P5B-309,hardware,open
