@@ -31,7 +31,9 @@ Chosen by the agent for P5B-311 on 2026-12-31; the user can change any of it.
 # A ribbon's texture
 
 - **Edges.** The texture's alpha replaces the soft edge. Its top is on the left
-  of a path seen from the camera, and filtering never mixes top and bottom.
+  of a path seen from the camera, and filtering never mixes top and bottom. A
+  texture that repeats blends from one copy to the next, whatever its **Edges**
+  setting, and keeps its **Filter**.
 - **Scroll.** A positive value moves the texture from a line's first point to
   its last, and from a trail's object to its tail. A stretched texture that
   scrolls repeats, or it would leave the ribbon empty. Changing Scroll in Play
@@ -53,6 +55,10 @@ Chosen by the agent for P5B-311 on 2026-12-31; the user can change any of it.
   so a loop never folds over, its edges keep their sides and its texture meets
   itself unmirrored. An open line still folds where it turns back sharply, as
   before.
+- **Tight loops.** Where a loop is too small for its width, two stretches do
+  not share a corner: each keeps its own way and a join fills the gap, so no
+  edge turns over and the width stays. They cover each other there, so a
+  see-through ribbon is denser at such a corner. It is judged from the front.
 - **Copies in a loop.** A tiled texture shows a whole number of copies, the
   nearest to Tile Length, so that it meets itself. A line of two places, or one
   that only goes there and back, stays open.

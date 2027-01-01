@@ -933,6 +933,25 @@ fn ribbon_picture_gpu_probe() {
         }
     }
 
+    // Across the join of two copies the last column mixes with the first, also
+    // where the texture's own Edges are Clamp. Each column is 25 pixels wide.
+    for edges in [
+        rot_assets::TextureEdgeMode::Repeat,
+        rot_assets::TextureEdgeMode::Clamp,
+    ] {
+        let mut texture = Arc::unwrap_or_clone(Arc::clone(&textures["bands"]));
+        texture.sampling.edges = edges;
+        let textures = BTreeMap::from([("bands".to_owned(), Arc::new(texture))]);
+        let image = draw(&tiled, &textures, 0.0);
+        for join in [-0.8, 0.0, 0.8] {
+            for x in [join - 0.03, join + 0.03] {
+                let pixel = harness.pixel(&image, x, 0.25);
+                eprintln!("{edges:?}, join {join}, at {x}: {pixel:?}");
+                assert!(pixel[0] > 90 && pixel[2] > 90, "a hard join: {pixel:?}");
+            }
+        }
+    }
+
     // A texture that is not there leaves the plain ribbon, to the pixel.
     let plain = LineRenderer {
         texture: None,

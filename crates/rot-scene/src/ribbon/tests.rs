@@ -885,7 +885,10 @@ fn a_loop_with_sharp_corners_keeps_each_edge_on_its_side() {
             let drawn = frame_of(&line).trail_points;
             for pair in drawn.windows(2) {
                 let [from, to] = [pair[0], pair[1]].map(|point| Vec3::from_array(point.position));
-                let back = (from - to).normalize();
+                // Two points at one place join the edges around a tight corner.
+                let Some(back) = (from - to).try_normalize() else {
+                    continue;
+                };
                 for point in pair {
                     let tangent = Vec3::from_array(point.tangent);
                     assert!((tangent.length() - 1.0).abs() < 1e-5, "{drawn:?}");
@@ -893,6 +896,70 @@ fn a_loop_with_sharp_corners_keeps_each_edge_on_its_side() {
                 }
             }
             assert_eq!(drawn[0].tangent, drawn.last().unwrap().tangent);
+        }
+    }
+}
+
+/// Seen from the front, both edges of every stretch go the way it goes, also
+/// where a loop is smaller than its ribbon is wide.
+#[test]
+fn a_loop_smaller_than_its_width_does_not_turn_its_edges_over() {
+    let quarter = vec![
+        [0.0; 3],
+        [0.25, 0.0, 0.0],
+        [0.25, 0.25, 0.0],
+        [0.0, 0.25, 0.0],
+    ];
+    // Long sides with one short one, and a small ring.
+    let wedge = vec![[0.0; 3], [3.0, 0.0, 0.0], [3.0, 0.1, 0.0], [0.0, 2.0, 0.0]];
+    let ring = (0..32).map(|at| {
+        let (y, x) = (at as f32 * std::f32::consts::TAU / 32.0).sin_cos();
+        [x * 0.2, y * 0.2, 0.0]
+    });
+    let gradient = Gradient {
+        colors: [0.0, 0.05, 0.12, 0.3, 0.6, 1.0]
+            .map(|time| crate::ColorStop {
+                time,
+                color: [1.0; 3],
+            })
+            .to_vec(),
+        ..Default::default()
+    };
+    let roomy = frame_of(&square());
+    assert_eq!(roomy.trail_points.len(), 5, "one corner where it has room");
+    for points in [quarter, wedge, ring.collect()] {
+        for gradient in [None, Some(gradient.clone())] {
+            let line = LineRenderer {
+                points: points.clone(),
+                gradient,
+                texture: Some("rope".into()),
+                start_width: 0.5,
+                end_width: 0.5,
+                ..square()
+            };
+            let frame = frame_of(&line);
+            let drawn = &frame.trail_points;
+            assert_eq!(drawn.len(), frame.trail_alongs.len());
+            assert!(drawn[0].half_width < 0.0);
+            assert!(drawn[1..].iter().all(|point| point.half_width == 0.25));
+            let edge = |point: &DrawTrailPoint, side: f32| {
+                let across = Vec3::from_array(point.tangent).cross(Vec3::Z).normalize();
+                Vec3::from_array(point.position) + across * (point.half_width.abs() * side)
+            };
+            for (at, pair) in drawn.windows(2).enumerate() {
+                let way = Vec3::from_array(pair[1].position) - Vec3::from_array(pair[0].position);
+                if way == Vec3::ZERO {
+                    let alongs = [frame.trail_alongs[at], frame.trail_alongs[at + 1]];
+                    assert_eq!(alongs[0], alongs[1], "a join keeps its place");
+                    continue;
+                }
+                for side in [-1.0, 1.0] {
+                    let gone = (edge(&pair[1], side) - edge(&pair[0], side)).dot(way.normalize());
+                    assert!(gone > -1e-4, "stretch {at} goes back {gone}: {pair:?}");
+                }
+            }
+            assert_eq!(drawn[0].tangent, drawn.last().unwrap().tangent);
+            assert_eq!(drawn[0].position, drawn.last().unwrap().position);
         }
     }
 }

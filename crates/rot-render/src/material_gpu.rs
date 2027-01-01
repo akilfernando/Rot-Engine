@@ -113,10 +113,29 @@ pub(super) fn effective_sampling(material: u8, texture: Option<&Arc<Texture>>) -
     if texture.sampling.filter == rot_assets::TextureFilterMode::Pixel {
         sampling &= !1;
     }
-    if texture.sampling.edges == rot_assets::TextureEdgeMode::Clamp {
+    // A ribbon repeats whatever the texture's Edges.
+    if material < RIBBONS && texture.sampling.edges == rot_assets::TextureEdgeMode::Clamp {
         sampling |= 2;
     }
     sampling
+}
+
+/// The sampler of a ribbon whose texture goes on past its ends: linear, it
+/// repeats along the ribbon and clamps across it. One below it is the same
+/// with nearest filtering. They come after those of the atlas pages.
+pub(super) const RIBBON: u8 = RIBBONS + 1;
+const RIBBONS: u8 = 4 * (MAX_PAGE_LEVELS + 1);
+const SAMPLERS: u8 = RIBBONS + 2;
+
+/// What a sampler does past the texture's edges, along its width and height.
+fn addresses(sampling: u8) -> [wgpu::AddressMode; 2] {
+    if sampling >= RIBBONS {
+        [wgpu::AddressMode::Repeat, wgpu::AddressMode::ClampToEdge]
+    } else if sampling & 2 != 0 {
+        [wgpu::AddressMode::ClampToEdge; 2]
+    } else {
+        [wgpu::AddressMode::Repeat; 2]
+    }
 }
 
 /// The sampler for a picture on an atlas page: the picture's own filter,
@@ -571,22 +590,18 @@ impl MaterialGpu {
                 },
             ],
         });
-        let samplers = (0..4 * (MAX_PAGE_LEVELS + 1))
+        let samplers = (0..SAMPLERS)
             .map(|mode| {
                 let filter = if mode & 1 != 0 {
                     wgpu::FilterMode::Linear
                 } else {
                     wgpu::FilterMode::Nearest
                 };
-                let address = if mode & 2 != 0 {
-                    wgpu::AddressMode::ClampToEdge
-                } else {
-                    wgpu::AddressMode::Repeat
-                };
+                let [along, across] = addresses(mode);
                 device.create_sampler(&wgpu::SamplerDescriptor {
                     label: Some("bounded material sampler"),
-                    address_mode_u: address,
-                    address_mode_v: address,
+                    address_mode_u: along,
+                    address_mode_v: across,
                     mag_filter: filter,
                     min_filter: filter,
                     mipmap_filter: if mode & 1 != 0 {
@@ -1161,5 +1176,27 @@ mod sampling_tests {
             effective_sampling(LINEAR_CLAMP, Some(&smooth_repeat)),
             LINEAR_CLAMP
         );
+    }
+
+    /// A ribbon's texture goes on along it whatever the texture's own Edges,
+    /// so that filtering mixes its last column with its first, and never mixes
+    /// its top with its bottom.
+    #[test]
+    fn a_repeating_ribbon_repeats_along_and_clamps_across() {
+        for edges in [TextureEdgeMode::Repeat, TextureEdgeMode::Clamp] {
+            for (filter, linear) in [
+                (TextureFilterMode::Smooth, 1),
+                (TextureFilterMode::Pixel, 0),
+            ] {
+                let texture = texture(TextureSampling { filter, edges });
+                let sampling = effective_sampling(RIBBON, Some(&texture));
+                assert_eq!(sampling & 1, linear, "the texture's filter stays");
+                assert!(sampling < SAMPLERS);
+                assert_eq!(
+                    addresses(sampling),
+                    [wgpu::AddressMode::Repeat, wgpu::AddressMode::ClampToEdge]
+                );
+            }
+        }
     }
 }

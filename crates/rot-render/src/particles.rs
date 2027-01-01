@@ -53,7 +53,6 @@ enum Kind {
     Tiled,
 }
 
-const LINEAR_REPEAT: u8 = 1;
 const LINEAR_CLAMP: u8 = 3;
 
 pub(super) fn draws(
@@ -104,7 +103,7 @@ pub(super) fn draws(
                 (end <= frame.trail_alongs.len()).then_some((first, picture.repeats))
             });
             let sampling = match picture {
-                Some((_, true)) => LINEAR_REPEAT,
+                Some((_, true)) => super::material_gpu::RIBBON,
                 _ => LINEAR_CLAMP,
             };
             let (texture, key) = shown_texture(system.texture.as_deref(), textures, sampling);

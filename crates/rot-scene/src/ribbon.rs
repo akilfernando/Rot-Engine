@@ -929,26 +929,120 @@ fn path_tangent(before: Option<Vec3>, position: Vec3, after: Option<Vec3>, last:
     }
 }
 
-/// Halfway between the ways in and out of a loop's corner. It never points
-/// against either, however sharp the corner, so each edge stays on its side
-/// all the way round and a texture meets itself at the seam.
-fn loop_tangent(before: Vec3, position: Vec3, after: Vec3, points: &[RibbonPoint]) -> Vec3 {
-    let into = (before - position).normalize_or(Vec3::X);
-    let halfway = into + (position - after).normalize_or_zero();
+/// Halfway between `into` and `out_of`, the ways in and out of a loop's corner.
+/// It never points against either, however sharp the corner, so each edge stays
+/// on its side all the way round and a texture meets itself at the seam.
+/// `front` looks at the plane the loop lies in.
+fn loop_tangent(into: Vec3, out_of: Vec3, front: Vec3) -> Vec3 {
+    let halfway = into + out_of;
     if halfway.length_squared() > 1e-8 {
         return halfway.normalize();
     }
-    // Straight back: across the path, in the plane the loop lies in.
-    let area = points.windows(2).fold(Vec3::ZERO, |area, pair| {
-        area + (pair[0].position - position).cross(pair[1].position - position)
-    });
-    let across = area.cross(into).try_normalize();
+    // Straight back: across the path.
+    let across = front.cross(into).try_normalize();
     across.unwrap_or_else(|| into.any_orthonormal_vector())
 }
 
-/// [`push_path`] for a ribbon with points that are not of the path, or a loop.
-/// Points added between two of the path turn evenly from the one's tangent to
-/// the other's. Both ends of a loop lie as one corner.
+/// The tangent `share` of the way along a stretch.
+fn turned([from, to]: [Vec3; 2], share: f32) -> Vec3 {
+    from.lerp(to, share).normalize_or(to)
+}
+
+/// Whether an edge of a stretch between two corners of a loop goes back
+/// somewhere, seen from the `front`: where the ribbon is too wide for the two
+/// corners to share the stretch. `way` is the tangent along it.
+fn turns_back(points: &[RibbonPoint], ends: [Vec3; 2], way: Vec3, front: Vec3) -> bool {
+    let front = front.reject_from_normalized(way);
+    let front = front.normalize_or(way.any_orthonormal_vector());
+    let last = points.len() - 1;
+    // How far along the stretch a point's one edge is before the other.
+    let ahead = |index: usize| {
+        let point = &points[index];
+        let tangent = match point.part {
+            RibbonPart::Between(share) => turned(ends, share),
+            _ => ends[usize::from(index == last)],
+        };
+        let across = tangent.cross(front).normalize_or_zero();
+        across.dot(way) * point.half_width
+    };
+    let mut before = ahead(0);
+    (1..=last).any(|index| {
+        let here = ahead(index);
+        let length = points[index].position.distance(points[index - 1].position);
+        let back = (here - before).abs() > length * 1.0001;
+        before = here;
+        back
+    })
+}
+
+/// [`push_path`] for a loop, whose first point and last are its seam. Its
+/// stretches meet at a shared point where there is room, and elsewhere each
+/// keeps its own way and a join of no length fills the corner. Returns which
+/// of `points` each drawn one is, when corners were added.
+fn push_loop(points: &[RibbonPoint], out: &mut Vec<DrawTrailPoint>) -> Option<Vec<usize>> {
+    let corners: Vec<usize> = (0..points.len())
+        .filter(|&index| points[index].of_path())
+        .collect();
+    let count = corners.len() - 1;
+    let corner = |at: usize| points[corners[at]].position;
+    let ways: Vec<Vec3> = (0..count)
+        .map(|at| (corner(at) - corner(at + 1)).normalize_or(Vec3::X))
+        .collect();
+    let front = (1..count).fold(Vec3::ZERO, |area, at| {
+        area + (corner(at) - corner(0)).cross(corner(at + 1) - corner(0))
+    });
+    let front = front.normalize_or_zero();
+    let shared: Vec<Vec3> = (0..count)
+        .map(|at| loop_tangent(ways[(at + count - 1) % count], ways[at], front))
+        .collect();
+    let mut split = vec![false; count];
+    let ends = |split: &[bool], at: usize| {
+        [at, (at + 1) % count].map(|end| if split[end] { ways[at] } else { shared[end] })
+    };
+    // A corner that is split gives the stretch beyond it less to share, so
+    // that one is looked at again.
+    loop {
+        let before = split.clone();
+        for at in 0..count {
+            let stretch = &points[corners[at]..=corners[at + 1]];
+            if turns_back(stretch, ends(&split, at), ways[at], front) {
+                (split[at], split[(at + 1) % count]) = (true, true);
+            }
+        }
+        if split == before {
+            break;
+        }
+    }
+    let mut sources = split.contains(&true).then(Vec::new);
+    let first = out.len();
+    let mut push = |index: usize, tangent: Vec3| {
+        let start = out.len() == first;
+        out.push(drawn(&points[index], start, tangent));
+        if let Some(sources) = &mut sources {
+            sources.push(index);
+        }
+    };
+    for at in 0..count {
+        let ends = ends(&split, at);
+        if at == 0 || split[at] {
+            push(corners[at], ends[0]);
+        }
+        let stretch = points.iter().enumerate().take(corners[at + 1]);
+        for (index, point) in stretch.skip(corners[at] + 1) {
+            if let RibbonPart::Between(share) = point.part {
+                push(index, turned(ends, share));
+            }
+        }
+        push(corners[at + 1], ends[1]);
+    }
+    if split[0] {
+        push(corners[count], ways[0]);
+    }
+    sources
+}
+
+/// [`push_path`] for a ribbon with points that are not of the path. Those added
+/// between two of the path turn evenly from the one's tangent to the other's.
 fn push_ribbon(points: &[RibbonPoint], out: &mut Vec<DrawTrailPoint>) {
     let count = points.len();
     if count < 2 {
@@ -958,13 +1052,6 @@ fn push_ribbon(points: &[RibbonPoint], out: &mut Vec<DrawTrailPoint>) {
     let mut last = Vec3::ZERO;
     // The path's point before this one, and where it is in `points`.
     let mut before: Option<(usize, Vec3)> = None;
-    // A loop's last point but one comes before its first.
-    let seam = points[0].part == RibbonPart::Seam;
-    let last_step = points[..count - 1]
-        .iter()
-        .rev()
-        .find(|point| point.of_path());
-    let round = last_step.filter(|_| seam).map(|point| point.position);
     // Where the path starts, past the points that round its end.
     let start = points.iter().position(RibbonPoint::of_path).unwrap_or(0);
     for (index, point) in points.iter().enumerate() {
@@ -977,13 +1064,8 @@ fn push_ribbon(points: &[RibbonPoint], out: &mut Vec<DrawTrailPoint>) {
             .iter()
             .find(|point| point.of_path())
             .map(|point| point.position);
-        let back = before.map(|(_, position)| position).or(round);
-        let tangent = match (back, after) {
-            (Some(back), Some(after)) if seam => loop_tangent(back, position, after, points),
-            // A loop ends as it starts.
-            _ if seam => Vec3::from_array(out[first].tangent),
-            _ => path_tangent(back, position, after, last),
-        };
+        let back = before.map(|(_, position)| position);
+        let tangent = path_tangent(back, position, after, last);
         turn(&mut out[first..], points, before, index, last, tangent);
         last = tangent;
         before = Some((index, position));
@@ -1013,8 +1095,7 @@ fn turn(
     let Some((start, _)) = before else { return };
     for added in start + 1..index {
         if let RibbonPart::Between(share) = points[added].part {
-            let turned = last.lerp(tangent, share);
-            out[added].tangent = turned.normalize_or(tangent).to_array();
+            out[added].tangent = turned([last, tangent], share).to_array();
         }
     }
 }
@@ -1035,7 +1116,10 @@ pub fn push_ribbon_system(
     }
     let start = frame.trail_points.len();
     let plain = points.iter().all(|point| point.part == RibbonPart::Path);
-    if plain {
+    let mut sources = None;
+    if points[0].part == RibbonPart::Seam {
+        sources = push_loop(points, &mut frame.trail_points);
+    } else if plain {
         push_path(points, &mut frame.trail_points);
     } else {
         push_ribbon(points, &mut frame.trail_points);
@@ -1043,8 +1127,14 @@ pub fn push_ribbon_system(
     let trail_picture = picture.map(|(picture, scrolled)| {
         let first = frame.trail_alongs.len();
         let moved = (-scrolled).rem_euclid(1.0) as f32;
-        let alongs = points.iter().map(|point| point.along + moved);
-        frame.trail_alongs.extend(alongs);
+        match &sources {
+            Some(sources) => frame
+                .trail_alongs
+                .extend(sources.iter().map(|&index| points[index].along + moved)),
+            None => frame
+                .trail_alongs
+                .extend(points.iter().map(|point| point.along + moved)),
+        }
         TrailPicture {
             first,
             // One that a script moved goes on past its ends too.
