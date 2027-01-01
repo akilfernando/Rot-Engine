@@ -107,7 +107,7 @@ mod view_commands;
 
 use crate::workspace::Workspace;
 pub(crate) use component_workspace::tutorial::{
-    mark as mark_for_tutorial, mark_choice, mark_field, mark_script,
+    mark as mark_for_tutorial, mark_action, mark_choice, mark_field, mark_script,
 };
 use eframe::{
     egui,

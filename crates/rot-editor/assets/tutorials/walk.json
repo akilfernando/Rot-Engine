@@ -5,9 +5,9 @@
     {
       "id": "select-cube",
       "title": "Select the cube",
-      "text": "Choose Cube in the {ComponentHierarchy}. Its settings appear in the {ComponentInspector}.",
-      "target": [{ "panel": "Hierarchy" }, { "row": { "named": "Cube" } }],
-      "done": [{ "selected": { "object": { "named": "Cube" } } }],
+      "text": "Choose {object:cube} in the {ComponentHierarchy}. Its settings appear in the {ComponentInspector}.",
+      "target": [{ "panel": "Hierarchy" }, { "row": { "found_or": { "found": "cube", "named": "Cube" } } }],
+      "done": [{ "selected": { "object": { "found_or": { "found": "cube", "named": "Cube" } } } }],
       "finds": "cube",
       "guide": "docs/guide/getting-started.md#create-a-project"
     },
@@ -120,6 +120,17 @@
         { "label": "StableId" },
         { "label": "ApplyAction" }
       ],
+      "existing": {
+        "text": "Open {ComponentEditMenu}, {LabelProjectSettings}, {InputUiInputActions}. Choose {ComponentEditMenu} under move_x. If it is a {Button} or {InputAxis2d}, change that to {InputAxis}. Then give it A as negative and D as positive key and choose {ApplyAction}.",
+        "target": [
+          { "label": "ComponentEditMenu" },
+          { "label": "LabelProjectSettings" },
+          { "label": "InputUiInputActions" },
+          { "edit_action": "move_x" },
+          { "label": "AddKey" },
+          { "label": "ApplyAction" }
+        ]
+      },
       "done": [{ "input_axis_exists": { "id": "move_x", "negative": "a", "positive": "d" } }],
       "guide": "docs/guide/walk-controller.md#set-up-the-walker"
     },
@@ -135,6 +146,17 @@
         { "label": "StableId" },
         { "label": "ApplyAction" }
       ],
+      "existing": {
+        "text": "Choose {ComponentEditMenu} under move_z. If it is a {Button} or {InputAxis2d}, change that to {InputAxis}. Then give it W as negative and S as positive key and choose {ApplyAction}.",
+        "target": [
+          { "label": "ComponentEditMenu" },
+          { "label": "LabelProjectSettings" },
+          { "label": "InputUiInputActions" },
+          { "edit_action": "move_z" },
+          { "label": "AddKey" },
+          { "label": "ApplyAction" }
+        ]
+      },
       "done": [{ "input_axis_exists": { "id": "move_z", "negative": "w", "positive": "s" } }],
       "guide": "docs/guide/walk-controller.md#set-up-the-walker"
     },

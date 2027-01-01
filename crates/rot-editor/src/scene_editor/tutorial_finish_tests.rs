@@ -422,6 +422,142 @@ impl Window {
     }
 }
 
+/// The project has both actions, not as the walk needs them: each is edited,
+/// as its ID cannot be given a second time.
+#[test]
+fn an_action_that_exists_is_edited() {
+    let mut window = Window::new();
+    window.size = egui::vec2(1280.0, 720.0);
+    let button = |key| ActionKind::Button {
+        keys: vec![key],
+        mouse_buttons: vec![],
+        gamepad_buttons: vec![],
+    };
+    let empty = ActionKind::Axis1d {
+        negative: vec![],
+        positive: vec![],
+        mouse: None,
+        gamepad: None,
+        sensitivity: 1.0,
+    };
+    // Others before, between and after them, so the page scrolls.
+    let after = ["open", "pause", "quit", "run", "sit", "talk", "use", "view"];
+    let after = after.map(|id| (id, button(InputKey::E)));
+    for (id, kind) in [
+        ("fire", button(InputKey::F)),
+        ("jump", button(InputKey::Space)),
+        ("move_x", button(InputKey::D)),
+        ("move_y", button(InputKey::Q)),
+        ("move_z", empty),
+    ]
+    .into_iter()
+    .chain(after)
+    {
+        let action = ActionDefinition {
+            kind,
+            ..ActionDefinition::default()
+        };
+        let revision = window.editor.session.revision();
+        let editor = &mut window.editor;
+        editor.set_input_action(revision, id, Some(action)).unwrap();
+        window.editor.refresh();
+    }
+    window.start();
+    window.at_open("select-cube");
+    window.select("Cube");
+    window.at_open("create-script");
+    let index = |id| WALK.steps.iter().position(|step| step.id == id).unwrap();
+    let progress = window.editor.tutorial.as_mut().unwrap();
+    progress.show(index("sideways-keys"));
+    window.at_open("sideways-keys");
+    window.show_me();
+    window.key(Key::Enter);
+    window.press(Text::LabelProjectSettings.plain());
+    window.press(Text::InputUiInputActions.plain());
+    for (step, id, missing) in [
+        ("sideways-keys", "move_x", &[Key::A][..]),
+        ("forward-keys", "move_z", &[Key::W, Key::S][..]),
+    ] {
+        window.at_open(step);
+        let progress = window.editor.tutorial.as_ref().unwrap();
+        let (text, _) = progress
+            .step()
+            .unwrap()
+            .way(&window.editor.input_action_map);
+        assert!(text.contains(&format!("Choose Edit under {id}.")), "{text}");
+        assert!(!text.contains("Add Axis"), "{text}");
+        // Show Me is on the Edit button under this action's name.
+        window.show_me();
+        assert_eq!(window.focused(), Some(Text::ComponentEditMenu.plain()));
+        window.frame(vec![]);
+        let mark = window.way().1.expect("an outline");
+        assert_eq!(mark.place, super::pointing::Place::EditAction);
+        let bounds = |is: &dyn Fn(&egui::accesskit::Node) -> bool| {
+            let nodes = window.nodes.iter().filter(|(_, node)| is(node));
+            nodes
+                .map(|(_, node)| super::pane_tests::center(node))
+                .collect::<Vec<_>>()
+        };
+        let focused = window.focus;
+        let nodes = window.nodes.iter().find(|(id, _)| *id == focused).unwrap();
+        assert!(mark.rect.contains(super::pane_tests::center(&nodes.1)));
+        let text = |node: &egui::accesskit::Node| {
+            let text = node.label().or(node.value()).unwrap_or_default();
+            text.to_owned()
+        };
+        let above = |name: &str| {
+            let named = bounds(&|node| text(node).ends_with(&format!(" · {name}")));
+            named.first().map(|at| at.y)
+        };
+        let edit = mark.rect.center().y;
+        let own = above(id).expect("the action's name");
+        assert!(own < edit, "{id}");
+        for other in ["fire", "jump", "move_x", "move_y", "move_z", "open"] {
+            // No other name is between them.
+            let other = above(other).filter(|y| *y > own);
+            assert!(other.is_none_or(|y| y > edit), "{id}");
+        }
+
+        // Out of sight nothing else is outlined, and Show Me finds it again.
+        window.frame(vec![egui::Event::PointerMoved(mark.rect.center())]);
+        for _ in 0..200 {
+            window.frame(vec![egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                source: egui::MouseWheelSource::Unknown,
+                delta: egui::vec2(0.0, -40.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            if window.way().1.is_none() {
+                break;
+            }
+        }
+        assert!(window.way().1.is_none(), "{id} stays in sight");
+        window.show_me();
+        assert_eq!(window.focus, focused, "{id}");
+        window.frame(vec![]);
+        assert!(window.way().1.is_some(), "{id}");
+
+        window.key(Key::Enter);
+        window.frame(vec![]);
+        if id == "move_x" {
+            let mut nodes = window.nodes.iter().map(|(_, node)| node);
+            let kind = nodes
+                .find(|node| node.role() == Role::ComboBox && text(node) == Text::Button.plain());
+            let kind = super::pane_tests::center(kind.expect("the kind"));
+            window.click_at(kind);
+            window.click(Text::InputAxis.plain());
+        }
+        let keys = missing.iter();
+        keys.for_each(|key| window.add_key(*key));
+        window.press(Text::ApplyAction.plain());
+        let action = &window.editor.input_action_map[id];
+        assert!(matches!(action.kind, ActionKind::Axis1d { .. }), "{id}");
+    }
+    window.frame(vec![]);
+    assert_eq!((window.step(), window.state()), (Some("walk"), State::Open));
+}
+
 /// From the first step to the last without a pointer.
 #[test]
 fn the_tutorial_works_with_keys_alone() {

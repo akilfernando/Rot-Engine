@@ -11,12 +11,15 @@ use rot_scene::{
     Transform,
 };
 use serde_json::{json, Value};
+use std::path::PathBuf;
 
 const STARTER: &str = include_str!("../../assets/walk_controller.lua");
 
 /// What a snapshot borrows, on a new Basic 3D project.
 pub(super) struct Desk {
     folder: tempfile::TempDir,
+    /// The scene that is open.
+    pub(super) file: PathBuf,
     pub(super) scene: ComponentScene,
     pub(super) selection: HashSet<String>,
     assets: AssetStore,
@@ -39,6 +42,7 @@ impl Desk {
         let assets = AssetStore::open(folder.path()).unwrap();
         Self {
             folder,
+            file: path,
             scene,
             selection: HashSet::new(),
             assets,
@@ -53,7 +57,8 @@ impl Desk {
 
     pub(super) fn snapshot(&self) -> Snapshot<'_> {
         Snapshot {
-            path: Some(self.folder.path()),
+            file: &self.file,
+            path: Some(&self.file),
             scene: &self.scene,
             revision: self.revision,
             dirty: self.dirty,

@@ -50,8 +50,12 @@ fn every_tutorial_names_real_labels_targets_and_guides() {
         for step in &tutorial.steps {
             let name = format!("{} {}", tutorial.id, step.id);
             assert!(!step.title.is_empty() && !step.text.is_empty(), "{name}");
-            let text = step.text.replace("{asset:script}", "");
-            assert!(!text.contains(['{', '}', '…']), "{name}: {}", step.text);
+            let other = step.existing.as_ref().map(|way| &way.text);
+            for text in [Some(&step.text), other].into_iter().flatten() {
+                let plain = text.replace("{asset:script}", "");
+                let plain = plain.replace("{object:cube}", "");
+                assert!(!plain.contains(['{', '}', '…']), "{name}: {text}");
+            }
             assert!(is_page(step.guide.as_deref().unwrap()), "{name}");
         }
         for lead in &tutorial.next {
@@ -78,7 +82,7 @@ fn the_walk_tutorial_names_what_the_template_and_the_starter_have() {
     let starter = include_str!("../../assets/walk_controller.lua");
     let mut actions = 0;
     for condition in WALK.steps.iter().flat_map(|step| &step.done) {
-        if let Some(Object::Named(name)) = condition.object() {
+        if let Some(name) = condition.object().and_then(Object::template_name) {
             assert!(scene.contains(&format!("\"{name}\"")), "no object {name}");
         }
         if let Condition::InputAxisExists {
@@ -90,10 +94,12 @@ fn the_walk_tutorial_names_what_the_template_and_the_starter_have() {
             assert!(starter.contains(&format!("host.axis(\"{id}\")")), "{id}");
             // The step waits for the keys its text asks for.
             let step = WALK.steps.iter().find(|step| step.done.contains(condition));
-            let text = &step.unwrap().text;
+            let step = step.unwrap();
             let [negative, positive] = [negative, positive].map(|key| key.id().to_uppercase());
             let asked = format!("give it {negative} as negative and {positive} as positive key");
-            assert!(text.contains(&asked), "{asked}: {text}");
+            for text in [&step.text, &step.existing.as_ref().unwrap().text] {
+                assert!(text.contains(&asked), "{asked}: {text}");
+            }
             actions += 1;
         }
     }

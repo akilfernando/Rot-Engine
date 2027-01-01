@@ -11,6 +11,7 @@ use rot_scene::{
     ColliderRole, Transform,
 };
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
 };
@@ -25,6 +26,8 @@ pub(super) type Found = BTreeMap<String, String>;
 /// The editor at one moment.
 #[derive(Clone, Copy)]
 pub(super) struct Snapshot<'a> {
+    /// The file of the scene that is edited.
+    pub file: &'a Path,
     pub path: Option<&'a Path>,
     pub scene: &'a ComponentScene,
     pub revision: u64,
@@ -59,6 +62,7 @@ impl ComponentWorkspace {
             })
         });
         Snapshot {
+            file: &self.path,
             path: self.session.path(),
             scene: self.session.scene(),
             revision: self.session.revision(),
@@ -78,19 +82,32 @@ impl ComponentWorkspace {
     }
 }
 
-impl Snapshot<'_> {
-    /// The objects `object` can mean: several may have the same name.
-    fn objects<'s>(
-        &'s self,
-        object: &'s Object,
-        found: &'s Found,
-    ) -> impl Iterator<Item = &'s ObjectNode> {
-        self.scene.objects.iter().filter(move |node| match object {
-            Object::Named(name) => node.name == *name,
-            Object::Found(name) => found.get(name) == Some(&node.id),
-        })
-    }
+/// The name of a scene's file in its project, as the tutorial remembers it.
+pub(super) fn scene_name(file: &Path) -> Cow<'_, str> {
+    file.file_name().unwrap_or_default().to_string_lossy()
+}
 
+/// The objects `object` can mean: several may have the same name.
+pub(super) fn objects<'s>(
+    scene: &'s ComponentScene,
+    object: &'s Object,
+    found: &'s Found,
+) -> impl Iterator<Item = &'s ObjectNode> {
+    let nodes = scene.objects.iter();
+    let kept = match object {
+        Object::Named(_) => None,
+        Object::Found(name) => found.get(name),
+        Object::FoundOr { found: name, .. } => found
+            .get(name)
+            .filter(|id| nodes.clone().any(|node| node.id == **id)),
+    };
+    nodes.filter(move |node| match kept {
+        Some(id) => node.id == *id,
+        None => object.template_name() == Some(&node.name),
+    })
+}
+
+impl Snapshot<'_> {
     pub(super) fn is_walk_script(&self, id: &str) -> bool {
         self.assets
             .and_then(|assets| assets.ready_script(id))
@@ -154,7 +171,7 @@ impl Condition {
                 .find(|info| now.is_walk_script(&info.id))
                 .map(|info| info.id.as_str());
         }
-        now.objects(self.object()?, found)
+        objects(now.scene, self.object()?, found)
             .find(|node| match self {
                 Self::Selected { .. } => {
                     now.selection.len() == 1 && now.selection.contains(&node.id)
@@ -203,6 +220,30 @@ impl Condition {
 }
 
 impl Step {
+    /// The Input Action it waits for.
+    pub(super) fn action(&self) -> Option<&str> {
+        self.done.iter().find_map(|condition| match condition {
+            Condition::InputAxisExists { id, .. } => Some(id.as_str()),
+            _ => None,
+        })
+    }
+
+    /// The text and the controls of the way there is now: an Input Action
+    /// that the project has is edited, as its ID cannot be given again.
+    pub(super) fn way(&self, actions: &ActionMap) -> (&str, &[Control]) {
+        let taken = self.action().is_some_and(|id| actions.contains_key(id));
+        match &self.existing {
+            Some(way) if taken => (&way.text, &way.target),
+            _ => (&self.text, &self.target),
+        }
+    }
+
+    /// The object of this step that is kept as `name`.
+    pub(super) fn kept(&self, name: &str) -> Option<&Object> {
+        let mut objects = self.done.iter().filter_map(Condition::object);
+        objects.find(|object| matches!(object, Object::FoundOr { found, .. } if found == name))
+    }
+
     pub(super) fn is_done(&self, now: &Snapshot, found: &Found) -> bool {
         self.done
             .iter()

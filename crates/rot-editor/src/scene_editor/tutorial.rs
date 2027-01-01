@@ -34,18 +34,23 @@ mod pointing;
 mod pointing_tests;
 #[path = "tutorial_progress.rs"]
 mod progress;
-pub(crate) use pointing::{mark, mark_choice, mark_field, mark_script};
+pub(crate) use pointing::{mark, mark_action, mark_choice, mark_field, mark_script};
 pub(super) use pointing::{mark_lock, mark_pane, mark_row, mark_tab};
 pub(super) use progress::Progress;
 #[cfg(test)]
 #[path = "tutorial_progress_tests.rs"]
 mod progress_tests;
 #[cfg(test)]
+#[path = "tutorial_scene_tests.rs"]
+mod scene_tests;
+#[cfg(test)]
 #[path = "tutorial_tests.rs"]
 mod tests;
 
 /// How a text names a found asset, before its name and a `}`.
 const ASSET: &str = "{asset:";
+/// As [`ASSET`], for the object of a step that keeps what it found.
+const OBJECT: &str = "{object:";
 
 /// Longest text of a step as the panel shows it, in characters.
 const TEXT_LIMIT: usize = 240;
@@ -81,17 +86,29 @@ struct Step {
     id: String,
     title: String,
     /// What to do, with the editor's labels filled in. `{asset:NAME}` stands
-    /// for a found asset as the editor lists it now.
+    /// for a found asset as the editor lists it now, and `{object:NAME}` for
+    /// the name this step's object has now.
     #[serde(deserialize_with = "sentences")]
     text: String,
     /// The controls on the way, in order. The last one on screen is outlined.
     target: Vec<Control>,
+    /// What to do instead once the project has the step's Input Action.
+    existing: Option<Way>,
     /// The step is done when all of these hold.
     done: Vec<Condition>,
     /// What later steps call the object or asset its first condition found.
     finds: Option<String>,
     /// A guide page and a heading of it, as in `docs/guide/physics.md#joints`.
     guide: Option<String>,
+}
+
+/// Another way to do a step.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Way {
+    #[serde(deserialize_with = "sentences")]
+    text: String,
+    target: Vec<Control>,
 }
 
 /// A place on the way to what a step asks for.
@@ -105,15 +122,29 @@ enum Control {
     Row(Object),
     /// The found asset in the list of Choose Script.
     Asset(String),
+    /// **Edit** of the Input Action with this ID.
+    EditAction(String),
     /// The first number the step sets that is not right yet.
     OpenField,
 }
 
 impl Control {
+    /// The ID of the Input Action whose Edit button it is.
+    fn action(&self) -> Option<&str> {
+        match self {
+            Self::EditAction(id) => Some(id),
+            _ => None,
+        }
+    }
+
     fn row(&self) -> Option<&Object> {
         match self {
             Self::Row(object) => Some(object),
-            Self::Panel(_) | Self::Label(_) | Self::Asset(_) | Self::OpenField => None,
+            Self::Panel(_)
+            | Self::Label(_)
+            | Self::Asset(_)
+            | Self::EditAction(_)
+            | Self::OpenField => None,
         }
     }
 }
@@ -126,6 +157,19 @@ enum Object {
     Named(String),
     /// The object an earlier step found, whatever its name is now.
     Found(String),
+    /// The object this step found before, while the scene has it, or else the
+    /// one with this name.
+    FoundOr { found: String, named: String },
+}
+
+impl Object {
+    /// The name it has in the template, if that can be what is meant.
+    fn template_name(&self) -> Option<&str> {
+        match self {
+            Self::Named(name) | Self::FoundOr { named: name, .. } => Some(name),
+            Self::Found(_) => None,
+        }
+    }
 }
 
 /// What a step waits for.
@@ -249,9 +293,30 @@ impl Tutorial {
             if step.done.is_empty() {
                 return refuse("nothing says when it is done");
             }
-            let length = step.text.chars().count();
-            if length > TEXT_LIMIT {
-                return refuse(&format!("its text has {length} characters"));
+            let other = step.existing.as_ref();
+            let texts = [Some(&step.text), other.map(|way| &way.text)];
+            for text in texts.into_iter().flatten() {
+                let length = text.chars().count();
+                if length > TEXT_LIMIT {
+                    return refuse(&format!("its text has {length} characters"));
+                }
+            }
+            if let Some(way) = other {
+                if way.target.is_empty() {
+                    return refuse("it has no target");
+                }
+                if step.action().is_none() {
+                    return refuse("it waits for no Input Action that can exist");
+                }
+            }
+            let controls = step
+                .target
+                .iter()
+                .chain(other.iter().flat_map(|way| &way.target));
+            for id in controls.filter_map(Control::action) {
+                if step.action() != Some(id) {
+                    return refuse(&format!("it edits {id} and does not wait for it"));
+                }
             }
             let fields = |done: &Condition| {
                 matches!(
@@ -268,6 +333,17 @@ impl Tutorial {
                     if found.get(name.as_str()) != Some(&false) {
                         return refuse(&format!("no earlier step finds {name}"));
                     }
+                }
+                if let Object::FoundOr { found: name, .. } = object {
+                    if step.finds.as_ref() != Some(name) {
+                        return refuse(&format!("it does not find {name} itself"));
+                    }
+                }
+            }
+            for rest in step.text.split(OBJECT).skip(1) {
+                let name = rest.split('}').next().unwrap_or_default();
+                if step.kept(name).is_none() {
+                    return refuse(&format!("it has no object {name}"));
                 }
             }
             let listed = step.target.iter().filter_map(|control| match control {
@@ -320,7 +396,7 @@ fn fill_labels(text: &str) -> Result<String, String> {
     let mut rest = text;
     while let Some((before, after)) = rest.split_once('{') {
         let (name, after) = after.split_once('}').ok_or("a { has no }")?;
-        if name.starts_with("asset:") {
+        if name.starts_with(&ASSET[1..]) || name.starts_with(&OBJECT[1..]) {
             filled.push_str(before);
             filled.push_str(&format!("{{{name}}}"));
             rest = after;

@@ -65,6 +65,11 @@ impl ProjectPicker {
         }
     }
 
+    /// The scene to start the tutorial in, for who decides whether it opens.
+    pub(super) fn take_tutorial(&mut self) -> Option<PathBuf> {
+        self.tutorial.take()
+    }
+
     /// Keep what the creator chose here in `workspace`, which goes on to the
     /// opened project.
     pub(super) fn apply_choices(&mut self, workspace: &mut Workspace) {

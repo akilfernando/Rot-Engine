@@ -13,9 +13,9 @@ use rot_scene::component_scene::ComponentSession;
 use std::time::{Duration, Instant};
 
 pub(super) struct Window {
-    folder: tempfile::TempDir,
+    pub(super) folder: tempfile::TempDir,
     /// The scene that the editor asks to open.
-    opened: Option<OpenedScene>,
+    pub(super) opened: Option<OpenedScene>,
     pub(super) editor: ComponentWorkspace,
     pub(super) ctx: egui::Context,
     pub(super) shapes: Vec<egui::epaint::ClippedShape>,
@@ -201,7 +201,8 @@ fn the_panel_names_the_step_its_number_and_its_buttons() {
     window.start();
     let status = window.status().to_owned();
     assert!(start_of(&status, 0), "{status}");
-    assert!(status.ends_with(&WALK.steps[0].text), "{status}");
+    let text = WALK.steps[0].text.replace("{object:cube}", "Cube");
+    assert!(status.ends_with(&text), "{status}");
     assert!(window.button("Back").unwrap().is_disabled());
     for name in ["Skip", "Open Guide", "Leave"] {
         assert!(!window.button(name).unwrap().is_disabled(), "{name}");
@@ -444,6 +445,45 @@ fn a_new_project_starts_the_tutorial_only_when_asked() {
             assert_eq!(next.tutorial.is_some(), basic && asked, "{template}");
             assert_eq!(next.pane_visible(Pane::Tutorials), basic && asked);
         }
+    }
+}
+
+/// The choice belongs to the project that was created, until that opens.
+#[test]
+fn a_cancelled_switch_starts_no_tutorial_later() {
+    for answer in ["Cancel", "Discard and Open", "Save and Open"] {
+        let mut window = Window::new();
+        window.select("Cube");
+        window.editor.command(Action::Duplicate);
+        window.until("an edit", |window| window.editor.session.is_dirty());
+        window.editor.command(Action::OpenProject);
+        window.frame(vec![]);
+        window.click("New Project…");
+        window.frame(vec![]);
+        fill(&mut window, "Lesson");
+        let at = center(start_box(&window));
+        window.click_at(at);
+        window.click("Create Project");
+        window.frame(vec![]);
+        assert!(window.opened.is_none());
+        assert!(window.editor.workspace.tutorial_scene.is_none());
+        window.click(answer);
+        let (path, session) = match window.opened.take() {
+            Some(OpenedScene::Components(path, session)) => (path, *session),
+            None if answer == "Cancel" => {
+                // The project is there, and is opened as any other.
+                let path = window.folder.path().join("Lesson/scene.json");
+                let session = ComponentSession::open(&path).unwrap();
+                (path, session)
+            }
+            _ => panic!("no project in {:?}", window.names()),
+        };
+        let mut next = ComponentWorkspace::new(path, session);
+        next.adopt_workspace(window.editor.take_workspace());
+        let accepted = answer != "Cancel";
+        assert_eq!(next.tutorial.is_some(), accepted, "{answer}");
+        assert_eq!(next.pane_visible(Pane::Tutorials), accepted, "{answer}");
+        assert!(next.workspace.tutorial_scene.is_none());
     }
 }
 

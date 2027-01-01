@@ -3,7 +3,7 @@
 //!
 //! Controls are marked where they are drawn. Only the ones on the way of the
 //! shown step are kept, for one frame, so nothing is kept without a tutorial.
-use super::{progress::State, Control, Object, Pane, Progress, Step};
+use super::{conditions::objects, progress::State, Control, Object, Pane, Progress, Step};
 use crate::{
     editor_theme, scene_editor::component_workspace::ComponentWorkspace, strings::Text,
     ui_kit::tokens::*,
@@ -25,6 +25,8 @@ pub(super) enum Place {
     Row,
     /// The asset the step uses, in a list.
     Asset,
+    /// **Edit** of the Input Action the step changes.
+    EditAction,
     /// The Inspector's padlock.
     Lock,
     Pane(Pane),
@@ -47,12 +49,14 @@ pub(super) struct Mark {
 #[derive(Clone)]
 pub(super) struct Marks {
     step: &'static Step,
+    /// The controls on the way there is now.
+    pub(super) target: &'static [Control],
     /// The object of the step's row, if the scene has it.
     row: Option<String>,
     /// The ID of the asset the step uses.
     asset: Option<String>,
     /// The first number that is not right yet.
-    field: Option<Place>,
+    pub(super) field: Option<Place>,
     /// What the frame before had drawn.
     before: Vec<Place>,
     /// The Tutorials panel is drawn.
@@ -104,7 +108,7 @@ impl Marks {
 
     /// `label` as the step's target has it.
     fn label(&self, label: &str) -> Option<&'static str> {
-        let mut labels = self.step.target.iter().filter_map(|control| match control {
+        let mut labels = self.target.iter().filter_map(|control| match control {
             Control::Label(text) => Some(text.plain()),
             _ => None,
         });
@@ -115,11 +119,12 @@ impl Marks {
         if *place == Place::Lock {
             return self.step.uses_inspector();
         }
-        self.step.target.iter().any(|control| match control {
+        self.target.iter().any(|control| match control {
             Control::Panel(pane) => matches!(place, Place::Pane(at) | Place::Tab(at) if at == pane),
             Control::Label(text) => *place == Place::Label(text.plain()),
             Control::Row(_) => *place == Place::Row,
             Control::Asset(_) => *place == Place::Asset,
+            Control::EditAction(_) => *place == Place::EditAction,
             Control::OpenField => self.field.as_ref() == Some(place),
         })
     }
@@ -193,6 +198,20 @@ pub(crate) fn mark_script(ui: &egui::Ui, id: &str, response: &egui::Response) {
     if wanted {
         keep_response(response, Place::Asset);
         scroll_when_it_appears(ui, &Place::Asset, response);
+    }
+}
+
+/// `response` is **Edit** of the Input Action `id`.
+pub(crate) fn mark_action(ui: &egui::Ui, id: &str, response: &egui::Response) {
+    let wanted = ui.is_visible()
+        && ui.data_mut(|data| {
+            let marks = data.get_temp_mut_or_default::<Option<Marks>>(marks_id());
+            let mut target = marks.iter().flat_map(|marks| marks.target);
+            target.any(|control| control.action() == Some(id))
+        });
+    if wanted {
+        keep_response(response, Place::EditAction);
+        scroll_when_it_appears(ui, &Place::EditAction, response);
     }
 }
 
@@ -281,14 +300,14 @@ impl ComponentWorkspace {
         }
     }
 
-    fn tutorial_object(&self, object: &Object) -> Option<&str> {
+    fn tutorial_object<'s>(&'s self, object: &'s Object) -> Option<&'s str> {
         let found = self.tutorial.as_ref().map(Progress::found)?;
-        let mut objects = self.session.scene().objects.iter();
-        let object = objects.find(|node| match object {
-            Object::Named(name) => node.name == *name,
-            Object::Found(name) => found.get(name) == Some(&node.id),
-        })?;
-        Some(&object.id)
+        let mut nodes = objects(self.session.scene(), object, found);
+        nodes.next().map(|node| node.id.as_str())
+    }
+
+    fn tutorial_target(&self, step: &'static Step) -> &'static [Control] {
+        step.way(&self.input_action_map).1
     }
 
     fn tutorial_field(&self, step: &Step) -> Option<Place> {
@@ -303,16 +322,20 @@ impl ComponentWorkspace {
     /// Before a frame is drawn: what it is to mark.
     pub(in crate::scene_editor) fn begin_tutorial_marks(&self, ctx: &egui::Context) {
         let last = Marks::of(ctx);
-        let marks = self.open_step().map(|step| Marks {
+        let way = self
+            .open_step()
+            .map(|step| (step, self.tutorial_target(step)));
+        let marks = way.map(|(step, target)| Marks {
             step,
+            target,
             field: self.tutorial_field(step),
             before: last.iter().flat_map(Marks::places).collect(),
             panel_before: last.as_ref().is_some_and(|last| last.panel),
-            row: step.target.iter().find_map(|control| match control {
+            row: target.iter().find_map(|control| match control {
                 Control::Row(object) => self.tutorial_object(object).map(str::to_owned),
                 _ => None,
             }),
-            asset: step.target.iter().find_map(|control| match control {
+            asset: target.iter().find_map(|control| match control {
                 Control::Asset(name) => self.tutorial.as_ref()?.found().get(name).cloned(),
                 _ => None,
             }),
@@ -330,14 +353,14 @@ impl ComponentWorkspace {
             mark.filter(|mark| mark.rect.is_positive()).cloned()
         };
         if self.inspector_locked() && marks.step.uses_inspector() {
-            let mut rows = marks.step.target.iter().filter_map(Control::row);
+            let mut rows = marks.target.iter().filter_map(Control::row);
             if rows.any(|object| !self.inspects(object)) {
                 return (End::Locked, in_sight(&Place::Lock));
             }
         }
         let mut end = End::Nowhere;
         let mut seen = None;
-        let mut controls = marks.step.target.iter().peekable();
+        let mut controls = marks.target.iter().peekable();
         while let Some(control) = controls.next() {
             match control {
                 Control::Panel(pane) => {
@@ -385,6 +408,14 @@ impl ComponentWorkspace {
                         end = End::Control(Place::Asset);
                     }
                 }
+                // No other control on the way leads to it once its list is
+                // there, so a place above it is not pointed at instead.
+                Control::EditAction(_) => {
+                    if marks.find(&Place::EditAction).is_some() {
+                        seen = in_sight(&Place::EditAction);
+                        end = End::Control(Place::EditAction);
+                    }
+                }
                 Control::OpenField => {
                     if let Some(place) = marks.field.as_ref().filter(|at| marks.find(at).is_some())
                     {
@@ -427,9 +458,10 @@ impl ComponentWorkspace {
         };
         if !self
             .open_step()
-            .is_some_and(|step| std::ptr::eq(step, marks.step))
+            .is_some_and(|step| std::ptr::eq(self.tutorial_target(step), marks.target))
         {
-            // The step changed in this frame. Its controls are marked in the next.
+            // The step or its way changed in this frame. Its controls are
+            // marked in the next.
             ctx.request_repaint();
             return;
         }
@@ -476,15 +508,15 @@ impl ComponentWorkspace {
                         ctx.memory_mut(|memory| memory.request_focus(id));
                     }
                     // In another window: the pane takes focus when it is drawn.
-                    _ => self.focus_popped_target(marks.step),
+                    _ => self.focus_popped_target(marks.target),
                 }
             }
         }
         ctx.request_repaint();
     }
 
-    fn focus_popped_target(&mut self, step: &Step) {
-        let mut panes = step.target.iter().filter_map(|control| match control {
+    fn focus_popped_target(&mut self, target: &[Control]) {
+        let mut panes = target.iter().filter_map(|control| match control {
             Control::Panel(pane) => Some(*pane),
             _ => None,
         });

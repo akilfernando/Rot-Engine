@@ -1,10 +1,14 @@
 //! Keep the active workspace until a replacement project is accepted.
 use super::{editor_theme, egui, project_picker, ComponentWorkspace, OpenedScene, Text};
 use crate::workspace::Action;
+use std::path::PathBuf;
 
 pub(super) struct ProjectSwitch {
     picker: project_picker::ProjectPicker,
     candidate: Option<OpenedScene>,
+    /// The scene of the candidate, if its New Project asked for the tutorial.
+    /// Cancel drops it with the candidate.
+    tutorial: Option<PathBuf>,
 }
 
 impl ProjectSwitch {
@@ -16,6 +20,7 @@ impl ProjectSwitch {
         Self {
             picker: project_picker::ProjectPicker::switching(),
             candidate: None,
+            tutorial: None,
         }
     }
 
@@ -24,6 +29,7 @@ impl ProjectSwitch {
         Self {
             picker: project_picker::ProjectPicker::switching_to_tutorial(),
             candidate: None,
+            tutorial: None,
         }
     }
 }
@@ -40,6 +46,7 @@ impl ComponentWorkspace {
     pub(super) fn show_project_switch(&mut self, ui: &mut egui::Ui) -> Option<OpenedScene> {
         let mut switch = self.project_switch.take()?;
         let (candidate, back) = switch.picker.show(ui, &self.workspace);
+        let tutorial = switch.picker.take_tutorial();
         switch.picker.apply_choices(&mut self.workspace);
         if back || candidate.is_some() {
             ui.ctx().request_repaint();
@@ -48,9 +55,11 @@ impl ComponentWorkspace {
             return None;
         }
         if !self.any_unsaved_scene() && candidate.is_some() {
+            self.workspace.tutorial_scene = tutorial;
             return candidate;
         }
         switch.candidate = candidate;
+        switch.tutorial = tutorial;
         self.project_switch = Some(switch);
         None
     }
@@ -97,7 +106,8 @@ impl ComponentWorkspace {
         // also sees the edits just saved.
         let path = path.clone();
         let document = self.open_document(&path, save)?;
-        self.project_switch = None;
+        let switch = self.project_switch.take();
+        self.workspace.tutorial_scene = switch.and_then(|switch| switch.tutorial);
         Some(document)
     }
 }

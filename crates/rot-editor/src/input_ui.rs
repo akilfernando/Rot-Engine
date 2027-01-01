@@ -1,5 +1,5 @@
 //! Recoverable action working copies. The caller owns Session/history authority.
-use crate::scene_editor::mark_for_tutorial;
+use crate::scene_editor::{mark_action, mark_for_tutorial};
 use crate::strings::Text;
 use eframe::egui;
 use rot_scene::input::{
@@ -904,6 +904,7 @@ impl InputUi {
                                 }
                                 ui.horizontal_wrapped(|ui| {
                                     let edit = ui.button(Text::ComponentEditMenu.plain());
+                                    mark_action(ui, id, &edit);
                                     if edit.clicked() && self.claim_frame(ui.ctx()) {
                                         self.begin(
                                             session,
@@ -1791,6 +1792,7 @@ fn key_rows_up_to(
             )
         });
         let add = add.inner;
+        mark_for_tutorial(ui, Text::AddKey.plain(), &add);
         result.ids.push(add.id);
         if add.gained_focus() {
             add.scroll_to_me(None);

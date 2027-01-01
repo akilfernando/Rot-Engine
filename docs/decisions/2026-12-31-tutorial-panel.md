@@ -18,6 +18,19 @@ Decided by the agent in P5B-315, not by the user.
   load, counts as done before.
 - **A missing object keeps its step.** Undo of a deletion puts it right, and
   Back leads to the step that finds an object.
+- **A tutorial belongs to the scene it was started in.** Two Basic 3D scenes
+  give their cubes the same ID, so an ID alone does not say which cube is
+  meant. The place keeps the scene's file name. In another scene the step
+  waits, nothing is outlined, and **Return to Scene** opens the first one as
+  File → Open does, or turns to it if it is open beside. A scene that is gone,
+  or renamed outside, leaves **Start Again**. So does a place that was saved
+  before the scene was kept: the open scene is never taken for it.
+- **The first step keeps to the object it found** while the scene has it, under
+  its present name. After a deletion it goes by the template's name again.
+- **An Input Action that exists is edited.** Its ID cannot be given a second
+  time, so the step names **Edit** under that action and outlines it there, and
+  says how to make it an Axis. Scrolled out of view it has no outline, but
+  Show Me still goes to it.
 - **An edited walk script still counts**, as long as it reads `move_x` and
   `move_z` the way the starter does.
 - **Controls are marked where they are drawn.** Only those on the shown step's
@@ -51,8 +64,8 @@ Decided by the agent in P5B-315, not by the user.
 - **Show Me focuses, it does not press.** It opens the panel, reveals the
   object's row or focuses the control; Enter is left to the creator.
 - **Start the Tutorial follows the scene it was asked for.** The choice is kept
-  in memory with the preferences that pass to the opened project, and is used
-  once. Neither the project nor the saved preferences hold it.
+  with the project until that opens, passes to it in memory, and is used once.
+  Cancel drops it. Neither the project nor the saved preferences hold it.
 - **A scene without the named object says so** and offers New Project in the
   hub that File → Open Project… shows, so **Back to Editor** and the question
   about unsaved changes stay as they are.

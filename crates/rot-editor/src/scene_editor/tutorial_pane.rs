@@ -1,5 +1,5 @@
 //! The **Tutorials** panel: the step to do now, or the tutorial to begin.
-use super::{conditions::Found, pointing, progress::State, Step, Tutorial, ASSET, WALK};
+use super::{conditions::objects, pointing, progress::State, Step, Tutorial, ASSET, OBJECT, WALK};
 use crate::{
     editor_theme,
     scene_editor::{component_inspector::script_choices, component_workspace::ComponentWorkspace},
@@ -19,6 +19,8 @@ enum Ask {
     Guide(&'static str),
     Leave,
     NewProject,
+    ToScene,
+    Again,
 }
 
 impl ComponentWorkspace {
@@ -42,10 +44,22 @@ impl ComponentWorkspace {
         };
         let (tutorial, step) = (progress.tutorial(), progress.step());
         let (index, state) = (progress.index(), progress.state());
-        let text = step.map_or_else(String::new, |step| {
-            name_assets(&step.text, progress.found(), self.assets.as_ref())
+        let shown = step.filter(|_| !is_paused(state));
+        let text = shown.map_or_else(String::new, |step| {
+            let (text, _) = step.way(&self.input_action_map);
+            let found = progress.found();
+            fill(text, |key| {
+                if let Some(name) = key.strip_prefix(&ASSET[1..]) {
+                    return script_name(found.get(name), self.assets.as_ref());
+                }
+                let kept = step.kept(key.strip_prefix(&OBJECT[1..])?)?;
+                let node = objects(self.session.scene(), kept, found).next();
+                let name = node.map(|node| node.name.as_str());
+                name.or(kept.template_name()).map(str::to_owned)
+            })
         });
-        describe(ui, tutorial, (step, &text), index, state);
+        let note = note(tutorial, state, progress.scene());
+        describe(ui, tutorial, (step, &text), index, note);
         ui.add_space(SPACE_S);
         let Some(ask) = step_buttons(ui, tutorial, step, index, state) else {
             return;
@@ -56,6 +70,8 @@ impl ComponentWorkspace {
             Ask::Show => self.show_tutorial_step(),
             Ask::Leave => self.leave_tutorial(),
             Ask::NewProject => self.new_tutorial_project(),
+            Ask::ToScene => self.return_to_tutorial_scene(ui.ctx()),
+            Ask::Again => self.start_tutorial(tutorial),
             Ask::Guide(guide) => self.open_guide(guide),
         }
     }
@@ -112,20 +128,51 @@ impl ComponentWorkspace {
     }
 }
 
-/// `text` with each found asset as Choose Script lists it now.
-fn name_assets(text: &str, found: &Found, assets: Option<&AssetStore>) -> String {
-    let mut parts = text.split(ASSET);
-    let mut named = parts.next().unwrap_or_default().to_owned();
+/// The steps wait until the scene they were begun in is open.
+fn is_paused(state: State) -> bool {
+    matches!(state, State::Elsewhere | State::Lost)
+}
+
+/// `text` with what `name` gives for each placeholder, in one pass: a name may
+/// have braces of its own.
+fn fill(text: &str, name: impl Fn(&str) -> Option<String>) -> String {
+    let mut parts = text.split('{');
+    let mut filled = parts.next().unwrap_or_default().to_owned();
     for part in parts {
-        let (name, after) = part.split_once('}').unwrap_or((part, ""));
-        let id = found.get(name);
-        let choices = id.and(assets).map(script_choices).unwrap_or_default();
-        let mut choices = choices.into_iter();
-        let choice = choices.find(|(info, _)| Some(&info.id) == id);
-        named.push_str(choice.map_or(Text::TutorialScript.plain(), |(_, label)| label));
-        named.push_str(after);
+        let (key, after) = part.split_once('}').unwrap_or((part, ""));
+        filled.push_str(&name(key).unwrap_or_default());
+        filled.push_str(after);
     }
-    named
+    filled
+}
+
+/// The found script as Choose Script lists it now.
+fn script_name(id: Option<&String>, assets: Option<&AssetStore>) -> Option<String> {
+    let choices = assets.map(script_choices).unwrap_or_default();
+    let mut choices = choices.into_iter();
+    let choice = choices.find(|(info, _)| Some(&info.id) == id);
+    let name = choice.map_or(Text::TutorialScript.plain(), |(_, label)| label);
+    Some(name.to_owned())
+}
+
+/// What keeps the step from going on, if anything does.
+fn note(tutorial: &Tutorial, state: State, scene: Option<&str>) -> Option<String> {
+    let named = |text: Text, scene: &str| text.plain().replace("{scene}", scene);
+    Some(match state {
+        State::Open => return None,
+        State::Done => Text::TutorialDone.plain().to_owned(),
+        State::Missing(finder) => {
+            let object = tutorial.steps[finder].done[0].object();
+            let note = object.map_or(Text::TutorialMissingScript, |_| Text::TutorialMissing);
+            note.plain().to_owned()
+        }
+        State::Absent(name) => Text::TutorialAbsent.plain().replace("{name}", name),
+        State::Elsewhere => named(Text::TutorialElsewhere, scene.unwrap_or_default()),
+        State::Lost => scene.map_or_else(
+            || Text::TutorialNoScene.plain().to_owned(),
+            |scene| named(Text::TutorialSceneGone, scene),
+        ),
+    })
 }
 
 fn number(tutorial: &Tutorial, index: usize) -> String {
@@ -148,7 +195,7 @@ fn describe(
     tutorial: &Tutorial,
     (step, text): (Option<&Step>, &str),
     index: usize,
-    state: State,
+    note: Option<String>,
 ) {
     let secondary = editor_theme::colors(ui).secondary;
     let quiet = |text: &str| egui::RichText::new(text).size(TEXT_SMALL).color(secondary);
@@ -161,16 +208,6 @@ fn describe(
         ui.label(quiet(&place));
     }
     ui_kit::section_title(ui, title);
-    let note = match state {
-        State::Open => None,
-        State::Done => Some(Text::TutorialDone.plain().to_owned()),
-        State::Missing(finder) => {
-            let object = tutorial.steps[finder].done[0].object();
-            let note = object.map_or(Text::TutorialMissingScript, |_| Text::TutorialMissing);
-            Some(note.plain().to_owned())
-        }
-        State::Absent(name) => Some(Text::TutorialAbsent.plain().replace("{name}", name)),
-    };
     // One ID for every step, so a reader follows one region.
     let scope = ui.make_persistent_id(egui::IdSalt::new("tutorial_text"));
     ui.scope_builder(egui::UiBuilder::new().scope_id(scope), |ui| {
@@ -206,6 +243,19 @@ fn step_buttons(
     let scope = ui.make_persistent_id(egui::IdSalt::new("tutorial_buttons"));
     ui.scope_builder(egui::UiBuilder::new().scope_id(scope), |ui| {
         ui.horizontal_wrapped(|ui| {
+            if is_paused(state) {
+                if state == State::Elsewhere {
+                    if tipped(ui, Text::TutorialToScene, Text::TutorialToSceneTip) {
+                        ask = Some(Ask::ToScene);
+                    }
+                } else if tipped(ui, Text::TutorialStartAgain, Text::TutorialStartAgainTip) {
+                    ask = Some(Ask::Again);
+                }
+                if tipped(ui, Text::TutorialLeave, Text::TutorialLeaveTip) {
+                    ask = Some(Ask::Leave);
+                }
+                return;
+            }
             let back = ui.add_enabled_ui(index > 0, |ui| {
                 ui_kit::button(ui, Text::TutorialBack.plain())
                     .on_hover_text(Text::TutorialBackTip.plain())
@@ -222,9 +272,7 @@ fn step_buttons(
             if let Some(step) = step {
                 let (label, tip) = match state {
                     State::Done => (Text::TutorialNext, Text::TutorialNextTip),
-                    State::Open | State::Missing(_) | State::Absent(_) => {
-                        (Text::TutorialSkip, Text::TutorialSkipTip)
-                    }
+                    _ => (Text::TutorialSkip, Text::TutorialSkipTip),
                 };
                 if tipped(ui, label, tip) {
                     ask = Some(Ask::Next);

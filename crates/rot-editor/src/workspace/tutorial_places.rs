@@ -15,12 +15,17 @@ const MAX_PROJECTS: usize = 64;
 const MAX_FOUND: usize = 16;
 /// Longest ID or name, as for an object's ID in a scene.
 const MAX_ID: usize = 128;
+/// Longer than any file system's names, in bytes.
+const MAX_SCENE: usize = 1024;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TutorialPlace {
     pub tutorial: String,
     /// The step to do next, or `None` at the end.
     pub step: Option<String>,
+    /// The file name of the scene it was started in, whose objects `found`
+    /// names. A place saved before this was kept has none.
+    pub scene: Option<String>,
     /// IDs of the objects found so far, by the name the tutorial gives them.
     pub found: BTreeMap<String, String>,
 }
@@ -31,8 +36,12 @@ pub(super) fn json(places: &[(PathBuf, TutorialPlace)]) -> Option<Value> {
         places
             .iter()
             .map(|(project, place)| {
-                json!({"project": project, "tutorial": place.tutorial, "step": place.step,
-                    "found": place.found})
+                let mut entry = json!({"project": project, "tutorial": place.tutorial,
+                    "step": place.step, "found": place.found});
+                if let Some(scene) = &place.scene {
+                    entry["scene"] = json!(scene);
+                }
+                entry
             })
             .collect()
     })
@@ -66,8 +75,8 @@ pub(super) fn fitted(mut preferences: Value) -> Result<Vec<u8>, String> {
     }
 }
 
-/// `[{"project": PATH, "tutorial": ID, "step": ID, "found": {NAME: ID}}]`,
-/// each folder once.
+/// `[{"project": PATH, "tutorial": ID, "step": ID, "scene": FILE, "found":
+/// {NAME: ID}}]`, each folder once. An entry may have no scene.
 pub(super) fn parse(value: &Value) -> Result<Vec<(PathBuf, TutorialPlace)>, String> {
     let entries = value.as_array().filter(|all| all.len() <= MAX_PROJECTS);
     entries
@@ -91,7 +100,11 @@ fn parse_one(entry: &Map<String, Value>) -> Option<(PathBuf, TutorialPlace)> {
         (!id.is_empty() && id.len() <= MAX_ID).then(|| id.to_owned())
     };
     let project = entry.get("project")?.as_str().map(Path::new)?;
-    if !keepable(project) || entry.len() != 4 {
+    let scene = match entry.get("scene") {
+        None => None,
+        Some(scene) => Some(scene.as_str().filter(|scene| is_file_name(scene))?),
+    };
+    if !keepable(project) || entry.len() != 4 + usize::from(scene.is_some()) {
         return None;
     }
     let found = entry.get("found")?.as_object()?;
@@ -104,12 +117,18 @@ fn parse_one(entry: &Map<String, Value>) -> Option<(PathBuf, TutorialPlace)> {
             Value::Null => None,
             step => Some(id(step)?),
         },
+        scene: scene.map(str::to_owned),
         found: found
             .iter()
             .map(|(name, object)| Some((name.clone(), id(object)?)))
             .collect::<Option<_>>()?,
     };
     Some((project.to_path_buf(), place))
+}
+
+/// Whether this is a file in the project's folder and no way out of it.
+fn is_file_name(name: &str) -> bool {
+    name.len() <= MAX_SCENE && Path::new(name).file_name() == Some(name.as_ref())
 }
 
 /// Whether the preferences can name this folder.
@@ -127,7 +146,11 @@ impl Workspace {
     }
 
     pub(crate) fn remember_tutorial(&mut self, root: &Path, place: TutorialPlace) {
-        if !keepable(root) || self.tutorial_place(root) == Some(&place) {
+        let scene = place.scene.as_deref();
+        if !keepable(root) || !scene.is_none_or(is_file_name) {
+            return;
+        }
+        if self.tutorial_place(root) == Some(&place) {
             return;
         }
         let places = &mut self.prefs.tutorials;
@@ -148,6 +171,7 @@ mod tests {
         TutorialPlace {
             tutorial: "walk".into(),
             step: step.map(Into::into),
+            scene: Some("main.scene.json".into()),
             found: BTreeMap::from([("cube".into(), "object-2".into())]),
         }
     }
@@ -187,6 +211,12 @@ mod tests {
             Preferences::parse(&serde_json::to_vec(&value).unwrap())
         };
         assert!(with(json!([good])).is_ok());
+        // One from before the scene was kept says so: it is never made up.
+        let mut old = good.clone();
+        old.as_object_mut().unwrap().remove("scene");
+        let old = with(json!([old])).unwrap();
+        assert_eq!(old.tutorials[0].1.scene, None);
+        assert!(old.json()["tutorials"][0].get("scene").is_none());
         assert!(with(json!([good, good])).is_err());
         assert!(with(json!("walk")).is_err());
         for (key, bad) in [
@@ -194,6 +224,10 @@ mod tests {
             ("tutorial", json!("")),
             ("step", json!(3)),
             ("step", json!("x".repeat(129))),
+            ("scene", json!(3)),
+            ("scene", json!("")),
+            ("scene", json!("../main.scene.json")),
+            ("scene", json!("x".repeat(1025))),
             ("found", json!(["object-2"])),
             ("found", json!({"cube": 2})),
             ("extra", json!(1)),

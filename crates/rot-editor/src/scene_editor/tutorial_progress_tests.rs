@@ -31,7 +31,7 @@ fn add_controller(desk: &mut Desk, size: [f32; 2]) {
 /// A walk tutorial at the step `id`, with the Cube found.
 fn at(desk: &mut Desk, id: &str) -> Progress {
     desk.selection.clear();
-    let mut progress = Progress::start(&WALK);
+    let mut progress = Progress::start(&WALK, &desk.file);
     progress.look(&desk.snapshot());
     select(desk, "Cube");
     assert_eq!(progress.look(&desk.snapshot()), Look::Step);
@@ -45,7 +45,7 @@ fn at(desk: &mut Desk, id: &str) -> Progress {
 #[test]
 fn a_step_goes_on_when_it_is_done() {
     let mut desk = Desk::new();
-    let mut progress = Progress::start(&WALK);
+    let mut progress = Progress::start(&WALK, &desk.file);
     assert_eq!(progress.look(&desk.snapshot()), Look::Same);
     assert_eq!(progress.state(), State::Open);
     select(&mut desk, "Ground");
@@ -60,7 +60,7 @@ fn a_step_goes_on_when_it_is_done() {
 fn a_step_already_done_waits() {
     let mut desk = Desk::new();
     select(&mut desk, "Cube");
-    let mut progress = Progress::start(&WALK);
+    let mut progress = Progress::start(&WALK, &desk.file);
     assert_eq!(progress.look(&desk.snapshot()), Look::State);
     assert_eq!(
         (shown(&progress), progress.state()),
@@ -244,7 +244,7 @@ fn back_undo_and_resume_keep_the_place() {
     let session = ComponentSession::open(&second).unwrap();
     let mut other = ComponentWorkspace::open_in_project(second, session, Some(&mut editor));
     other.look_at_tutorial();
-    assert_eq!(here(&other), ("add-controller".into(), State::Missing(0)));
+    assert_eq!(here(&other), ("add-controller".into(), State::Elsewhere));
     let session = ComponentSession::open(&path).unwrap();
     let mut editor = ComponentWorkspace::open_in_project(path, session, Some(&mut other));
     editor.look_at_tutorial();
@@ -273,7 +273,7 @@ fn back_undo_and_resume_keep_the_place() {
 #[test]
 fn a_place_the_tutorial_no_longer_has_starts_it_again() {
     let desk = Desk::new();
-    let mut place = Progress::start(&WALK).place();
+    let mut place = Progress::start(&WALK, &desk.file).place();
     place.step = Some("gone".into());
     place.found.insert("cube".into(), "object".into());
     let mut progress = Progress::resume(&WALK, &place);

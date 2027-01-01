@@ -78,6 +78,9 @@ the project, or choose **Help → Tutorials** and then **Start**.
 - **Leave** ends the tutorial. **Resume** in the same panel goes on where you
   left it. Rot remembers your place in each project on this computer and
   writes nothing about it into the project.
+- A tutorial belongs to the scene you start it in. In another scene of the
+  project it waits, and **Return to Scene** takes you back. If that scene is
+  gone, **Start Again** begins in the one that is open.
 
 You can use the whole editor while the tutorial runs, and Undo as usual. It
 goes on only while the **Tutorials** panel is shown, or while a maximized

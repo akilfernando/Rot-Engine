@@ -42,22 +42,45 @@ impl Window {
         self.frame(vec![]);
     }
 
-    /// The step's last control was drawn, or its object can be selected.
-    fn at_the_end(&self, step: &Step) -> bool {
+    /// Turn the wheel over the form, as far as it takes.
+    fn scroll_to_the_end(&mut self) {
+        for _ in 0..200 {
+            if self.at_the_end() {
+                return;
+            }
+            self.frame(vec![egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                source: egui::MouseWheelSource::Unknown,
+                delta: egui::vec2(0.0, -20.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+    }
+
+    /// The step's last control is in sight, and the last frame has the
+    /// outline around it.
+    fn at_the_end(&self) -> bool {
         let Some(marks) = self.marks() else {
             return false;
         };
-        let last = match step.target.last().unwrap() {
+        let last = match marks.target.last().unwrap() {
             Control::Panel(pane) => Place::Pane(*pane),
             Control::Label(text) => Place::Label(text.plain()),
             Control::Row(_) => Place::Row,
             Control::Asset(_) => Place::Asset,
-            Control::OpenField => {
-                let field = |place: &Place| matches!(place, Place::Field(..));
-                return marks.drawn.iter().any(|mark| field(&mark.place));
-            }
+            Control::EditAction(_) => Place::EditAction,
+            Control::OpenField => marks.field.clone().expect("a number to set"),
         };
-        marks.drawn.iter().any(|mark| mark.place == last)
+        let mut drawn = marks.drawn.iter();
+        drawn.any(|mark| {
+            let around = mark.rect.expand(2.0);
+            mark.place == last
+                && mark.rect.is_positive()
+                && strokes(self)
+                    .iter()
+                    .any(|at| at.contains_rect(mark.rect) && around.contains_rect(*at))
+        })
     }
 }
 
@@ -88,22 +111,37 @@ fn every_target_is_drawn() {
         }
         window.show_step(&step.id);
         for _ in 0..8 {
-            if window.at_the_end(step) {
+            if window.at_the_end() {
                 break;
             }
             let (end, seen) = window.way();
             let mark = seen.unwrap_or_else(|| panic!("{}: nothing outlined at {end:?}", step.id));
             window.click_at(mark.rect.center());
+            if mark.place == Place::Label(Text::StableId.plain()) {
+                // The rest of the form is further down.
+                window.scroll_to_the_end();
+            }
             window.frame(vec![]);
             // A list scrolls to the choice after its first frame.
             window.frame(vec![]);
         }
         assert!(
-            window.at_the_end(step),
+            window.at_the_end(),
             "{}: stays at {:?}",
             step.id,
             window.way().0
         );
+        if step.id == "save" {
+            // The button alone is not enough: this frame without its outline.
+            let save = Place::Label(Text::LabelSave.plain());
+            assert_eq!(window.outlined(), Some(save.clone()));
+            window
+                .shapes
+                .retain(|shape| !is_outline(&window.ctx, shape));
+            let marks = window.marks().unwrap();
+            assert!(marks.drawn.iter().any(|mark| mark.place == save));
+            assert!(!window.at_the_end());
+        }
         if step.id == "add-controller" {
             // The next steps need the component.
             let name = Text::ComponentCharacterController.plain();
@@ -128,15 +166,20 @@ fn every_target_is_drawn() {
     }
 }
 
-fn strokes(window: &Window) -> Vec<egui::Rect> {
-    let accent = crate::editor_theme::palette(&window.ctx).accent;
-    let shapes = window.shapes.iter().filter_map(|shape| match &shape.shape {
-        egui::Shape::Rect(rect) => Some(rect),
-        _ => None,
-    });
+fn is_outline(ctx: &egui::Context, shape: &egui::epaint::ClippedShape) -> bool {
+    let accent = crate::editor_theme::palette(ctx).accent;
+    let stroke = egui::Stroke::new(OUTLINE, accent);
+    matches!(&shape.shape, egui::Shape::Rect(rect) if rect.stroke == stroke)
+}
+
+pub(super) fn strokes(window: &Window) -> Vec<egui::Rect> {
+    let shapes = window.shapes.iter();
     shapes
-        .filter(|rect| rect.stroke == egui::Stroke::new(OUTLINE, accent))
-        .map(|rect| rect.rect)
+        .filter(|shape| is_outline(&window.ctx, shape))
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Rect(rect) => Some(rect.rect),
+            _ => None,
+        })
         .collect()
 }
 
