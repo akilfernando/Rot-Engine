@@ -207,6 +207,113 @@ fn opacity_is_written_only_when_below_1_and_kept_between_0_and_1() {
 }
 
 #[test]
+fn an_input_field_accepts_up_to_4096_characters() {
+    let mut field = UiInputField {
+        text: "é".repeat(4096),
+        max_length: 4096,
+        ..UiInputField::default()
+    };
+    assert!(field.is_valid());
+    field.text.push('x');
+    assert!(!field.is_valid());
+    field.max_length = 4097;
+    assert!(!field.is_valid());
+    assert!(UiInputField {
+        placeholder: "x".repeat(256),
+        ..UiInputField::default()
+    }
+    .is_valid());
+    assert!(!UiInputField {
+        placeholder: "x".repeat(257),
+        ..UiInputField::default()
+    }
+    .is_valid());
+}
+
+#[test]
+fn input_field_modes_roundtrip_and_defaults_save_the_same_bytes() {
+    let old = concat!(
+        r#"{"interactable":true,"text":"Ada","placeholder":"Name","max_length":32,"#,
+        r#""font_size":20.0,"text_color":[0.0,0.0,0.0,1.0],"placeholder_color":[0.0,0.0,0.0,0.5],"#,
+        r#""normal":[1.0,1.0,1.0,1.0],"highlighted":[1.0,1.0,1.0,1.0],"#,
+        r#""pressed":[1.0,1.0,1.0,1.0],"disabled":[1.0,1.0,1.0,1.0]}"#,
+    );
+    let plain: UiInputField = serde_json::from_str(old).unwrap();
+    assert_eq!(serde_json::to_string(&plain).unwrap(), old);
+    let mut json = serde_json::to_value(&plain).unwrap();
+    json["line_type"] = "single_line".into();
+    json["content_type"] = "standard".into();
+    assert_eq!(serde_json::from_value::<UiInputField>(json).unwrap(), plain);
+
+    for (key, setting) in [
+        ("line_type", "multi_line_submit"),
+        ("line_type", "multi_line_newline"),
+        ("content_type", "password"),
+    ] {
+        let mut json = serde_json::to_value(&plain).unwrap();
+        json[key] = setting.into();
+        let field: UiInputField = serde_json::from_value(json.clone()).unwrap();
+        assert!(field.is_valid());
+        assert_eq!(serde_json::to_value(field).unwrap(), json);
+    }
+}
+
+#[test]
+fn input_field_modes_validate_text_and_normalize_windows_paste() {
+    for line_type in ["single_line", "multi_line_submit", "multi_line_newline"] {
+        let mut field: UiInputField = serde_json::from_value(serde_json::json!({
+            "line_type": line_type,
+            "max_length": 3,
+        }))
+        .unwrap();
+        let multiline = line_type != "single_line";
+        assert_eq!(field.accepts("é\né"), multiline);
+        assert!(!field.accepts("\r\n"));
+        assert!(!field.accepts("\t"));
+        assert!(!field.accepts("\0"));
+        assert_eq!(
+            field.typed("", "é\r\n\t\u{7}éx"),
+            if multiline { "é\né" } else { "ééx" }
+        );
+        field.text = "é\né".into();
+        assert_eq!(field.is_valid(), multiline);
+    }
+}
+
+#[test]
+fn a_password_input_field_rejects_both_multiline_modes_with_a_reason() {
+    let rect = ComponentInstance {
+        id: "rect".into(),
+        enabled: true,
+        kind: Component::UiRect(UiRect::default()),
+    };
+    for line_type in ["single_line", "multi_line_submit", "multi_line_newline"] {
+        let field: UiInputField = serde_json::from_value(serde_json::json!({
+            "line_type": line_type,
+            "content_type": "password",
+        }))
+        .unwrap();
+        assert!(field.accepts("é👋"));
+        assert!(!field.accepts("é\né"));
+        assert_eq!(field.is_valid(), line_type == "single_line");
+        let input = ComponentInstance {
+            id: "password".into(),
+            enabled: true,
+            kind: Component::UiInputField(field),
+        };
+        let result = validate_ui(&[rect.clone(), input], false);
+        if line_type == "single_line" {
+            result.unwrap();
+        } else {
+            assert!(result
+                .unwrap_err()
+                .to_string()
+                .contains("requires Single Line for Password"));
+        }
+    }
+}
+
+#[test]
 fn a_font_is_a_project_path_written_only_when_set() {
     let plain = serde_json::to_value(UiText::default()).unwrap();
     assert!(plain.get("font").is_none());

@@ -303,6 +303,53 @@ fn a_cut_line_ends_with_its_dots_on_the_side_it_ends_on() {
 }
 
 #[test]
+fn wrapping_field_spaces_hang_away_from_the_start_of_the_row() {
+    let ctx = context();
+    for (word, right_to_left) in [("שלום", true), ("مرحبا", true), ("WIDE", false)] {
+        let align_right = !right_to_left;
+        let word_width = pass(&ctx, |ctx| {
+            lay_out_field(ctx, job(word, 500.0), align_right)
+        })
+        .galley
+        .rows[0]
+            .row
+            .size
+            .x;
+        let width = word_width.ceil() + 1.0;
+        let prefix = format!("{word}   ");
+        let text = format!("{prefix}{word}");
+        let laid = pass(&ctx, |ctx| {
+            lay_out_field(ctx, job(&text, width), align_right)
+        });
+        let row = &laid.map.as_ref().unwrap().rows[0];
+        let placed = &laid.galley.rows[0];
+        assert!(laid.galley.rows.len() > 1, "{text}");
+        assert_eq!(row.bytes, 0..prefix.len());
+        assert_eq!(row.right_to_left, right_to_left);
+        assert!(
+            placed.row.size.x > width,
+            "the spaces must overhang: {text}"
+        );
+        let (_, _, first) = row
+            .cells
+            .iter()
+            .find(|(bytes, _, _)| bytes.start == 0)
+            .unwrap();
+        if right_to_left {
+            assert!(
+                (first[1] - width).abs() < 0.01,
+                "{text}: {first:?}, width {width}"
+            );
+            assert!((placed.rect().right() - width).abs() < 0.01);
+            assert!(placed.pos.x < 0.0, "the spaces hang off the left edge");
+        } else {
+            assert_eq!(first[0], 0.0, "the row starts at the left edge");
+            assert_eq!(placed.pos.x, 0.0);
+        }
+    }
+}
+
+#[test]
 fn a_press_finds_the_gap_where_the_caret_is_drawn() {
     let ctx = context();
     for text in ["مرحبا Ali 25", "Ali שלום 25 x", "שָׁלוֹם"] {

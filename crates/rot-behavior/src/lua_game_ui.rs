@@ -1,5 +1,5 @@
 use super::*;
-use rot_scene::game_ui::UiOverride;
+use rot_scene::game_ui::{UiInputContentType, UiInputLineType, UiOverride};
 
 #[path = "lua_game_ui_dropdown.rs"]
 mod dropdown;
@@ -396,6 +396,21 @@ impl UserData for UiInputFieldHandle {
             let snapshot = current_callback(lua)?;
             Ok(handle.field(&snapshot)?.max_length)
         });
+        fields.add_field_method_get("line_type", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(match handle.field(&snapshot)?.line_type {
+                UiInputLineType::SingleLine => "single_line",
+                UiInputLineType::MultiLineSubmit => "multi_line_submit",
+                UiInputLineType::MultiLineNewline => "multi_line_newline",
+            })
+        });
+        fields.add_field_method_get("content_type", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(match handle.field(&snapshot)?.content_type {
+                UiInputContentType::Standard => "standard",
+                UiInputContentType::Password => "password",
+            })
+        });
         fields.add_field_method_get("interactable", |lua, handle| {
             let snapshot = current_callback(lua)?;
             let field = handle.field(&snapshot)?;
@@ -411,13 +426,21 @@ impl UserData for UiInputFieldHandle {
             let field = handle.field(&snapshot)?;
             let text = text.to_str()?;
             if !field.accepts(text.as_ref()) {
-                return Err(mlua::Error::runtime(
-                    "Input Field text must be one line within max_length characters",
-                ));
+                let message = if field.allows_newlines() {
+                    "Input Field text exceeds max_length or contains a control other than LF"
+                } else {
+                    "Input Field text must be one line within max_length without controls"
+                };
+                return Err(mlua::Error::runtime(message));
             }
-            handle.0.change(&snapshot, |entry| {
-                entry.text = Some(Arc::from(text.as_ref()))
-            });
+            let current = handle.current(&snapshot, |entry| entry.text.clone());
+            if current.as_deref().unwrap_or(&field.text) != text.as_ref() {
+                snapshot.write_input_text(&handle.0.id, text.as_ref(), true);
+            } else {
+                handle.0.change(&snapshot, |entry| {
+                    entry.text = Some(Arc::from(text.as_ref()))
+                });
+            }
             Ok(())
         });
         methods.add_method("set_interactable", |lua, handle, interactable: bool| {

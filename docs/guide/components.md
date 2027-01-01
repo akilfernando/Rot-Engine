@@ -255,14 +255,16 @@ Draws a texture or a solid rectangle in a Game UI, optionally partly filled like
 
 ## Input Field
 
-Lets a player type one line of text into a Game UI. Inspector header: **Input Field**. Catalog type: `ui_input_field`.
+Lets a player type text into a Game UI. Inspector header: **Input Field**. Catalog type: `ui_input_field`.
 
 | Inspector | Field | Type | Range | Default |
 | --- | --- | --- | --- | --- |
-| Interactable | `interactable` | boolean | Requires a Rect Transform on the same object under a Canvas. The same-object Image is the background. A player types into it; Enter submits. | `true` |
-| Text | `text` | string | Text at the start of Play. One line, at most max_length characters. Scripts read and set it; on_value_changed runs when a player changes it, on_submit on Enter. | `""` |
+| Interactable | `interactable` | boolean | Requires a Rect Transform on the same object under a Canvas. The same-object Image is the background. | `true` |
+| Content Type, Standard, Password | `content_type` | enum | standard or password. password requires single_line and draws dots. Scripts, saved values and MCP still use plain text. | `"standard"` |
+| Line Type, Single Line, Multi Line Submit, Multi Line Newline | `line_type` | enum | With single_line, Enter submits. With multi_line_submit, Enter submits and Shift+Enter inserts a line break. With multi_line_newline, Enter inserts a line break. Gamepad South submits in every mode. Submission runs on_submit. | `"single_line"` |
+| Text | `text` | string | Text at the start of Play. At most max_length Unicode code points. Multiline fields allow LF line breaks. Scripts read and set it. on_value_changed runs when a player changes it. | `""` |
 | Placeholder | `placeholder` | string | Shown while the field is empty. At most 256 characters. | `"Enter text"` |
-| Max Length | `max_length` | integer | Most characters a player may enter. 1..256. | `32` |
+| Max Length | `max_length` | integer | Most characters a player may enter. 1..4096. | `32` |
 | Font Size | `font_size` | number | Canvas units. 1..1024. | `20` |
 | Text Color | `text_color` | RGBA | Channels 0..1. | Long; see `topic:components` |
 | Placeholder Color | `placeholder_color` | RGBA | Channels 0..1. | Long; see `topic:components` |

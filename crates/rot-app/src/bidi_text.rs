@@ -10,8 +10,8 @@
 //! [`Galley`] whose glyphs run from left to right, and a [`TextMap`] that
 //! says which character is where.
 //!
-//! Text without such letters never comes here: [`lay_out`] reads it once
-//! and hands it to egui as it always was.
+//! [`lay_out`] hands text without those letters straight to egui.
+//! Multiline fields use the character map in either direction.
 use eframe::egui;
 use egui::emath::GuiRounding;
 use egui::epaint::text::{Galley, LayoutJob, PlacedRow};
@@ -25,20 +25,23 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 use unicode_bidi::ParagraphBidiInfo;
 
+#[path = "bidi_text/field_rows.rs"]
+mod field_rows;
 #[path = "bidi_text/mirror.rs"]
 mod mirror;
 #[path = "bidi_text/order.rs"]
 mod order;
 #[path = "bidi_text/shape.rs"]
 mod shape;
+pub(crate) use field_rows::FieldCaret;
 pub use order::{Caret, VisualOrder};
 
 /// A laid-out text, and where its characters are.
 #[derive(Clone, Debug)]
 pub struct LaidText {
     pub galley: Arc<Galley>,
-    /// Present for text with right-to-left letters, whose galley must not
-    /// be asked for a character: its glyphs are in the order they are seen.
+    /// Character positions for text laid out here. Its galley holds glyphs
+    /// in the order they are seen, so it cannot map them back to characters.
     map: Option<Arc<TextMap>>,
 }
 
@@ -47,8 +50,14 @@ pub struct LaidText {
 struct TextMap {
     rows: Vec<MapRow>,
     /// What it was laid out from.
-    direction: TextDirection,
+    direction: LayoutDirection,
     pixels_per_point: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum LayoutDirection {
+    Text(TextDirection),
+    InputField { align_right: bool },
 }
 
 #[derive(Debug)]
@@ -65,6 +74,16 @@ struct MapRow {
 }
 
 impl MapRow {
+    fn touching_cell(&self, caret: Caret) -> Option<usize> {
+        self.cells.iter().position(|(bytes, ..)| {
+            if caret.before {
+                bytes.contains(&caret.at)
+            } else {
+                bytes.start < caret.at && caret.at <= bytes.end
+            }
+        })
+    }
+
     /// Where a caret is on this row.
     fn x(&self, caret: Caret) -> f32 {
         let edge = |start: bool| self.x[usize::from(start == self.right_to_left)];
@@ -74,16 +93,8 @@ impl MapRow {
         if caret.before && caret.at >= self.bytes.end {
             return edge(false);
         }
-        let touches = |bytes: &Range<usize>| {
-            if caret.before {
-                bytes.contains(&caret.at)
-            } else {
-                bytes.start < caret.at && caret.at <= bytes.end
-            }
-        };
-        self.cells
-            .iter()
-            .find(|(bytes, ..)| touches(bytes))
+        self.touching_cell(caret)
+            .and_then(|index| self.cells.get(index))
             .map_or(edge(false), |(_, right_to_left, x)| {
                 x[usize::from(*right_to_left == caret.before)]
             })
@@ -111,8 +122,7 @@ impl MapRow {
 }
 
 impl LaidText {
-    /// Whether it holds right-to-left letters, and so is not in the order
-    /// egui would show it.
+    /// Whether it uses the character map instead of egui's cursor mapping.
     pub fn is_reordered(&self) -> bool {
         self.map.is_some()
     }
@@ -164,17 +174,9 @@ impl LaidText {
             let edge = |at| self.caret_x(Caret { at, before: false });
             return vec![[edge(range.start), edge(range.end)]];
         };
-        let mut parts: Vec<[f32; 2]> = Vec::new();
-        for (bytes, _, x) in map.rows.first().iter().flat_map(|row| &row.cells) {
-            if bytes.start >= range.end || bytes.end <= range.start {
-                continue;
-            }
-            match parts.last_mut() {
-                Some(last) if (last[1] - x[0]).abs() < 0.01 => last[1] = x[1],
-                _ => parts.push(*x),
-            }
-        }
-        parts
+        map.rows
+            .first()
+            .map_or_else(Vec::new, |row| row.selected(&range))
     }
 }
 
@@ -188,6 +190,23 @@ pub fn lay_out(ctx: &egui::Context, job: LayoutJob, direction: TextDirection) ->
             map: None,
         };
     }
+    lay_out_mapped(ctx, job, LayoutDirection::Text(direction))
+}
+
+/// A wrapped Input Field needs a row map even for left-to-right text.
+/// Break long words only between whole characters and keep trailing spaces
+/// available to the caret. The rounded width is also the cache's width.
+pub(crate) fn lay_out_field(
+    ctx: &egui::Context,
+    mut job: LayoutJob,
+    align_right: bool,
+) -> LaidText {
+    job.keep_trailing_whitespace = true;
+    job.wrap.max_width = job.wrap.max_width.floor();
+    lay_out_mapped(ctx, job, LayoutDirection::InputField { align_right })
+}
+
+fn lay_out_mapped(ctx: &egui::Context, job: LayoutJob, direction: LayoutDirection) -> LaidText {
     let cache = ctx.data_mut(|data| {
         Arc::clone(
             data.get_temp_mut_or_default::<Arc<Mutex<Cache>>>(egui::Id::unique("rot-bidi-text")),
@@ -219,7 +238,7 @@ struct Cache {
 }
 
 impl Cache {
-    fn get(&mut self, ctx: &egui::Context, job: LayoutJob, direction: TextDirection) -> LaidText {
+    fn get(&mut self, ctx: &egui::Context, job: LayoutJob, direction: LayoutDirection) -> LaidText {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let probe = ctx.fonts_mut(|fonts| {
             fonts.layout_no_wrap(
@@ -278,10 +297,15 @@ struct Rows {
     map: Vec<MapRow>,
     bottom: f32,
     pixels_per_point: f32,
+    direction: LayoutDirection,
 }
 
-fn compose(ctx: &egui::Context, job: LayoutJob, direction: TextDirection) -> LaidText {
+fn compose(ctx: &egui::Context, job: LayoutJob, direction: LayoutDirection) -> LaidText {
     let pixels_per_point = ctx.pixels_per_point();
+    let paragraph_direction = match direction {
+        LayoutDirection::Text(direction) => direction,
+        LayoutDirection::InputField { .. } => TextDirection::Automatic,
+    };
     let mut job = job;
     if job.wrap.max_width.is_finite() {
         // As egui's own cache does before it wraps.
@@ -292,6 +316,7 @@ fn compose(ctx: &egui::Context, job: LayoutJob, direction: TextDirection) -> Lai
         map: Vec::new(),
         bottom: 0.0,
         pixels_per_point,
+        direction,
     };
     let mut elided = false;
     let mut start = 0;
@@ -315,7 +340,10 @@ fn compose(ctx: &egui::Context, job: LayoutJob, direction: TextDirection) -> Lai
             elided = true;
             break;
         }
-        let info = ParagraphBidiInfo::new(&job.text[start..end], order::base_level(direction));
+        let info = ParagraphBidiInfo::new(
+            &job.text[start..end],
+            order::base_level(paragraph_direction),
+        );
         let right_to_left = info.paragraph_level.is_rtl();
         let mut shaped = ctx.fonts_mut(|fonts| shape::shape(fonts, &job, start..end, &info.levels));
         let room = job.wrap.max_rows - rows.placed.len();
@@ -337,19 +365,21 @@ fn compose(ctx: &egui::Context, job: LayoutJob, direction: TextDirection) -> Lai
                 (Some(first), Some(last)) => first.bytes.start - start..last.bytes.end - start,
                 _ => 0..0,
             };
-            let (levels, runs) = info.visual_runs(bytes);
             let mut order: Vec<usize> = Vec::with_capacity(line.cells.len());
-            for run in runs {
-                let first = order.len();
-                let from = line.cells.start
-                    + shaped.cells[line.cells.clone()]
-                        .partition_point(|cell| cell.bytes.start - start < run.start);
-                order.extend(
-                    (from..line.cells.end)
-                        .take_while(|cell| shaped.cells[*cell].bytes.start - start < run.end),
-                );
-                if levels[run.start].is_rtl() {
-                    order[first..].reverse();
+            if !bytes.is_empty() {
+                let (levels, runs) = info.visual_runs(bytes);
+                for run in runs {
+                    let first = order.len();
+                    let from = line.cells.start
+                        + shaped.cells[line.cells.clone()]
+                            .partition_point(|cell| cell.bytes.start - start < run.start);
+                    order.extend(
+                        (from..line.cells.end)
+                            .take_while(|cell| shaped.cells[*cell].bytes.start - start < run.end),
+                    );
+                    if levels[run.start].is_rtl() {
+                        order[first..].reverse();
+                    }
                 }
             }
             let ends = index + 1 == count && more && !elided;
@@ -621,10 +651,18 @@ impl Rows {
         let vertices = row.visuals.mesh.vertices.len();
         row.visuals.glyph_vertex_range = 0..vertices;
         row.visuals.mesh_bounds = row.visuals.mesh.calc_bounds();
-        let left = match job.halign {
-            Align::Min => 0.0,
-            Align::Center => round(-pen * 0.5),
-            Align::Max => round(-pen),
+        let left = match self.direction {
+            // Kept trailing spaces in a right-to-left row hang off its left edge.
+            LayoutDirection::InputField { .. } if right_to_left => job.wrap.max_width - pen,
+            LayoutDirection::InputField { align_right: true } => {
+                (job.wrap.max_width - pen).max(0.0)
+            }
+            LayoutDirection::InputField { align_right: false } => 0.0,
+            LayoutDirection::Text(_) => match job.halign {
+                Align::Min => 0.0,
+                Align::Center => round(-pen * 0.5),
+                Align::Max => round(-pen),
+            },
         };
         for (.., x) in &mut map {
             x[0] += left;

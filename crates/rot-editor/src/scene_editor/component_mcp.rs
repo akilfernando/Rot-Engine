@@ -5496,7 +5496,12 @@ mod tests {
         };
         let changed = edit(
             &mut editor,
-            replace(json!({"text":"Ada", "placeholder":"Your name", "max_length":12})),
+            replace(json!({
+                "text":"Ada\nLovelace",
+                "placeholder":"Your name",
+                "max_length":4096,
+                "line_type":"multi_line_submit"
+            })),
         );
         assert_eq!(changed["ok"], true, "{changed}");
         let inspected = editor.ai_command(
@@ -5510,9 +5515,15 @@ mod tests {
             (
                 &component["text"],
                 &component["placeholder"],
-                &component["max_length"]
+                &component["max_length"],
+                &component["line_type"]
             ),
-            (&json!("Ada"), &json!("Your name"), &json!(12))
+            (
+                &json!("Ada\nLovelace"),
+                &json!("Your name"),
+                &json!(4096),
+                &json!("multi_line_submit")
+            )
         );
         editor.command(Action::Undo);
         assert_eq!(
@@ -5521,12 +5532,13 @@ mod tests {
             "the edit is one Undo step"
         );
         editor.command(Action::Redo);
+        let multiline = editor.session.scene().clone();
 
         // Out-of-range fields and a second interactive component are refused.
         let revision = editor.session.revision();
         for invalid in [
             json!({"max_length":0}),
-            json!({"max_length":257}),
+            json!({"max_length":UiInputField::MAX_LENGTH + 1}),
             json!({"text":"longer than four", "max_length":4}),
             json!({"text":"two\nlines"}),
             json!({"caret":"end"}),
@@ -5534,6 +5546,18 @@ mod tests {
             let refused = edit(&mut editor, replace(invalid));
             assert_eq!(refused["ok"], false, "{refused}");
         }
+        let password_multiline = edit(
+            &mut editor,
+            replace(json!({"content_type":"password","line_type":"multi_line_newline"})),
+        );
+        assert_eq!(password_multiline["ok"], false, "{password_multiline}");
+        assert!(
+            password_multiline["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("requires Single Line"),
+            "{password_multiline}"
+        );
         let second = edit(
             &mut editor,
             json!([{"operation":"add", "object_id":object_id,
@@ -5541,6 +5565,34 @@ mod tests {
         );
         assert_eq!(second["ok"], false, "{second}");
         assert_eq!(editor.session.revision(), revision);
+        assert_eq!(editor.session.scene(), &multiline);
+
+        let password = edit(
+            &mut editor,
+            replace(json!({"text":"Practice", "content_type":"password"})),
+        );
+        assert_eq!(password["ok"], true, "{password}");
+        let inspected = editor.ai_command(
+            "session",
+            "scene_components_inspect",
+            &json!({"object_id":object_id, "component_id":component_id}),
+        );
+        let component = &inspected["result"]["component"];
+        assert_eq!(component["text"], "Practice");
+        assert_eq!(component["content_type"], "password");
+        let saved = editor.session.scene().clone();
+        for (operation, expected) in [("scene_undo", &multiline), ("scene_redo", &saved)] {
+            let response = editor.ai_command(
+                "session",
+                operation,
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":editor.session.revision().to_string()
+                }),
+            );
+            assert_eq!(response["ok"], true, "{response}");
+            assert_eq!(editor.session.scene(), expected);
+        }
         assert!(editor.save());
         assert_eq!(
             ComponentSession::open(&path).unwrap().scene(),

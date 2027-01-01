@@ -1,8 +1,9 @@
-//! One line of Input Field text being edited: a caret and a selection,
+//! Input Field text being edited: a caret and a selection,
 //! counted in whole characters as a player sees them (extended grapheme
 //! clusters), so an accented letter, an emoji or a flag is never split.
 //! Positions are byte offsets into the text, always on a character boundary.
-use crate::bidi_text::{Caret, VisualOrder};
+use crate::bidi_text::{Caret, FieldCaret, VisualOrder};
+use rot_scene::game_ui::UiInputField;
 use rot_scene::localization::direction::{has_right_to_left, TextDirection};
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
@@ -13,9 +14,10 @@ use unicode_segmentation::UnicodeSegmentation;
 pub(crate) struct Selection {
     pub caret: usize,
     pub anchor: usize,
-    /// In text with right-to-left letters: the caret is drawn at the
-    /// character after it, not at the one before.
+    /// Draw the caret with the following character. This matters at a
+    /// change in direction or a soft wrap.
     pub before: bool,
+    pub row_edge: bool,
 }
 
 impl Selection {
@@ -23,7 +25,7 @@ impl Selection {
         Self {
             caret,
             anchor: caret,
-            before: false,
+            ..Self::default()
         }
     }
 
@@ -43,6 +45,13 @@ impl Selection {
         }
     }
 
+    pub fn field_place(self) -> FieldCaret {
+        FieldCaret {
+            position: self.place(),
+            row_edge: self.row_edge,
+        }
+    }
+
     pub fn range(self) -> Range<usize> {
         self.caret.min(self.anchor)..self.caret.max(self.anchor)
     }
@@ -58,6 +67,14 @@ impl Selection {
             caret: to.at,
             anchor: if extend { self.anchor } else { to.at },
             before: to.before,
+            row_edge: false,
+        }
+    }
+
+    pub fn moved_in_field(self, to: FieldCaret, extend: bool) -> Self {
+        Self {
+            row_edge: to.row_edge,
+            ..self.moved(to.position, extend)
         }
     }
 
@@ -66,7 +83,7 @@ impl Selection {
         Self {
             caret: snap(text, self.caret),
             anchor: snap(text, self.anchor),
-            before: self.before,
+            ..self
         }
     }
 }
@@ -99,17 +116,7 @@ pub(crate) fn step(text: &str, selection: Selection, step: Step, extend: bool) -
         before: mixed,
     };
     if !mixed {
-        let at = match step {
-            Step::Left if !extend && !selection.is_empty() => selection.range().start,
-            Step::Right if !extend && !selection.is_empty() => selection.range().end,
-            Step::Left => previous(text, at),
-            Step::Right => next(text, at),
-            Step::WordLeft => previous_word(text, at),
-            Step::WordRight => next_word(text, at),
-            Step::LineLeft | Step::Start => 0,
-            Step::LineRight | Step::End => text.len(),
-        };
-        return Caret { at, before: false };
+        return step_left_to_right(text, selection, step, extend);
     }
     let order = VisualOrder::new(text, TextDirection::Automatic);
     let right = matches!(step, Step::Right | Step::WordRight | Step::LineRight);
@@ -160,6 +167,32 @@ pub(crate) fn step(text: &str, selection: Selection, step: Step, extend: bool) -
         }
         Step::Left | Step::Right => order.step(selection.place(), right),
     }
+}
+
+/// Password dots are always left to right. Word movement uses the field
+/// edges so the movement never reveals word boundaries.
+pub(crate) fn step_password(text: &str, selection: Selection, step: Step, extend: bool) -> Caret {
+    let step = match step {
+        Step::WordLeft => Step::Start,
+        Step::WordRight => Step::End,
+        step => step,
+    };
+    step_left_to_right(text, selection, step, extend)
+}
+
+fn step_left_to_right(text: &str, selection: Selection, step: Step, extend: bool) -> Caret {
+    let at = selection.caret;
+    let at = match step {
+        Step::Left if !extend && !selection.is_empty() => selection.range().start,
+        Step::Right if !extend && !selection.is_empty() => selection.range().end,
+        Step::Left => previous(text, at),
+        Step::Right => next(text, at),
+        Step::WordLeft => previous_word(text, at),
+        Step::WordRight => next_word(text, at),
+        Step::LineLeft | Step::Start => 0,
+        Step::LineRight | Step::End => text.len(),
+    };
+    Caret { at, before: false }
 }
 
 /// The nearest character boundary at or after `at`, within the text.
@@ -222,12 +255,6 @@ pub(crate) fn word_at(text: &str, at: usize) -> Range<usize> {
     last
 }
 
-/// What a player may put in a field from typed or pasted text: line breaks
-/// and other control characters are removed.
-pub(crate) fn clean(typed: &str) -> String {
-    typed.chars().filter(|c| !c.is_control()).collect()
-}
-
 /// The text after `typed` replaces the selection, kept within `max_length`
 /// Unicode scalar values (what the runtime checks) by dropping whole
 /// characters from the end of what was typed. The caret follows it.
@@ -235,12 +262,12 @@ pub(crate) fn insert(
     text: &str,
     selection: Selection,
     typed: &str,
-    max_length: usize,
+    field: &UiInputField,
 ) -> (String, Selection) {
     let range = selection.range();
     let kept = text.chars().count() - text[range.clone()].chars().count();
-    let mut room = max_length.saturating_sub(kept);
-    let typed = clean(typed);
+    let mut room = (field.max_length as usize).saturating_sub(kept);
+    let typed: String = field.typed_chars(typed).collect();
     let mut fits = 0;
     for grapheme in typed.graphemes(true) {
         let count = grapheme.chars().count();
@@ -349,35 +376,39 @@ mod tests {
 
     #[test]
     fn insert_replaces_the_selection_within_the_length_in_whole_characters() {
-        let (text, selection) = insert("Ada", Selection::at(1), "l", 12);
+        let field = |max_length| UiInputField {
+            max_length,
+            ..UiInputField::default()
+        };
+        let (text, selection) = insert("Ada", Selection::at(1), "l", &field(12));
         assert_eq!((text.as_str(), selection), ("Alda", Selection::at(2)));
         let over = Selection {
             caret: 1,
             anchor: 3,
-            before: false,
+            ..Selection::default()
         };
-        let (text, selection) = insert("Alda", over, "x", 12);
+        let (text, selection) = insert("Alda", over, "x", &field(12));
         assert_eq!((text.as_str(), selection), ("Axa", Selection::at(2)));
         // Line breaks and control characters are removed.
-        let (text, _) = insert("", Selection::at(0), "Ada\r\nKing\u{7}", 12);
+        let (text, _) = insert("", Selection::at(0), "Ada\r\nKing\u{7}", &field(12));
         assert_eq!(text, "AdaKing");
         // Three scalar values left: the accented e (two) fits, the flag
         // (two more) does not, and nothing after it is taken.
-        let (text, selection) = insert("abcde", Selection::at(5), "e\u{301}🇳🇿z", 8);
+        let (text, selection) = insert("abcde", Selection::at(5), "e\u{301}🇳🇿z", &field(8));
         assert_eq!(text, "abcdee\u{301}");
         assert_eq!(selection, Selection::at(text.len()));
         // A full field takes nothing, but typing over a selection fits.
-        let (text, _) = insert("abcd", Selection::at(2), "x", 4);
+        let (text, _) = insert("abcd", Selection::at(2), "x", &field(4));
         assert_eq!(text, "abcd");
         let (text, _) = insert(
             "abcd",
             Selection {
                 caret: 2,
                 anchor: 4,
-                before: false,
+                ..Selection::default()
             },
             "xy",
-            4,
+            &field(4),
         );
         assert_eq!(text, "abxy");
     }

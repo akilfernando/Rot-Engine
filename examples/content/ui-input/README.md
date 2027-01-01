@@ -15,3 +15,14 @@ caret as one line, cut to the 12 characters the box allows.
 
 **greeting.lua** on the box reads its text in `on_value_changed` and
 `on_submit` and sets the greeting.
+
+Open [Notes and Password](notes-and-password.scene.json) to try the other
+fields. The note has focus when Play starts. Type a few lines and use
+Shift+Enter to add a line break, Up and Down to move the caret, and Enter
+to submit. Tab moves to the password. Type a sample password to see the
+dots, then press Enter to submit it. You can paste into the password field.
+Copy and cut are disabled there.
+
+**entry-status.lua** updates the status below the fields when text changes
+or a field is submitted. Lua can read the original password text. The
+sample status only shows which field changed or was submitted.
