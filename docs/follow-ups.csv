@@ -1452,7 +1452,7 @@ Networking,flaw,a_loopback_host_answers_only_loopback_and_at_most_20_a_second fa
 Documentation,not verified,authoring_guides_filter_and_open_the_reference_without_editing_the_scene stalled at asset worker shutdown after its wake failed with EPERM. Three reference render tests did not run.,P5B-309,small,open
 Game UI,not verified,"Left and Right use one visual order for the whole field in mixed-direction text. Row crossings in multiline fields are untested.",P5B-309,small,done
 Game UI,not verified,The full-workspace Input Field Inspector uses the same asset worker teardown. It was not rerun after the wake refusal. The isolated Inspector checks passed.,P5B-309,small,open
-Game UI,not verified,The cost of typing one letter into a 4096-character multiline field is unmeasured. Record machine load with the timing.,P5B-309,small,open
+Game UI,not verified,Run bench_multiline_input_field_typing_at_max_length in release for Latin and Arabic and record machine load. Typing cost is unmeasured.,P5B-309,small,open
 Game UI,not verified,"Hand typing, system clipboard paste, and caret screenshots for Notes and Password in native editor Play and a packaged game remain unverified.",P5B-309,user,open
 Game UI,not verified,Multiline selection and password dots were checked as headless paint shapes. Rendering on a graphics adapter is unverified.,P5B-309,hardware,open
 Game UI,not verified,Standard single-line Input Field paint matched the pre-package shapes and CPU mesh data across 13 headless captures.,P5B-309,small,done

@@ -89,6 +89,7 @@ struct Rig {
     painter: GameUiPainter,
     frame: UiFrame,
     session: UiSession,
+    screen: Rect,
     /// egui's clock, in seconds: a sixtieth on each pass. Only egui's
     /// double-click timing reads it.
     time: f64,
@@ -102,12 +103,9 @@ impl Rig {
             painter: GameUiPainter::default(),
             frame: entry(field, None),
             session: UiSession::default(),
+            screen: Rect::from_min_size(Pos2::ZERO, Vec2::splat(200.0)),
             time: 0.0,
         }
-    }
-
-    fn screen() -> Rect {
-        Rect::from_min_size(Pos2::ZERO, Vec2::splat(200.0))
     }
 
     /// One input pass and one painting, as the Game view and the player run.
@@ -122,12 +120,13 @@ impl Rig {
     ) -> Pass {
         let mut input = None;
         let mut native = None;
+        let screen = self.screen;
         self.time += 1.0 / 60.0;
         let (nav, painter, frame, session) =
             (&mut self.nav, &mut self.painter, &self.frame, &self.session);
         let mut output = self.ctx.run_ui(
             egui::RawInput {
-                screen_rect: Some(Self::screen()),
+                screen_rect: Some(screen),
                 time: Some(self.time),
                 events,
                 ..Default::default()
@@ -135,7 +134,7 @@ impl Rig {
             |ui| {
                 input = Some(nav.interact(
                     ui,
-                    Self::screen(),
+                    screen,
                     Some(frame),
                     session,
                     pad.as_deref_mut(),
@@ -143,16 +142,9 @@ impl Rig {
                     true,
                     false,
                 ));
-                native =
-                    Some(crate::NativeActionInput::default().frame(ui.ctx(), Some(Self::screen())));
+                native = Some(crate::NativeActionInput::default().frame(ui.ctx(), Some(screen)));
                 let layer = ui.ctx().layer_painter(egui::LayerId::background());
-                painter.paint_with_navigation(
-                    &layer,
-                    Self::screen(),
-                    frame,
-                    &TextureMap::new(),
-                    Some(nav),
-                );
+                painter.paint_with_navigation(&layer, screen, frame, &TextureMap::new(), Some(nav));
             },
         );
         output.textures_delta.clear();
@@ -1261,6 +1253,98 @@ fn mixed_rig(field: UiInputField) -> Rig {
     let mut rig = Rig::new(field);
     rig.ctx = crate::bidi_text::tests::context();
     rig
+}
+
+const LONG_NOTES: [(&str, &str, char); 2] =
+    [("Latin", "abcdefgh", 'e'), ("Arabic", "سلامبرحن", 'م')];
+
+fn type_the_last_letter_in_a_long_note(
+    alphabet: &str,
+    letter: char,
+    edit: impl FnOnce(&mut Rig, Vec<egui::Event>) -> Pass,
+) {
+    let max_length = UiInputField::MAX_LENGTH;
+    let alphabet: Vec<char> = alphabet.chars().collect();
+    let letters = alphabet.as_slice();
+    // Vary the words so that warming the field also fills the font cache
+    // as it would for a note with many distinct words.
+    let before: String = (0_usize..)
+        .flat_map(|mut word| {
+            (0..5)
+                .map(move |_| {
+                    let letter = letters[word % letters.len()];
+                    word /= letters.len();
+                    letter
+                })
+                .chain([' '])
+        })
+        .take(max_length as usize - 1)
+        .collect();
+    let mut after = before.clone();
+    after.push(letter);
+    assert_eq!(after.chars().count(), max_length as usize);
+
+    // Use the Notes and Password sample's field size and text settings.
+    let mut rig = mixed_rig(UiInputField {
+        line_type: UiInputLineType::MultiLineSubmit,
+        text: before,
+        max_length,
+        font_size: 24.0,
+        ..UiInputField::default()
+    });
+    rig.screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1920.0, 1080.0));
+    let layer = &mut Arc::make_mut(&mut rig.frame.plan).layers[0];
+    layer.reference_height = 1080.0;
+    layer.rows.truncate(1);
+    let rect = layer.rows[0].rect.as_mut().unwrap();
+    rect.offset_min = [-210.0, -20.0];
+    rect.offset_max = [210.0, 100.0];
+    let warm = rig.pass(Vec::new());
+    assert!(warm.input.events.is_empty());
+    assert!(rig.nav.field_views.borrow()["name"].laid.galley.rows.len() > 1);
+
+    let typed = edit(&mut rig, vec![text(&letter.to_string())]);
+    assert_eq!(typed.input.events, [changed(&after)]);
+    assert_eq!(typed.painted_text, [after]);
+}
+
+#[test]
+fn a_long_multiline_note_accepts_and_paints_its_last_letter() {
+    for (_, alphabet, letter) in LONG_NOTES {
+        type_the_last_letter_in_a_long_note(alphabet, letter, Rig::pass);
+    }
+}
+
+/// Run this focused test in release with `--ignored --nocapture` on a
+/// quiet machine. Record machine load with `uptime` before and after.
+#[test]
+#[ignore = "release timing probe"]
+fn bench_multiline_input_field_typing_at_max_length() {
+    use std::time::{Duration, Instant};
+
+    const ROUNDS: usize = 15;
+    let mut samples: [Vec<Duration>; LONG_NOTES.len()] = Default::default();
+    for _ in 0..ROUNDS {
+        // Alternate languages so both see the same machine load.
+        for ((_, alphabet, letter), samples) in LONG_NOTES.into_iter().zip(&mut samples) {
+            type_the_last_letter_in_a_long_note(alphabet, letter, |rig, events| {
+                let start = Instant::now();
+                let typed = rig.pass(events);
+                samples.push(start.elapsed());
+                typed
+            });
+        }
+    }
+    for ((language, _, _), samples) in LONG_NOTES.into_iter().zip(&mut samples) {
+        samples.sort_unstable();
+        println!(
+            "{language} multiline input and paint to {} characters ({ROUNDS} passes): median {:?}, min {:?}, max {:?}",
+            UiInputField::MAX_LENGTH,
+            samples[ROUNDS / 2],
+            samples[0],
+            samples[ROUNDS - 1],
+        );
+    }
 }
 
 /// Where the lit caret was painted.
