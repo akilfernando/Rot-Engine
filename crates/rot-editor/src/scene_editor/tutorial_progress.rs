@@ -89,6 +89,10 @@ impl Progress {
         }
     }
 
+    pub(super) fn tutorial(&self) -> &'static Tutorial {
+        self.tutorial
+    }
+
     /// The step shown, or `None` at the end.
     pub(super) fn step(&self) -> Option<&'static Step> {
         self.tutorial.steps.get(self.step)

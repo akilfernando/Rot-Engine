@@ -5,9 +5,6 @@
 //! key in the string table, as in `Choose {ComponentAdd}.`, so a label that
 //! is renamed changes in the tutorial too.
 
-// The panel that shows a tutorial is the next user of this module.
-#![cfg_attr(not(test), expect(dead_code))]
-
 use super::component_dock::Pane;
 use crate::strings::Text;
 use serde::{de::Error, Deserialize, Deserializer};
@@ -21,6 +18,11 @@ mod conditions;
 #[cfg(test)]
 #[path = "tutorial_conditions_tests.rs"]
 mod conditions_tests;
+#[path = "tutorial_pane.rs"]
+mod pane;
+#[cfg(test)]
+#[path = "tutorial_pane_tests.rs"]
+mod pane_tests;
 #[path = "tutorial_progress.rs"]
 mod progress;
 pub(super) use progress::Progress;

@@ -4885,6 +4885,10 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::VersionControl);
                 return Handled::Done;
             }
+            Action::Tutorials => {
+                self.show_pane(Pane::Tutorials, true);
+                return Handled::Done;
+            }
             Action::ToggleFrameDebugger => {
                 self.toggle_pane(Pane::FrameDebugger);
                 return Handled::Done;
@@ -7149,6 +7153,7 @@ impl ComponentWorkspace {
                             | Action::ToggleAnimator
                             | Action::ToggleBehaviorTree
                             | Action::ToggleVersionControl
+                            | Action::Tutorials
                             | Action::ToggleFrameDebugger
                             | Action::ToggleUndoHistory
                             | Action::Preferences
