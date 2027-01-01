@@ -16,7 +16,7 @@ the row and brief, and add the ID under Done.
 
 Anyone may add a line that needs ordering or action. The user or planner orders them. Leftovers and unverified notes from a finished package go in [follow-ups.csv](follow-ups.csv), one row each.
 
-- P5A-04 still needs Windows hardware Vulkan, Windows.Gaming.Input controller and stereo device or loopback evidence. Hosted Windows verified native release startup, relocated gameplay and saves, and software Vulkan. [Hosted native release verification](https://github.com/akilfernando/Ruster/actions/runs/46451674906)
+- On hold since 2027-01-01, as Rot is [Linux first](decisions/2027-01-01-linux-first.md): P5A-04 still needs Windows hardware Vulkan, Windows.Gaming.Input controller and stereo device or loopback evidence. Hosted Windows verified native release startup, relocated gameplay and saves, and software Vulkan. [Hosted native release verification](https://github.com/akilfernando/Ruster/actions/runs/46451674906)
 - The user wants “the first playable prototype through release, both with and without AI.” [Creator trials](DIRECTION.md#what-to-try-with-creators) cover a Basic 3D handoff and a Canopy update. See the dry run 2026-12-04 rows in [follow-ups](follow-ups.csv).
 - The user wants agents to “interface with all aspects of it easily via MCP and iterate rapidly.” Use the [first-draft exercise](DIRECTION.md#from-a-creative-brief-to-a-playable-foundation) to order the remaining connection, Lua, level, profiling and build gaps alongside the breadth queue.
 - The user wants a “comprehensive collection of all best-practices and presets” with room for distinct games. The [Sol handoff](GUIDANCE-ROLLOUT.md) links the investigation to the [rollout lane](#authoring-guidance-rollout).
@@ -70,11 +70,11 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-314](briefs/P5B-314.md) | Terrain: large terrain with chunks and levels of detail | Rendering | ready |
 | [P5B-315](briefs/P5B-315.md) | Documentation: an interactive tutorial inside the editor | UX | ready |
 | [P5B-317](briefs/P5B-317.md) | Input: no press lost while the game is busy, and the tests that fail by chance | Play | ready |
-| [P5B-318](briefs/P5B-318.md) | Assets and import: blend shapes from an FBX file | Assets | ready |
-| [P5B-319](briefs/P5B-319.md) | Game view and Play: play tests that click a Canvas and use a menu | Play | ready |
-| [P5B-320](briefs/P5B-320.md) | Physics: a Cloth component for flags, curtains and banners | Physics | ready |
-| [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
-| [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
+| [P5B-318](briefs/P5B-318.md) | Assets and import: blend shapes from an FBX file | Assets | held — proof before breadth |
+| [P5B-319](briefs/P5B-319.md) | Game view and Play: play tests that click a Canvas and use a menu | Play | held — proof before breadth |
+| [P5B-320](briefs/P5B-320.md) | Physics: a Cloth component for flags, curtains and banners | Physics | held — proof before breadth |
+| [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | on hold — Linux first |
+| [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Linux | Ship | waits for the user's own small game |
 
 ### Phase 5B — Production tools
 

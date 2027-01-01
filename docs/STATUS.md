@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-31.
+Updated 2027-01-01. [Linux first; proof before new features](decisions/2027-01-01-linux-first.md).
 [Checks through 2026-12-03](archive/STATUS-2026-12-03.md); [older](archive/).
 
 ## Where to work
@@ -13,7 +13,7 @@ Updated 2026-12-31.
 
 ## Now
 
-Phase 5B. [Active packages](BACKLOG.md#next). [Private Linux and Windows kits](guide/getting-started.md) run without Rust.
+Phase 5B. [Active packages](BACKLOG.md#next). [Private kits](guide/getting-started.md) run without Rust.
 
 ## What a creator can do today
 
@@ -54,7 +54,7 @@ Open the [Canopy Crossing](../examples/rot-platformer/README.md) folder.
 - [More by area](follow-ups.csv).
 - Native folder chooser.
 - Switching windows mid-edit. Linux draft recovery passed.
-- Physical Windows Vulkan, keyboard startup, controller and stereo audio.
+- Physical Windows.
 - Canopy look feel and pointer-to-display gizmo latency.
 
 ## Installed on this machine
