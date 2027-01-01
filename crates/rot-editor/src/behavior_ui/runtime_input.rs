@@ -309,12 +309,7 @@ impl RuntimeUi {
                 .frame
                 .as_ref()
                 .is_some_and(|frame| frame.capture_active)
-                && ctx.input(|input| {
-                    rot_app::conflicting_modifiers(
-                        self.frame.as_ref().map(|f| f.action_map()),
-                        input,
-                    )
-                })
+                && rot_app::conflicting_modifiers(ctx, self.frame.as_ref().map(|f| f.action_map()))
             || egui::Popup::is_any_open(ctx)
             || (self.input_control.activation_frame != Some(frame) && outside_pointer);
         if cancel {

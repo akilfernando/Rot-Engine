@@ -607,7 +607,11 @@ fn modifier_key(key: RotModifierKey) -> InputKey {
 
 /// Preserve the host's shortcut release behavior for Ctrl/Alt unless the
 /// active game actually binds that modifier. Shift is always passed through.
-pub fn conflicting_modifiers(actions: Option<&ActionMap>, input: &egui::InputState) -> bool {
+///
+/// While a player types in an input field, Ctrl and Alt belong to the text:
+/// only a pressed shortcut the field has no use for counts.
+pub fn conflicting_modifiers(ctx: &egui::Context, actions: Option<&ActionMap>) -> bool {
+    let typing = crate::game_ui_navigation::text_captured(ctx);
     let bound = |a, b| {
         actions.is_some_and(|actions| {
             actions
@@ -620,13 +624,22 @@ pub fn conflicting_modifiers(actions: Option<&ActionMap>, input: &egui::InputSta
             || value.ctrl && !bound(InputKey::LeftCtrl, InputKey::RightCtrl)
             || value.alt && !bound(InputKey::LeftAlt, InputKey::RightAlt)
     };
-    conflict(input.modifiers)
-        || input.events.iter().any(|event| match event {
-            egui::Event::Key { modifiers, .. } | egui::Event::ModifiersChanged(modifiers) => {
-                conflict(*modifiers)
-            }
-            _ => false,
-        })
+    ctx.input(|input| {
+        !typing && conflict(input.modifiers)
+            || input.events.iter().any(|event| match event {
+                egui::Event::Key {
+                    key,
+                    pressed,
+                    modifiers,
+                    ..
+                } => {
+                    conflict(*modifiers)
+                        && !(typing && (!pressed || crate::game_ui_navigation::edits_text(*key)))
+                }
+                egui::Event::ModifiersChanged(modifiers) => !typing && conflict(*modifiers),
+                _ => false,
+            })
+    })
 }
 
 /// The modifier events gameplay may see. While a player types in an input
