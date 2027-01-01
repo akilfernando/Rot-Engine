@@ -137,3 +137,84 @@ fn the_bar_has_each_shape_brush_s_settings() {
         assert!(viewport.contains_rect(bar), "{mode:?}: {bar:?}");
     }
 }
+
+/// What the editor does on the CPU from the button or the pointer to the mesh
+/// it hands to the view, on the largest terrain with hills and paint. Run
+/// alone in release:
+/// `cargo test --release -p rot-editor bench_largest_terrain_stroke -- --ignored --nocapture`.
+#[test]
+#[ignore = "release timing: the first and the next stamps of a stroke on the largest terrain"]
+fn bench_largest_terrain_stroke() {
+    use std::time::Instant;
+    const SOURCE: &str = "Assets/Terrain.terrain";
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    let mut editor = editor(dir.path());
+    let asset = create(&mut editor, &ctx);
+    let side = rot_assets::MAX_TERRAIN_SAMPLES;
+    let mut ground = Terrain::flat([512.0; 2], 60.0, side, side).unwrap();
+    for (index, height) in ground.heights.iter_mut().enumerate() {
+        let (x, z) = ((index % side) as f32, (index / side) as f32);
+        *height = (((x * 0.05).sin() + (z * 0.04).cos()) * 8_000.0 + 30_000.0) as u16;
+    }
+    ground.weights = Some(
+        (0..side * side)
+            .map(|at| [(at % 200) as u8, 0, 9])
+            .collect(),
+    );
+    let before = std::fs::read(dir.path().join(SOURCE)).unwrap();
+    let after = ground.to_bytes().unwrap();
+    rot_assets::publish_project_terrain(dir.path(), SOURCE, &before, &after).unwrap();
+    wait(&mut editor, &ctx, "the terrain never imported", &|editor| {
+        let mesh = editor.meshes.get(&asset);
+        mesh.is_some_and(|mesh| mesh.vertices.len() == side * side)
+    });
+    settle(&mut editor, &ctx);
+    let time = |editor: &mut ComponentWorkspace, work: &dyn Fn(&mut ComponentWorkspace)| {
+        let shown = Arc::clone(&editor.meshes[&asset]);
+        let start = Instant::now();
+        work(editor);
+        let time = start.elapsed().as_secs_f64() * 1_000.0;
+        assert!(!Arc::ptr_eq(&shown, &editor.meshes[&asset]), "no stamp");
+        time
+    };
+    for mode in TerrainBrushMode::ALL {
+        let (mut firsts, mut nexts) = (Vec::new(), Vec::new());
+        for _ in 0..5 {
+            // The brush is taken up anew, so nothing is left of a last stroke.
+            editor.toggle_terrain_tool();
+            assert!(editor.terrain_tool.active(), "{:?}", editor.error);
+            let store = editor.assets.as_ref().unwrap();
+            let (root, revision) = (store.root().to_owned(), store.revision());
+            editor.terrain_tool.sync(&root, revision);
+            editor.terrain_tool.mode = mode;
+            editor.terrain_tool.layer = 1;
+            editor.terrain_tool.picture = is_stamp(mode).then(mountain);
+            (editor.terrain_tool.radius, editor.terrain_tool.strength) = (32.0, 3.0);
+            firsts.push(time(&mut editor, &|editor| {
+                editor.begin_terrain_stroke([-100.0, 0.0], false, 0.0)
+            }));
+            for stamp in 1..=20 {
+                // Far enough on, and late enough, that each one stamps.
+                let center = [stamp as f32 * 10.0 - 100.0, stamp as f32 + 20.0];
+                nexts.push(time(&mut editor, &|editor| {
+                    editor.drag_terrain_stroke(center, f64::from(stamp))
+                }));
+            }
+            editor.cancel_terrain_stroke();
+            editor.toggle_terrain_tool();
+            assert!(!editor.terrain_tool.active());
+        }
+        for (name, times) in [("first", &mut firsts), ("next", &mut nexts)] {
+            times.sort_by(f64::total_cmp);
+            println!(
+                "{} {name} stamp at {side} by {side}: median {:.1} ms, worst {:.1} ms, {} of {} over 33 ms",
+                mode.name(),
+                times[times.len() / 2],
+                times[times.len() - 1],
+                times.iter().filter(|time| **time > 33.0).count(),
+                times.len()
+            );
+        }
+    }
+}

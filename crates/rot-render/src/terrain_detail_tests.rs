@@ -326,10 +326,8 @@ fn only_a_terrain_has_detail() {
     assert!(terrain_detail(sphere).is_none());
 }
 
-/// Hills from Shape Terrain on the largest grid, painted by slope and height,
-/// seen by someone standing in the middle.
-#[test]
-fn ground_made_by_shape_terrain_is_drawn_with_a_share_of_its_triangles() {
+/// The largest terrain with the hills and the paint Shape Terrain makes.
+fn shaped() -> Terrain {
     let terrain = Terrain::flat([512.0, 512.0], 100.0, 513, 513).unwrap();
     let rules = TerrainPaintRules {
         ground: 0,
@@ -346,15 +344,27 @@ fn ground_made_by_shape_terrain_is_drawn_with_a_share_of_its_triangles() {
         },
         height: 40.0,
     };
-    let shaped = terrain
+    terrain
         .shaped(Some(&noise), Some(&rules), &mut |_| true)
         .unwrap()
         .unwrap()
-        .terrain;
+        .terrain
+}
+
+/// What someone standing in the middle sees.
+fn from_the_middle(terrain: &Terrain) -> DetailView {
+    let eye = Vec3::new(0.0, terrain.height_at(256, 256) + 2.0, 0.0);
+    camera(eye, eye + Vec3::new(1.0, 0.0, 1.0), 1.0)
+}
+
+/// Hills from Shape Terrain on the largest grid, painted by slope and height,
+/// seen by someone standing in the middle.
+#[test]
+fn ground_made_by_shape_terrain_is_drawn_with_a_share_of_its_triangles() {
+    let shaped = shaped();
     let share = |terrain: &Terrain| {
         let (mesh, detail) = detail(terrain);
-        let eye = Vec3::new(0.0, terrain.height_at(256, 256) + 2.0, 0.0);
-        let view = camera(eye, eye + Vec3::new(1.0, 0.0, 1.0), 1.0);
+        let view = from_the_middle(terrain);
         let steps = detail.steps(Mat4::IDENTITY, &view);
         let mut indices = Vec::new();
         for chunk in 0..steps.len() {
@@ -407,12 +417,12 @@ fn the_long_valley_sample_draws_a_share_of_its_triangles() {
 #[test]
 #[ignore = "release timing: the detail and the choice of step on the largest terrain"]
 fn bench_largest_terrain_detail() {
-    let mesh = Arc::new(hills(513).to_mesh().unwrap());
+    let ground = shaped();
+    let mesh = Arc::new(ground.to_mesh().unwrap());
     let start = std::time::Instant::now();
     let detail = terrain_detail(&mesh).unwrap();
     let made = start.elapsed().as_secs_f64() * 1_000.0;
-    let eye = Vec3::new(0.0, 60.0, 0.0);
-    let view = camera(eye, eye + Vec3::new(1.0, -0.2, 1.0), 1.0);
+    let view = from_the_middle(&ground);
     let (mut choices, mut writes) = (Vec::new(), Vec::new());
     let mut indices = Vec::new();
     for _ in 0..101 {
@@ -429,10 +439,12 @@ fn bench_largest_terrain_detail() {
     choices.sort_by(f64::total_cmp);
     writes.sort_by(f64::total_cmp);
     println!(
-        "terrain 513 by 513: detail {made:.1} ms once; a view chooses in {:.3} ms and writes {} of {} triangles in {:.3} ms",
+        "painted terrain 513 by 513 from its middle: detail {made:.1} ms once; a view chooses in {:.3} ms (worst {:.3}) and writes {} of {} triangles ({:.1}%) in {:.3} ms",
         choices[50],
+        choices[100],
         indices.len() / 3,
         mesh.indices.len() / 3,
+        100.0 * indices.len() as f64 / mesh.indices.len() as f64,
         writes[50]
     );
 }

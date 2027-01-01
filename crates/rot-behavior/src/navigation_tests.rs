@@ -631,28 +631,35 @@ fn bench_largest_terrain_collider() {
         end, on_update = function() end }"#,
     );
     scene.objects.push(walker);
-    let mut engine = Engine::new(Limits::default()).unwrap();
-    engine.set_collision_meshes(std::sync::Arc::new(BTreeMap::from([(
-        "hills".to_owned(),
-        std::sync::Arc::new(mesh),
-    )])));
-    let start = Instant::now();
-    let mut runtime = engine.reset_component(&scene, 0).unwrap();
-    let reset_ms = start.elapsed().as_secs_f64() * 1_000.0;
-    let start = Instant::now();
-    engine.step(&mut runtime).unwrap();
-    let bake_ms = start.elapsed().as_secs_f64() * 1_000.0;
-    let mut samples = Vec::new();
-    for _ in 0..120 {
+    let mesh = std::sync::Arc::new(mesh);
+    let (mut starts, mut bakes, mut samples) = (Vec::new(), Vec::new(), Vec::new());
+    for _ in 0..5 {
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        // A mesh of its own, so that no start finds the last one's work.
+        let mesh = std::sync::Arc::new(rot_assets::Mesh::clone(&mesh));
+        engine.set_collision_meshes(std::sync::Arc::new(BTreeMap::from([(
+            "hills".to_owned(),
+            mesh,
+        )])));
+        let start = Instant::now();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        starts.push(start.elapsed().as_secs_f64() * 1_000.0);
         let start = Instant::now();
         engine.step(&mut runtime).unwrap();
-        samples.push(start.elapsed().as_secs_f64() * 1_000.0);
+        bakes.push(start.elapsed().as_secs_f64() * 1_000.0);
+        for _ in 0..60 {
+            let start = Instant::now();
+            engine.step(&mut runtime).unwrap();
+            samples.push(start.elapsed().as_secs_f64() * 1_000.0);
+        }
     }
-    samples.sort_by(f64::total_cmp);
+    for times in [&mut starts, &mut bakes, &mut samples] {
+        times.sort_by(f64::total_cmp);
+    }
     println!(
-        "terrain collider: Play start with a Mesh collider of {side} by {side} samples {reset_ms:.1} ms; \
-         first tick with a 512 by 512 navigation bake {bake_ms:.1} ms; later ticks median {:.3} ms",
-        samples[60]
+        "terrain collider: Play start with a Mesh collider of {side} by {side} samples median {:.1} ms, worst {:.1} ms; \
+         first tick with a 512 by 512 navigation bake median {:.1} ms, worst {:.1} ms; later ticks median {:.3} ms",
+        starts[2], starts[4], bakes[2], bakes[4], samples[150]
     );
 }
 
