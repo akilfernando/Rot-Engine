@@ -79,3 +79,28 @@ Chosen by the agent for P5B-311 on 2026-12-31; the user can change any of it.
   out no points, however large it is.
 - **Offset.** It adds to Scroll and goes the same way. A stretched texture
   repeats while it is moved.
+
+# What ribbons cost
+
+Measured by the lead on 2027-01-01 in release builds, with no other build
+running (load 1 to 4, Intel Core Ultra 9 275HX). It is the tick on the CPU,
+without drawing. Old is main at `a41f80a8c` with `plain_ribbons_timing` pasted
+in, new is `38f3cb9d0`. Each ran four times, in turn; the median tick of each
+run:
+
+| `plain_ribbons_timing` | Old | New |
+| --- | --- | --- |
+| 256 plain lines of 256 points | 1.60, 1.67, 1.91, 1.95 ms | 1.59, 1.74, 2.01, 2.22 ms |
+| 256 plain trails, 15,616 points | 0.49, 0.56, 0.58, 0.63 ms | 0.47, 0.53, 0.57, 0.65 ms |
+
+The runs differ among themselves by more than old and new do, so no added cost
+shows for plain ribbons.
+
+| `full_ribbons_timing`, 256 lines of 256 points | Points drawn | Median tick |
+| --- | --- | --- |
+| Plain | 65,536 | 1.5 to 1.8 ms |
+| Every option | 72,448 | 3.9 to 4.6 ms |
+| Every option, looped | 68,608 | 4.4 to 4.6 ms |
+
+The check for tight loops came after `38f3cb9d0`, so the looped figure is
+without it.
