@@ -3192,6 +3192,7 @@ editor_text! {
     TerrainNeighborTaken => "A terrain already stands on that side.",
     TerrainMatchEdges => "Match Edges",
     TerrainMatchEdgesTip => "Make this terrain's edges meet the terrains beside it. Only it changes.",
+    TerrainMatchSideTip => "Meet only the terrain on side {side}, whatever stands at the others.",
     TerrainMatchSame => "The edges meet already.",
     TerrainMatchNone => "No terrain stands beside this one.",
     TerrainMatchTurned => "The terrain on side {side} is turned or scaled another way.",

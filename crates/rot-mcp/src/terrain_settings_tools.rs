@@ -3,7 +3,7 @@
 use crate::{canonical_u64, exact_keys};
 use serde_json::{json, Map, Value};
 
-pub(crate) const DESCRIPTION: &str = "Change the terrain an object shows. Do one thing in each call. size, height, columns and rows resample heights, paint and holes in one Undo step: the ground is stretched to a new size, keeps its height, and a height below its highest ground is refused. add_neighbor writes a new .terrain that carries the edge on that side on, places an object there with the same material and collider, and returns its object_id. match_edges makes this terrain's edges meet the terrains that stand edge to edge with it, also in other open scenes, in height, slope and paint; only this terrain changes, in one Undo step. Neighbors need the same turn, scale, sample spacing and edge length; error.message says what differs. Returns asset_id, source and asset_revision.";
+pub(crate) const DESCRIPTION: &str = "Change the terrain an object shows. Do one thing in each call. size, height, columns and rows resample heights, paint and holes in one Undo step: the ground is stretched to a new size, keeps its height, and a height below its highest ground is refused. add_neighbor writes a new .terrain that carries the edge on that side on, places an object there with the same material and collider, and returns its object_id. match_edges makes this terrain's edges meet the terrains that stand edge to edge with it, also in other open scenes, in height, slope and paint; only this terrain changes, in one Undo step. true takes every side, a side such as -X only that one: when neighbors differ at a corner, keep one terrain and match each next one on the sides that touch those already done. Neighbors need the same turn, scale, sample spacing and edge length; error.message says what differs. Returns asset_id, source and asset_revision.";
 
 const SIDES: [&str; 4] = ["-X", "+X", "-Z", "+Z"];
 
@@ -60,7 +60,9 @@ pub(crate) fn valid(args: &Map<String, Value>) -> bool {
         && args
             .get("add_neighbor")
             .is_none_or(|side| side.as_str().is_some_and(|side| SIDES.contains(&side)))
-        && args.get("match_edges").is_none_or(|meet| *meet == true)
+        && args.get("match_edges").is_none_or(|meet| {
+            *meet == true || meet.as_str().is_some_and(|side| SIDES.contains(&side))
+        })
 }
 
 pub(crate) fn add_schema(properties: &mut Map<String, Value>, decimal: &Value) {
@@ -76,7 +78,7 @@ pub(crate) fn add_schema(properties: &mut Map<String, Value>, decimal: &Value) {
     properties.insert("columns".into(), samples("X"));
     properties.insert("rows".into(), samples("Z"));
     properties.insert("add_neighbor".into(), json!({"enum":SIDES,"description":"The side of the terrain, in its own space, that gets a new one."}));
-    properties.insert("match_edges".into(), json!({"const":true}));
+    properties.insert("match_edges".into(), json!({"enum":[true, "-X", "+X", "-Z", "+Z"],"description":"true for every side, or one side alone."}));
 }
 
 #[cfg(test)]
@@ -103,12 +105,14 @@ mod tests {
             json!({"rows":2}),
             json!({"add_neighbor":"-Z"}),
             json!({"match_edges":true}),
+            json!({"match_edges":"+Z"}),
         ] {
             assert!(good(args.clone()), "{args}");
         }
         for args in [
             json!({}),
             json!({"match_edges":false}),
+            json!({"match_edges":"east"}),
             json!({"match_edges":true,"height":8}),
             json!({"match_edges":true,"add_neighbor":"+X"}),
             json!({"add_neighbor":"east"}),

@@ -638,7 +638,8 @@ does. It takes the inspected session, revision and asset revision and the
 - any of `size`, `height`, `columns` and `rows`. What is left out stays.
 - `add_neighbor` with a side, `-X`, `+X`, `-Z` or `+Z`. The reply's
   `object_id` is the new terrain's object.
-- `match_edges: true`, to make this terrain's edges meet its neighbors.
+- `match_edges: true`, to make this terrain's edges meet its neighbors, or a
+  side such as `"-X"` to meet only the terrain there.
 
 Each is one Undo step credited to the app. A neighbor that cannot be joined
 is refused with the reason, and nothing changes.

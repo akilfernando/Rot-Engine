@@ -39,7 +39,7 @@ fn terrain_settings_requests_ask_for_one_thing_within_bounds() {
     };
     assert_eq!(asked(json!({"rows":2})), Ok(one));
     let meet = asked(json!({"match_edges":true}));
-    assert_eq!(meet, Ok(SettingsRequest::Match));
+    assert_eq!(meet, Ok(SettingsRequest::Match(None)));
     for (name, side) in [
         ("-X", TerrainSide::West),
         ("+X", TerrainSide::East),
@@ -48,10 +48,13 @@ fn terrain_settings_requests_ask_for_one_thing_within_bounds() {
     ] {
         let wanted = Ok(SettingsRequest::Neighbor(side));
         assert_eq!(asked(json!({"add_neighbor":name})), wanted);
+        let wanted = Ok(SettingsRequest::Match(Some(side)));
+        assert_eq!(asked(json!({"match_edges":name})), wanted);
     }
     for args in [
         json!({}),
         json!({"match_edges":false}),
+        json!({"match_edges":"east"}),
         json!({"match_edges":true,"rows":9}),
         json!({"add_neighbor":"+X","match_edges":true}),
         json!({"add_neighbor":"east"}),
@@ -141,6 +144,7 @@ fn terrain_settings_calls_do_what_the_window_does_as_ai_steps() {
     for (more, code) in [
         (json!({"add_neighbor":"+Z"}), "terrain_refused"),
         (json!({"match_edges":true}), "asset_error"),
+        (json!({"match_edges":"-X"}), "terrain_refused"),
         (json!({"height":0.01}), "asset_error"),
     ] {
         let refused = call(&mut editor, &ground, more.clone());
@@ -165,7 +169,7 @@ fn terrain_settings_calls_do_what_the_window_does_as_ai_steps() {
         &raised.to_bytes().unwrap(),
     )
     .unwrap();
-    let done = call(&mut editor, &second, json!({"match_edges":true}));
+    let done = call(&mut editor, &second, json!({"match_edges":"-Z"}));
     assert_eq!(done["ok"], true, "{done}");
     check_step(&editor, "Match Edges");
     let joined = Terrain::parse(&file("Terrain 2.terrain")).unwrap();

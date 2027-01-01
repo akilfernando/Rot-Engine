@@ -143,7 +143,8 @@ fn a_middle_terrain_meets_all_four_neighbors_at_once() {
     let made = ours.matched(&neighbors).unwrap().unwrap();
     for (side, other) in &around {
         check_edge(&made, *side, other);
-        check_light(&made, *side, other, FADE + 2);
+        // Up to the corner, where the two edges beside it meet.
+        check_light(&made, *side, other, 2);
     }
     // No cliff anywhere, corners included.
     for row in 0..79 {
@@ -159,21 +160,121 @@ fn a_middle_terrain_meets_all_four_neighbors_at_once() {
     }
     let middle = 40 * 80 + 40;
     assert_eq!(made.heights[middle], ours.heights[middle]);
-    // Once more changes next to nothing: near a corner two slopes compete.
-    if let Some(again) = made.matched(&neighbors).unwrap() {
-        let moved = (again.heights.iter().zip(&made.heights))
-            .map(|(is, was)| is.abs_diff(*was))
-            .max();
-        println!("matched again: {moved:?} of 65,535");
-        assert!(moved < Some(400), "{moved:?}");
-        for (side, other) in &around {
-            check_edge(&again, *side, other);
-        }
-    }
+    assert_eq!(made.matched(&neighbors).unwrap(), None, "once is enough");
     // The order they are given in does not count.
     let mut turned = neighbors.clone();
     turned.reverse();
     assert_eq!(ours.matched(&turned).unwrap().unwrap(), made);
+}
+
+/// The steepest step between two samples side by side, in units.
+fn steepest(terrain: &Terrain) -> f32 {
+    let mut most = 0.0_f32;
+    for row in 0..terrain.rows - 1 {
+        for column in 0..terrain.columns - 1 {
+            let here = terrain.height_at(column, row);
+            most = most
+                .max((here - terrain.height_at(column + 1, row)).abs())
+                .max((here - terrain.height_at(column, row + 1)).abs());
+        }
+    }
+    most
+}
+
+#[test]
+fn neighbors_whose_slopes_disagree_at_a_corner_still_meet_without_a_cliff() {
+    use TerrainSide::*;
+    let ours = ground(80, 80, [0, 0], 8.0, 1.3);
+    let west = ground(80, 80, [-79, 0], 9.0, 0.2);
+    // The same height at the corner as the west one, on another ground.
+    let mut north = ground(80, 80, [300, 77], 9.0, 2.6);
+    let corner = i32::from(west.heights[79]) - i32::from(north.heights[79 * 80]);
+    for height in &mut north.heights {
+        *height = (i32::from(*height) + corner) as u16;
+    }
+    north.weights.as_mut().unwrap()[79 * 80] = west.weights.as_ref().unwrap()[79];
+    let neighbors = [beside(West, &west), beside(North, &north)];
+    let made = ours.matched(&neighbors).unwrap().unwrap();
+    for (side, other) in [(West, &west), (North, &north)] {
+        check_edge(&made, side, other);
+        check_light(&made, side, other, 2);
+    }
+    let units = steepest(&made);
+    assert!(units < 1.2, "{units}");
+    assert_eq!(made.matched(&neighbors).unwrap(), None);
+}
+
+/// Grounds of their own in a square of `side` by `side`, joined as the guide
+/// says: the first stays, and each next one is matched to those before it,
+/// a side at a time.
+fn joined_in_turn(side: usize) -> Vec<Terrain> {
+    use TerrainSide::*;
+    let mut all: Vec<_> = (0..side * side)
+        .map(|one| ground(70, 70, [one as i32 * 97, one as i32 * 41], 9.0, one as f32))
+        .collect();
+    for one in 1..all.len() {
+        let before = [
+            (one % side > 0).then(|| (West, one - 1)),
+            (one >= side).then(|| (North, one - side)),
+        ];
+        for (edge, other) in before.into_iter().flatten() {
+            let made = all[one].matched(&[beside(edge, &all[other])]).unwrap();
+            all[one] = made.expect("they differ");
+        }
+    }
+    all
+}
+
+#[test]
+fn terrains_that_all_differ_at_a_corner_are_joined_a_side_at_a_time() {
+    use TerrainSide::*;
+    let apart: Vec<_> = (0..4)
+        .map(|one| ground(70, 70, [one * 97, one * 41], 9.0, one as f32))
+        .collect();
+    for (one, along_x, along_z) in [
+        (0, (East, 1), (South, 2)),
+        (1, (West, 0), (South, 3)),
+        (2, (East, 3), (North, 0)),
+        (3, (West, 2), (North, 1)),
+    ] {
+        let both = [along_x, along_z].map(|(side, other)| beside(side, &apart[other]));
+        let error = apart[one].matched(&both).unwrap_err().to_string();
+        assert!(error.contains("one side"), "{one}: {error}");
+    }
+    for side in [2, 3] {
+        let all = joined_in_turn(side);
+        for (one, terrain) in all.iter().enumerate() {
+            if one % side + 1 < side {
+                check_edge(terrain, East, &all[one + 1]);
+                check_light(terrain, East, &all[one + 1], 2);
+            }
+            if one + side < all.len() {
+                check_edge(terrain, South, &all[one + side]);
+                check_light(terrain, South, &all[one + side], 2);
+            }
+            assert!(steepest(terrain) < 1.2, "{one}: {}", steepest(terrain));
+        }
+    }
+}
+
+#[test]
+fn the_smallest_terrain_meets_four_neighbors() {
+    use TerrainSide::*;
+    let ours = ground(5, 5, [0, 0], 8.0, 1.3);
+    let around = [
+        (West, [-4, 0]),
+        (East, [4, 0]),
+        (North, [0, -4]),
+        (South, [0, 4]),
+    ]
+    .map(|(side, at)| (side, ground(5, 5, at, 9.0, 0.2)));
+    let neighbors = around.each_ref().map(|(side, one)| beside(*side, one));
+    let made = ours.matched(&neighbors).unwrap().unwrap();
+    for (side, other) in &around {
+        check_edge(&made, *side, other);
+        check_light(&made, *side, other, 2);
+    }
+    assert!(steepest(&made) < 1.2);
 }
 
 #[test]

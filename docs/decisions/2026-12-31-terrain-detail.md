@@ -66,8 +66,19 @@ over 32 samples, and carries the edge's paint all the way.
 **Match Edges takes every neighbor at once.** The change fades over 32
 samples, or half the terrain if that is less. The whole shared edge must line
 up. Two neighbors must agree at a corner, as only the selected terrain
-changes. Close to such a corner two slopes compete: heights and paint meet
-exactly and the light nearly, and matching again may move that ground a little.
+changes.
+
+**One side can be matched alone.** Four terrains that all differ at their
+shared corner would each be refused, and the two that differ stand diagonally,
+so they cannot be matched to each other. A side at a time brings them together
+in turn. Changing the neighbors as well would touch files that the creator did
+not select.
+
+**At a corner only one sample is a compromise.** Heights, paint and slope meet
+along both edges. One sample in from both, two neighbors may ask for two
+heights; the one along X gets its way, and the difference fades with the angle
+around the corner. Edges that meet but for that sample count as matched, so a
+second Match Edges changes nothing.
 
 **A neighbor is a terrain that stands there.** Match Edges looks at where
 enabled terrain objects stand, in this scene and in those open beside it, not

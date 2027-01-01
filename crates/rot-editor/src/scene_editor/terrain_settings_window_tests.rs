@@ -128,7 +128,7 @@ fn match_edges_joins_heights_slope_and_paint_in_one_undo_step() {
     );
 
     let steps = editor.session.history_position().0;
-    editor.match_open_terrain();
+    editor.match_open_terrain(None);
     assert_eq!(answered(&mut editor, &ctx), None);
     check_joined(&terrain(dir.path(), FILE), &terrain(dir.path(), SECOND));
     assert_eq!(
@@ -141,7 +141,7 @@ fn match_edges_joins_heights_slope_and_paint_in_one_undo_step() {
     let matched = bytes(dir.path(), SECOND);
 
     // Once is enough.
-    editor.match_open_terrain();
+    editor.match_open_terrain(None);
     let said = answered(&mut editor, &ctx);
     assert_eq!(said.as_deref(), Some(Text::TerrainMatchSame.plain()));
     assert_eq!(editor.session.history_position().0, steps + 1);
@@ -183,7 +183,7 @@ fn the_long_valley_sample_opens_as_neighbors_that_meet_already() {
         let before = bytes(dir.path(), file);
         open(&mut editor, object);
         assert_eq!(&*window(&mut editor).source, file);
-        editor.match_open_terrain();
+        editor.match_open_terrain(None);
         let said = answered(&mut editor, &ctx);
         assert_eq!(
             said.as_deref(),
@@ -193,6 +193,43 @@ fn the_long_valley_sample_opens_as_neighbors_that_meet_already() {
         assert!(bytes(dir.path(), file) == before, "{file} is as it was");
     }
     assert_eq!(editor.session.history_position(), steps);
+}
+
+#[test]
+fn one_side_is_matched_alone_when_neighbors_differ_at_a_corner() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    let (mut editor, first) = opened(dir.path(), &ctx);
+    for (side, seed) in [(TerrainSide::East, 1), (TerrainSide::South, 2)] {
+        open(&mut editor, &first);
+        editor.add_terrain_neighbor(side);
+        assert_eq!(answered(&mut editor, &ctx), None);
+        let made = editor.selection.iter().next().unwrap().clone();
+        open(&mut editor, &made);
+        shape(&mut editor, &ctx, seed);
+    }
+    open(&mut editor, &first);
+    shape(&mut editor, &ctx, 3);
+    let steps = editor.session.history_position().0;
+    editor.match_open_terrain(None);
+    let why = answered(&mut editor, &ctx).expect("the two differ");
+    assert!(why.contains("Match one side"), "{why}");
+    assert_eq!(editor.session.history_position().0, steps);
+
+    let before = terrain(dir.path(), FILE);
+    editor.match_open_terrain(Some(TerrainSide::East));
+    assert_eq!(answered(&mut editor, &ctx), None);
+    let made = terrain(dir.path(), FILE);
+    check_joined(&made, &terrain(dir.path(), SECOND));
+    let last = (made.rows - 1) * made.columns;
+    let left = |terrain: &Terrain| terrain.heights[last..last + 60].to_vec();
+    assert_eq!(left(&made), left(&before), "the +Z side stays as it was");
+    assert_eq!(editor.session.history_position().0, steps + 1);
+
+    // Nothing stands there.
+    editor.match_open_terrain(Some(TerrainSide::West));
+    let said = answered(&mut editor, &ctx);
+    assert_eq!(said.as_deref(), Some(Text::TerrainMatchNone.plain()));
 }
 
 #[test]
@@ -218,14 +255,14 @@ fn a_terrain_of_a_scene_open_beside_counts_as_a_neighbor() {
         .remove_subtrees(revision, &[first.as_str()])
         .unwrap();
     editor.refresh();
-    editor.match_open_terrain();
+    editor.match_open_terrain(None);
     let said = window(&mut editor).error.clone();
     assert_eq!(said.as_deref(), Some(Text::TerrainMatchNone.plain()));
 
     editor
         .open_beside(path.clone(), ComponentSession::open(&path).unwrap())
         .unwrap();
-    editor.match_open_terrain();
+    editor.match_open_terrain(None);
     assert_eq!(answered(&mut editor, &ctx), None);
     check_joined(&terrain(dir.path(), FILE), &terrain(dir.path(), SECOND));
     // A side taken in another scene is taken.
@@ -368,7 +405,7 @@ fn a_disabled_terrain_is_no_neighbor_and_the_same_file_twice_is_refused() {
     }
     copy.transform.translation[0] += 64.0;
     put(&mut editor, copy.clone());
-    editor.match_open_terrain();
+    editor.match_open_terrain(None);
     let said = window(&mut editor).error.clone().expect("it is refused");
     assert_eq!(
         said,
@@ -376,7 +413,7 @@ fn a_disabled_terrain_is_no_neighbor_and_the_same_file_twice_is_refused() {
     );
     copy.enabled = false;
     put(&mut editor, copy);
-    editor.match_open_terrain();
+    editor.match_open_terrain(None);
     let said = window(&mut editor).error.clone();
     assert_eq!(said.as_deref(), Some(Text::TerrainMatchNone.plain()));
 }

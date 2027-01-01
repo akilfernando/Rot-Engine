@@ -126,24 +126,44 @@ impl Terrain {
                 let from = along(one.side == TerrainSide::East, self.columns);
                 if one.heights[to].abs_diff(other.heights[from]) > 2 {
                     return Err(error(
-                        "Two neighbors do not meet at a corner. Match those two first.",
+                        "Two neighbors differ at a corner. Match one side of each terrain in turn.",
                     ));
                 }
                 one.heights[to] = other.heights[from];
                 one.weights[to] = other.weights[from];
             }
         }
-        let mut made = self.clone();
-        for edge in &edges {
-            let [before, after] = if edge.side.along_z() {
+        let ends = |edge: &Edge| {
+            if edge.side.along_z() {
                 [TerrainSide::North, TerrainSide::South]
             } else {
                 [TerrainSide::West, TerrainSide::East]
             }
-            .map(|side| edges.iter().any(|edge| edge.side == side));
-            made.meet(edge, before, after);
+            .map(|side| edges.iter().any(|edge| edge.side == side))
+        };
+        if edges.iter().all(|edge| self.meets(edge, ends(edge))) {
+            return Ok(None);
+        }
+        let mut made = self.clone();
+        for edge in &edges {
+            made.meet(edge, ends(edge));
         }
         Ok((made != *self).then_some(made))
+    }
+
+    /// Whether an edge is as its neighbor asks. `ends` says whether the edges
+    /// it ends at have neighbors too: next to such a corner two slopes may
+    /// compete, and only one can have its way.
+    fn meets(&self, edge: &Edge, ends: [bool; 2]) -> bool {
+        let (length, _) = self.edge(edge.side);
+        (0..length).all(|along| {
+            let at = |depth| self.sample(edge.side, along, depth);
+            let paint = (self.weights.as_ref()).map_or([0; 3], |weights| weights[at(0)]);
+            let corner = (ends[0] && along < 2) || (ends[1] && length - 1 - along < 2);
+            self.heights[at(0)] == edge.heights[along]
+                && paint == edge.weights[along]
+                && (corner || self.heights[at(1)] == edge.inner(along))
+        })
     }
 
     /// What `neighbor` asks of this terrain's edge.
@@ -195,50 +215,61 @@ impl Terrain {
         Ok(edge)
     }
 
-    /// Bring one edge to what its neighbor asks. `before` and `after` say
-    /// whether the edges it ends at have neighbors too.
-    fn meet(&mut self, edge: &Edge, before: bool, after: bool) {
+    /// Bring one edge to what its neighbor asks. `ends` says whether the
+    /// edges it ends at have neighbors too.
+    ///
+    /// The edges along Z change first. Those along X then ask for what is
+    /// still missing, which is nothing at the corner. One sample on, where the
+    /// first edge has its slope, it is nothing as long as the two neighbors
+    /// agree. If they do not, what they differ by is left out there, and comes
+    /// back with the angle around the corner. So both edges keep their light.
+    fn meet(&mut self, edge: &Edge, ends: [bool; 2]) {
         let side = edge.side;
         let (length, depths) = self.edge(side);
         // Never past the middle, so the opposite edge keeps its own match.
         let fade = FADE.min((depths - 1) / 2);
+        let beside = FADE.min((length - 1) / 2);
+        let ends = if side.along_z() { [false; 2] } else { ends };
         if self.weights.is_none() && edge.weights.iter().any(|share| *share != [0; 3]) {
             self.weights = Some(vec![[0; 3]; self.heights.len()]);
         }
-        for along in 0..length {
-            let from_end = |matched: bool, distance: usize| {
-                if matched {
-                    distance
-                } else {
-                    usize::MAX
+        let missing: Vec<_> = (0..length)
+            .map(|along| {
+                let height = |depth| f64::from(self.heights[self.sample(side, along, depth)]);
+                let shift = f64::from(edge.heights[along]) - height(0);
+                Missing {
+                    shift,
+                    turn: f64::from(edge.inner(along)) - height(1) - shift,
                 }
-            };
-            let corner = from_end(before, along).min(from_end(after, length - 1 - along));
+            })
+            .collect();
+        for along in 0..length {
+            let from_end = [along, length - 1 - along];
             // The first edges to change have done the corners.
-            if corner == 0 && !side.along_z() {
+            if (0..2).any(|end| ends[end] && from_end[end] == 0) {
                 continue;
             }
-            let at = |depth| self.sample(side, along, depth);
-            let shift = f64::from(edge.heights[along]) - f64::from(self.heights[at(0)]);
-            let inner = stored(f64::from(edge.heights[along]) + edge.slopes[along]);
-            // Toward a corner the other edge's own slope counts.
-            let turn = f64::from(inner) - f64::from(self.heights[at(1)]) - shift;
-            let turn = turn * smooth(corner.saturating_sub(1) as f64 / fade as f64);
             let paint = self.weights.as_ref().map(|weights| {
-                let (now, wanted) = (weights[at(0)], edge.weights[along]);
+                let now = weights[self.sample(side, along, 0)];
+                let wanted = edge.weights[along];
                 [0, 1, 2].map(|layer| f64::from(wanted[layer]) - f64::from(now[layer]))
             });
             for depth in 0..fade {
                 let at = self.sample(side, along, depth);
-                let change = if depth == 0 {
-                    shift
-                } else {
-                    // From the first row in, a curve that ends level.
-                    let span = (fade - 1) as f64;
-                    let part = (depth - 1) as f64 / span;
-                    let rest = 1.0 - part;
-                    (shift + turn) * (1.0 - smooth(part)) + turn * span * part * rest * rest
-                };
+                let mut change = missing[along].at(depth, fade);
+                for end in 0..2 {
+                    if ends[end] && depth > 0 {
+                        let next = [1, length - 2][end];
+                        let (out, deep) = ((from_end[end] - 1) as f64, (depth - 1) as f64);
+                        let angle = if out == 0.0 {
+                            1.0
+                        } else {
+                            deep * deep / (deep * deep + out * out)
+                        };
+                        let left = 1.0 - smooth(out / beside as f64);
+                        change -= missing[next].at(depth, fade) * angle * left;
+                    }
+                }
                 self.heights[at] = stored(f64::from(self.heights[at]) + change);
                 if let (Some(weights), Some(paint)) = (&mut self.weights, paint) {
                     if paint != [0.0; 3] {
@@ -254,6 +285,28 @@ impl Terrain {
     }
 }
 
+/// What the ground lacks at one place along an edge: height at the edge, and
+/// how much more the first row in from it lacks.
+#[derive(Clone, Copy)]
+struct Missing {
+    shift: f64,
+    turn: f64,
+}
+
+impl Missing {
+    /// How much is added `depth` samples in from the edge.
+    fn at(self, depth: usize, fade: usize) -> f64 {
+        if depth == 0 {
+            return self.shift;
+        }
+        // From the first row in, a curve that ends level.
+        let span = (fade - 1) as f64;
+        let part = (depth - 1) as f64 / span;
+        let rest = 1.0 - part;
+        (self.shift + self.turn) * (1.0 - smooth(part)) + self.turn * span * part * rest * rest
+    }
+}
+
 /// A neighbor's edge in the heights of the terrain that is changed.
 struct Edge {
     side: TerrainSide,
@@ -261,6 +314,13 @@ struct Edge {
     /// The rise from the neighbor's last step to the edge.
     slopes: Vec<f64>,
     weights: Vec<[u8; 3]>,
+}
+
+impl Edge {
+    /// The height one sample in that goes on with the neighbor's slope.
+    fn inner(&self, along: usize) -> u16 {
+        stored(f64::from(self.heights[along]) + self.slopes[along])
+    }
 }
 
 fn stored(height: f64) -> u16 {

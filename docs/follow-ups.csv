@@ -1528,7 +1528,7 @@ Extensibility,not verified,"Nobody has used the Project Scripts question, Apply 
 Extensibility,flaw,"--scripts run does not keep new files out when the unreadable script is the only one in the project: they get default settings, with a warning",P5B-312,small,open
 Extensibility,not verified,"No real AI app has imported a file or asked for a build in a project with import and build scripts",P5B-312,user,open
 Build and platforms,not verified,"Nobody has started a real Windows game from a build with files added by build.after; the hosted test uses a stand-in player",P5B-312,small,open
-"Terrain, foliage, water",not verified,"Terrain at 513 x 513 in release: choosing steps, a stamp, the collider and import; the ignored bench_largest_terrain_* tests print them",P5B-314,small,open
+"Terrain, foliage, water",not verified,"Time terrain at 513 x 513 in release with the ignored bench_largest_terrain_* tests; P5B-314 asks for it. A stamp over 33 ms must get cheaper; the upload is not in the bench",P5B-314,small,open
 "Terrain, foliage, water",not verified,"Terrain chunks on a real graphics adapter: run terrain_chunks_gpu_probe, look at shadows where steps meet, and take frame time in Long Valley",P5B-314,hardware,open
 "Terrain, foliage, water",not verified,"Long Valley, strokes on a 513 terrain and the join of two terrains have not been looked at in an editor window",P5B-314,user,open
 "Terrain, foliage, water",not verified,"No real AI app has called terrain_settings, and its assertion in the two-editor transport test has not run",P5B-314,small,open

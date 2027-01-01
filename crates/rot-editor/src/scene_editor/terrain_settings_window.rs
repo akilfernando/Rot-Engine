@@ -269,15 +269,18 @@ impl ComponentWorkspace {
         found
     }
 
-    /// The job that makes an object's terrain meet the terrains beside it.
+    /// The job that makes an object's terrain meet the terrains beside it, or
+    /// only the one on `side`, whatever stands at the others.
     pub(super) fn match_terrain_edges(
         &self,
         object: &str,
         source: PathBuf,
+        side: Option<TerrainSide>,
     ) -> Result<TerrainEdit, String> {
         let neighbors = self
             .terrains_beside(object)
             .into_iter()
+            .filter(|(at, _)| side.is_none_or(|side| side == *at))
             .map(|(_, beside)| beside)
             .collect::<Result<Vec<_>, _>>()?;
         if neighbors.is_empty() {
@@ -439,9 +442,9 @@ impl ComponentWorkspace {
         self.submit_terrain_settings(Ok(edit));
     }
 
-    fn match_open_terrain(&mut self) {
+    fn match_open_terrain(&mut self, side: Option<TerrainSide>) {
         if let Some(open) = &self.terrain_settings.open {
-            let edit = self.match_terrain_edges(&open.object, open.source.clone());
+            let edit = self.match_terrain_edges(&open.object, open.source.clone(), side);
             self.submit_terrain_settings(edit);
         }
     }
@@ -496,7 +499,7 @@ impl ComponentWorkspace {
             return;
         };
         let mut stay = true;
-        let (mut close, mut apply, mut meet, mut add) = (false, false, false, None);
+        let (mut close, mut apply, mut meet, mut add) = (false, false, None, None);
         let screen = ctx.content_rect();
         egui::Window::new(Text::TerrainSettings.plain())
             .id(egui::Id::unique("terrain_settings"))
@@ -550,10 +553,26 @@ impl ComponentWorkspace {
                             }
                         }
                     });
-                    meet = ui
-                        .button(Text::TerrainMatchEdges.plain())
-                        .on_hover_text(Text::TerrainMatchEdgesTip.plain())
-                        .clicked();
+                    ui.horizontal(|ui| {
+                        if ui
+                            .button(Text::TerrainMatchEdges.plain())
+                            .on_hover_text(Text::TerrainMatchEdgesTip.plain())
+                            .clicked()
+                        {
+                            meet = Some(None);
+                        }
+                        for side in TerrainSide::ALL {
+                            let name = side_name(side);
+                            let tip = Text::TerrainMatchSideTip.plain();
+                            if ui
+                                .button(name)
+                                .on_hover_text(tip.replace("{side}", name))
+                                .clicked()
+                            {
+                                meet = Some(Some(side));
+                            }
+                        }
+                    });
                 });
                 if let Some(error) = &open.error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
@@ -565,8 +584,8 @@ impl ComponentWorkspace {
             self.close_terrain_settings();
         } else if let Some(side) = add {
             self.add_terrain_neighbor(side);
-        } else if meet {
-            self.match_open_terrain();
+        } else if let Some(side) = meet {
+            self.match_open_terrain(side);
         } else if apply && !busy {
             self.apply_terrain_settings();
         }

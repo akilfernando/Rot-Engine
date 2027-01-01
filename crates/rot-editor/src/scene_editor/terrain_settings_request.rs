@@ -21,7 +21,8 @@ pub(super) enum SettingsRequest {
         rows: Option<usize>,
     },
     Neighbor(TerrainSide),
-    Match,
+    /// Every side, or this one alone.
+    Match(Option<TerrainSide>),
 }
 
 /// The job, the asset and file it changes, or the object and side a new
@@ -66,6 +67,10 @@ pub(super) fn request(args: &Value) -> Result<(String, SettingsRequest), Failure
             key => return Err(invalid(format!("Unknown argument {key}"))),
         }
     }
+    let side = |key: &str| {
+        let named = map[key].as_str();
+        (TerrainSide::ALL.into_iter()).find(|side| Some(side_name(*side)) == named)
+    };
     let request = match (change, neighbor, meet) {
         (true, false, false) => {
             let extent =
@@ -82,17 +87,17 @@ pub(super) fn request(args: &Value) -> Result<(String, SettingsRequest), Failure
                 rows: optional(map, "rows", samples)?,
             }
         }
-        (false, true, false) => {
-            let named = map["add_neighbor"].as_str();
-            let side = (TerrainSide::ALL.into_iter()).find(|side| Some(side_name(*side)) == named);
-            SettingsRequest::Neighbor(
-                side.ok_or_else(|| invalid("add_neighbor must be -X, +X, -Z or +Z"))?,
-            )
-        }
-        (false, false, true) if map["match_edges"] == true => SettingsRequest::Match,
+        (false, true, false) => SettingsRequest::Neighbor(
+            side("add_neighbor").ok_or_else(|| invalid("add_neighbor must be -X, +X, -Z or +Z"))?,
+        ),
+        (false, false, true) if map["match_edges"] == true => SettingsRequest::Match(None),
+        (false, false, true) => SettingsRequest::Match(Some(
+            side("match_edges")
+                .ok_or_else(|| invalid("match_edges must be true, -X, +X, -Z or +Z"))?,
+        )),
         _ => {
             return Err(invalid(
-                "Give size, height, columns or rows, or add_neighbor, or match_edges true",
+                "Give size, height, columns or rows, or add_neighbor, or match_edges",
             ))
         }
     };
@@ -140,8 +145,8 @@ impl ComponentWorkspace {
                 }
                 .edit(source.clone())
             }
-            SettingsRequest::Match => self
-                .match_terrain_edges(&object, source.clone())
+            SettingsRequest::Match(side) => self
+                .match_terrain_edges(&object, source.clone(), side)
                 .map_err(refused)?,
             SettingsRequest::Neighbor(side) => {
                 let edit = self

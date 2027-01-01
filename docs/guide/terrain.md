@@ -279,14 +279,26 @@ paint again what stood on ground that was stretched, such as plants.
 **Match Edges** changes only the selected terrain, as one Undo step. Its
 edges take the heights and paint of the terrains beside it, and the ground
 next to them takes their slope, so that the light agrees too. The change
-fades into the ground over 32 samples. It takes all four sides at once, and
-terrains of scenes open beside this one count.
+fades into the ground over 32 samples. It takes all four sides at once, or
+only one: choose -X, +X, -Z or +Z beside it. Terrains of scenes open beside
+this one count.
 
 Terrains can be matched when they stand edge to edge with the same turn,
 scale and distance between samples, and their shared edges are equally long.
-Otherwise the window says what is wrong, and nothing changes. Two neighbors
-that part at a corner must be matched to each other first. Give their materials
-the same layers in the same order, as paint is matched by layer.
+Otherwise the window says what is wrong, and nothing changes. Give their
+materials the same layers in the same order, as paint is matched by layer.
+
+Where four terrains share a corner, two neighbors of one terrain may have
+different heights there. It cannot meet both, and the window says so. Join
+such terrains in turn:
+
+1. Leave the first as it is.
+2. Go on to one beside it, and match only the side they share.
+3. Do the same with each next one, for every side with a terrain that is done
+   already. For four terrains in a square that is four sides in all.
+
+If two neighbors share a corner but slope differently there, the light can
+still change within a sample of it.
 
 The [Long Valley sample](../../examples/content/long-valley/README.md) has two
 matched terrains of 513 by 257 samples and a walker who crosses from one to
