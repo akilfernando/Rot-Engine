@@ -321,6 +321,14 @@ impl ComponentWorkspace {
                 }
                 // Play has done its part; the game's view is next.
                 Control::Label(Text::LabelPlay) if self.runtime.in_play_mode() => {}
+                // The window is in front of all that comes after it.
+                Control::Label(text @ Text::ProjectSettingsClose) => {
+                    let place = Place::Label(text.plain());
+                    if self.project_settings.is_some() && marks.find(&place).is_some() {
+                        let seen = in_sight(&place);
+                        return (End::Control(place), seen);
+                    }
+                }
                 Control::Label(text) => {
                     let place = Place::Label(text.plain());
                     if marks.find(&place).is_some() {

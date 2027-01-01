@@ -1,6 +1,7 @@
 //! The walk tutorial from its first step to its last, in a new project that
 //! runs in Play.
 use super::pane_tests::Window;
+use super::pointing_tests::assert_on;
 use super::progress::State;
 use super::*;
 use crate::{scene_editor::component_inspector::AddComponent, workspace::Action};
@@ -204,6 +205,33 @@ fn the_walk_counts_while_the_game_is_maximized() {
     }
 }
 
+/// The Game view in its own window covers nothing in the main one.
+#[test]
+fn a_popped_out_game_does_not_cover_the_tutorial() {
+    let mut window = Window::new();
+    window.start();
+    window.at_open("select-cube");
+    window.editor.command(Action::Play);
+    window.until("Play", |window| window.editor.runtime.in_play_mode());
+    window.editor.pop_out(Pane::Game);
+    window.frame(vec![]);
+    window.editor.maximize_pane(Pane::Inspector);
+    window.frame(vec![]);
+    assert!(window.editor.pane_drawn(Pane::Game));
+    assert!(window.editor.pane_drawn(Pane::Inspector));
+    assert!(!window.editor.pane_drawn(Pane::Tutorials));
+    assert!(!window.editor.covered_by_game(Pane::Tutorials));
+    window.select("Cube");
+    window.frame(vec![]);
+    assert!(window.editor.runtime.in_play_mode());
+    assert_eq!(window.step(), Some("select-cube"));
+
+    window.editor.restore_pane();
+    window.frame(vec![]);
+    let now = (window.step(), window.state());
+    assert_eq!(now, (Some("select-cube"), State::Done));
+}
+
 fn tab(pressed: bool) -> egui::Event {
     egui::Event::Key {
         key: Key::Tab,
@@ -357,7 +385,12 @@ fn the_tutorial_works_with_keys_alone() {
         window.add_key(positive);
         window.press(Text::ApplyAction.plain());
     }
-    window.key(Key::Escape);
+    window.frame(vec![]);
+    assert_eq!((window.step(), window.state()), (Some("walk"), State::Open));
+    assert!(window.editor.project_settings.is_some());
+    assert_on(&window, "Close Settings");
+    window.press("Close Settings");
+    assert!(window.editor.project_settings.is_none());
 
     window.at_open("walk");
     window.show_me();

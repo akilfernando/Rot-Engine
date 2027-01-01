@@ -140,7 +140,7 @@
       "id": "walk",
       "title": "Walk",
       "text": "Close {ProjectSettings}. Open the {GamePane} tab and choose {LabelPlay} in the toolbar. Click in the game, then hold W, A, S or D until the cube has walked one metre.",
-      "target": [{ "panel": "Game" }, { "label": "LabelPlay" }],
+      "target": [{ "label": "ProjectSettingsClose" }, { "panel": "Game" }, { "label": "LabelPlay" }],
       "done": ["playing", { "moved": { "object": { "found": "cube" }, "distance": 1.0 } }],
       "guide": "docs/guide/play-and-build.md"
     },

@@ -253,7 +253,7 @@ fn node(window: &Window, is: impl Fn(&Node) -> bool) -> egui::Pos2 {
     center(nodes.find(|node| is(node)).expect("the control"))
 }
 
-fn assert_on(window: &Window, name: &str) {
+pub(super) fn assert_on(window: &Window, name: &str) {
     let at = node(window, |node| {
         node.label().map(str::trim_end) == Some(name) && node.role() != Role::Label
     });
@@ -297,14 +297,12 @@ fn a_form_is_outlined_where_it_goes_on() {
     window.start();
     window.show_step("sideways-keys");
     window.editor.project_settings = Some(ProjectPage::InputActions);
-    window.frame(vec![]);
     // The window takes its place in its first frames.
-    let place = |window: &Window| window.button("Add Axis").map(center);
-    let mut last = None;
-    while last.is_none() || last != place(&window) {
-        last = place(&window);
-        window.frame(vec![]);
-    }
+    let last = std::cell::Cell::new(None);
+    window.until("Add Axis in its place", |window| {
+        let place = window.button("Add Axis").map(center);
+        place.is_some() && last.replace(place) == place
+    });
     assert_on(&window, "Add Axis");
     window.click("Add Axis");
     window.frame(vec![]);

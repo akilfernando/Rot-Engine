@@ -4437,6 +4437,8 @@ editor_text! {
     LinuxX8664 => "Linux (x86_64)",
     NotSet => "Not set",
     ProjectSettings => "Project Settings",
+    ProjectSettingsClose => "Close Settings",
+    ProjectSettingsCloseTip => "Close Project Settings",
     BuildConfiguration => "Configuration",
     BuildConfigurationDialogTip => "Choose another in Project Settings → Build.",
     BuildConfigurations => "Build Configurations",

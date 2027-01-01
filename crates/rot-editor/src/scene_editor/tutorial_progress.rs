@@ -29,6 +29,8 @@ pub(in crate::scene_editor) struct Progress {
     state: State,
     /// The step has not been looked at since it was shown.
     fresh: bool,
+    /// Play ran behind a maximized Game when last looked at.
+    covered: bool,
     watch: Watch,
     pub(super) showing: Showing,
 }
@@ -75,6 +77,7 @@ impl Progress {
             found: Found::new(),
             state: State::Open,
             fresh: true,
+            covered: false,
             watch: Watch::default(),
             showing: Showing::default(),
         }
@@ -257,14 +260,23 @@ impl ComponentWorkspace {
         look
     }
 
-    /// A maximized Game hides the panel, and what happens in Play cannot be
-    /// seen afterwards.
-    pub(in crate::scene_editor) fn look_at_covered_tutorial(&mut self) {
-        if self.tutorial.is_some()
-            && self.runtime.in_play_mode()
-            && self.covered_by_game(Pane::Tutorials)
-        {
+    /// After a frame: what is done while the panel is not shown was not done
+    /// for the step, so it waits for Next. Only a maximized Game may cover the
+    /// panel, as what happens in Play cannot be seen afterwards. The Stop that
+    /// ends such a Play still counts.
+    pub(in crate::scene_editor) fn follow_hidden_tutorial(&mut self) {
+        let Some(progress) = &self.tutorial else {
+            return;
+        };
+        let playing = self.runtime.in_play_mode();
+        let covered = (playing || progress.covered) && self.covered_by_game(Pane::Tutorials);
+        if covered {
             self.look_at_tutorial();
+        }
+        let shown = covered || self.pane_drawn(Pane::Tutorials);
+        if let Some(progress) = &mut self.tutorial {
+            progress.covered = covered && playing;
+            progress.fresh |= !shown;
         }
     }
 

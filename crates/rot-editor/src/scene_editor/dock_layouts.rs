@@ -226,14 +226,18 @@ impl ComponentWorkspace {
         })
     }
 
-    /// Not drawn only because the Game view is maximized over it.
+    /// Not drawn only because the docked Game view is maximized over it.
     pub(in super::super) fn covered_by_game(&self, pane: Pane) -> bool {
-        self.pane_drawn(Pane::Game)
-            && !self.pane_drawn(pane)
-            && self
-                .dock
-                .as_ref()
-                .is_some_and(|tree| shown_pane(tree, None, false, pane))
+        if self.popped.contains(Pane::Game) || self.popped.contains(pane) {
+            return false;
+        }
+        self.dock.as_ref().is_some_and(|tree| {
+            let game = match self.dock_layouts.maximized(tree) {
+                Some(maximized) => maximized == Pane::Game,
+                None => self.game_should_maximize(tree),
+            };
+            game && shown_pane(tree, None, false, pane)
+        })
     }
 
     /// The pane under the pointer, else (with `focus`) the one holding

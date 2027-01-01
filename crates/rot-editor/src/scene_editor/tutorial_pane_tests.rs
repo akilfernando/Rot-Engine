@@ -1,4 +1,5 @@
 //! The Tutorials panel in the editor's window, as egui draws it.
+use super::progress::State;
 use super::*;
 use crate::scene_editor::{
     component_workspace::ComponentWorkspace, project_picker::create_basic_project, OpenedScene,
@@ -483,4 +484,53 @@ fn the_window_menu_keeps_agent_in_a_short_window() {
         .find(|node| node.role() == Role::CheckBox && node.label() == Some(agent))
         .unwrap();
     assert!(center(item).y < window.size.y, "{:?}", item.bounds());
+}
+
+/// What is done while the panel is hidden waits for Next when it is back.
+#[test]
+fn a_step_done_while_the_panel_is_hidden_waits_for_next() {
+    fn window_menu(window: &mut Window) {
+        window.click("Window");
+        let item = window.nodes.iter().find(|(_, node)| {
+            node.role() == Role::CheckBox && node.label() == Some(Action::Tutorials.label())
+        });
+        let at = center(&item.expect("Tutorials in the Window menu").1);
+        window.click_at(at);
+        window.frame(vec![]);
+    }
+    fn tab_close(window: &mut Window) {
+        let tab = window.button("Tutorials").unwrap().bounds().unwrap();
+        let mut nodes = window.nodes.iter().map(|(_, node)| node);
+        let close = nodes.find(|node| {
+            node.label() == Some("Close") && {
+                let at = center(node);
+                (tab.x0..tab.x1).contains(&f64::from(at.x))
+                    && (tab.y0..tab.y1).contains(&f64::from(at.y))
+            }
+        });
+        let at = center(close.expect("the tab's Close"));
+        window.click_at(at);
+        window.frame(vec![]);
+    }
+    for hide in [window_menu, tab_close] {
+        let mut window = Window::new();
+        window.start();
+        window.editor.select(None);
+        window.frame(vec![]);
+        let here = |window: &Window| {
+            let progress = window.editor.tutorial.as_ref().unwrap();
+            (progress.index(), progress.state())
+        };
+        assert_eq!(here(&window), (0, State::Open));
+        hide(&mut window);
+        assert!(!window.editor.pane_drawn(Pane::Tutorials));
+        window.select("Cube");
+        window.frame(vec![]);
+        window_menu(&mut window);
+        assert!(window.editor.pane_drawn(Pane::Tutorials));
+        assert_eq!(here(&window), (0, State::Done));
+        assert!(!window.button("Next").unwrap().is_disabled());
+        window.click("Next");
+        assert_eq!(here(&window), (1, State::Open));
+    }
 }

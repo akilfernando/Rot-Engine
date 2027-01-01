@@ -80,7 +80,8 @@ the project, or choose **Help → Tutorials** and then **Start**.
 
 You can use the whole editor while the tutorial runs, and Undo as usual. It
 goes on only while the **Tutorials** panel is shown, or while a maximized
-**Game** covers it in Play.
+**Game** covers it in Play. What you do while the panel is hidden waits for
+**Next** when you show it again.
 
 ## Find your way around
 
