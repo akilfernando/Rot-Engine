@@ -72,6 +72,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
                             | "nav"
                             | "ai"
                             | "vars"
+                            | "assets"
                     ) {
                 '('
             } else {
@@ -101,7 +102,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
     check("host");
     for namespace in [
         "ui", "audio", "save", "locale", "net", "quality", "debug", "nav", "ai", "window", "wind",
-        "shader", "vars",
+        "shader", "vars", "assets",
     ] {
         let table: Table = cache.host_table(true, true).get(namespace)?;
         let backing: Table = table.metatable().unwrap().raw_get("__index")?;
@@ -309,6 +310,10 @@ fn each_handle(
             object_name: String::new(),
         })?,
         "Script",
+    )?;
+    each(
+        lua.create_userdata(crate::lua_assets::handle_for_docs())?,
+        "Asset",
     )?;
     each(
         lua.create_userdata(crate::lua_curve::CurveHandle(

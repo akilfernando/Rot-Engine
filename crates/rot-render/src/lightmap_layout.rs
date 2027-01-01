@@ -19,7 +19,7 @@ use glam::{Vec2, Vec3};
 use rot_assets::Mesh;
 
 /// Changes whenever the same inputs would lay out differently.
-pub const LAYOUT_VERSION: u32 = 1;
+pub const LAYOUT_VERSION: u32 = 2;
 /// Texels around each chart. The four texels a fragment blends stay one
 /// texel inside its chart's rectangle.
 pub const BORDER: u32 = 2;
@@ -277,7 +277,14 @@ pub fn layout(mesh: &Mesh, density: [f32; 3]) -> Result<Layout, Fallback> {
             .chain(largest.1)
             .chain([across(normal)])
         {
-            let Some(tangent) = (direction - normal * direction.dot(normal)).try_normalize() else {
+            // A direction along the normal leaves only rounding, which points
+            // anywhere: often back along the normal, where every point of the
+            // chart would fall on one texel.
+            let along = direction - normal * direction.dot(normal);
+            if along.length_squared() <= direction.length_squared() * 1.0e-6 {
+                continue;
+            }
+            let Some(tangent) = along.try_normalize() else {
                 continue;
             };
             let (low, high) = bounds(tangent);

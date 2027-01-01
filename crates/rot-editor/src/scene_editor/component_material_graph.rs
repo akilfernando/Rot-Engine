@@ -396,7 +396,7 @@ impl Draft {
                     let changed = ui_kit::property_row_with_label(
                         ui,
                         Text::MaterialGraphColor.plain(),
-                        |ui, label| ui.color_edit_button_rgb(value).labelled_by(label).changed(),
+                        |ui, label| component_field::rgb(ui, value).labelled_by(label).changed(),
                     );
                     let exposed = exposes.then_some(parameter).is_some_and(|parameter| {
                         parameter_field(ui, parameter, Text::MaterialGraphColorParameterTip)

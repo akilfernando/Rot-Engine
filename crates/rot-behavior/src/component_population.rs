@@ -9,8 +9,10 @@ type ResolvedAnimations = (
 );
 
 impl Engine {
+    /// `meshes` and `clips` are what the run holds.
     pub(super) fn resolve_animators(
         &self,
+        (meshes, clips): (&crate::CollisionMeshes, &crate::Clips),
         scene: &ComponentScene,
         hierarchy: &ObjectHierarchy,
         object_indices: &HashMap<String, usize>,
@@ -72,7 +74,7 @@ impl Engine {
                         &object.id,
                         sm,
                         binding,
-                        &self.clips,
+                        clips,
                         object_indices,
                         &hierarchy.parents,
                         root.as_ref().map(|(node, resolved)| {
@@ -88,7 +90,7 @@ impl Engine {
                     }
                     ResolvedAnimatorMode::StateMachine(Box::new(resolved_sm))
                 } else {
-                    let clip = self.clips.get(&binding.clip).ok_or_else(|| {
+                    let clip = clips.get(&binding.clip).ok_or_else(|| {
                         diag(
                             DiagnosticCode::InvalidAuthoring,
                             Phase::Setup,
@@ -126,7 +128,7 @@ impl Engine {
                 });
                 let mut timeline_clips = BTreeMap::new();
                 for id in uses.get(&component.id).into_iter().flatten() {
-                    let Some(clip) = self.clips.get(id) else {
+                    let Some(clip) = clips.get(id) else {
                         continue;
                     };
                     let Ok(tracks) = clip.resolve_indexed_tracks(binding, object_indices) else {
@@ -175,7 +177,7 @@ impl Engine {
                         scene,
                         indices: object_indices,
                         parents: &hierarchy.parents,
-                        meshes: &self.collision_meshes,
+                        meshes,
                     },
                 );
                 let state =
@@ -314,6 +316,8 @@ impl SpawnedScripts {
                     return None;
                 }
                 authoring.bindings.remove(&slot.component_id);
+                // A World Part can bring a component with this ID again.
+                slots[index] = SlotMeta::default();
                 Some(index)
             })
             .collect();

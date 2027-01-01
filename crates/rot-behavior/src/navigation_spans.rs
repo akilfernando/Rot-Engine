@@ -2,7 +2,7 @@
 //!
 //! Each cell's top span is the highest surface, sampled by one ray as
 //! before. A column that lies under two or more collider bounds is also
-//! sampled for every solid it passes through; each surface below with at
+//! read for every solid it passes through; each surface below with at
 //! least [`HEADROOM`] of clear space above it becomes a lower span. Lower
 //! spans are path nodes stored after the cells, chained per column from
 //! highest to lowest. A grid with no lower spans keeps an empty chain and
@@ -22,15 +22,18 @@ pub(super) type Node = usize;
 /// of its normal at the top.
 pub(crate) type Solid = (f64, f64, f64);
 
-/// What the bake needs to find lower spans: the X and Z bounds of every
+/// What the bake [`Survey`](super::survey::Survey) replaced needs to find
+/// lower spans; kept to show both find the same: the X and Z bounds of every
 /// collider (`[min x, min z, max x, max z]`), and every solid a vertical
 /// line through a point passes through below a height.
+#[cfg(test)]
 pub(crate) struct Column<'a> {
     pub(crate) footprints: Vec<[f64; 4]>,
     #[allow(clippy::type_complexity)]
     pub(crate) solids: &'a dyn Fn(f64, f64, f64, &mut Vec<Solid>),
 }
 
+#[cfg(test)]
 impl Column<'_> {
     /// How many collider bounds each cell's centre lies in, at most 255.
     /// `None` when fewer than two colliders exist, so no column can have
@@ -74,7 +77,11 @@ impl Column<'_> {
 /// Solids closer than that are one solid. `top` is the ray's first hit, so
 /// nothing at or above it becomes a lower span.
 pub(super) fn lower_spans(top: f64, solids: &mut [Solid], mut emit: impl FnMut(f64, f64)) {
-    solids.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.total_cmp(&b.1)));
+    solids.sort_by(|a, b| {
+        b.0.total_cmp(&a.0)
+            .then(a.1.total_cmp(&b.1))
+            .then(b.2.total_cmp(&a.2))
+    });
     let mut ceiling = top;
     for &(surface, bottom, normal_y) in solids.iter() {
         if surface >= top || ceiling - surface < HEADROOM {
@@ -88,7 +95,7 @@ pub(super) fn lower_spans(top: f64, solids: &mut [Solid], mut emit: impl FnMut(f
 
 /// The span in `cell` whose raw height is nearest `here`, the higher on a
 /// tie; NaN when the cell has no surface.
-fn raw_match(raw: &[f32], below: &[u32], cell: usize, here: f32) -> f32 {
+pub(super) fn raw_match(raw: &[f32], below: &[u32], cell: usize, here: f32) -> f32 {
     let mut best = raw[cell];
     if best.is_nan() {
         return best;
@@ -104,45 +111,15 @@ fn raw_match(raw: &[f32], below: &[u32], cell: usize, here: f32) -> f32 {
     best
 }
 
-/// Keep the spans with level ground all around them out to the radius,
-/// matching each neighbour cell's span by height. `raw`, `steep` and
-/// `below` hold every node; `columns` holds each lower span's cell.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn erode(
-    raw: &[f32],
-    steep: &[bool],
-    below: &[u32],
-    columns: &[u32],
-    (width, depth): (usize, usize),
-    disc: &[(i64, i64, f64)],
-    slope: f64,
-) -> Vec<f32> {
-    let cells = width * depth;
-    let mut heights = vec![f32::NAN; raw.len()];
-    for node in 0..raw.len() {
-        let here = raw[node];
-        if here.is_nan() || steep[node] {
-            continue;
-        }
-        let index = if node < cells {
-            node
-        } else {
-            columns[node - cells] as usize
-        };
-        let (x, z) = (index % width, index / width);
-        let clear = disc.iter().all(|&(dx, dz, distance)| {
-            let (nx, nz) = (x as i64 + dx, z as i64 + dz);
-            if nx < 0 || nz < 0 || nx as usize >= width || nz as usize >= depth {
-                return false;
-            }
-            let there = raw_match(raw, below, nz as usize * width + nx as usize, here);
-            f64::from((there - here).abs()) <= STEP.max(slope * distance) + 1e-4
-        });
-        if clear {
-            heights[node] = here;
-        }
-    }
-    heights
+/// Every node of a cell in a chain, highest first.
+pub(super) fn chain(below: &[u32], cell: usize) -> impl Iterator<Item = Node> + '_ {
+    std::iter::successors(Some(cell), move |&node| {
+        below
+            .get(node)
+            .copied()
+            .filter(|&next| next != NONE)
+            .map(|next| next as usize)
+    })
 }
 
 impl NavGrid {
@@ -175,13 +152,7 @@ impl NavGrid {
 
     /// Every span of a cell, walkable or not, highest first.
     pub(super) fn spans(&self, cell: usize) -> impl Iterator<Item = Node> + '_ {
-        std::iter::successors(Some(cell), move |&node| {
-            self.below
-                .get(node)
-                .copied()
-                .filter(|&next| next != NONE)
-                .map(|next| next as usize)
-        })
+        chain(&self.below, cell)
     }
 
     /// The walkable span of `cell` an agent at height `here` steps onto
@@ -258,6 +229,8 @@ impl NavGrid {
             == (other.min, other.cell, other.width, other.depth)
             && self.climb.to_bits() == other.climb.to_bits()
             && bits(self) == bits(other)
+            && self.costs.as_deref() == other.costs.as_deref()
+            && self.cost_floor == other.cost_floor
             && self.below == other.below
             && self.columns == other.columns
             && self.regions == other.regions

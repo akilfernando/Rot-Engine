@@ -88,6 +88,12 @@ pub struct KeptArrival {
     pub(super) audio: Arc<SourceStates>,
     /// The beat clock, when a kept source uses it.
     pub(super) beat: BeatState,
+    /// Script source IDs that changed on the way: the new one, then the one
+    /// in the scene they left.
+    pub(super) renamed: BTreeMap<String, String>,
+    /// What the scene has only because the objects brought it, and they only
+    /// by its address.
+    pub(super) joined: crate::addressed::Joined,
 }
 
 impl KeptArrival {
@@ -119,6 +125,8 @@ pub struct KeptObjects {
     audio: Arc<SourceStates>,
     /// The beat clock, when a kept source uses it.
     beat: BeatState,
+    /// Of the materials and prefabs, those that were there only by address.
+    joined: Arc<crate::addressed::Joined>,
 }
 
 impl KeptObjects {
@@ -306,14 +314,17 @@ impl KeptObjects {
                 self.source, destination.id
             )
         })?;
+        let joined = self.joined.missing_in(destination);
         *destination = merged;
         Ok(KeptArrival {
+            joined,
             roots: self.roots.clone(),
             objects: kept.into_iter().map(str::to_owned).collect(),
             velocities: self.velocities.clone(),
             carried: Arc::clone(&self.carried),
             audio: Arc::clone(&self.audio),
             beat: self.beat.clone(),
+            renamed: renamed.into_iter().map(|(old, new)| (new, old)).collect(),
         })
     }
 }
@@ -609,6 +620,7 @@ impl Runtime {
             runtime_prefabs: scene.runtime_prefabs.clone(),
             objects,
             carried,
+            joined: Arc::clone(self.scene_flow.assets.joined()),
             beat: self.source_audio.beat.kept(&audio),
             audio,
         })))

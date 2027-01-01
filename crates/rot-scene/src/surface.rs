@@ -616,6 +616,12 @@ pub struct PostProcess {
         skip_serializing_if = "crate::post_effects::MotionBlurSettings::is_default"
     )]
     pub motion_blur: crate::post_effects::MotionBlurSettings,
+    /// Polished surfaces mirror what the picture shows.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::ScreenReflectionSettings::is_default"
+    )]
+    pub screen_reflections: crate::ScreenReflectionSettings,
 }
 
 impl PostProcess {

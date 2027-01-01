@@ -2,7 +2,11 @@
 use crate::{validate_id, Curve, SceneError};
 use serde::{Deserialize, Serialize};
 
+pub mod gpu;
+pub mod gpu_rule;
+pub mod gpu_run;
 mod mesh;
+pub mod noise;
 pub use mesh::{DrawMesh, DrawMeshParticle, DrawMeshSystem, ParticleMesh};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,6 +178,10 @@ pub struct ParticleSystem {
     /// Render As Mesh: each particle draws as a mesh. Absent for billboards.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mesh: Option<ParticleMesh>,
+    /// The graphics processor moves the particles. [`gpu::GPU_SETTINGS`] says
+    /// what that leaves out.
+    #[serde(skip_serializing_if = "is_false")]
+    pub simulate_on_gpu: bool,
 }
 
 /// A drift through a smooth, swirling noise field that never converges, so
@@ -337,6 +345,7 @@ impl Default for ParticleSystem {
             noise: None,
             sub_emitters: Vec::new(),
             mesh: None,
+            simulate_on_gpu: false,
         }
     }
 }
@@ -650,6 +659,9 @@ pub struct ParticleFrame {
     /// particles are not in `particles`.
     pub meshes: Vec<DrawMeshParticle>,
     pub mesh_systems: Vec<DrawMeshSystem>,
+    /// Only for systems that Simulate on GPU, whose particles are in none of
+    /// the lists above.
+    pub gpu: Vec<gpu_run::DrawGpuSystem>,
 }
 
 /// One point of a trail ribbon, in world space. A system's points are its
@@ -800,6 +812,7 @@ pub(crate) mod tests {
                 cast_shadows: false,
                 tumble: false,
             }),
+            simulate_on_gpu: true,
         }
     }
 

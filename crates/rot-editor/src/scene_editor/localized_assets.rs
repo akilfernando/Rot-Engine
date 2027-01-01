@@ -80,6 +80,40 @@ pub(super) fn replacement_reason(
     }
 }
 
+/// The project's table; none when there is none or it cannot be read.
+pub(super) fn table_of(store: &AssetStore) -> Option<std::sync::Arc<LanguageAssets>> {
+    let project = super::project_startup::ProjectDirectory::capture(store.root()).ok()?;
+    Some(project.read_language_assets().ok().flatten()?.1)
+}
+
+/// The pictures or sounds that other languages use in place of `asset`, with
+/// its kind and a line for each that the game passes over. `None` when the
+/// asset itself is not ready.
+pub(super) fn usable<'a>(
+    table: &'a LanguageAssets,
+    asset: &str,
+    store: &AssetStore,
+) -> Option<(Kind, Vec<&'a String>, Vec<String>)> {
+    let cells = table.rows.get(asset)?;
+    let original = kind(store, asset)?;
+    let (mut ids, mut passed_over) = (Vec::new(), Vec::new());
+    for (language, id) in table.languages.iter().zip(cells) {
+        if id.is_empty() || id == asset {
+            continue;
+        }
+        match replacement_reason(Some(store), original, id) {
+            None => ids.push(id),
+            Some(reason) => passed_over.push(format!(
+                "{} ({language}): {}: {}",
+                asset_name(Some(store), asset),
+                asset_name(Some(store), id),
+                reason.text()
+            )),
+        }
+    }
+    Some((original, ids, passed_over))
+}
+
 /// Every entry the game passes over, by original and then column order.
 /// `languages` are the project's, from `strings.csv`.
 pub(super) fn problems(

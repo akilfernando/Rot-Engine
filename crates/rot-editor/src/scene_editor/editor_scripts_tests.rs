@@ -37,7 +37,7 @@ return {
 }
 "#;
 
-fn project(scripts: &[(&str, &str)]) -> (tempfile::TempDir, ComponentWorkspace) {
+pub(super) fn project(scripts: &[(&str, &str)]) -> (tempfile::TempDir, ComponentWorkspace) {
     let folder = tempfile::tempdir().unwrap();
     let editor_folder = folder.path().join("Editor");
     std::fs::create_dir(&editor_folder).unwrap();

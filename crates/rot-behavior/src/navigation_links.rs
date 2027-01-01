@@ -29,38 +29,61 @@ pub enum NavLinkBindingStatus {
     SameCell,
 }
 
-pub(crate) struct NavLinkSlot<'a> {
-    pub(crate) id: &'a str,
-    link: &'a NavLink,
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct NavLinkSlot {
+    pub(crate) id: Arc<str>,
+    link: NavLink,
     enabled: bool,
     owner: DMat4,
 }
 
-impl<'a> NavLinkSlot<'a> {
+impl NavLinkSlot {
     pub(crate) fn collect(
-        scene: &'a ComponentScene,
+        scene: &ComponentScene,
         world: &[DMat4],
         enabled: impl Fn(usize) -> bool,
     ) -> Vec<Self> {
-        scene
-            .objects
-            .iter()
-            .enumerate()
-            .flat_map(|(index, object)| {
-                let enabled = &enabled;
-                object.components.iter().filter_map(move |part| {
+        Self::of(scene, 0..scene.objects.len(), world, &enabled).collect()
+    }
+
+    /// The links on the objects at `owners`.
+    pub(super) fn of<'a>(
+        scene: &'a ComponentScene,
+        owners: impl Iterator<Item = usize> + 'a,
+        world: &'a [DMat4],
+        enabled: &'a impl Fn(usize) -> bool,
+    ) -> impl Iterator<Item = Self> + 'a {
+        owners.flat_map(move |index| {
+            scene.objects[index]
+                .components
+                .iter()
+                .filter_map(move |part| {
                     let Component::NavLink(link) = &part.kind else {
                         return None;
                     };
                     Some(Self {
-                        id: &part.id,
-                        link,
+                        id: part.id.as_str().into(),
+                        link: link.clone(),
                         enabled: part.enabled && enabled(index),
                         owner: world[index],
                     })
                 })
-            })
-            .collect()
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) fn at(id: &str, link: NavLink, owner: DMat4) -> Self {
+        Self {
+            id: id.into(),
+            link,
+            enabled: true,
+            owner,
+        }
+    }
+
+    /// Whether this is that component as it stands now.
+    pub(super) fn is(&self, id: &str, link: &NavLink, enabled: bool, owner: &DMat4) -> bool {
+        *self.id == *id && self.enabled == enabled && self.owner == *owner && self.link == *link
     }
 
     pub(crate) fn status(&self, grid: Option<&NavGrid>) -> NavLinkBindingStatus {
@@ -157,7 +180,8 @@ impl NavGrid {
         self.link_endpoint(point).map(|endpoint| endpoint.point[1])
     }
 
-    pub(crate) fn bind_links(&mut self, slots: &[NavLinkSlot<'_>]) {
+    pub(crate) fn bind_links(&mut self, slots: &[NavLinkSlot]) {
+        self.links = None;
         if slots.is_empty() {
             return;
         }
@@ -169,7 +193,7 @@ impl NavGrid {
             let Ok([start, end]) = slot.bind(Some(self)) else {
                 continue;
             };
-            let id: Arc<str> = slot.id.into();
+            let id = Arc::clone(&slot.id);
             let mut directed = |from: Endpoint, to: Endpoint| {
                 let length = horizontal_distance(from.point, to.point);
                 // Travel from and back to the cell centres through the
@@ -208,7 +232,7 @@ impl NavGrid {
                     .cmp(&b.from)
                     .then_with(|| a.crossing.id.cmp(&b.crossing.id))
             });
-            self.links = Some(Box::new(GridLinks { edges, regions }));
+            self.links = Some(Arc::new(GridLinks { edges, regions }));
         }
     }
 
@@ -233,9 +257,20 @@ impl NavGrid {
         limit: usize,
         work: &mut usize,
     ) -> Plan {
-        let Some(from) = self.standing_node(start) else {
-            return Plan::NoGround;
-        };
+        match self.standing_node(start) {
+            Some(from) => self.plan_from(from, goal, limit, work),
+            None => Plan::NoGround,
+        }
+    }
+
+    /// [`Self::plan`] for an agent standing on the node `from`.
+    pub(super) fn plan_from(
+        &self,
+        from: Node,
+        goal: [f64; 3],
+        limit: usize,
+        work: &mut usize,
+    ) -> Plan {
         let Some(links) = &self.links else {
             let region = self.regions[from];
             let Some(to) = self.goal_node(goal, |target| target == region) else {
@@ -353,6 +388,22 @@ pub(crate) enum Plan {
 }
 
 impl NavRoute {
+    /// Walk to `point` first.
+    pub(super) fn starting_at(self, point: [f64; 3]) -> Self {
+        match self {
+            Self::Walking(mut points) => {
+                points.insert(0, point);
+                Self::Walking(points)
+            }
+            Self::Linked(mut route) => {
+                route.segments = std::iter::once(Segment::Walk(point))
+                    .chain(route.segments.iter().cloned())
+                    .collect();
+                Self::Linked(route)
+            }
+        }
+    }
+
     /// The points the route passes, in order: walking corners, and each
     /// crossing's takeoff and landing.
     pub(super) fn points(&self) -> Vec<[f64; 3]> {

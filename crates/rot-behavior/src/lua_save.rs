@@ -395,6 +395,8 @@ pub(super) type SaveUpdates = BTreeMap<String, StagedSlot>;
 pub(crate) struct ObjectLoad {
     pub(crate) object: String,
     pub(crate) velocity: Option<([f32; 3], [f32; 3])>,
+    /// Joints that let go before the save, by component ID.
+    pub(crate) broken_joints: Vec<String>,
     pub(crate) scripts: Vec<(String, Json)>,
 }
 

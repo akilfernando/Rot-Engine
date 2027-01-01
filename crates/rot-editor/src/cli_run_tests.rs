@@ -435,9 +435,22 @@ fn an_open_project_refuses_save_and_prefabs_but_not_a_look() {
 fn no_other_command_runs_a_script() {
     let fixture = fixture();
     let mark = fixture.project.join("Assets/tripped.txt");
+    // A new file is imported without asking `import`.
+    fs::write(
+        fixture.project.join("Editor/tidy.lua"),
+        TIDY.replacen(
+            "return {",
+            "return { import = function(asset) asset.refuse('imported') end,
+                build = { before = function(build) build.stop('built') end },",
+            1,
+        ),
+    )
+    .unwrap();
+    fs::write(fixture.project.join("Assets/new.lua"), "return {}").unwrap();
     let (code, _, err) = run_in(&fixture, &["--script", "tidy", "--save"]);
     assert_eq!(code, 0, "{err}");
     assert!(!mark.exists());
+    assert!(fixture.project.join("Assets/new.lua.rotmeta").is_file());
     let suite = crate::scene_editor::play_check_suite::run_project(
         &fixture.project,
         None,
@@ -451,6 +464,31 @@ fn no_other_command_runs_a_script() {
     let (code, _, err) = run_in(&fixture, &["--script", TRIP_NAME, "--save"]);
     assert_eq!(code, 0, "{err}");
     assert!(mark.exists());
+}
+
+/// `--test` imports into a copy, where a refusal would be a warning.
+#[test]
+fn a_play_check_run_asks_no_import_script() {
+    let project = crate::scene_editor::play_check_suite::tests::three_scenes();
+    fs::create_dir_all(project.root.join("Editor")).unwrap();
+    fs::write(
+        project.root.join("Editor/rules.lua"),
+        "return { name = 'Rules', import = function(asset) asset.refuse('asked') end }",
+    )
+    .unwrap();
+    fs::create_dir_all(project.root.join("Assets")).unwrap();
+    fs::write(project.root.join("Assets/new.lua"), "return {}").unwrap();
+    let scratch = crate::scene_editor::play_check_suite::tests::scratch();
+    let suite = crate::scene_editor::play_check_suite::run_project(
+        &project.root,
+        None,
+        Some(scratch.path()),
+        &Arc::new(AtomicBool::new(false)),
+        |_| {},
+    )
+    .unwrap();
+    assert!(!suite.scenes.is_empty());
+    assert_eq!(suite.warnings, Vec::<String>::new());
 }
 
 /// Runs the built binary with no display. Build it first:

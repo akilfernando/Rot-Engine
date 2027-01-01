@@ -37,8 +37,12 @@ The bell plays on the **Voice** bus, and **Music** ducks under Voice by
 9 dB, so the pier music dips while the bell rings and comes back over 0.8
 seconds. Press **B** to ring the bell again. [Mix.lua](Assets/Mix.lua)
 switches the mixer between the **Calm** and **Lively** snapshots over a
-second and a half when you press **M**; the Audio Mixer lists both under
-**Snapshots**.
+second and a half when you press **M**. Press **N** to muffle everything, as
+if heard from under the water, and **N** again to go back: the **Muffled**
+snapshot puts low-pass filters on Music, SFX and Voice and moves them there
+over a second. Calm and Lively hold effects too, so that going back takes the
+filters off. The Audio Mixer lists all three under **Snapshots**, each marked
+**FX**.
 
 Open **Window → Music Composer**, choose **Harbor**, and play the arrangement
 to hear A4, then C5 and E5, then A4 again. The [editable score](Music/Harbor.rotsong)

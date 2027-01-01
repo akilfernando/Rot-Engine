@@ -2,6 +2,8 @@
 //! a disposable projection and cannot change the authored document.
 #[path = "component_debugger.rs"]
 mod component_debugger;
+#[path = "component_play_tests.rs"]
+mod component_play_tests;
 use super::project_picker;
 use super::project_scenes::{
     Outcome as SceneChoice, Picker as ScenesPicker, Purpose as ScenePickerPurpose,
@@ -143,6 +145,8 @@ mod component_physics_settings;
 mod component_player;
 #[path = "component_quality_levels.rs"]
 mod component_quality_levels;
+#[path = "component_reflections.rs"]
+mod component_reflections;
 #[path = "component_shader_values.rs"]
 mod component_shader_values;
 #[path = "component_sorting_layers.rs"]
@@ -233,6 +237,8 @@ mod scene_view;
 mod scene_view_move;
 #[path = "scene_views.rs"]
 mod scene_views;
+#[path = "version_control_pane.rs"]
+mod version_control_pane;
 use component_commands::{Handled, ObjectClipboard};
 
 #[path = "component_material.rs"]
@@ -249,10 +255,15 @@ pub(super) mod component_sensor;
 #[path = "component_animation_clip_mcp.rs"]
 pub(super) mod component_animation_clip_mcp;
 #[cfg(any(target_os = "linux", windows))]
+#[path = "component_asset_address.rs"]
+pub(super) mod component_asset_address;
 #[path = "component_asset_batch.rs"]
 pub(super) mod component_asset_batch;
 #[path = "component_asset_labels.rs"]
 pub(super) mod component_asset_labels;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_asset_scripts.rs"]
+mod component_asset_scripts;
 #[path = "component_asset_several.rs"]
 mod component_asset_several;
 #[cfg(any(target_os = "linux", windows))]
@@ -400,6 +411,8 @@ mod model_placement;
 #[cfg(test)]
 #[path = "component_inspector_search_tests.rs"]
 mod component_inspector_search_tests;
+#[path = "component_world_part.rs"]
+pub(super) mod component_world_part;
 #[path = "component_inspector_lock.rs"]
 mod inspector_lock;
 #[path = "component_inspector_search.rs"]
@@ -424,6 +437,7 @@ mod prefab_levels;
 mod prefab_marks;
 #[path = "prefab_overrides.rs"]
 mod prefab_overrides;
+pub(super) use prefab_overrides::field_name;
 #[path = "component_prefab_stage.rs"]
 mod prefab_stage;
 #[path = "prefab_variants.rs"]
@@ -431,6 +445,9 @@ mod prefab_variants;
 #[path = "component_prefabs.rs"]
 mod prefabs;
 
+#[cfg(test)]
+#[path = "addressed_play_tests.rs"]
+mod addressed_play_tests;
 #[cfg(test)]
 #[path = "audio_zone_mcp_tests.rs"]
 mod audio_zone_mcp_tests;
@@ -924,6 +941,7 @@ pub(super) struct ComponentWorkspace {
     start_target: Option<(super::project_startup::ScenePin, String)>,
     scene_picker: Option<ScenesPicker>,
     version_control: super::version_control::Tracker,
+    version_control_pane: version_control_pane::VersionControlPane,
     startup_project: Result<super::project_startup::ProjectDirectory, String>,
     #[cfg(any(unix, windows))]
     startup_context_cache: std::cell::RefCell<Option<super::project_startup::Observation>>,
@@ -1357,6 +1375,9 @@ impl ComponentWorkspace {
             .as_deref_mut()
             .map(|prior| std::mem::take(&mut prior.material_functions))
             .unwrap_or_default();
+        let debugger = component_debugger::Debugger::after(
+            prior.as_deref_mut().map(|prior| &mut prior.debugger),
+        );
         asset_browser.selected = None;
         let mut preview = preview;
         if let Ok(preview) = &mut preview {
@@ -1449,6 +1470,7 @@ impl ComponentWorkspace {
             start_target: None,
             scene_picker: None,
             version_control: Default::default(),
+            version_control_pane: Default::default(),
             startup_project,
             #[cfg(any(unix, windows))]
             startup_context_cache: Default::default(),
@@ -1551,7 +1573,7 @@ impl ComponentWorkspace {
             #[cfg(all(any(target_os = "linux", windows), feature = "inspection"))]
             inspection_asset_drop: false,
             runtime,
-            debugger: component_debugger::Debugger::default(),
+            debugger,
             game_hud: None,
             hud_cache: Default::default(),
             hud_controls: Default::default(),
@@ -2207,6 +2229,10 @@ impl ComponentWorkspace {
         self.adopt_animation_clips(&mut snapshot.clips, &mut snapshot.issues);
         self.asset_browser.set_clips(&snapshot.clips);
         self.asset_browser.set_labels(snapshot.labels);
+        for problem in self.asset_browser.set_addresses(snapshot.addresses) {
+            self.console
+                .push(crate::console::Level::Error, "Assets", problem);
+        }
         self.asset_browser.refresh(
             &snapshot.store,
             snapshot.folders,
@@ -2235,14 +2261,16 @@ impl ComponentWorkspace {
     #[cfg(any(target_os = "linux", windows))]
     fn poll_assets(&mut self, ctx: &egui::Context) {
         if self.asset_watcher.is_none() && self.asset_error.is_none() {
-            match super::project_assets::ProjectAssets::start(
+            match super::project_assets::ProjectAssets::start_with(
                 project_directory(&self.path).to_path_buf(),
                 ctx,
+                &self.allowed_import_scripts(),
             ) {
                 Ok(watcher) => self.asset_watcher = Some(watcher),
                 Err(error) => self.asset_error = Some(error.to_string()),
             }
         }
+        self.update_import_scripts();
         if let Some(update) = self
             .asset_watcher
             .as_ref()
@@ -2582,6 +2610,7 @@ impl ComponentWorkspace {
             return true;
         }
         self.native_close == Some(NativeClose::Ready)
+            || self.version_control_holds_the_project()
             || self.close_pending
             || self.close_approved
             || self.project_switch.is_some()
@@ -2620,6 +2649,7 @@ impl ComponentWorkspace {
             Err(error) => self.error = Some(error),
         }
         self.workspace = workspace;
+        self.editor_scripts.answer_away = false;
         self.refresh_disclosure();
         if self.open_scenes.is_empty() {
             self.restore_open_scenes();
@@ -2632,6 +2662,7 @@ impl ComponentWorkspace {
     /// The scene is closing: its Scene view camera is remembered first.
     pub(super) fn take_workspace(&mut self) -> Workspace {
         self.remember_view_cameras();
+        self.editor_scripts.answer_away = true;
         std::mem::replace(&mut self.workspace, Workspace::detached())
     }
 
@@ -2640,6 +2671,10 @@ impl ComponentWorkspace {
     }
 
     fn open_document(&mut self, path: &std::path::Path, save: bool) -> Option<OpenedScene> {
+        if let Some(error) = self.commit_in_the_way() {
+            self.error = Some(error);
+            return None;
+        }
         if save && !self.save_open_scenes() {
             return None;
         }
@@ -4839,6 +4874,10 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::BehaviorTree);
                 return Handled::Done;
             }
+            Action::ToggleVersionControl => {
+                self.toggle_pane(Pane::VersionControl);
+                return Handled::Done;
+            }
             Action::ToggleFrameDebugger => {
                 self.toggle_pane(Pane::FrameDebugger);
                 return Handled::Done;
@@ -4885,7 +4924,10 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::RecoveryCheckpoints => {
-                self.recovery_requested = true;
+                match self.commit_in_the_way() {
+                    Some(error) => self.error = Some(error),
+                    None => self.recovery_requested = true,
+                }
                 return Handled::Done;
             }
             Action::Save => {
@@ -5492,6 +5534,7 @@ impl ComponentWorkspace {
                 aspect,
                 self.view.navigation.camera,
             )
+            .or_else(|| self.framed_world_parts(&ids, aspect, None))
             .ok_or("The selected objects are not in the running scene.")?;
             self.view.navigation.camera = Some(camera);
             self.view.navigation.clear_fit_error = true;
@@ -5511,6 +5554,7 @@ impl ComponentWorkspace {
                     direction,
                 )
             })
+            .or_else(|| self.framed_world_parts(&ids, aspect, direction))
             .ok_or("The selected hierarchy has no visible geometry or lights to frame.")?;
         self.view.navigation.camera = Some(camera);
         self.view.navigation.clear_fit_error = true;
@@ -6284,6 +6328,13 @@ impl ComponentWorkspace {
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn poll_build(&mut self) {
         self.build.poll();
+        for line in self.build.take_script_lines() {
+            self.console.push(
+                crate::console::Level::Info,
+                Text::EditorScriptSource.plain(),
+                line,
+            );
+        }
         #[cfg(any(target_os = "linux", windows))]
         self.poll_build_review();
     }
@@ -6749,6 +6800,7 @@ impl ComponentWorkspace {
             .set_game_audio_muted(self.workspace.prefs.mute_game_audio);
         self.run_queued_editor_script();
         self.reload_saved_editor_scripts(&ctx);
+        self.ask_about_project_scripts(&ctx);
         self.sync_runtime_rows();
         crate::focus::track_focus(&ctx);
         let raw_close =
@@ -6877,6 +6929,8 @@ impl ComponentWorkspace {
             || self.music_composer.is_open()
             || self.asset_uses_dialog.is_some()
             || self.play_checks.open
+            || self.version_control_asks()
+            || self.project_scripts_question_open()
             || crate::branding::is_about_open(&ctx);
         #[cfg(any(target_os = "linux", windows))]
         self.asset_import_frame(&ctx, blocked);
@@ -7087,6 +7141,7 @@ impl ComponentWorkspace {
                             | Action::ToggleAudioMixer
                             | Action::ToggleAnimator
                             | Action::ToggleBehaviorTree
+                            | Action::ToggleVersionControl
                             | Action::ToggleFrameDebugger
                             | Action::ToggleUndoHistory
                             | Action::Preferences
@@ -7258,6 +7313,8 @@ impl ComponentWorkspace {
         #[cfg(any(target_os = "linux", windows))]
         {
             let draft_dirty = self.inspector_scrub.is_some();
+            // Before the dialog, so the key that submits it answers nothing.
+            self.show_build_scripts_question(&ctx);
             self.build.show(
                 &ctx,
                 &self.session,
@@ -7280,6 +7337,7 @@ impl ComponentWorkspace {
         self.show_sound_cue(&ctx);
         self.show_script_property(&ctx);
         self.show_editor_script_dialog(&ctx);
+        self.show_project_scripts_question(&ctx);
         // Wait for egui to release the modal layer before restoring Inspector focus.
         if self.manual_property_menu_focus.is_some()
             && self.sound_cue.is_none()
@@ -7325,6 +7383,18 @@ impl ComponentWorkspace {
         }
         if let Some(document) = self.show_new_scene(&ctx) {
             return Some(document);
+        }
+        self.version_control_dialogs(&ctx);
+        if self.version_control_reopens() {
+            let path = self.path.clone();
+            if let Some(document) = self.open_document(&path, false) {
+                #[cfg(any(unix, windows))]
+                {
+                    self.finish_capture_frame(&ctx, [None, None]);
+                    self.revoke_ai_connection = true;
+                }
+                return Some(document);
+            }
         }
         self.show_save_layout(&ctx, escape_pressed);
         self.show_view_dialog(&ctx, escape_pressed);

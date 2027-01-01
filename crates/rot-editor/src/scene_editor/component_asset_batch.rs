@@ -4,7 +4,7 @@
 //! Undo and its Redo are one step each.
 use super::ComponentWorkspace;
 use crate::bridge::CommitLease;
-use crate::scene_editor::project_assets::{ImportEditsResult, ImportProgress};
+use crate::scene_editor::project_assets::{ImportEditsResult, ImportProgress, ProjectAssets};
 use crate::strings::Text;
 use eframe::egui;
 use rot_assets::{ImportEdit, ImportValue};
@@ -80,7 +80,7 @@ impl ImportEditsHistory {
     }
 }
 
-enum Purpose {
+pub(super) enum Purpose {
     Edit(Text),
     /// The next Undo or Redo step, on the way to history position `target`.
     History {
@@ -119,13 +119,17 @@ impl Drop for PendingImports {
 
 impl PendingImports {
     pub(super) fn status(&self) -> String {
+        let files = match self.progress.total.load(Ordering::Acquire) {
+            0 => self.files,
+            total => total,
+        };
         Text::AssetBatchProgress
             .plain()
             .replace(
                 "{done}",
                 &self.progress.done.load(Ordering::Acquire).to_string(),
             )
-            .replace("{total}", &self.files.to_string())
+            .replace("{total}", &files.to_string())
     }
 }
 
@@ -203,7 +207,11 @@ impl ComponentWorkspace {
                     .can_label(&[id.to_owned()])
                     .then(|| browser.row_source_for(id))
                     .flatten()
-                    .map(|source| (source, browser.labels_of(id).to_vec()))
+                    .map(|source| crate::scene_editor::asset_commands::Named {
+                        source,
+                        labels: browser.labels_of(id).to_vec(),
+                        address: browser.address_of(id).to_owned(),
+                    })
             })
         });
         match edits {
@@ -211,8 +219,13 @@ impl ComponentWorkspace {
                 let labels = edits
                     .iter()
                     .all(|edit| matches!(edit.after, ImportValue::Labels(_)));
+                let addresses = edits
+                    .iter()
+                    .all(|edit| matches!(edit.after, ImportValue::Address(_)));
                 let label = if labels {
                     Text::AssetLabels
+                } else if addresses {
+                    Text::AssetAddress
                 } else {
                     Text::AssetImportSettings
                 };
@@ -251,12 +264,9 @@ impl ComponentWorkspace {
                 "Finish the pending editor change first.",
             ));
         }
-        // Labels change nothing a running game reads.
-        if self.runtime.in_play_mode()
-            && edits
-                .iter()
-                .any(|edit| !matches!(edit.after, ImportValue::Labels(_)))
-        {
+        // Labels and addresses change nothing a running game reads: Play
+        // took the addresses it has when it started.
+        if self.runtime.in_play_mode() && edits.iter().any(|edit| edit.after.changes_import()) {
             return Err(failed("play_active", Text::AssetBatchStopPlay.plain()));
         }
         if self.asset_watcher.is_none() {
@@ -277,14 +287,28 @@ impl ComponentWorkspace {
         if edits.is_empty() {
             return Ok(());
         }
+        let job = edits.clone();
+        self.start_batch(purpose, edits, |worker, cancel, progress| {
+            worker.edit_imports(job, cancel, progress)
+        })
+    }
+
+    /// Hand a batch to the project worker. `edits` are the ones known now.
+    pub(super) fn start_batch(
+        &mut self,
+        purpose: Purpose,
+        edits: Vec<ImportEdit>,
+        submit: impl FnOnce(
+            &mut ProjectAssets,
+            Arc<AtomicBool>,
+            Arc<ImportProgress>,
+        ) -> Result<Receiver<ImportEditsResult>, String>,
+    ) -> Result<(), Failure> {
         self.check_import_edits(&edits)?;
         let cancel = Arc::new(AtomicBool::new(false));
         let progress = Arc::new(ImportProgress::default());
-        let result = self
-            .asset_watcher
-            .as_ref()
-            .expect("checked above")
-            .edit_imports(edits.clone(), cancel.clone(), progress.clone())
+        let worker = self.asset_watcher.as_mut().expect("checked above");
+        let result = submit(worker, cancel.clone(), progress.clone())
             .map_err(|error| failed("asset_busy", &error))?;
         self.asset_batch = Some(PendingImports {
             cancel,
@@ -345,7 +369,18 @@ impl ComponentWorkspace {
         // The worker sends its snapshot before the result.
         self.poll_assets(ctx);
         let outcome = match pending.finished.take().expect("checked above") {
-            Ok(()) => self.finish_import_edits(&pending),
+            Ok(None) => self.finish_import_edits(&pending),
+            Ok(Some(mut plan)) => {
+                pending.edits = std::mem::take(&mut plan.edits);
+                let changed = distinct(pending.edits.iter().map(|edit| edit.id.as_str()));
+                let finished = if changed == 0 {
+                    Ok(())
+                } else {
+                    self.finish_import_edits(&pending)
+                };
+                self.report_import_scripts(&plan, changed);
+                finished
+            }
             Err(failure) if failure.cancelled && pending.reply.is_none() => {
                 self.console.push(
                     crate::console::Level::Info,

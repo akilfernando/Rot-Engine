@@ -2,6 +2,7 @@
 pub mod audio;
 pub mod bidi_text;
 pub mod creation;
+pub mod debug_link;
 pub use rot_render::{
     game_ui_views, player_view_projection, transform_camera_output_projection,
     transform_camera_projection, world_ui::WorldUi, GameUiView, PictureSample,
@@ -94,7 +95,11 @@ pub use resources::ResourceRoot;
 
 use rot_assets::Mesh;
 use rot_scene::Scene;
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    time::Duration,
+};
 
 pub type MeshMap = BTreeMap<String, Arc<Mesh>>;
 pub type TextureMap = BTreeMap<String, Arc<rot_assets::Texture>>;
@@ -124,7 +129,8 @@ fn checked_texture_bytes(current: usize, additional: usize) -> Result<usize, Str
 }
 
 /// Validated immutable mesh snapshots alongside application-owned scene state.
-/// Construct a new Content to replace meshes; this keeps retained GPU identities stable.
+/// Meshes and textures are replaced by whole maps, never changed in place; this
+/// keeps retained GPU identities stable.
 #[derive(Clone)]
 pub struct Content {
     validation: std::sync::OnceLock<Result<(), String>>,
@@ -134,6 +140,9 @@ pub struct Content {
     textures: TextureMap,
     /// Pages that hold the pictures of sprites and tilemaps.
     atlases: Option<Arc<rot_assets::AtlasMap>>,
+    /// Textures that come and go with World Parts. One a script names while
+    /// its part is away is drawn without its picture.
+    on_demand: Arc<BTreeSet<String>>,
     /// `textures` as the draw frame's language draws them.
     shown: language_textures::ShownTextures,
 }
@@ -221,6 +230,7 @@ impl Content {
             meshes,
             textures,
             atlases,
+            on_demand: Default::default(),
             shown: Default::default(),
         };
         content.validate()?;
@@ -273,6 +283,23 @@ impl Content {
         }
         *scene = frame.clone();
         self.shown.follow(&self.textures, frame.language_assets());
+    }
+
+    /// Hold these textures from now on. A missing one of `on_demand` is no
+    /// error: it comes and goes with a World Part.
+    pub fn set_textures(&mut self, textures: TextureMap, on_demand: &Arc<BTreeSet<String>>) {
+        self.textures = textures;
+        self.on_demand = Arc::clone(on_demand);
+        self.validation.take();
+        self.shown = Default::default();
+        let ContentScene::Behavior(scene) = &self.scene;
+        self.shown.follow(&self.textures, scene.language_assets());
+    }
+
+    /// Hold these meshes from now on.
+    pub fn set_meshes(&mut self, meshes: MeshMap) {
+        self.meshes = meshes;
+        self.validation.take();
     }
 
     pub fn set_transform_camera(
@@ -352,6 +379,9 @@ impl Content {
                 });
                 for (texture, role) in creation::material_textures(material) {
                     if atlases.is_some_and(|atlases| atlases.holds(texture)) {
+                        continue;
+                    }
+                    if self.on_demand.contains(texture) && !self.textures.contains_key(texture) {
                         continue;
                     }
                     let accepted = self.textures.get(texture).ok_or_else(|| format!("object {} requires missing texture {texture}; load accepted texture content before starting", object.id))?;
@@ -482,6 +512,16 @@ pub trait Application: 'static {
     /// What the ticks that ran typed commands logged since the last call.
     fn take_command_output(&mut self) -> Vec<String> {
         Vec::new()
+    }
+    /// The script debugger's port, which the Profiler link offers to the
+    /// editor. Only a Development Build has one, never a release build
+    /// started with `--development`.
+    fn debugger(&self) -> Option<std::sync::Arc<debug_link::Port>> {
+        None
+    }
+    /// Between ticks: let the debugger's port attach to the engine or leave.
+    fn sync_debugger(&mut self) -> Result<(), String> {
+        Ok(())
     }
     /// Each tick's report since the last call, with its tick number, while
     /// timing is on.
@@ -671,6 +711,8 @@ pub struct Runtime<A: Application> {
     tick: u64,
     dt: Duration,
     running: bool,
+    /// The script debugger paused the game between two ticks.
+    waiting: bool,
     accumulator: Duration,
     /// Rumble for the host to play or stop; the latest request wins.
     rumble: Option<(rot_scene::input::RumbleCommand, Option<RumbleStop>)>,
@@ -687,6 +729,7 @@ impl<A: Application> Runtime<A> {
             tick: 0,
             dt: tick_duration,
             running: false,
+            waiting: false,
             accumulator: Duration::ZERO,
             rumble: None,
         })
@@ -700,8 +743,39 @@ impl<A: Application> Runtime<A> {
     pub fn tick(&self) -> u64 {
         self.tick
     }
+    /// Ticks run. False too while the game waits for the script debugger.
     pub fn is_running(&self) -> bool {
-        self.running
+        self.running && !self.waiting
+    }
+    /// The script debugger paused the game between two ticks, after a step
+    /// past the end of a callback. It runs on when the editor continues.
+    pub fn waits_for_debugger(&self) -> bool {
+        self.waiting
+    }
+    /// Let the debugger attach or leave, and say whether the game waits.
+    fn debugger_pauses(&mut self) -> Result<bool, String> {
+        let Some(port) = self.app.debugger() else {
+            return Ok(false);
+        };
+        self.app.sync_debugger()?;
+        let waiting = port.paused();
+        if self.waiting != waiting {
+            let running = self.is_running();
+            self.waiting = waiting;
+            self.playback_follows(running);
+        }
+        Ok(waiting)
+    }
+    fn playback_follows(&mut self, was: bool) {
+        let running = self.is_running();
+        if !running {
+            self.app.cancel_action_input();
+            self.stop_rumble(RumbleStop::Paused);
+        }
+        if was != running {
+            self.app.playback_changed(running);
+        }
+        self.accumulator = Duration::ZERO;
     }
     fn stop_rumble(&mut self, moment: RumbleStop) {
         self.rumble = Some((rot_scene::input::RumbleCommand::Stop, Some(moment)));
@@ -712,17 +786,19 @@ impl<A: Application> Runtime<A> {
         self.rumble.take()
     }
     pub fn set_running(&mut self, running: bool) {
-        if !running {
-            self.app.cancel_action_input();
-            self.stop_rumble(RumbleStop::Paused);
-        }
-        if self.running != running {
-            self.app.playback_changed(running);
-        }
+        let was = self.is_running();
         self.running = running;
-        self.accumulator = Duration::ZERO;
+        self.playback_follows(was);
     }
     pub fn step(&mut self) -> Result<(), String> {
+        match self.debugger_pauses() {
+            Ok(false) => {}
+            Ok(true) => return Ok(()),
+            Err(error) => {
+                self.set_running(false);
+                return Err(error);
+            }
+        }
         if self.app.game_ui_session().is_some_and(|ui| ui.paused) {
             return Ok(());
         }
@@ -773,7 +849,9 @@ impl<A: Application> Runtime<A> {
     /// Interactive time is clamped to max(250 ms, one tick), at most four ticks per UI frame.
     /// Surplus debt is dropped after a stall/suspend; use explicit step for reproducible replay.
     pub fn advance(&mut self, elapsed: Duration) -> Result<usize, String> {
-        if !self.running {
+        // Also while the game is paused: the port asks for this frame when the
+        // editor attaches or detaches.
+        if self.debugger_pauses()? || !self.running {
             return Ok(0);
         }
         if self.app.completed() {
@@ -792,7 +870,11 @@ impl<A: Application> Runtime<A> {
             && !self.app.game_ui_session().is_some_and(|ui| ui.paused)
         {
             self.accumulator -= self.dt;
+            let before = self.tick;
             self.step()?;
+            if self.waiting && self.tick == before {
+                break;
+            }
             count += 1;
         }
         if self.accumulator >= self.dt {

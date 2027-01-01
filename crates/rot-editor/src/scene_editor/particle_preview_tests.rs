@@ -380,6 +380,92 @@ fn render_as_mesh_is_one_undo_step_and_the_preview_throws_meshes() {
     assert_eq!(rig.system().mesh, None);
 }
 
+/// Whether any drawn text is `wanted`.
+fn draws(rig: &mut Rig, wanted: &str) -> bool {
+    drawn_at(rig, wanted).is_some()
+}
+
+#[test]
+fn looking_at_a_half_clear_color_changes_nothing() {
+    let mut scene = drops();
+    let Component::ParticleSystem(system) = &mut scene.objects[0].components[0].kind else {
+        panic!("a Particle System");
+    };
+    system.start_color = [0.92, 0.95, 1.0, 0.85];
+    let mut rig = Rig::new(scene);
+    let revision = rig.editor.session.revision();
+    let main = drawn_at(&mut rig, Text::ParticleMain.plain()).expect("the Main section");
+    rig.click(main);
+    assert!(draws(&mut rig, Text::ParticleStartColor.plain()));
+    assert_eq!(rig.editor.session.revision(), revision);
+}
+
+#[test]
+fn simulate_on_gpu_names_what_it_leaves_out_and_keeps_it() {
+    let mut scene = drops();
+    let Component::ParticleSystem(system) = &mut scene.objects[0].components[0].kind else {
+        panic!("a Particle System");
+    };
+    system.trail = Some(Default::default());
+    system.start_lifetime = [1.0, 2.0];
+    let mut rig = Rig::new(scene);
+    let main = drawn_at(&mut rig, Text::ParticleMain.plain()).expect("the Main section");
+    rig.click(main);
+    let left_out = "Not used on the GPU: Collision, Trails.";
+    assert!(!draws(&mut rig, left_out));
+    let revision = rig.editor.session.revision();
+    let before = rig.system();
+    let switch = rig.rect(Text::ParticleGpu).expect("Simulate on GPU");
+    rig.click(switch.center());
+    assert_eq!(rig.editor.session.revision(), revision + 1, "one step");
+    assert_eq!(
+        rig.system(),
+        ParticleSystem {
+            simulate_on_gpu: true,
+            ..before.clone()
+        },
+        "what it leaves out is kept"
+    );
+    assert!(draws(&mut rig, left_out));
+    assert!(draws(&mut rig, Text::ParticleGpuCount.plain()));
+    // Each left-out setting says so where it is set, too.
+    let collision = drawn_at(&mut rig, Text::ParticleCollision.plain()).expect("Collision");
+    rig.click(collision);
+    assert!(draws(&mut rig, Text::ParticleGpuUnused.plain()));
+    // The names are the Inspector's own, and each line fits.
+    let names = [
+        Text::ParticleCollision,
+        Text::ParticleTrails,
+        Text::ParticleSubEmitters,
+    ];
+    let every = ParticleSystem {
+        sub_emitters: vec![rot_scene::particles::SubEmitter {
+            trigger: Default::default(),
+            target: "floor".into(),
+            count: 1,
+        }],
+        mesh: Some(Default::default()),
+        ..rig.system()
+    }
+    .left_out_on_gpu();
+    for name in names {
+        assert!(every.contains(&name.plain()), "{}", name.plain());
+    }
+    let mesh = format!(
+        "{} {}",
+        Text::ParticleRenderAs.plain(),
+        Text::ParticleMesh.plain()
+    );
+    assert!(every.contains(&mesh.as_str()), "{mesh}");
+    let line = Text::ParticleGpuLeftOut
+        .plain()
+        .replace("{settings}", &every.join(", "));
+    assert!(line.len() <= 80, "{line}");
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.system(), before);
+    assert!(!draws(&mut rig, left_out));
+}
+
 #[test]
 fn mcp_refuses_a_particle_mesh_the_project_does_not_have() {
     let mut rig = Rig::new(drops());

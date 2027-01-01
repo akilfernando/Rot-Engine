@@ -15,7 +15,7 @@ const GAME_NOTICES: [(&str, &[u8]); 3] = [
 
 impl BuildRequest {
     pub(super) fn publish_output(
-        self,
+        mut self,
         destination: &Path,
         player: &Path,
         cancel: &AtomicBool,
@@ -74,12 +74,19 @@ impl BuildRequest {
         let mut player_file = host_build::open_player(player).map_err(|error| {
             BuildFailureKind::PlayerUnavailable.detail(format!("{}: {error}", player.display()))
         })?;
+        let scripts = self.scripts.take();
+        if let Some(scripts) = &scripts {
+            report(BuildStage::RunningScripts);
+            scripts.before()?;
+            report(BuildStage::Preparing);
+        }
         let mut files = host_build::Staging::new(&parent, submitted).map_err(|error| {
             BuildFailureKind::ParentUnavailable.detail(format!("{}: {error}", parent.display()))
         })?;
         let result = (|| {
             let prefab_pins = placed_prefabs::pins(&self)?;
             let prefab_root = self.project_root.clone();
+            let project_root = self.project_root.clone();
             let prefab_owner = self.project_owner.clone();
             let verify_prefabs = || -> Result<(), BuildFailure> {
                 if !prefab_pins.is_empty() {
@@ -102,6 +109,12 @@ impl BuildRequest {
                     .map_err(|error| {
                         BuildFailureKind::BuildFailed.detail(format!("Staging {name}: {error}"))
                     })?;
+            }
+            // Every file of the build is there, so none can be replaced.
+            if let Some(scripts) = &scripts {
+                report(BuildStage::RunningScripts);
+                scripts.after(&mut files, &project_root)?;
+                cancelled()?;
             }
             #[cfg(windows)]
             let inventory = match files.inventory(cancel) {
@@ -238,15 +251,24 @@ impl BuildRequest {
         let game_name = self.game_name.take();
         let strings = self.strings.clone();
         let language_file = self.language_file.clone();
+        let addressed = self.addressed.take();
+        let loads = addressed.as_ref().map(|all| all.loads());
+        let play_check = self.play_check.take();
+        let source = self.source.clone();
+        let project_root = self.project_root.clone();
+        let shader_values = self.shader_values.clone();
+        let mut folders = vec![String::new()];
         report(BuildStage::CookingScenes);
-        let check_warning =
-            self.stage_scene(files, stage, game_name.as_deref(), icon, cancel, cancelled)?;
+        self.loads.clone_from(&loads);
+        self.stage_scene(files, stage, game_name.as_deref(), icon, cancel, cancelled)?;
         if let Some((route, mut target)) = transition {
             cancelled()?;
             let child = stage.join(STARTUP_TARGET_DIRECTORY);
             files.mkdir(&child).map_err(|error| error.to_string())?;
+            folders.push(STARTUP_TARGET_DIRECTORY.into());
             target.player.clone_from(&profile);
-            let _ = target
+            target.loads.clone_from(&loads);
+            target
                 .stage_scene(files, &child, game_name.as_deref(), icon, cancel, cancelled)
                 .map_err(|error| match error {
                     PublishError::Failed(failure) => {
@@ -263,10 +285,12 @@ impl BuildRequest {
         if let Some((catalog, scenes)) = catalog {
             for (directory, mut request) in scenes {
                 cancelled()?;
-                let child = stage.join(directory);
+                let child = stage.join(&directory);
+                folders.push(directory);
                 files.mkdir_all(&child).map_err(|error| error.to_string())?;
                 request.player.clone_from(&profile);
-                let _ = request.stage_scene(
+                request.loads.clone_from(&loads);
+                request.stage_scene(
                     files,
                     &child,
                     game_name.as_deref(),
@@ -282,6 +306,24 @@ impl BuildRequest {
                 )
                 .map_err(|error| error.to_string())?;
         }
+        if let Some(addressed) = addressed {
+            addressed.stage(
+                files,
+                stage,
+                &folders,
+                &project_root,
+                &shader_values,
+                cancelled,
+            )?;
+        }
+        // Its stamp covers every file it can read, so they are all there.
+        let check_warning = match play_check {
+            Some(check) => {
+                let manifest = CreationManifest::load(&rot_app::ResourceRoot::new(stage)?)?;
+                check.stage(files, stage, &source, &manifest, cancel)?
+            }
+            None => None,
+        };
         if let Some((bytes, _)) = &strings {
             files
                 .write(stage.join(rot_scene::localization::STRINGS_FILE), bytes)
@@ -317,7 +359,7 @@ impl BuildRequest {
         icon: Option<&[u8]>,
         cancel: &AtomicBool,
         cancelled: impl Fn() -> Result<(), PublishError>,
-    ) -> Result<Option<String>, PublishError> {
+    ) -> Result<(), PublishError> {
         self.source
             .with_verified_saved(|| ())
             .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
@@ -441,76 +483,30 @@ impl BuildRequest {
                     }
                     return Ok(());
                 }
-                let (extension, map) = if mesh_ids.contains(id) {
-                    let policy = assets.mesh_normal_policy(id).ok_or_else(|| {
-                        rot_assets::AssetError(format!("Mesh {id} needs a valid import."))
-                    })?;
-                    manifest.mesh_normal_policies.insert(id.into(), policy);
-                    (rot_assets::PACKAGED_MESH_EXTENSION, &mut manifest.meshes)
-                } else if let Some(role) = roles.get(id) {
-                    if assets.texture_role(id) != Some(*role) {
-                        return Err(rot_assets::AssetError(format!(
-                            "Texture {id} has the wrong import role."
-                        )));
-                    }
-                    if let Some(settings) = assets
-                        .texture_settings(id)
-                        .map(rot_assets::TextureImportSettings::for_player)
-                        .filter(|settings| !settings.is_default())
-                    {
-                        manifest.texture_settings.insert(id.into(), settings);
-                    }
-                    let extension = if payload.is_cooked_texture() {
-                        rot_assets::cooked_texture::EXTENSION
-                    } else {
-                        assets.texture_package_extension(id).ok_or_else(|| {
-                            rot_assets::AssetError(format!(
-                                "Texture {id} needs a supported extension."
-                            ))
-                        })?
-                    };
-                    (extension, &mut manifest.textures)
-                } else if sound.assets.contains(id) && assets.kind(id) == Some(AssetKind::Sound) {
-                    if let Some(beat) = assets.sound_beat(id) {
-                        manifest.sound_beats.insert(id.into(), beat);
-                    }
-                    (
-                        if matches!(payload, rot_assets::ExportPayload::CookedSound { .. }) {
-                            rot_assets::audio_cook::EXTENSION
-                        } else {
-                            assets.sound_package_extension(id).ok_or_else(|| {
-                                rot_assets::AssetError(format!(
-                                    "Sound {id} needs a supported extension."
-                                ))
-                            })?
-                        },
-                        manifest.sounds.as_mut().expect("sound map"),
-                    )
-                } else {
-                    return Err(rot_assets::AssetError(format!(
-                        "Resource {id} has the wrong type."
-                    )));
-                };
                 let folder = if manifest.language_assets.contains(id) {
                     LANGUAGE_ASSETS_DIRECTORY
                 } else {
                     "assets"
                 };
-                let path = format!("{folder}/{id}.{extension}");
+                let listed = payloads::Listed {
+                    meshes: &mesh_ids,
+                    roles: &roles,
+                    sounds: &sound.assets,
+                };
+                let (path, extension) =
+                    listed.add(&mut manifest, &assets, id, &payload, |extension| {
+                        format!("{folder}/{id}.{extension}")
+                    })?;
                 match &payload {
                     rot_assets::ExportPayload::Bytes(bytes) => {
                         let interpretation = if let Some(role) = roles.get(id) {
                             format!("{extension}:{role:?}")
                         } else {
-                            extension.to_owned()
+                            extension.clone()
                         };
                         cook_dependencies.source("asset", id, &interpretation, bytes);
                     }
                     rot_assets::ExportPayload::CookedSound { pin, streaming, .. } => {
-                        if *streaming {
-                            manifest.streamed_sounds.insert(id.into());
-                        }
-                        manifest.cooked_sounds.insert(id.into(), *pin);
                         let interpretation =
                             format!("{:?}:{}:{:?}", pin.encoding, streaming, pin.source_sha256);
                         cook_dependencies.pin(
@@ -521,12 +517,15 @@ impl BuildRequest {
                         );
                     }
                     rot_assets::ExportPayload::StreamedSound { pin, .. } => {
-                        manifest.streamed_sounds.insert(id.into());
-                        cook_dependencies.pin("streamed sound", id, extension, pin.source_sha256());
+                        cook_dependencies.pin(
+                            "streamed sound",
+                            id,
+                            &extension,
+                            pin.source_sha256(),
+                        );
                     }
                 }
                 files.payload(&stage.join(&path), payload)?;
-                map.insert(id.into(), path);
                 Ok(())
             });
             cancelled()?;
@@ -626,6 +625,7 @@ impl BuildRequest {
             .map_err(|error| asset_error(error.to_string()))?;
         engine.set_clips(clips);
         engine.set_collision_meshes(std::sync::Arc::new(meshes.clone()));
+        engine.set_addressed(self.loads);
         let frame = if self.run_lifecycle {
             let mut session = rot_behavior::SceneSession::new(Vec::new(), scene.scene().id.clone())
                 .with_audio_settings(manifest.audio.clone())
@@ -668,9 +668,6 @@ impl BuildRequest {
         files
             .write(stage.join(DESCRIPTOR_NAME), descriptor)
             .map_err(|error| error.to_string())?;
-        match self.play_check {
-            Some(check) => check.stage(files, stage, &self.source, &manifest, cancel),
-            None => Ok(None),
-        }
+        Ok(())
     }
 }

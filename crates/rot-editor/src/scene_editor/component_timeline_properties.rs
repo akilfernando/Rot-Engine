@@ -77,8 +77,8 @@ fn value_editor(ui: &mut egui::Ui, value: &mut TimelineValue, field: Option<Keya
                 range.0..=range.1,
             ),
             TimelineValue::Toggle(on) => ui.checkbox(on, ""),
-            TimelineValue::Rgb(color) => ui.color_edit_button_rgb(color),
-            TimelineValue::Rgba(color) => ui.color_edit_button_rgba_unmultiplied(color),
+            TimelineValue::Rgb(color) => component_field::rgb(ui, color),
+            TimelineValue::Rgba(color) => component_field::rgba(ui, color),
         };
         response.labelled_by(label);
     });

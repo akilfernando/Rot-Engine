@@ -121,7 +121,8 @@ struct LocalShadowEntry {
     atlas_rect: vec4<f32>,
     bias_params: vec4<f32>,
     // x: filter radius in atlas texels (0 keeps the 3x3 filter),
-    // y: one texel's width per metre from the light.
+    // y: one texel's width per metre from the light,
+    // z: for a Point Light, how its surfaces' slopes scale; 0 for others.
     soft: vec4<f32>,
 };
 @group(3) @binding(3) var<uniform> csm_shadow: CsmShadowUniform;
@@ -316,6 +317,9 @@ fn point_face_index(offset_from_light: vec3<f32>) -> u32 {
     return select(5u, 4u, offset_from_light.z >= 0.0);
 }
 
+// The plane of the triangle being shaded, from its position's derivatives.
+var<private> surface_plane: vec3<f32>;
+
 fn local_shadow_visibility(light: LocalLight, world: vec3<f32>, normal: vec3<f32>) -> f32 {
     if csm_shadow.atlas_info.x < 0.5 || light.params.y < -0.5 {
         return 1.0;
@@ -342,10 +346,22 @@ fn local_shadow_visibility(light: LocalLight, world: vec3<f32>, normal: vec3<f32
     let pad = inv * 1.5;
     let uv_min = entry.atlas_rect.xy + vec2<f32>(pad);
     let uv_max = entry.atlas_rect.xy + entry.atlas_rect.zw - vec2<f32>(pad);
-    let reference = max(ndc.z - entry.bias_params.x, 0.0);
+    // How the depth of the surface's own plane changes from texel to texel of
+    // a Point Light's map. Depth there is a + b / w for the distance w along
+    // the map's axis, and a plane's 1 / w is linear across the map, so its
+    // depth is too. The six maps lie a quarter turn apart: with one depth for
+    // the whole filter the same floor was clean under the light and shaded
+    // itself past the seams.
+    let height = dot(surface_plane, world_biased - light.position_range.xyz);
+    let slope = surface_plane * (entry.soft.z / select(height, 1e-6, abs(height) < 1e-6));
     if entry.soft.x > 0.0 {
-        return soft_local_visibility(light, world_biased, normal, base_tile, entry.soft);
+        return soft_local_visibility(light, world_biased, normal, base_tile, entry.soft, slope);
     }
+    let vp = entry.view_projection;
+    let right = dot(slope, vec3<f32>(vp[0].x, vp[1].x, vp[2].x));
+    let down = -dot(slope, vec3<f32>(vp[0].y, vp[1].y, vp[2].y));
+    // Each sample blends texels up to one further away.
+    let reference = ndc.z - entry.bias_params.x - abs(right) - abs(down);
     var visibility = 0.0;
     for (var y = -1; y <= 1; y = y + 1) {
         for (var x = -1; x <= 1; x = x + 1) {
@@ -354,7 +370,9 @@ fn local_shadow_visibility(light: LocalLight, world: vec3<f32>, normal: vec3<f32
                 local_shadow_atlas,
                 sun_compare,
                 sample_uv,
-                reference,
+                // Where the plane is farther the point's own depth serves, as
+                // what stands on the surface there would shade it.
+                max(reference + min(f32(x) * right + f32(y) * down, 0.0), 0.0),
             );
         }
     }
@@ -382,7 +400,12 @@ fn soft_local_visibility(
     normal: vec3<f32>,
     base_tile: u32,
     soft: vec4<f32>,
+    slope: vec3<f32>,
 ) -> f32 {
+    // One texel of the plane's slope, on whichever of the six maps it is
+    // steepest: each comparison blends texels up to one away.
+    let steep = abs(slope);
+    let nearer = steep.x + steep.y + steep.z - min(steep.x, min(steep.y, steep.z));
     let n = normalize(normal);
     let helper = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(n.y) > 0.9);
     let tangent = normalize(cross(helper, n));
@@ -414,7 +437,7 @@ fn soft_local_visibility(
                 entry.atlas_rect.xy + vec2<f32>(pad),
                 entry.atlas_rect.xy + entry.atlas_rect.zw - vec2<f32>(pad),
             );
-            let reference = max(ndc.z - entry.bias_params.x, 0.0);
+            let reference = max(ndc.z - entry.bias_params.x - nearer, 0.0);
             visibility += atlas_bilinear(atlas_uv / inv, inv, reference);
         }
     }
@@ -632,6 +655,15 @@ fn tangent_normal(sampled: vec3<f32>, reconstruct_z: bool) -> vec3<f32> {
     return n;
 }
 
+// What the diffuse part keeps at a slant, where the reflection takes more. The
+// Fresnel term at the half vector does not follow the view, so without this
+// white gave back up to 1.35 of the light at 80 degrees. Straight on it is 1.
+fn rot_diffuse_share(nv: f32, roughness: f32) -> f32 {
+    let alpha = roughness * roughness;
+    let slant = 1.0 - clamp(nv, 0.0, 1.0);
+    let slant2 = slant * slant;
+    return 1.0 - slant2 * slant2 * slant / (1.0 + (6.0 + 54.0 * alpha) * alpha * slant2);
+}
 fn direct_response(albedo: vec3<f32>, n: vec3<f32>, view: vec3<f32>, light: vec3<f32>, response: vec4<f32>, metallic: f32) -> vec3<f32> {
     let nl = max(dot(n, light), 0.0);
     if response.x < 0.5 { return albedo * nl; }
@@ -652,7 +684,8 @@ fn direct_response(albedo: vec3<f32>, n: vec3<f32>, view: vec3<f32>, light: vec3
     let visibility = 0.5 / max(lambda_v + lambda_l, 1e-20);
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
     let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vh, 5.0);
-    let diffuse = albedo * (1.0 - metallic) * ((vec3<f32>(1.0) - fresnel) / 3.14159265359);
+    let diffuse = albedo * (1.0 - metallic) * ((vec3<f32>(1.0) - fresnel) / 3.14159265359)
+        * rot_diffuse_share(nv, roughness);
     return (diffuse + distribution * visibility * fresnel) * nl;
 }
 fn apply_fog(color: vec3<f32>, world_pos: vec3<f32>, view_depth: f32) -> vec3<f32> {
@@ -925,6 +958,7 @@ fn shade(input: Output, normal: vec3<f32>) -> vec4<f32> {
     // No-map draws preserve scalar arithmetic and avoid extra texture fetches.
     let uv_dx = dpdx(v.uv);
     let uv_dy = dpdy(v.uv);
+    surface_plane = safe_unit(cross(dpdx(v.world_position), dpdy(v.world_position)));
     material_uv_dx = uv_dx;
     material_uv_dy = uv_dy;
     material_normal_map = v.pbr_maps.y;

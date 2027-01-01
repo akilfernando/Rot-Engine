@@ -163,6 +163,49 @@ that has them, and shows the asset as failing to import. Update every copy
 of Rot that opens the project before you add labels. A file whose labels
 are all removed reads in older editors again.
 
+## Give an asset an address
+
+An address is a name by which a script finds an asset while the game runs. On
+Linux or Windows, select a prefab, mesh, texture, material, sound or Animation
+Clip in **Assets**, type a name such as `enemies/ogre` in **Address** in the
+Inspector and press Enter. Clear the field to remove it. Each change is one
+step in **Edit → Undo**. A model file cannot have an address; make a prefab
+from it.
+
+An address is at most 128 bytes. Slashes divide it into parts, and each part
+needs a name without spaces around it; spaces inside a part are fine. Quotes
+and backslashes are refused. Addresses ignore case: `Enemies/Ogre` and
+`enemies/ogre` are the same address.
+
+One address belongs to one asset. The Inspector refuses an address that
+another asset has and names that asset. When a file you edit or merge gives
+two assets the same address, the Console names both and neither can be found
+by it until you change one.
+
+The address is kept in the asset's `.rotmeta` file and follows it when you
+move or rename it. A duplicate starts without one. Play uses the addresses
+the project has when it starts. An editor from before addresses refuses a
+`.rotmeta` file that has one, as with [labels](#label-assets-and-find-them).
+
+A build holds every asset with an address and what it uses, also when no
+scene names it. The [pictures and sounds of other
+languages](localization.md#change-pictures-and-sounds-with-the-language) come
+with it. The build's report has a line for each one that came in only
+for its address, with its size.
+
+A script loads an asset by its address with
+[`host.assets.load`](../LUA-API.md#assets-by-address), and lets it go when it
+is done with it.
+
+To see what a game has loaded by address, open **Memory** in the Profiler and
+take a snapshot: each has a **By Address** row with the size of its files. A
+file that two of them use counts in both rows. The editor has the whole
+project in memory, so in Play the rows show what a build would hold. A build
+leaves out of a row the files that the scene has itself.
+
+The [model gallery sample](../../examples/content/model-gallery/README.md)
+shows twenty models one after another with two in memory.
+
 ## Select several assets
 
 In **Assets**, click one asset, then **Ctrl**-click others to add or remove
@@ -528,17 +571,137 @@ itself or a folder inside one.
 - The current branch appears in parentheses after the project name at the
   top of the window, or `detached at` and a commit ID.
 
-Rot only reads the repository with your own `git`. Commit, pull and push
-in your usual Git tool; the marks update after you save, when assets
+Rot uses your own `git`. The marks update after you save, when assets
 change and when you return to the editor window. Turn them off with
 **Show Version Control Status** in **Edit → Preferences → General**.
 Nothing is shown when Git is not installed or the folder is not in a
-repository. Status is also switched off for a repository whose own
-configuration (`.git/config`, an include or worktree config) sets a clean
-filter, an fsmonitor program or an include, because reading status could
-then run a program that came with the project. The Console names the
-setting once; filters you install yourself, such as Git LFS in your user
-configuration, are not affected.
+repository. Push, pull, branches and merges stay in your usual Git tool.
+
+### See what changed
+
+**Window → Version Control** opens the pane with two tabs.
+
+**Changes** lists the files changed since the last commit. An asset and its
+`.rotmeta` file are one line, and so is an asset you moved. Choose a line,
+or press the up and down arrow keys, to see the difference:
+
+- A scene or prefab lists the changed objects, components and fields with
+  their values before and after. **Lines** shows the file's text instead.
+- Text shows the removed and added lines, and says when line endings changed.
+- A file with the same text says what else changed: whether it can be run as a
+  program, or only what is staged.
+- A submodule is listed when it stands at another commit. Rot does not commit
+  it, and does not look for changes inside it.
+- Pictures stand side by side.
+- Text over 2 MiB, scenes over 24 MiB and pictures over 32 MiB show only
+  their size, and so do other files.
+
+**History** lists the commits of the project, 1,000 at a time. Choose one to
+see its message, its files and what it changed in each. **File History** in
+**Changes** lists the commits of one file. The commits of a repository around
+the project appear only when they changed the project. When reading took too
+long, press **Read Again**.
+
+### Commit
+
+1. Tick the files in **Changes**. Space ticks the chosen line, **All** ticks
+   every line.
+2. Write a message. Its first line is the title.
+3. Press **Commit**.
+
+Only the ticked files go in, as they are saved. Other files you staged in
+another Git tool stay staged; if you staged part of a ticked file, the commit
+takes the whole file. Rot names scenes with unsaved changes first and offers
+**Save All**.
+
+A file you took out of Git with `git rm --cached` is listed as deleted. The
+commit takes it out and leaves your file in the folder. When a file took the
+place of a folder, or the other way round, tick both or neither. A link goes
+in as a link, never as the files it leads to. Two kinds of files cannot go in,
+as the commit would drop their staged text: one that you staged and then
+deleted, and one whose staged text differs while the file is as in the last
+commit. Discard them, or leave them out.
+
+The commit goes to the branch the pane shows. If another one was chosen since,
+in a terminal for example, nothing is committed. Look at the list, then commit
+again.
+
+A tick goes away when the line turns into another change, for example when a
+modified file is deleted.
+
+You cannot leave the project while a commit runs. Wait for it or press
+**Stop** at the top of the pane.
+
+Name and e-mail come from your Git settings. Without them Rot says so and
+commits nothing. It also commits nothing during a merge, a rebase or a
+cherry-pick, and while another Git program holds the repository's lock.
+
+A repository can have hooks: programs Git runs with a commit. Rot names them
+and asks before the first run. If you cancel, nothing is committed.
+
+- For a script in the hooks folder, or a command that is just one script of
+  the repository, Rot asks again when that script changes. It does not watch
+  other files that the script uses.
+- For any other command, such as `sh check.sh` or `./a.sh && ./b.sh`, Rot asks
+  at every commit.
+- When a hook adds other changes to the commit, nothing is committed. Look at
+  the files, then commit again.
+- Hooks need Git 2.36 or newer. With an older Git, commit in another tool.
+
+**Stop** ends a hook that takes too long; Rot stops it after 10 minutes. Some
+hooks put changes that are not part of the commit aside and put them back when
+they end. Rot interrupts them as Ctrl+C does and gives them 16 seconds for it.
+A hook that still runs is ended by force, on Windows at once. Rot says so then:
+look for missing changes where that hook keeps them, before you go on.
+
+On Windows, a stopped commit can leave `.git/index.lock` behind. Rot names the
+file; delete it when no Git program is running. Then look at `git status`. If
+it lists files of the last commit as staged changes, run `git reset`, or the
+next commit undoes that one. `git reset` keeps your files and unstages
+everything.
+
+If Git does not say whether a commit was made, Rot tells you so. Look for it in
+**History**. When it is not there, the ticked files are staged; commit again.
+
+### Discard changes
+
+**Discard…** takes the ticked files back to the last commit. Rot names the
+files and the unsaved scenes among them first. A new file is removed, a
+deleted one comes back, and an open scene opens again from its file. A file
+you took out of Git but kept is replaced by the last commit's.
+
+Before it changes anything, Rot copies the files to a folder outside the
+project and checks the copy. If a step fails, the project is as it was. Rot
+does not replace links, or a folder that still has other files in it.
+**Discarded Files** lists the copies. **Put Back** returns the files of one,
+and removes the files that the discard brought back, unless you changed them
+since. **Open Folder** shows the copies. Unsaved scenes and staged text that the
+folder's file did not have are in the folders `unsaved` and `staged` beside the
+files. Rot never deletes these copies; delete them from the folder when you no
+longer need them.
+
+The copies belong to the place of the project. After you move or rename it, the
+list is empty, and **Open Folder** shows the copies of all projects: look for
+the old name. A copy whose list is damaged is counted above the others; its
+files are still in the folder.
+
+If the computer stops while files are replaced, use **Put Back**. A folder
+named `.rot-discard-…` can be left in the project. It can hold a file that
+another program was still writing to, so look into it before you delete it.
+
+### Repositories Rot does not use
+
+A repository's own configuration (`.git/config`, an include or a worktree
+config) can name programs for Git to run. Rot does not use a repository that
+sets a clean filter, a Git LFS extension, an fsmonitor program or an include
+there. It does not commit or discard in one that sets
+a smudge filter or a signing program. The pane names the setting. Filters
+and signing you set up in your own Git settings, such as Git LFS, work as
+usual. Rot also does not use a repository that belongs to another user of
+the computer.
+
+Reading never downloads anything. When Git LFS keeps a file elsewhere, fetch
+it with Git LFS first; Rot says so instead of showing or restoring it.
 
 **New Project** writes a `.gitignore` listing the editor's local files,
 such as the `.rot-cache/` import cache and lock files. Rot never changes

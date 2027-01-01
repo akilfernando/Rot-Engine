@@ -11,6 +11,10 @@ It has a **Keep Across Scenes** component, so it goes into the Tally
 scene at the height it reached and logs `Marker kept at 2.00 after 3
 rises`. Stop and press **Play** again to start from zero.
 
+[Tests/counter.lua](Tests/counter.lua) plays all of this. Choose **Window →
+Run All Play Checks** to run it: one test presses twice and finds the door
+shut, the other presses three times and follows the game into Tally.
+
 The count is the `presses` Game Variable, listed in **Edit › Project
 Settings… › Game Variables** with a default of 0. Every script in the
 project shares it, and it keeps its value when a scene loads another.

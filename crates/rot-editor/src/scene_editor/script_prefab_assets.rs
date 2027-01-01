@@ -40,6 +40,9 @@ pub(super) struct ScriptPrefabs {
     /// with each file's hash. A missing or unreadable file is left out, and
     /// Play stops with an error naming it.
     physics_materials: BTreeMap<String, (String, PhysicsMaterial)>,
+    /// What each captured prefab and scene part can place in turn, by its
+    /// key in `runtime_prefabs`.
+    places: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl ScriptPrefabs {
@@ -71,8 +74,38 @@ impl ScriptPrefabs {
         assets: Option<&AssetStore>,
         read_only: bool,
     ) -> Result<Self, String> {
-        Self::capture_prefabs(scene, open, assets, read_only)
+        Self::capture_prefabs(scene, open, assets, read_only, BTreeSet::new())
             .map(|prefabs| prefabs.with_clips(scene, assets))
+    }
+
+    /// The prefabs `ids`, which no scene has to name, and all they place.
+    pub(super) fn capture_named(
+        scene: &ComponentScene,
+        ids: BTreeSet<String>,
+        store: &AssetStore,
+    ) -> Result<Self, String> {
+        Self::capture_prefabs(scene, &[], Some(store), false, ids)
+            .map(|prefabs| prefabs.with_clips(scene, Some(store)))
+    }
+
+    /// Forget the prefabs and scenes that `keys` does not name.
+    pub(super) fn keep_only(&mut self, keys: &BTreeSet<String>) {
+        let key = |file: &String| rot_scene::component_scene::scene_part_key(file);
+        self.sources.retain(|id, _| keys.contains(id));
+        self.scenes.retain(|file, _| keys.contains(&key(file)));
+    }
+
+    /// `prefab` and all it can place, by key in `runtime_prefabs`.
+    pub(super) fn placed_from(&self, prefab: &str) -> BTreeSet<String> {
+        let mut found = BTreeSet::new();
+        let mut pending = vec![prefab];
+        while let Some(key) = pending.pop() {
+            if found.insert(key.to_owned()) {
+                let places = self.places.get(key);
+                pending.extend(places.into_iter().flatten().map(String::as_str));
+            }
+        }
+        found
     }
 
     /// Read the Animation Clips and Timeline files the scene and the
@@ -137,14 +170,16 @@ impl ScriptPrefabs {
         open: &[crate::behavior_ui::OpenPart],
         assets: Option<&AssetStore>,
         read_only: bool,
+        named: BTreeSet<String>,
     ) -> Result<Self, String> {
         let open: BTreeMap<String, ComponentScene> = open
             .iter()
             .map(|part| (part.file.clone(), part.scene.as_ref().clone()))
             .collect();
-        if std::iter::once(scene)
-            .chain(open.values())
-            .all(|scene| references(scene, |_| None).is_empty())
+        if named.is_empty()
+            && std::iter::once(scene)
+                .chain(open.values())
+                .all(|scene| references(scene, |_| None).is_empty())
         {
             return Ok(Self {
                 open,
@@ -158,13 +193,14 @@ impl ScriptPrefabs {
             .iter()
             .map(|(file, part)| (file, declarations.references(part)))
             .collect();
-        if top.is_empty() && beside.values().all(Refs::is_empty) {
+        if named.is_empty() && top.is_empty() && beside.values().all(Refs::is_empty) {
             return Ok(Self {
                 open,
                 ..Self::default()
             });
         }
-        let mut pending = top.prefabs.clone();
+        let mut pending = named;
+        pending.extend(top.prefabs.iter().cloned());
         let mut pending_scenes = top.scenes.clone();
         for found in beside.values() {
             pending.extend(found.prefabs.iter().cloned());
@@ -179,6 +215,7 @@ impl ScriptPrefabs {
             .into_iter()
             .map(|(file, found)| (file.clone(), (open[file].id.clone(), found.scenes)))
             .collect();
+        let mut places = BTreeMap::new();
         let mut warnings = Vec::new();
         let mut project = None;
         loop {
@@ -212,6 +249,7 @@ impl ScriptPrefabs {
                     .map_err(|error| format!("Prefab {}: {error}", file.source))?;
                 warnings.extend(resolved.warnings.iter().cloned());
                 let found = declarations.references(resolved.source.scene());
+                places.insert(id.clone(), found.keys());
                 pending.extend(found.prefabs);
                 pending_scenes.extend(found.scenes);
                 for read in resolved.files.iter().filter(|read| **read != id) {
@@ -231,6 +269,8 @@ impl ScriptPrefabs {
                 let project = project.as_ref().expect("project directory");
                 let (part, hash) = project.load_part_scene(&file)?;
                 let found = declarations.references(&part);
+                let key = rot_scene::component_scene::scene_part_key(&file);
+                places.insert(key, found.keys());
                 pending.extend(found.prefabs);
                 pending_scenes.extend(found.scenes.iter().cloned());
                 links.insert(file.clone(), (part.id.clone(), found.scenes));
@@ -262,6 +302,7 @@ impl ScriptPrefabs {
             clips: BTreeMap::new(),
             sequences: BTreeMap::new(),
             physics_materials: BTreeMap::new(),
+            places,
         })
     }
 
@@ -429,7 +470,14 @@ impl ScriptPrefabs {
             scene.runtime_prefabs.insert(key, prefab);
         }
         let key = |file: &String| rot_scene::component_scene::scene_part_key(file);
-        scene.open_parts = self.open.keys().map(key).collect();
+        // One a World Part names, also a part that is not open, comes and
+        // goes with distance, as it is shown.
+        let closed = self.scenes.values().map(|(_, part)| part);
+        let all = std::iter::once(&*scene).chain(self.open.values());
+        let named = all.chain(closed).flat_map(world_part_scenes);
+        let named: BTreeSet<String> = named.collect();
+        let open = self.open.keys().filter(|file| !named.contains(*file));
+        scene.open_parts = open.map(key).collect();
         Ok(())
     }
 }
@@ -444,6 +492,13 @@ struct Refs {
 impl Refs {
     fn is_empty(&self) -> bool {
         self.prefabs.is_empty() && self.scenes.is_empty()
+    }
+
+    /// Their keys in `runtime_prefabs`.
+    fn keys(&self) -> BTreeSet<String> {
+        let scenes = self.scenes.iter();
+        let scenes = scenes.map(|file| rot_scene::component_scene::scene_part_key(file));
+        self.prefabs.iter().cloned().chain(scenes).collect()
     }
 }
 
@@ -511,6 +566,15 @@ impl<'a> Declarations<'a> {
     }
 }
 
+/// The scene files a scene's World Parts bring.
+fn world_part_scenes(scene: &ComponentScene) -> impl Iterator<Item = String> + '_ {
+    let parts = scene.objects.iter().flat_map(|object| &object.components);
+    parts.filter_map(|component| match &component.kind {
+        Component::WorldPart(part) => part.scene.clone(),
+        _ => None,
+    })
+}
+
 fn references(
     scene: &ComponentScene,
     mut declared: impl FnMut(&str) -> Option<BTreeSet<String>>,
@@ -518,6 +582,7 @@ fn references(
     let mut refs = Refs::default();
     refs.prefabs
         .extend(rot_scene::breakable::pieces_ids(&scene.objects).map(str::to_owned));
+    refs.scenes.extend(world_part_scenes(scene));
     for component in scene.objects.iter().flat_map(|object| &object.components) {
         let Component::Script {
             binding,

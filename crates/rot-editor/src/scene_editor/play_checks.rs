@@ -80,6 +80,8 @@ pub(super) struct Host {
     run_all_project: Option<Result<PathBuf, String>>,
     /// The open scene has unsaved changes, which a run does not test.
     scene_dirty: bool,
+    /// A place in a result that was clicked, for the workspace to open.
+    open_source: Option<crate::console::Location>,
     recording: recording::Recording,
 }
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -167,6 +169,9 @@ pub(super) struct CheckResources {
     /// The project's Input Actions, part of the identity; every scene the
     /// check runs gets them.
     actions: Arc<rot_scene::input::ActionMap>,
+    /// What scripts can load by address, part of the identity when the
+    /// project has any.
+    pub(super) addressed: Option<super::PlayAddressed>,
 }
 
 type ScriptSources = BTreeMap<String, rot_scene::component_scene::ScriptFile>;
@@ -222,6 +227,16 @@ impl CheckResources {
                 serde_json::to_vec(&(hash, identities)).map_err(|error| error.to_string())?;
             format!("{:x}", Sha256::digest(input))
         };
+        let hash = match &self.addressed {
+            Some(addressed) => {
+                use sha2::{Digest, Sha256};
+                format!(
+                    "{:x}",
+                    Sha256::digest(format!("{hash}{}", addressed.identity))
+                )
+            }
+            None => hash,
+        };
         let identity = CheckIdentity::for_saved_scene(
             saved.sha256(),
             &self.actions,
@@ -250,14 +265,22 @@ impl CheckResources {
             .unwrap_or_else(|| Ok(Default::default()))
     }
 
-    fn for_run(
+    pub(super) fn for_run(
         &self,
         physics: &Arc<rot_scene::physics_settings::PhysicsSettings>,
     ) -> check::ComponentResources {
+        let addressed = self.addressed.as_ref();
+        let mut sound_durations = self.sound_durations.clone();
+        let mut sound_beats = self.sound_beats.clone();
+        if let Some(sounds) = addressed.map(|all| &all.sounds) {
+            sound_durations.extend(rot_app::audio::sound_durations(sounds));
+            sound_beats.extend(rot_app::audio::sound_beats(sounds));
+        }
         check::ComponentResources {
+            addressed: addressed.map(|all| Arc::clone(&all.assets)),
             meshes: Arc::clone(&self.meshes),
-            sound_durations: self.sound_durations.clone(),
-            sound_beats: self.sound_beats.clone(),
+            sound_durations,
+            sound_beats,
             physics: Arc::clone(physics),
             game_variables: Arc::clone(&self.game_variables),
             shader_values: Arc::clone(&self.shader_values),
@@ -355,8 +378,13 @@ fn collect_check_assets(
         .flat_map(|prefab| prefab.scene().sound_asset_references().assets)
         .collect();
     sounds.extend(prefab_sounds.iter().map(String::as_str));
+    let addressed = store
+        .map(super::PlayAddressed::capture)
+        .transpose()?
+        .flatten();
     if ids.is_empty() && scripts.is_empty() && clips.is_empty() && sounds.is_empty() {
         return Ok(CheckResources {
+            addressed,
             prefabs,
             ..Default::default()
         });
@@ -421,6 +449,7 @@ fn collect_check_assets(
         game_variables: Arc::default(),
         shader_values: Arc::default(),
         actions: Arc::default(),
+        addressed,
     })
 }
 impl Drop for Host {
@@ -1238,7 +1267,11 @@ impl ComponentWorkspace {
         host.show(ctx, session.path(), &actions, |needs_assets| {
             self.check_snapshot(needs_assets)
         });
+        let clicked = host.open_source.take();
         self.play_checks = host;
+        if let Some(location) = clicked {
+            self.open_console_source(location);
+        }
     }
 }
 
@@ -1364,7 +1397,7 @@ impl Host {
                             );
                         }
                         if self.showing_suite {
-                            self.suite.show(ui);
+                            self.open_source = self.suite.show(ui).or(self.open_source.take());
                         } else {
                             self.show_results(ui);
                         }

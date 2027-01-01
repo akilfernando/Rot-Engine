@@ -664,8 +664,10 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     let transition = rot_app::creation::StartupTransition::load(&root, &scene)?;
     let catalog = catalog
         .unwrap_or_else(|| SceneCatalog::from_startup(&scene.scene().id, transition.as_ref()));
-    let meshes = manifest.load_meshes(&root)?;
-    let textures = manifest.load_textures(&root)?;
+    let parts = manifest.part_files(&root, scene.scene())?;
+    let own = parts.as_deref();
+    let meshes = manifest.load_meshes_without(&root, own)?;
+    let textures = manifest.load_textures_without(&root, own)?;
     let atlases = manifest.load_atlases(&root, &textures)?;
     let mut app = PlayerApp::from_packed_scene(
         manifest.title.clone(),
@@ -675,8 +677,11 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         atlases,
         tick_duration,
     )?;
+    app.set_part_files(parts.clone());
+    app.set_addressed(rot_app::creation::AddressedGame::load(&root)?)?;
     app.set_debug_draw(debug_draw_requested(&options));
     app.allow_commands(development_mode(&options, &manifest));
+    app.allow_debugger(offers_debugger(&manifest));
     if let Some((player, players)) = options.play {
         app.set_play_players(player, players);
     }
@@ -732,7 +737,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     } else {
         None
     };
-    app.set_sounds(manifest.load_sounds(&root)?);
+    app.set_sounds(manifest.load_sounds_without(&root, own)?);
     app.set_input_settings(manifest.input);
     app.set_audio_settings(manifest.audio.clone());
     app.set_quality_settings(manifest.player.quality_settings());
@@ -782,7 +787,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         }
         app.set_game_fonts(fonts.fonts);
     }
-    app.set_clips(manifest.load_clips(&root, &Default::default())?);
+    app.set_clips(manifest.load_clips_without(&root, &Default::default(), own)?);
     let routed = transition.is_some() || catalog.scenes.len() > 1;
     app.set_catalog(root.clone(), catalog);
     if let Some(route) = transition {
@@ -1033,6 +1038,12 @@ fn debug_draw_requested(options: &Options) -> bool {
 /// Development Build. `--headless` never reaches here and ignores the flag.
 fn development_mode(options: &Options, manifest: &CreationManifest) -> bool {
     !options.headless && (options.development || manifest.development)
+}
+
+/// Only a Development Build lets the editor's script debugger attach. A
+/// release build started with `--development` never does.
+fn offers_debugger(manifest: &CreationManifest) -> bool {
+    manifest.development
 }
 
 fn player_view_report(content: &Content) -> Result<Option<serde_json::Value>, String> {
@@ -1346,6 +1357,11 @@ mod tests {
         assert!(!development_mode(&native, &descriptor(false)));
         assert!(development_mode(&native, &descriptor(true)));
         assert!(development_mode(&flagged, &descriptor(false)));
+        assert!(offers_debugger(&descriptor(true)));
+        assert!(
+            !offers_debugger(&descriptor(false)),
+            "--development does not"
+        );
         assert!(!development_mode(&headless, &descriptor(true)));
     }
 

@@ -69,11 +69,17 @@ impl PlayerApp {
         let dt = self.fixed_dt;
         // Shares the running scene's decoded clips; no clip data is copied.
         let previous = self.clips.clone();
+        let addressed = self.parts.addressed();
         std::thread::Builder::new()
             .name("rot-scene-load".into())
             .spawn(move || {
                 let _ = send.send(StartTarget::load_counting(
-                    &root, &route, dt, &previous, &counted,
+                    &root,
+                    &route,
+                    dt,
+                    &previous,
+                    addressed.as_deref(),
+                    &counted,
                 ));
             })
             .map_err(|error| error.to_string())?;

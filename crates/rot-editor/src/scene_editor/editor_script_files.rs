@@ -53,7 +53,7 @@ pub(super) struct AssetPath<'a> {
 
 /// The path as an error message shows it: control characters escaped and
 /// at most 120 characters, in quotes.
-pub(super) fn shown(path: &str) -> String {
+pub(in crate::scene_editor) fn shown(path: &str) -> String {
     let mut text: String = path
         .chars()
         .flat_map(|c| {
@@ -102,18 +102,13 @@ fn reserved(name: &str) -> bool {
     }
 }
 
-/// Check `path` as text: relative to Assets, made of plain names, ending in
-/// one of `types`, and not a file the editor writes itself. With no
-/// `types`, any asset file but an import sidecar or a scene.
-pub(super) fn check_path<'a>(path: &'a str, types: &[&str]) -> Result<AssetPath<'a>, String> {
-    if path.is_empty() {
-        return Err(Text::ScriptFilePathEmpty.plain().into());
-    }
-    if path.len() > MAX_PATH_BYTES {
-        return Err(
-            message(Text::ScriptFilePathLong, path).replace("{max}", &MAX_PATH_BYTES.to_string())
-        );
-    }
+/// The names in a path made of plain names every system can hold: relative,
+/// `/` between folders, no `..`, nothing hidden or reserved. `absolute` is
+/// the message for a path that is not relative.
+pub(in crate::scene_editor) fn plain_names(
+    path: &str,
+    absolute: Text,
+) -> Result<Vec<&str>, String> {
     if path.chars().any(char::is_control) {
         return Err(message(Text::ScriptFilePathCharacter, path));
     }
@@ -124,7 +119,7 @@ pub(super) fn check_path<'a>(path: &'a str, types: &[&str]) -> Result<AssetPath<
     if path.starts_with('/')
         || (bytes.len() > 1 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
     {
-        return Err(message(Text::ScriptFilePathAbsolute, path));
+        return Err(message(absolute, path));
     }
     if path.chars().any(|c| WINDOWS_CHARACTERS.contains(c)) {
         return Err(message(Text::ScriptFilePathCharacter, path));
@@ -144,6 +139,22 @@ pub(super) fn check_path<'a>(path: &'a str, types: &[&str]) -> Result<AssetPath<
             return Err(message(Text::ScriptFilePathReserved, path));
         }
     }
+    Ok(names)
+}
+
+/// Check `path` as text: relative to Assets, made of plain names, ending in
+/// one of `types`, and not a file the editor writes itself. With no
+/// `types`, any asset file but an import sidecar or a scene.
+pub(super) fn check_path<'a>(path: &'a str, types: &[&str]) -> Result<AssetPath<'a>, String> {
+    if path.is_empty() {
+        return Err(Text::ScriptFilePathEmpty.plain().into());
+    }
+    if path.len() > MAX_PATH_BYTES {
+        return Err(
+            message(Text::ScriptFilePathLong, path).replace("{max}", &MAX_PATH_BYTES.to_string())
+        );
+    }
+    let names = plain_names(path, Text::ScriptFilePathAbsolute)?;
     if names.len() > 1 && names[0].eq_ignore_ascii_case(ASSETS) {
         return Err(message(Text::ScriptFilePathAssets, path));
     }

@@ -65,6 +65,20 @@ pub(super) fn asset_arguments<'a>(
     Ok(map)
 }
 
+/// The settings an `asset_import` call names, by their names in a sidecar.
+/// Import scripts choose the others.
+pub(super) fn named_settings(map: &serde_json::Map<String, Value>) -> Vec<&'static str> {
+    let names = [
+        ("normal_policy", "mesh_normal_policy"),
+        ("texture_role", "texture_role"),
+        ("sound_load_type", "sound_load_type"),
+        ("sound_compression", "sound_encoding"),
+        ("sound_quality", "sound_encoding"),
+    ];
+    let named = names.into_iter().filter(|(key, _)| map.contains_key(*key));
+    named.map(|(_, name)| name).collect()
+}
+
 pub(super) fn asset_mutation(
     store: &AssetStore,
     op: &str,
@@ -278,6 +292,7 @@ const SOUND_KEYS: [&str; 6] = [
     "sound_first_beat",
 ];
 const LABEL_KEYS: [&str; 3] = ["labels", "add_labels", "remove_labels"];
+const ADDRESS_KEY: &str = "address";
 /// Assets one `asset_texture_settings` call can change.
 const MAX_ASSET_IDS: usize = 200;
 
@@ -289,16 +304,23 @@ pub(super) fn changes_several(args: &Value) -> bool {
             || SOUND_KEYS
                 .iter()
                 .chain(&LABEL_KEYS)
+                .chain(&[ADDRESS_KEY])
                 .any(|key| map.contains_key(*key))
     })
 }
 
-/// The edits an `asset_texture_settings` call makes to its assets. `asset`
-/// gives an asset's file and labels.
+/// An asset's file, and the names its sidecar gives it.
+pub(super) struct Named {
+    pub(super) source: String,
+    pub(super) labels: Vec<String>,
+    pub(super) address: String,
+}
+
+/// The edits an `asset_texture_settings` call makes to its assets.
 pub(super) fn import_edits(
     store: &AssetStore,
     args: &Value,
-    asset: impl Fn(&str) -> Option<(String, Vec<String>)>,
+    asset: impl Fn(&str) -> Option<Named>,
 ) -> Result<Vec<rot_assets::ImportEdit>, Error> {
     use rot_assets::{label_key, normalize_labels, ImportEdit, ImportValue};
     let invalid = |text: &str| error("invalid_arguments", text);
@@ -317,6 +339,7 @@ pub(super) fn import_edits(
             || TEXTURE_KEYS.contains(&key)
             || SOUND_KEYS.contains(&key)
             || LABEL_KEYS.contains(&key)
+            || key == ADDRESS_KEY
     };
     if map.keys().any(|key| !known(key)) {
         return Err(invalid("Unknown or missing argument"));
@@ -355,12 +378,23 @@ pub(super) fn import_edits(
     }
     let has = |keys: &[&str]| keys.iter().any(|key| map.contains_key(*key));
     let (textures, sounds, label) = (has(&TEXTURE_KEYS), has(&SOUND_KEYS), has(&LABEL_KEYS));
-    if !textures && !sounds && !label {
+    let address = map
+        .get(ADDRESS_KEY)
+        .map(|address| match address.as_str() {
+            Some(address) if ids.len() == 1 => Ok(address.trim()),
+            _ => Err(invalid("address is text, for one asset")),
+        })
+        .transpose()?;
+    if !textures && !sounds && !label && address.is_none() {
         return Err(invalid("Give at least one setting or label change"));
     }
     let mut edits = Vec::new();
     for id in ids {
-        let (source, before) = asset(id).ok_or_else(|| {
+        let Named {
+            source,
+            labels: before,
+            address: old_address,
+        } = asset(id).ok_or_else(|| {
             error(
                 "asset_not_found",
                 format!("{id} is not an imported file in the Assets folder"),
@@ -392,6 +426,16 @@ pub(super) fn import_edits(
             }
             .map_err(|failure| error("invalid_arguments", format!("{source}: {failure}")))?;
             edit(ImportValue::Labels(before), ImportValue::Labels(after));
+        }
+        if let Some(address) = address {
+            if !address.is_empty() {
+                rot_assets::checked_address(address)
+                    .map_err(|failure| error("invalid_arguments", failure.to_string()))?;
+            }
+            edit(
+                ImportValue::Address(old_address),
+                ImportValue::Address(address.to_owned()),
+            );
         }
         let info = |kind, message: &str| {
             store

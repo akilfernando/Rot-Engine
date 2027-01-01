@@ -25,7 +25,8 @@ mod component_behavior_tree;
 mod component_build;
 #[cfg(any(target_os = "linux", windows))]
 pub(crate) use component_build::{
-    build_project_with, installed_player, ConfiguredProject, ProjectBuild, ProjectBuildError,
+    build_project_with, installed_player, BuildRun, ConfiguredProject, ProjectBuild,
+    ProjectBuildError,
 };
 mod component_breakable;
 mod component_camera_area;
@@ -85,6 +86,9 @@ pub(crate) use component_workspace::editor_scripts::headless::{
     run_project_script, ScriptReport, ScriptRequest,
 };
 pub(crate) use play_checks::suite as play_check_suite;
+mod addressed_assets;
+#[cfg(any(target_os = "linux", windows))]
+mod import_scripts;
 mod player_view;
 mod profiler;
 #[cfg(any(target_os = "linux", windows))]
@@ -94,6 +98,7 @@ mod project_scenes;
 mod project_settings;
 pub(crate) mod project_startup;
 mod runtime_commands;
+pub(crate) use addressed_assets::PlayAddressed;
 pub(crate) mod script_assets;
 mod script_prefab_assets;
 mod toolbar_icons;
@@ -175,6 +180,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "behavior_action_remove",
     "scene_inspect",
     "project_audio_edit",
+    "project_audio_inspect",
     #[cfg(any(target_os = "linux", windows))]
     "project_music_list",
     #[cfg(any(target_os = "linux", windows))]

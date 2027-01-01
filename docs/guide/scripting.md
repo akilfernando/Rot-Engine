@@ -407,6 +407,9 @@ session. Breakpoints engage after the run finishes initializing, so
 A Visual Script has breakpoints on its actions:
 [Stop on an action](visual-scripts.md#stop-on-an-action).
 
+The same breakpoints stop a running Development Build:
+[Debug the scripts of a running build](play-and-build.md#debug-the-scripts-of-a-running-build).
+
 ### Watch values
 
 **Watches** shows chosen values at every stop. Type a path such as `held`,

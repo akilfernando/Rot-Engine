@@ -2,6 +2,7 @@
 //! the editor reads them: reverb and echo with their tuning, a bus's
 //! equaliser, compressor and Duck, and the mixer's snapshots. The ranges
 //! are the project file's.
+use super::{canonical_u64, exact_keys, object_schema};
 use rot_scene::audio_mixer::{
     COMPRESSOR_ATTACK_RANGE, COMPRESSOR_MAKEUP_RANGE, COMPRESSOR_RATIO_RANGE,
     COMPRESSOR_RELEASE_RANGE, COMPRESSOR_THRESHOLD_RANGE, DUCK_AMOUNT_RANGE, DUCK_ATTACK_RANGE,
@@ -10,6 +11,32 @@ use rot_scene::audio_mixer::{
 };
 use serde_json::{json, Map, Value};
 use std::ops::RangeInclusive;
+
+/// Reads the mixer a page at a time. Callable through `rot_tools`; not in
+/// the advertised list.
+pub(super) const INSPECT: &str = "project_audio_inspect";
+
+pub(super) fn inspect_definition() -> Value {
+    let offset = |list: &str, next: &str| {
+        json!({"type":"string","pattern":"^(0|[1-9][0-9]*)$","maxLength":20,
+            "description":format!("Read only the {list}, from the {next} of project_audio in scene_inspect or of the page before.")})
+    };
+    json!({
+        "name":INSPECT,
+        "inputSchema":object_schema(json!({
+            "bus_offset":offset("buses", "next_bus_offset"),
+            "snapshot_offset":offset("snapshots", "next_snapshot_offset"),
+        }), vec![]),
+        "annotations":{"readOnlyHint":true,"openWorldHint":false}
+    })
+}
+
+pub(super) fn valid_inspect(args: &Value) -> bool {
+    args.as_object().is_some_and(|fields| {
+        exact_keys(fields, &[], &["bus_offset", "snapshot_offset"])
+            && fields.values().all(canonical_u64)
+    })
+}
 
 type Field = (&'static str, RangeInclusive<f32>);
 
@@ -83,11 +110,15 @@ fn snapshot_name(value: &Value) -> bool {
         .is_some_and(|name| !name.trim().is_empty() && name.len() <= 128)
 }
 
-/// Whether a snapshot action has exactly its fields: `name`, and
-/// `new_name` to rename.
+/// Whether a snapshot action has exactly its fields: `name`, `new_name` to
+/// rename, and an optional true or false `effects` to capture.
 pub(super) fn valid_snapshot(action: Option<&str>, edit: &Map<String, Value>) -> bool {
     let rename = action == Some("rename_snapshot");
-    edit.len() == if rename { 3 } else { 2 }
+    let effects = edit
+        .get("effects")
+        .filter(|_| action == Some("capture_snapshot"));
+    edit.len() == if rename || effects.is_some() { 3 } else { 2 }
+        && effects.is_none_or(Value::is_boolean)
         && edit.get("name").is_some_and(snapshot_name)
         && (!rename || edit.get("new_name").is_some_and(snapshot_name))
 }
@@ -190,6 +221,9 @@ pub(super) fn schemas(id: &Value) -> [Value; 9] {
             fields["new_name"] = name.clone();
             required.push("new_name");
         }
+        if action == "capture_snapshot" {
+            fields["effects"] = json!({"type":"boolean","description":"Also store each bus's filters, EQ, reverb, echo and compressor. Left out: a new snapshot holds volumes only and an existing one keeps its kind."});
+        }
         json!({"type":"object","properties":fields,"required":required,"additionalProperties":false})
     };
     let mut echo_fields = properties(&echo());
@@ -215,4 +249,45 @@ pub(super) fn schemas(id: &Value) -> [Value; 9] {
         snapshot("rename_snapshot", true),
         snapshot("remove_snapshot", false),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{tests::ready, tool_catalog};
+
+    #[test]
+    fn the_mixer_is_read_in_pages_through_the_catalog() {
+        let mut server = ready();
+        let described = tool_catalog::handle(
+            &mut server,
+            &json!({"action":"describe","name":INSPECT}),
+            &mut |_, _| unreachable!(),
+        );
+        assert_eq!(described["result"]["annotations"]["readOnlyHint"], true);
+        assert!(!tool_catalog::advertised(INSPECT));
+        let mut sent = Vec::new();
+        for (arguments, allowed) in [
+            (json!({}), true),
+            (json!({"snapshot_offset":"12"}), true),
+            (json!({"bus_offset":"0","snapshot_offset":"3"}), true),
+            (json!({"snapshot_offset":-1}), false),
+            (json!({"snapshot_offset":"012"}), false),
+            (json!({"offset":"1"}), false),
+        ] {
+            let reply = tool_catalog::handle(
+                &mut server,
+                &json!({"action":"call","name":INSPECT,"arguments":arguments}),
+                &mut |name, arguments| {
+                    sent.push((name.to_owned(), arguments.clone()));
+                    json!({"ok":true,"result":{}})
+                },
+            );
+            assert_eq!(reply["ok"], allowed, "{arguments}: {reply}");
+            if allowed {
+                assert_eq!(sent.pop(), Some((INSPECT.to_owned(), arguments)));
+            }
+            assert!(sent.is_empty());
+        }
+    }
 }

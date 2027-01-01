@@ -5,6 +5,9 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+#[path = "component_asset_scripts_tests.rs"]
+mod import_scripts;
+
 const WAIT: Duration = Duration::from_secs(60);
 
 fn png(shade: u8, size: u32) -> Vec<u8> {
@@ -33,6 +36,7 @@ struct Rig {
 enum Pane {
     Assets,
     Details,
+    Address,
 }
 
 impl Rig {
@@ -135,6 +139,7 @@ impl Rig {
             },
             |ui| match pane {
                 Pane::Assets => editor.assets_panel(ui, false),
+                Pane::Address => editor.asset_address_controls(ui, false),
                 Pane::Details if editor.asset_browser.has_several() => {
                     editor.several_assets_inspector(ui, false)
                 }
@@ -171,6 +176,16 @@ impl Rig {
     }
 
     fn click(&mut self, pane: Pane, name: &str, modifiers: egui::Modifiers) {
+        self.press(pane, name, egui::PointerButton::Primary, modifiers);
+    }
+
+    fn press(
+        &mut self,
+        pane: Pane,
+        name: &str,
+        button: egui::PointerButton,
+        modifiers: egui::Modifiers,
+    ) {
         let (_, rect) = self.find(pane, name).unwrap_or_else(|| {
             let names: Vec<_> = self
                 .nodes
@@ -186,7 +201,7 @@ impl Rig {
                 pane,
                 vec![egui::Event::PointerButton {
                     pos,
-                    button: egui::PointerButton::Primary,
+                    button,
                     pressed,
                     modifiers,
                 }],
@@ -967,6 +982,11 @@ fn benchmark_a_bulk_change_and_a_pane_of_five_thousand_assets() {
 /// One `asset_texture_settings` request, answered.
 #[cfg(target_os = "linux")]
 fn texture_settings_call(rig: &mut Rig, change: serde_json::Value) -> serde_json::Value {
+    asset_call(rig, "asset_texture_settings", change)
+}
+
+#[cfg(target_os = "linux")]
+fn asset_call(rig: &mut Rig, op: &str, change: serde_json::Value) -> serde_json::Value {
     let mut args = serde_json::json!({
         "expected_session_token": "test-token",
         "expected_revision": rig.editor.session.revision().to_string(),
@@ -978,7 +998,7 @@ fn texture_settings_call(rig: &mut Rig, change: serde_json::Value) -> serde_json
     let (lease, mut reply, _authority) =
         crate::bridge::owned_test_lease(Instant::now() + Duration::from_secs(60));
     rig.editor
-        .dispatch_asset_write("test-token", "asset_texture_settings", &args, lease);
+        .dispatch_asset_write("test-token", op, &args, lease);
     let limit = Instant::now() + WAIT;
     loop {
         rig.poll();
@@ -1088,4 +1108,117 @@ fn an_app_changes_several_assets_and_reads_their_labels() {
         .editor
         .ai_command("test-token", "asset_inspect", &json!({}));
     assert!(!page.to_string().contains("\"labels\""), "{page}");
+}
+
+fn type_address(rig: &mut Rig, text: &str) {
+    let press = |key, modifiers| {
+        [true, false].map(|pressed| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        })
+    };
+    rig.click(Pane::Address, "Address", egui::Modifiers::NONE);
+    let all = press(egui::Key::A, egui::Modifiers::COMMAND);
+    rig.frame(Pane::Address, all.to_vec());
+    let typed = match text {
+        "" => press(egui::Key::Delete, egui::Modifiers::NONE).to_vec(),
+        text => vec![egui::Event::Text(text.to_owned())],
+    };
+    rig.frame(Pane::Address, typed);
+    let enter = press(egui::Key::Enter, egui::Modifiers::NONE);
+    rig.frame(Pane::Address, enter.to_vec());
+}
+
+#[test]
+fn an_address_is_typed_kept_unique_and_undone() {
+    let mut rig = Rig::new(&[
+        ("Assets/a.png", png(1, 4)),
+        ("Assets/b.png", png(2, 4)),
+        ("Assets/run.lua", b"return nil".to_vec()),
+    ]);
+    let before = rig.sidecars();
+    let revision = rig.editor.assets.as_ref().unwrap().revision();
+    let address = |rig: &Rig, source: &str| {
+        let id = rig.id(source);
+        rig.editor.asset_browser.address_of(&id).to_owned()
+    };
+    rig.select("Assets/a.png");
+    type_address(&mut rig, " walls/Brick ");
+    rig.settle();
+    assert_eq!(address(&rig, "Assets/a.png"), "walls/Brick");
+    assert_eq!(rig.editor.assets.as_ref().unwrap().revision(), revision);
+    assert_eq!(rig.editor.session.history_position(), (1, 1));
+
+    // Another asset cannot take it, and the message names the one that has it.
+    rig.select("Assets/b.png");
+    type_address(&mut rig, "WALLS/brick");
+    assert_eq!(
+        rig.editor.asset_browser.address_error(),
+        Some("Assets/a.png has this address.")
+    );
+    type_address(&mut rig, "walls//stone");
+    assert!(rig.editor.asset_browser.address_error().is_some());
+    assert_eq!(rig.editor.session.history_position(), (1, 1));
+    type_address(&mut rig, "stone");
+    rig.settle();
+    assert_eq!(address(&rig, "Assets/b.png"), "stone");
+    type_address(&mut rig, "");
+    rig.settle();
+    assert_eq!(address(&rig, "Assets/b.png"), "");
+    rig.undo(true);
+    assert_eq!(address(&rig, "Assets/b.png"), "stone");
+
+    // A script is loaded by its object, not by an address.
+    rig.select("Assets/run.lua");
+    assert!(rig.find(Pane::Address, "Address").is_none());
+
+    // A file changed on disk while the editor is open is read, and a clash
+    // is told once with both paths.
+    rig.select("Assets/a.png");
+    let sidecar = rig.dir.path().join("Assets/b.png.rotmeta");
+    let text = fs::read_to_string(&sidecar).unwrap();
+    fs::write(&sidecar, text.replace("stone", "walls/BRICK")).unwrap();
+    rig.until("the clash", |editor| {
+        !editor.asset_browser.addresses.problems.is_empty()
+    });
+    let problem = rig.editor.asset_browser.addresses.problems["walls/brick"].clone();
+    assert!(problem.contains("Assets/a.png") && problem.contains("Assets/b.png"));
+    assert!(rig.find(Pane::Address, &problem).is_some());
+    let told = rig.editor.console.entries();
+    assert_eq!(told.filter(|entry| entry.text == problem).count(), 1);
+    fs::write(&sidecar, &text).unwrap();
+    rig.until("the repair", |editor| {
+        editor.asset_browser.addresses.problems.is_empty()
+    });
+    while rig.editor.session.history_position().0 > 0 {
+        rig.undo(true);
+    }
+    assert_eq!(rig.sidecars(), before);
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn an_app_gives_an_address() {
+    use serde_json::json;
+    let mut rig = Rig::new(&[("Assets/a.png", png(1, 4)), ("Assets/b.png", png(2, 4))]);
+    let (a, b) = (rig.id("Assets/a.png"), rig.id("Assets/b.png"));
+    let done = texture_settings_call(&mut rig, json!({"asset_id": a, "address": "wall"}));
+    assert_eq!(done["result"]["changed"], 1, "{done}");
+    for change in [
+        json!({"asset_ids": [a, b], "address": "wall"}),
+        json!({"asset_id": b, "address": "a//b"}),
+        json!({"asset_id": b, "address": 3}),
+    ] {
+        let refused = texture_settings_call(&mut rig, change);
+        assert_eq!(refused["error"]["code"], "invalid_arguments", "{refused}");
+    }
+    let taken = texture_settings_call(&mut rig, json!({"asset_id": b, "address": "Wall"}));
+    let message = taken["error"]["message"].as_str().unwrap();
+    assert!(message.contains("Assets/a.png"), "{taken}");
+    let command = "asset_inspect";
+    let page = rig.editor.ai_command("test-token", command, &json!({}));
+    assert_eq!(page.to_string().matches("\"address\"").count(), 1, "{page}");
 }

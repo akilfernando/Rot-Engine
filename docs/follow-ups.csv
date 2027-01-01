@@ -1,7 +1,7 @@
 area,kind,item,from,size,status
 Audio,left out,"Reverb size and decay, echo time and feedback controls",,package,done
 Audio,left out,A parametric EQ and effects on the Master bus,,package,done
-Audio,left out,Mixer snapshots,,package,open
+Audio,left out,Mixer snapshots,,package,done
 Audio,not verified,"Nobody has listened to bus effects; tests measure rendered audio only, and no build with one was captured",,user,open
 Shaders,left out,"Animate Materials in the Game view's edit preview, and remembering the setting",,small,open
 Shaders,left out,Emission on Unlit materials,,small,open
@@ -156,8 +156,8 @@ Animation,not verified,"Root motion costs about 1.9 µs per Animator per tick (0
 Editor shell,not verified,Ctrl+Z sent by the UI driver did not undo an Inspector edit while Edit → Undo did; may be the driver or focus,P5B-106,small,done
 Scenes and game flow,flaw,A scene with a UI Canvas cannot be loaded additively (a canvas must be top level); 14 example scenes have one,P5B-108,package,done
 Scenes and game flow,flaw,"A Timeline inside an additive part or a spawned prefab keeps authored object ids, so it is refused in a part",P5B-108,package,done
-Scenes and game flow,left out,Streaming: loading a part's assets on demand or in the background; objects that survive `load_scene`,P5B-108,package,open
-Scenes and game flow,flaw,"Loading a 1,001-object part into a 5,001-object scene took about 50 ms in one tick (busy machine); every spawn rebuilds the population",P5B-108,package,open
+Scenes and game flow,left out,Objects that survive `load_scene` (streaming a part and its assets landed in P5B-297),P5B-108,package,done
+Scenes and game flow,flaw,"Placing 1,000 objects among 5,000 takes 230 ms in one tick of a debug build (274 before P5B-297): scene check, physics world, lookup and draw plan are rebuilt whole",P5B-108,package,open
 Scenes and game flow,not verified,Additive parts with a real AI client; loading the same part twice with a skinned character in it (joint ids remapped) has no test,P5B-108,small,open
 Scenes and game flow,flaw,The Hierarchy does not list runtime-loaded objects in Play; an inline script inside a placed prefab still shows an internal id in the Console,P5B-108,small,done
 Materials,flaw,The plain material editor's colour button may drift a colour by a rounding step when only drawn (fixed for instance rows only),P5B-110,small,done
@@ -176,7 +176,7 @@ Editor shell,flaw,"Git status is off for a repository whose own config sets core
 Editor shell,flaw,Git status is off when a repository sets up Git LFS or another filter only in its own config; there is no per-project trust switch,P5B-112,user,open
 Editor shell,not verified,Git status on Windows and macOS; the 5 s kill; refresh on focus and after save in a real window; the MCP vcs field; that config reads run nothing (argued only),P5B-112,small,open
 Editor shell,left out,"Changes inside Git submodules are not shown; folders carry no status; no .git watcher, so an outside commit shows on the next refresh",P5B-112,small,open
-Editor shell,left out,"Commit, stage, revert, diff and history from the editor; Perforce and file locking",P5B-112,package,open
+Editor shell,left out,"Commit, stage, revert, diff and history from the editor (P5B-304 built them); Perforce and locking are a row of their own",P5B-112,package,done
 Editor shell,flaw,Git status badges are small at the default 64 px thumbnail size,P5B-112,small,open
 Game view and Play,flaw,Run All copies the whole Assets folder to a temporary folder on every run because opening a project writes lock and catalog files,P5B-114,package,open
 Game view and Play,left out,"Tests written in Lua, several checks per scene, expectations before the final tick (needs the user to revisit the Play Check decision)",P5B-114,user,open
@@ -1032,10 +1032,10 @@ Physics,left out,"The P5B-250 brief said networking rolls back through a clone o
 Physics,flaw,"P5B-250 commit 368289f1 fails component_reference_matches_the_catalog by itself; the reference page lands in the next commit",P5B-250,small,open
 Audio,not verified,"Nobody has listened to a ducked bus or a snapshot change, in the editor or Harbor Bell; the Duck's attack and release defaults (50 ms, 500 ms) were not judged by ear",P5B-249,user,open
 Audio,left out,"The Duck has no ratio, knee or lookahead and listens to block peaks; it ducks by a whole bus only, and Master cannot duck or be listened to",P5B-249,package,open
-Audio,left out,"Snapshots hold bus volumes only and cannot be blended by weight; scripts cannot read the current snapshot or list snapshot names",P5B-249,small,open
+Audio,left out,"Snapshots hold bus volumes only and cannot be blended by weight; scripts cannot read the current snapshot or list snapshot names",P5B-249,small,done
 Audio,left out,How far a Duck holds its bus down is shown only in the Audio Mixer pane; not through MCP or Lua,P5B-249,small,open
 Audio,flaw,"host.audio.set_snapshot writes its targets to the player's saved bus volumes, as fade_bus does, so the next session starts in the last snapshot",P5B-249,user,open
-Audio,not verified,"P5B-249: old projects saving the same bytes rests on the new fields being left out when unset; no old project file was written and compared",P5B-249,small,open
+Audio,not verified,"P5B-249: old projects saving the same bytes rests on the new fields being left out when unset; no old project file was written and compared",P5B-249,small,done
 Audio,not verified,"The P5B-249 helper gate failed three times on a behaviour tree graph test that was order-dependent; fixed in the coordinator and gated there",P5B-249,small,open
 Networking,not verified,"Nobody has played a session under the Connection presets to judge how they feel, and the server was never run on a second machine",P5B-251,user,open
 Networking,flaw,"Extra players of editor Play accept the test conditions without being Development Builds, so any build started with --play-player does too",P5B-251,user,open
@@ -1296,8 +1296,8 @@ Lighting and shadows,left out,An Area Light's real-time shadow is drawn from its
 Lighting and shadows,left out,"Scripts, Visual Script and Timeline cannot change a light's Cookie, a render texture cannot be one, and Point and Area Lights take none",P5B-280,small,open
 Lighting and shadows,left out,A disc draws as sixteen sides and costs twice a rectangle (4.4 ms against 1.9 ms over a full 1080p image on Iris Xe); fewer sides far away would save most of it,P5B-280,small,open
 Lighting and shadows,not verified,"Area Light and Cookie cost was timed in a debug build on one integrated GPU under load, without shadows; no discrete GPU was timed",P5B-280,hardware,open
-Lighting and shadows,flaw,"A Point Light's own shadow darkens open ground by up to a third along the seam between its cube faces, before and after P5B-280; an Area Light steps around it",P5B-280,small,open
-Lighting and shadows,flaw,"After Bake Lighting some boxes (light-shapes' Wall Near Window and Wall Beside Window) show flat light and a step beside longer walls, with Point Lights too; cause not known",P5B-280,small,open
+Lighting and shadows,flaw,"A Point Light's own shadow darkens open ground by up to a third along the seam between its cube faces, before and after P5B-280; an Area Light steps around it",P5B-280,small,done
+Lighting and shadows,flaw,"After Bake Lighting some boxes (light-shapes' Wall Near Window and Wall Beside Window) show flat light and a step beside longer walls, with Point Lights too; cause not known",P5B-280,small,done
 "Terrain, foliage, water",not verified,"Nobody has used Shape Terrain or the Noise, Stamp and Erode brushes by hand; tests and driven screenshots only",P5B-288,user,open
 "Terrain, foliage, water",not verified,"Terrain shapes were timed in debug builds only (257 × 257: noise 74 ms, ten erosion passes 9 s, load about 11); time them in release",P5B-288,small,open
 "Terrain, foliage, water",left out,"Plants keep their places when terrain is shaped or sculpted, so they float or sink until erased and repainted; nothing offers to drop them",P5B-288,small,open
@@ -1369,7 +1369,7 @@ Materials,flaw,"An asset thumbnail shows Coat by its strength only; its maps and
 Materials,flaw,"Height maps get their slide from world-space derivatives in 32-bit floats: beyond about 1 km from the origin close-ups may shimmer",P5B-292,small,open
 Materials,not verified,"The height map and coat shaders were not compiled through HLSL for DX12; only Vulkan and Naga WGSL validation ran",P5B-292,small,open
 Materials,not verified,"No real AI client set a height map or a coat; MCP was checked in process only",P5B-292,small,open
-Materials,flaw,"The engine's nonmetallic response can give back more light than came in at a slant (1.18 for white in the coat energy test); found while measuring coats",P5B-292,small,open
+Materials,flaw,"White nonmetal gave back up to 1.35 of the light at 80 degrees off: the diffuse part ignored the view's own reflected share",P5B-292,small,done
 2D,left out,"Light 2D casts no shadows: Tilemap and box collider edges would have to be gathered each tick and masked for each Point light",P5B-287,package,open
 2D,left out,"Lit sprites have no normal maps, so a Light 2D has no direction; blend styles, freeform shapes and light textures are not there either",P5B-287,package,open
 2D,flaw,"Past 64 Point Light 2Ds in a view, or 8 sets of them, lights are dropped or merged and nothing on screen says so",P5B-287,small,open
@@ -1458,3 +1458,88 @@ Game UI,not verified,The lead checked multiline selection and password dots in a
 Game UI,not verified,Standard single-line Input Field paint matched the pre-package shapes and CPU mesh data across 13 headless captures.,P5B-309,small,done
 Game UI,not verified,Input Field authoring was exercised through the in-process MCP dispatcher. Authoring through a connected client remains unverified.,P5B-309,user,open
 Build and platforms,not verified,The full Linux and Windows gate for multiline and password Input Fields was deferred to hosted CI.,P5B-309,hardware,open
+Game view and Play,left out,"A Play Check does not follow the Start Button of Project Settings to its scene, as Play, a built game and a play test do",P5B-310,small,open
+Scripting,left out,"The completion files for a code editor do not know the t of a play test in Tests/",P5B-310,small,open
+Editor shell,left out,"On Windows, a Lua error in a game script names its file and line but does not open it in the code editor",P5B-310,small,open
+Game view and Play,left out,"A Play Check of a kept object ends in an error when only the scene it leaves has the clip it plays; Play and a play test go on",P5B-310,small,open
+Editor shell,not verified,"Nobody has used the Version Control pane by hand: a commit, a hook question, a discard and Put Back in a real project",P5B-304,user,open
+Editor shell,not verified,"The Version Control pane on Windows and macOS: hooks in Git's own shell, waiting for a stopped hook, file exchange, a missing Git",P5B-304,small,open
+Editor shell,left out,"Perforce, file locking, push, pull, branches, merging and stashes in the Version Control pane",P5B-304,package,open
+Editor shell,flaw,"A hook script that uses other files (Husky, a hook manager) is not asked about again when only those files change",P5B-304,small,open
+Editor shell,flaw,Copies of discarded files are never removed by Rot and their total size is not shown; a person deletes them from the folder,P5B-304,small,open
+Editor shell,left out,"A tick stands for a whole file; single lines cannot be committed, and text staged in parts is replaced by the folder's file",P5B-304,small,open
+Editor shell,flaw,"Model copies in .rot-models show as changed files, as a new project's .gitignore does not name them; decide if they belong in Git",P5B-304,small,open
+Editor shell,flaw,"Discarding .rot-project.json opens the project again with one scene; the other open scenes close, after they were saved",P5B-304,small,open
+Editor shell,flaw,"A crash, or Stop on Windows, during a commit can leave .git/index.lock; the pane names the file but does not remove it",P5B-304,small,open
+Editor shell,flaw,"A crash while files are discarded leaves .rot-discard files in the project; the copy is complete, but nothing offers to put it back",P5B-304,small,open
+Editor shell,flaw,"A drive that dies while Discard exchanges files holds the editor until it answers; only the copying before can be left",P5B-304,small,open
+Editor shell,left out,"Hooks with Git older than 2.36, and hooks that add their own changes to a commit; both are refused with a message",P5B-304,small,open
+Editor shell,flaw,"Discard refuses when a folder of the project is on another drive, as files are exchanged by renaming",P5B-304,small,open
+Editor shell,not verified,"Names that differ only in case were tested on a Linux folder that ignores case, not on Windows or macOS",P5B-304,small,open
+Editor shell,flaw,"After Discard removes a new asset, the status bar says that asset imports need attention, as for any file that went missing",P5B-304,small,open
+Editor shell,left out,"Git's own tidying (git maintenance run --auto) does not run after a commit in the pane; loose objects pile up until Git runs",P5B-304,small,open
+Editor shell,flaw,"Between the last look at the branch, a merge and index.lock and the commit are milliseconds in which another Git can act",P5B-304,small,open
+Editor shell,flaw,"The staged copy that Discard keeps of a Git LFS file is only its note; the file itself is in .git/lfs, if this computer has it",P5B-304,small,open
+Editor shell,flaw,"After a project is moved, Discarded Files is empty and a project at its old place lists its copies; projects have no identity of their own",P5B-304,small,open
+Editor shell,flaw,"Where Git changes line endings, Discard keeps the staged text of a file as well, though only its line endings differ",P5B-304,small,open
+Editor shell,left out,"Changes inside a submodule that are not committed there are not listed in Version Control; its own settings could run programs",P5B-304,small,open
+Navigation and AI,not verified,"Nobody has tried ground that changes in Play by hand, or the Drawbridge sample; tests only",P5B-302,user,open
+Navigation and AI,left out,"An idle agent is not carried when its floor rises, sinks or moves; only a walking one keeps its height above it",P5B-302,package,open
+Navigation and AI,left out,"A change to the level's X or Z bounds bakes the whole grid again, on the worker; far-flung objects widen and coarsen every grid",P5B-302,package,open
+Navigation and AI,left out,"The first ground of a Play is still baked inside the tick that asks for it, as is an agent size first asked for later",P5B-302,package,open
+Navigation and AI,flaw,An agent takes a shorter way only when its own way passes near where ground opened; a new shortcut elsewhere is not noticed,P5B-302,small,open
+Navigation and AI,left out,"An agent inside a new block leaves by the nearest ground only; if its goal cannot be reached from there it stays in the block, unreachable, until ground opens",P5B-302,small,open
+Scenes and game flow,not verified,"Nobody has used World Parts by hand: adding one, Open Beside, the rings in the Scene view, Play From Scene View, walking the large-world sample",P5B-297,user,open
+Scenes and game flow,left out,"The objects of all World Parts, and all assets in editor Play, stay in memory; the Profiler's memory rows leave out the clips of parts",P5B-297,small,open
+Scenes and game flow,flaw,"The assets of the parts near a scene's start are read in the switch to it, not beside the running scene, also after `host.load_scene_async`",P5B-297,small,open
+Scenes and game flow,left out,"A build still counts the textures of all World Parts against the limit of one scene, and a start still reads every sound once for its length",P5B-297,small,open
+Scenes and game flow,left out,Net Sync objects and Application scripts in a World Part; light and navigation baked over several parts; one terrain in one piece across parts,P5B-297,package,open
+Scenes and game flow,left out,"An open part is drawn at its own coordinates, not where its World Part object stands; no button fits the box to the scene",P5B-297,small,open
+Scenes and game flow,not verified,"The streamed walk's ticks are measured in an optimised build; its drawn frames are not, nor anything on NVIDIA or Windows",P5B-297,small,open
+Networking,left out,"World Parts follow one camera in each game: a host or server brings no ground where only a client is, and split screen counts one camera; measure from every player",P5B-297,package,open
+Rendering at scale,left out,"Levels of detail for a whole World Part, so that far parts are seen before they come",P5B-297,package,open
+Physics,flaw,"A Character Controller pushed down hard (4 m/s) sinks 0.05 at the seam of two floor boxes and stops for up to 18 ticks; seen in the large-world sample, with and without parts",P5B-297,small,open
+Particles and effects,left out,"Simulate on GPU leaves out Collision, Trails, Sub Emitters and Render As Mesh; no collision with the scene's depth and no sorting inside a system",P5B-306,package,open
+Particles and effects,flaw,"A Simulate on GPU particle counts toward Max Particles for the longest Start Lifetime, so a wide range holds births back sooner than on the CPU",P5B-306,small,open
+Particles and effects,flaw,"After a lost graphics device, or 4,096 ticks in which no view drew the system, Simulate on GPU particles born before those ticks do not come back; the count still includes them",P5B-306,small,open
+Particles and effects,flaw,"A rollback or a rewound game replays each Simulate on GPU system from its oldest step: 0.3 s for one of 250,000 and 2 s for eight with 70 s lifetimes, at 10 to 16 ms a frame",P5B-306,small,open
+Particles and effects,flaw,"A Simulate on GPU system the card had no memory for is not tried again until it starts over, and only the log says so, not the Console",P5B-306,small,open
+Particles and effects,not verified,"Nobody has used Simulate on GPU by hand: turn it on in Main, look at the snow storm sample, and judge its look and speed",P5B-306,user,open
+Particles and effects,not verified,"Simulate on GPU was not tried on a discrete, AMD or NVIDIA graphics card, whose rounding may differ",P5B-306,hardware,open
+Assets and import,not verified,"Nobody has used asset addresses by hand: setting one in the Inspector, a script that loads by it, the build's lines, the By Address rows in the Profiler, the model-gallery sample",P5B-307,user,open
+Assets and import,left out,"Assets by address that come from the internet or a patch, scripts and models with an address, and loading by label",P5B-307,package,open
+Assets and import,left out,"All prefab, material and Animation Clip documents with an address stay in memory; a project with thousands of them pays for it at the start",P5B-307,small,open
+Assets and import,left out,"Editor Play has every asset of the project in memory, so only a build gives memory back; the By Address rows show what a build would hold",P5B-307,small,open
+Assets and import,flaw,"A loaded asset larger than its 30 ticks holds the game still until it is read; no progress is told to the script",P5B-307,small,open
+Post-processing,left out,"Screen Reflections: water, glass and blended things neither mirror the scene nor show in a mirror; no bounced light from the screen",P5B-303,package,open
+Post-processing,flaw,"Screen Reflections hold one mirror for each pixel: a coat's or the material's under it, whichever shows more; the other keeps its baked reflection",P5B-303,small,open
+Post-processing,flaw,"Screen Reflections with MSAA hold one mirror for each pixel: along the edge where two mirrors meet, the other one's samples keep their baked reflection",P5B-303,small,open
+Post-processing,flaw,"Screen Reflections mirror only opaque things in the picture as they face the camera; no ray goes back to the last frame or to a second layer of depth",P5B-303,package,open
+Post-processing,flaw,"A custom surface function draws in the Screen Reflections pass again whatever its roughness, as the CPU cannot know what it returns",P5B-303,small,open
+Post-processing,not verified,"Nobody has looked at Screen Reflections: open the screen reflections sample, press Play, change Mirror Quality and Thickness, and judge the floor",P5B-303,user,open
+Post-processing,flaw,"Screen Reflections with MSAA light up a few pixels too much where a box meets a floor at a slant: there both have one depth within its last bits",P5B-303,small,open
+Lighting and shadows,not verified,"Baked reflections and light cookies now survive a frame that is encoded but never shown; whether kept shadow maps and other things drawn once do was not looked at",P5B-303,small,open
+Post-processing,not verified,"Screen Reflections were not tried on a discrete, AMD or NVIDIA graphics card",P5B-303,hardware,open
+Assets and import,left out,"The files of a World Part inside an addressed prefab stay in memory while the prefab stands, also when the part is far away; a World Part of a scene gives them back",P5B-307,small,open
+Audio,flaw,"scene_inspect lists every snapshot whole; dozens of them with effects on many buses could pass the 64 KB reply limit, and an agent then cannot inspect the scene",P5B-308,small,done
+Audio,left out,"Mixer snapshots cannot be blended by weight, leave single values out or hold a bus's Duck",P5B-308,small,open
+Audio,not verified,"Nobody has listened to a snapshot moving effects, in Harbor Bell (N) or on a real device; offline renders were measured only",P5B-308,user,open
+Audio,not verified,"Nobody has looked at the Audio Mixer's Effects box, its FX marks or the values moving in Play in a window; tests draw the pane off screen",P5B-308,user,open
+Audio,flaw,"Reverb and echo amounts mix by the square root, so a bus gets up to 3 dB louder halfway when an effect sounds much like the dry signal",P5B-308,small,open
+Audio,flaw,"Leaving a reverb zone with Blend Distance 0 while a snapshot moves that bus's reverb fades in 17 ms instead of 50 ms (BusTrack::configure)",P5B-308,small,open
+Audio,left out,"An AI app cannot read the values of one snapshot over 24 KB (about fifty buses with every effect); project_audio_inspect lists it by name as too_large",P5B-308,small,open
+Profiling and debugging,flaw,"Attached in mid-run, a Visual Script that only listens to events shows no variables at a stop: its Lua holds v outside the frame, and On Start ran before",P5B-313,small,open
+Profiling and debugging,flaw,"play-and-build.md said that only a Development Build has the Profiler's link; a release build started with --development has it and takes typed commands. The guide says so now",P5B-313,small,done
+Profiling and debugging,not verified,"The script debugger on a running build in a window, on Linux and Windows: stop, step, Detach, and closing the editor while stopped",P5B-313,hardware,open
+Profiling and debugging,not verified,"No test sets a breakpoint of an attached build in the script of a prefab spawned after the attach (a World Part has one)",P5B-313,small,open
+Profiling and debugging,left out,"A stop of an attached build in a Visual Script names the action in the pane but does not open the Visual Script window with its variables",P5B-313,small,open
+Profiling and debugging,flaw,"The Script Debugger says Running for an attached game that its player has paused, so a breakpoint that does not stop looks broken",P5B-313,small,open
+Editor shell,flaw,"Escape in the Run Hooks and other Version Control questions looks to be taken by the Inspector first (component_dock.rs checks surface_edit_pending, not version_control_asks); read in code, not run",P5B-312,small,open
+Extensibility,left out,"The asset_import tool's description does not mention import scripts or script_settings; only its reply and the rot-mcp README do",P5B-312,small,open
+Extensibility,flaw,"An asset_import call without texture_role is first checked as Base Color, before an import script can choose another role",P5B-312,small,open
+Extensibility,flaw,"A file that arrives in the same moment as a changed import script, or during Play, may get the script's previous version",P5B-312,small,open
+Extensibility,flaw,"Cancel during a batch import stops the copying only; an import script already asked about a copied file goes on",P5B-312,small,open
+Extensibility,not verified,"Nobody has used the Project Scripts question, Apply Import Scripts, a refusal in Assets or the Build dialog's question in a window",P5B-312,user,open
+Extensibility,flaw,"--scripts run does not keep new files out when the unreadable script is the only one in the project: they get default settings, with a warning",P5B-312,small,open
+Extensibility,not verified,"No real AI app has imported a file or asked for a build in a project with import and build scripts",P5B-312,user,open
+Build and platforms,not verified,"Nobody has started a real Windows game from a build with files added by build.after; the hosted test uses a stand-in player",P5B-312,small,open

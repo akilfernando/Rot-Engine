@@ -1,0 +1,15 @@
+{"format": "rot-scene", "format_version": 23, "scene": {
+  "id": "model-gallery",
+  "materials": {"stone": {"name": "Stone", "tint": [0.32, 0.31, 0.3], "filter": "linear", "address": "clamp", "response": {"type": "dielectric", "roughness": 0.8}}},
+  "display": {"type": "surface_hdr", "exposure_stops": 0.0},
+  "background": [0.2, 0.24, 0.3],
+  "gameplay_camera": "camera-camera",
+  "objects": [
+    {"id":"stand","name":"Stand","enabled":true,"parent":null,"transform":{"translation":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]},"components":[{"id":"stand-script","enabled":true,"type":"script","source_kind":"asset","binding":{"object_id":"stand","source_id":"gallery-script","enabled":true,"properties":{}}}]},
+    {"id":"plinth","name":"Plinth","enabled":true,"parent":"stand","transform":{"translation":[0,0.5,0],"rotation":[0,0,0],"scale":[6,0.5,6]},"components":[{"id":"plinth-mesh","enabled":true,"type":"mesh_renderer","geometry":{"type":"primitive","shape":"cylinder"},"tint":[1,1,1,1],"material":"stone"}]},
+    {"id":"camera","name":"Camera","enabled":true,"parent":null,"transform":{"translation":[0,5,7],"rotation":[-0.5,0,0],"scale":[1,1,1]},"components":[{"id":"camera-camera","enabled":true,"type":"camera","view":{"type":"transform_perspective","vertical_fov_degrees":45.0}}]},
+    {"id":"sun","name":"Sun","enabled":true,"parent":null,"transform":{"translation":[0,8,0],"rotation":[-0.8,0.6,0],"scale":[1,1,1]},"components":[{"id":"sun-light","enabled":true,"type":"light","color":[1,0.96,0.88],"intensity":2.5,"kind":{"type":"directional","shadow":{"enabled":true,"quality":"standard","depth_bias_texels":1.5,"normal_bias_texels":2.0}}}]},
+    {"id":"hud","name":"HUD","enabled":true,"parent":null,"transform":{"translation":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]},"components":[{"id":"hud-canvas","enabled":true,"type":"ui_canvas","sort_order":0,"reference_height":1080.0}]},
+    {"id":"title","name":"Title","enabled":true,"parent":"hud","transform":{"translation":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]},"components":[{"id":"title-rect","enabled":true,"type":"ui_rect","anchor_min":[0.5,0],"anchor_max":[0.5,0],"offset_min":[-400,40],"offset_max":[400,120]},{"id":"title-text","enabled":true,"type":"ui_text","text":"","font_size":40.0,"color":[1,1,1,1],"align_x":"center","align_y":"center","wrap":false}]}
+  ]
+}}

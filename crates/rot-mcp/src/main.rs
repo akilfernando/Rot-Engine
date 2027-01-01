@@ -840,6 +840,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if sorting_layer_tools::supported(name) {
         return sorting_layer_tools::valid(arguments);
     }
+    if name == audio_edit::INSPECT {
+        return audio_edit::valid_inspect(arguments);
+    }
     if localization_tools::supported(name) {
         return localization_tools::valid(name, arguments);
     }
@@ -1170,6 +1173,10 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 "sound_load_type",
                 &["automatic", "decompress_on_load", "streaming"],
             )
+            && args.get("address").is_none_or(|address| {
+                !args.contains_key("asset_ids")
+                    && address.as_str().is_some_and(|text| text.len() <= 128)
+            })
             && choice("sound_compression", &["preserve_source", "flac"])
             && choice("sound_quality", &["economy", "balanced", "high"])
             && args.get("sound_tempo").is_none_or(|tempo| {
@@ -1204,6 +1211,7 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                     "labels",
                     "add_labels",
                     "remove_labels",
+                    "address",
                 ],
             )
             && args.get("max_size").is_none_or(|size| {
@@ -1668,10 +1676,10 @@ fn tools() -> Value {
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
         ("terrain_create", "Make a .terrain height file and import it as a mesh. With image, the file goes beside that project image and bright pixels are high ground; without one it is a flat Assets/Terrain.terrain (then Terrain 2, ...) of 129 by 129 samples, its ground a quarter of the way up so lower has room. Returns asset_id, source and asset_revision once the import has finished. Place it with scene_mesh and add a mesh collider to make it solid. Refuses to overwrite an existing .terrain. Not an Undo step; the file stays until deleted."),
         ("terrain_sculpt", "Apply a round brush stamp, or a stroke of stamps, to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. mode paint moves the ground toward texture layer (0 is the material's Base Color map, 1 to 3 its terrain_layers) by strength 0 to 1. mode hole cuts the whole grid squares under the brush out of the ground, so bodies, rays and agents pass through; fill_hole puts them back; neither uses strength, which must still be above 0. mode noise lays hills up to strength units high, mode stamp presses a grey picture into the ground, and mode erode wears the ground with water and slides. Leave center, stamps and radius out to shape the whole terrain with noise or erode, or to paint it by slope and height with paint_rules. The same settings and seed give the same ground. center is [x, z] in the terrain's own space, with [0, 0] its middle; stamps instead lists 1 to 256 centres applied in order as one stroke. The .terrain file is rewritten and reimported, so every object showing the mesh follows. Each call is one step in the shared Undo history, named Sculpt Terrain, Paint Terrain or Shape Terrain; scene_undo puts the file back and refuses if it changed on disk since. Returns asset_id, source, asset_revision and the new revision."),
-        ("asset_texture_settings", "Set a texture's own import settings, read back by asset_inspect: max_size (32 to 8192, a power of two; 8192 means no limit) drops whole mip levels until the longest edge fits; compression automatic (a build block-compresses by role) or none (a build ships the source; for pixel art and gradients); filter smooth or pixel; edges repeat or clamp. Omitted keys keep their values. Materials, sprites, UI images and particles that keep their default filter and edges follow the texture; a material's own Nearest or Clamp still wins. Only the texture is re-imported. One step in the shared Undo history. asset_inspect reports the result as build_format and build_gpu_bytes. Give asset_ids instead of asset_id to change up to 200 assets in one Undo step: every file is written or none is. On sounds, sound_load_type, sound_compression and sound_quality work as in asset_refresh. sound_tempo gives a sound its beats a minute for the beat clock (null: none), sound_beats_in_bar the beats in a bar (4 at first) and sound_first_beat the seconds into it of its first beat. labels replaces the labels of any kind of asset ([] removes them); add_labels and remove_labels change single ones. An asset has at most 8 labels of 32 bytes, compared without case; asset_inspect lists them. With asset_ids, sound settings or labels the reply is changed (the number of assets) and asset_revision."),
+        ("asset_texture_settings", "Set a texture's own import settings, read back by asset_inspect: max_size (32 to 8192, a power of two; 8192 means no limit) drops whole mip levels until the longest edge fits; compression automatic (a build block-compresses by role) or none (a build ships the source; for pixel art and gradients); filter smooth or pixel; edges repeat or clamp. Omitted keys keep their values. Materials, sprites, UI images and particles that keep their default filter and edges follow the texture; a material's own Nearest or Clamp still wins. Only the texture is re-imported. One step in the shared Undo history. asset_inspect reports the result as build_format and build_gpu_bytes. Give asset_ids instead of asset_id to change up to 200 assets in one Undo step: every file is written or none is. On sounds, sound_load_type, sound_compression and sound_quality work as in asset_refresh. sound_tempo gives a sound its beats a minute for the beat clock (null: none), sound_beats_in_bar the beats in a bar (4 at first) and sound_first_beat the seconds into it of its first beat. labels replaces the labels of any kind of asset ([] removes them); add_labels and remove_labels change single ones. An asset has at most 8 labels of 32 bytes, compared without case; asset_inspect lists them. address names one prefab, mesh, texture, material, sound or Animation Clip for host.assets.load; a build includes every asset with one. With asset_ids, sound settings, labels or address the reply is changed (the number of assets) and asset_revision."),
         ("asset_import_scale", "Set an OBJ's or a GLB, glTF or FBX model's Import Scale, 0.0001 to 10000 (1 is the default). Positions, node offsets, bind poses and animated translations are multiplied by it, so a skinned clip keeps its shape. Refused while the open scene uses the model's meshes. The scale is written to the sidecar and the watcher re-imports the asset. One step in the shared Undo history. For a model, lods lists up to three descending triangle ratios (0.5 keeps half) for generated LOD meshes; [] removes them. asset_inspect lists each mesh's lod_mesh_ids; put them in a Mesh Renderer's lod_levels. retarget_from, on its own, lists up to 8 model IDs whose clips this model gets copies of, retargeted to its humanoid bones and named like \"Run (Runner)\"; [] removes them. humanoid, on its own, maps bones to nodes: {left_hand: node path or unique name, left_index_proximal: \"\" for no node, neck: null for automatic}; {} only reads; null resets every bone to automatic. It returns the whole map, the edited bones and the required bones missing. asset_inspect shows each model's humanoid_missing bones, retarget_from, retarget_problems and each copy's from."),
         ("asset_find_uses", "Find exact asset IDs and paths in the open scene, saved sibling scenes, prefabs, materials and project settings. The open_scene count includes unsaved edits and excludes its saved copy from files. For prefabs, instances list object_id, name, path and any inside_prefab. Check partial and unreadable before interpreting zero matches. Missing, changed or invalid files and bounded searches (4096 files, 256 MiB) can leave gaps."),
-        ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume, low-pass or high-pass cutoff (hertz, or null for none), reverb (amount, size, damping), echo (amount, time_ms, feedback_db), EQ, compressor or duck (an object of fields, or null for none; a new duck needs listen_to, the bus to duck under), in shared Undo. Or capture, apply, rename or remove a named snapshot of every bus's volume. Fields left out are kept. Master takes only an EQ and a compressor. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
+        ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume, low-pass or high-pass cutoff (hertz, or null for none), reverb (amount, size, damping), echo (amount, time_ms, feedback_db), EQ, compressor or duck (an object of fields, or null for none; a new duck needs listen_to, the bus to duck under), in shared Undo. Or capture, apply, rename or remove a named snapshot of every bus's volume and, with effects true, its effects. Fields left out are kept. Master takes only an EQ and a compressor. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint, and project_audio_inspect for the rows after its next_bus_offset and next_snapshot_offset. The reply is project_audio as it is after the edit, with the new fingerprint, and the changed bus as bus if it is past the first rows."),
         ("project_player_edit", "Replace the project Player profile in one shared Undo entry. Read project_player from the first scene_inspect page. Omit a field to use its default."),
         ("scene_inspect", "Page scene objects and edit guards. Set screen_color true for the source."),
         ("scene_create", "Create one procedural cube (default/null primitive), sphere, capsule, triangular prism, cylinder or plane with a new immutable object ID and display name. Revisioned, unsaved and shares human undo; preview unchanged."),
@@ -1699,7 +1707,8 @@ fn tools() -> Value {
                 "render_scale":{"type":"number","minimum":0.5,"maximum":1},
                 "shadow_resolution":{"enum":[256,512,1024,2048]},
                 "lod_bias":{"type":"number","minimum":0.25,"maximum":4},
-                "light_shafts":{"enum":["off","low","medium","high"]}
+                "light_shafts":{"enum":["off","low","medium","high"]},
+                "screen_reflections":{"enum":["off","low","medium","high"]}
             }), vec![]);
             let mut quality_levels = object_schema(
                 json!({"low":level.clone(),"medium":level.clone(),"high":level}),
@@ -1807,6 +1816,7 @@ fn tools() -> Value {
             for key in ["labels", "add_labels", "remove_labels"] {
                 properties.insert(key.into(), labels.clone());
             }
+            properties.insert("address".into(), json!({"type":"string","maxLength":128,"description":"The name host.assets.load finds it by, on one asset. Empty removes it."}));
             properties.insert("asset_ids".into(), json!({"type":"array","minItems":1,"maxItems":200,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":128},"description":"Give either asset_id or asset_ids."}));
             properties.insert("sound_load_type".into(), json!({"enum":["automatic","decompress_on_load","streaming"]}));
             properties.insert("sound_compression".into(), json!({"enum":["preserve_source","flac"]}));
@@ -1970,6 +1980,7 @@ fn tools() -> Value {
     tools.extend(runtime_tools::list());
     tools.extend(hud_tools::list());
     tools.extend(player_view_tools::list());
+    tools.push(audio_edit::inspect_definition());
     tools.extend(localization_tools::list());
     tools.extend(animation_clip_tools::list());
     tools.extend(timeline_file_tools::list());
@@ -3317,6 +3328,8 @@ mod tests {
                 "threshold_db":-60, "amount_db":40, "attack_ms":1, "release_ms":10000}}),
             json!({"action":"set_duck", "bus_id":"music", "duck":{"amount_db":6}}),
             json!({"action":"capture_snapshot", "name":"Calm"}),
+            json!({"action":"capture_snapshot", "name":"Calm", "effects":true}),
+            json!({"action":"capture_snapshot", "name":"Calm", "effects":false}),
             json!({"action":"apply_snapshot", "name":"Calm"}),
             json!({"action":"remove_snapshot", "name":"Calm"}),
             json!({"action":"rename_snapshot", "name":"Calm", "new_name":"Quiet"}),
@@ -3333,6 +3346,11 @@ mod tests {
             json!({"action":"set_duck", "bus_id":"music", "duck":{"ratio":2}}),
             json!({"action":"capture_snapshot"}),
             json!({"action":"capture_snapshot", "name":" "}),
+            json!({"action":"capture_snapshot", "effects":true}),
+            json!({"action":"capture_snapshot", "name":"Calm", "effects":null}),
+            json!({"action":"capture_snapshot", "name":"Calm", "effects":"all"}),
+            json!({"action":"apply_snapshot", "name":"Calm", "effects":true}),
+            json!({"action":"rename_snapshot", "name":"Calm", "effects":true}),
             json!({"action":"apply_snapshot", "name":"Calm", "bus_id":"music"}),
             json!({"action":"rename_snapshot", "name":"Calm"}),
             json!({"action":"set_snapshot", "name":"Calm"}),
@@ -3397,6 +3415,8 @@ mod tests {
             json!({"expected_asset_revision": "2", "asset_id": "a", "sound_compression": "flac", "sound_quality": "high", "sound_load_type": "streaming"}),
             json!({"expected_asset_revision": "2", "asset_id": "a", "sound_tempo": 93.5, "sound_beats_in_bar": 3, "sound_first_beat": 0.25}),
             json!({"expected_asset_revision": "2", "asset_id": "a", "sound_tempo": null}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "address": "enemies/ogre"}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "address": ""}),
         ] {
             assert!(
                 valid_arguments("asset_texture_settings", &with(good.clone())),
@@ -3419,6 +3439,8 @@ mod tests {
             json!({"expected_asset_revision": "2", "asset_id": "a", "labels": [" "]}),
             json!({"expected_asset_revision": "2", "asset_id": "a", "labels": [], "add_labels": ["b"]}),
             json!({"expected_asset_revision": "2", "asset_id": "a", "sound_quality": "best"}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "address": null}),
+            json!({"expected_asset_revision": "2", "asset_ids": ["a", "b"], "address": "ogre"}),
             json!({"expected_asset_revision": "2", "asset_id": "a", "sound_tempo": 5}),
             json!({"expected_asset_revision": "2", "asset_id": "a", "sound_beats_in_bar": 0}),
             json!({"expected_asset_revision": "2", "asset_id": "a", "sound_first_beat": -1}),
@@ -4403,6 +4425,7 @@ mod tests {
                 "hud_panel_move",
                 "player_view_inspect",
                 "scene_player_view_set",
+                "project_audio_inspect",
                 "project_localization_inspect",
                 "project_localization_edit",
                 "project_animation_clip_inspect",

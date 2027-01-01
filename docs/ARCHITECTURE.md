@@ -49,10 +49,37 @@ The editor's Play and the shipped player run the same runtime.
   player and the network from the run, `behavior_ui/simulate.rs` says which
   kind of run it is, and `scene_editor/apply_play_values.rs` copies running
   values to the scene.
+- **Version control:** `scene_editor/version_control/` runs the user's `git`
+  through one door (`run.rs`), on threads of its own; `repository.rs` refuses
+  a repository whose own settings run programs, `commit.rs` and `discard.rs`
+  write, `staged.rs` works on copies of Git's index, `kept.rs` exchanges
+  files without losing one. The pane is
+  `scene_editor/version_control_pane.rs` and the files named after it.
 - **Prefab Mode:** `scene_editor/component_prefab_stage.rs` parks the host
   session while the draft uses the normal editing tools. Publishing commits the
   asset and its linked instances together. `component_build/placed_prefabs.rs`
   pins current assets and resolves them in transient copies of saved scenes.
+- **Play tests:** `rot-behavior/src/play_test.rs` steps a game for a test in
+  a project's `Tests/` folder. The test is a coroutine in a Lua state of its
+  own (`play_test/script.rs`), with an editor script's globals and limits;
+  each wait gives back the ticks to step, with the input the test holds
+  (`play_test/input.rs`). It never runs inside a tick, so what it reads
+  (`play_test/read.rs`) is committed. A component's field is read through the
+  getter a game script uses (`component_read.rs`), for `RUNTIME_FIELDS` only.
+  A scene the game loads starts in `scene_change.rs`, which Play Checks use
+  too; the caller of `run_play_test` prepares the scene file. Only play tests
+  bring the clips of kept objects along, so saved Play Checks keep their
+  results. A script of a kept object is named as in the scene it came from.
+  Run All and `--test` run them from `play_checks/suite/play_tests.rs` in
+  `rot-editor`, which reads `Tests/` and prepares each scene as Play does.
+  `component_play_tests.rs` writes the starter and opens a failed test.
+- **Script debugger:** `rot-behavior/src/debug.rs` stops Lua and copies the
+  stop; `coroutine_hooks.rs` arms coroutines that wait when it attaches in
+  mid-run. `behavior_ui/runtime_debug.rs` holds the editor's own Play. For a
+  running Development Build, `rot-app/src/debug_link.rs` has the game's
+  `Port` and the editor's `Debugger` over the Profiler's link,
+  `debug_wire.rs` the stop as text, `debug_scripts.rs` the scene's scripts,
+  and `scene_editor/component_debugger_attach.rs` the pane's side.
 - **Several scenes open:** `ComponentWorkspace::session` is always the active
   scene. `scene_editor/open_scenes.rs` holds the others as parked documents,
   the same type Prefab Mode parks (`parked_document.rs`), and
@@ -63,6 +90,27 @@ The editor's Play and the shipped player run the same runtime.
 - **Hierarchy folders** (`component_folders.rs`,
   `component_session_folders.rs`) are the scene's own `folders`, not objects.
   `without_folders` takes them out of what runs.
+- **World Parts:** `rot-scene/src/world_part.rs` holds the component and its
+  distance rule. `rot-behavior/src/component_parts.rs` decides from the last
+  committed tick what comes and goes, `world_part_job.rs` makes a part ready
+  on another thread, and the placing tick is fixed beforehand and waits for
+  it. Placing and removing are spawns and destroys in `component_topology.rs`,
+  committed with the scripts' own; when a part fails the tick is committed
+  without it. `part_ledger.rs` knows which part an object came with and what
+  saves hold of it. A part's scene is baked as for `host.load_additive`. The
+  host's `PartAssets` (`part_assets.rs`) reads what only that part uses on the
+  same thread. The runtime takes in the meshes and clips before the placing
+  tick and drops them once unused; `PartFiles` (`rot-app/src/creation/part_files.rs`)
+  reads a build's files and `rot-player/src/player/held_parts.rs` holds the
+  textures and sounds.
+- **Assets by address:** `rot-assets/src/project_addresses.rs` reads the
+  addresses, `rot-editor/src/scene_editor/addressed_assets.rs` finds what each
+  one uses (by the rule in `rot-scene/src/asset_needs.rs`) for a build and for
+  Play, and `rot-app/src/creation/addressed_files.rs` reads a build's
+  `addressed/`. `rot-behavior/src/asset_loads.rs` decides when a
+  script is told and when files go, `component_assets.rs` joins them to the
+  running scene, and `lua_assets.rs` is `host.assets`. See
+  [the decision](decisions/2026-12-30-assets-by-address.md).
 - **Changing and applying prefabs:** `component_prefab_swap.rs` plans Change
   Prefab and `component_prefab_apply.rs` applies a value to a chosen prefab.
   Children an instance added or removed are listed on its link
@@ -91,7 +139,9 @@ The editor's Play and the shipped player run the same runtime.
   simulation after successful runtime updates. Game and the player use its
   shared draw frame, and the selected Scene-view preview uses the same
   simulator. `rot-render/src/particles.rs` submits each system in the
-  transparent pass with depth testing and scene fog.
+  transparent pass with depth testing and scene fog. A system that
+  Simulates on GPU is only counted there (`rot-scene/src/particles/gpu_run.rs`);
+  `rot-render/src/particles_gpu.rs` runs its ticks once for every view.
 - **Sprites:** a sheet cell is the sprite material's texture transform
   (`rot-scene/src/sprite.rs`). `rot-behavior/src/sprite_animation.rs`
   advances Animation and script changes beside particles and publishes a
@@ -122,6 +172,11 @@ The editor's Play and the shipped player run the same runtime.
   scene's fog after the view under water. Its shader is put together from
   parts of the surface shader's own files, so shadows and Cookies have one
   source. `light_shafts_probe.rs` holds it to a CPU sum.
+- **Screen reflections:** `rot-render/src/screen_reflections.rs` runs between
+  the opaque and the blended draws. `surfaces.rs` beside it draws the meshes
+  that mirror a second time, with a shader cut from the surface shader, to
+  learn what each pixel mirrors; the rest reads that picture through
+  `surface_at` alone. `reference.rs` is the same march on the CPU.
 - **Terrain:** `rot-assets/src/terrain.rs` reads a `.terrain` height file
   and builds its mesh. `parse_mesh_source` picks it by extension for
   import, packaging and the player. `terrain_shape.rs` beside it holds the
@@ -148,6 +203,11 @@ The editor's Play and the shipped player run the same runtime.
 - **Navigation:** `rot-behavior/src/navigation.rs` bakes a grid of walkable
   ground from fixed colliders on the first path request and moves Nav
   Agents each tick, after script writes and before the transform commit.
+  `navigation_survey.rs` reads the colliders and bakes again only the cells
+  a change reaches; `navigation_update.rs` does so on a worker, and
+  `navigation_follow.rs` puts the result in place at a tick that depends
+  only on the level. See
+  [the decision](decisions/2026-12-30-ground-that-follows-the-level.md).
   `nav_preview.rs` bakes the same grids from the scene as authored for the
   editor's Walkable Ground outline, on a worker owned by
   `scene_editor/nav_overlay.rs`.
@@ -431,6 +491,27 @@ collider tool, vertex snap and the transform gizmo, and a release queues
 stage in `editor_script_file_moves.rs`, a child of `editor_script_files.rs`,
 and commit after the text files with no-replace renames. See
 [the decision](decisions/2026-12-02-editor-scripts.md).
+
+A file's `import(asset)` chooses settings for new files.
+`rot-behavior/src/editor_script_import.rs` calls it,
+`scene_editor/import_scripts.rs` runs the project's scripts in order, and
+`rot-assets/src/project_first_import.rs` (the `ImportRules` trait) checks
+what they chose before a sidecar is written and remembers refused files.
+They run on the asset worker (`project_assets.rs`), which gets the scripts
+only once a person allowed them (`editor_script_permission.rs`).
+**Apply Import Scripts** (`component_asset_scripts.rs`) asks the same scripts
+about imported textures and sounds: `rot-assets/src/project_import_plan.rs`
+turns the answers into edits, and `component_asset_batch.rs` makes them one
+Undo step. An app's `asset_import` asks them in `finish_asset_write`, before
+the import is prepared (`rot-assets/src/project_import_request.rs`).
+
+A file's `build.before` and `build.after` run once for each build.
+`rot-behavior/src/editor_script_build.rs` calls them and
+`component_build/scripts.rs` holds the rules for the files `after` adds.
+`publish_output` runs `before` ahead of staging and `after` when every file
+of the build is staged. Play's players use `cook` alone, so they run neither. A command-line build
+(`build_observed`) runs these and `import` only with `--scripts run`.
+See [the decision](decisions/2026-12-31-import-and-build-scripts.md).
 
 ### 4.3b Run a hosted agent turn
 

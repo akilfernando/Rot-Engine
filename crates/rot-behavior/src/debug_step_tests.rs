@@ -2,7 +2,7 @@
 //! through `Script:call`, Step Into and Step Out, and watches.
 use std::collections::BTreeMap;
 use std::sync::{
-    atomic::AtomicBool,
+    atomic::{AtomicBool, Ordering},
     mpsc::{self, Receiver, SyncSender},
     Arc,
 };
@@ -18,14 +18,14 @@ use crate::debug::{
 use crate::lua_component_tests::{attach_file_script, empty_component_scene, simple_object};
 use crate::{source_hash, DiagnosticCode, Engine, Limits};
 
-const UTIL: &str = "local util = {}
+pub(super) const UTIL: &str = "local util = {}
 function util.add(a, b)
     return a + b
 end
 return util
 ";
 
-fn scene(scripts: &[(&str, &str)]) -> ComponentScene {
+pub(super) fn scene(scripts: &[(&str, &str)]) -> ComponentScene {
     let mut scene = empty_component_scene("debug");
     for (id, code) in scripts {
         scene.objects.push(simple_object(id, None));
@@ -58,7 +58,7 @@ fn capitalised(id: &str) -> String {
 }
 
 /// A breakpoint on an attached script (`id`) or on the shared module.
-fn point(id: &str, code: &str, line: u32) -> Breakpoint {
+pub(super) fn point(id: &str, code: &str, line: u32) -> Breakpoint {
     Breakpoint {
         source_id: if id == "util" {
             "util".into()
@@ -83,6 +83,11 @@ struct Run {
     wakes: Receiver<()>,
     start: SyncSender<()>,
     done: Receiver<Report>,
+    /// Set once the step finished. The engine, and with it the debugger's
+    /// side of the session, stays until `release` is dropped, so what a
+    /// handle answers does not depend on which thread is quicker.
+    stepped: Arc<AtomicBool>,
+    release: Option<SyncSender<()>>,
     thread: Option<thread::JoinHandle<()>>,
 }
 
@@ -93,6 +98,9 @@ impl Run {
         let (wake, wakes) = mpsc::sync_channel(1);
         let (start, start_rx) = mpsc::sync_channel(1);
         let (done_tx, done) = mpsc::sync_channel(1);
+        let (release, released) = mpsc::sync_channel::<()>(1);
+        let stepped = Arc::new(AtomicBool::new(false));
+        let finished = stepped.clone();
         let thread = thread::spawn(move || {
             let cancel = Arc::new(AtomicBool::new(false));
             let mut engine = Engine::with_cancellation(limits, cancel.clone()).unwrap();
@@ -118,6 +126,8 @@ impl Run {
                 pause: engine.take_debug_pause_requested(),
                 translation: runtime.object_translation(&object).unwrap()[0],
             });
+            finished.store(true, Ordering::SeqCst);
+            let _ = released.recv();
         });
         let handle = created.recv_timeout(Duration::from_secs(10)).unwrap();
         let run = Self {
@@ -125,6 +135,8 @@ impl Run {
             wakes,
             start,
             done,
+            stepped,
+            release: Some(release),
             thread: Some(thread),
         };
         run.start.send(()).unwrap();
@@ -135,6 +147,12 @@ impl Run {
         self.handle.as_ref().unwrap()
     }
 
+    /// Whether the Play step has finished.
+    fn stepped(&self) -> bool {
+        // A thread that ended without saying so has panicked.
+        self.stepped.load(Ordering::SeqCst) || self.thread.as_ref().is_some_and(|t| t.is_finished())
+    }
+
     /// The next stop, or None once the step finished.
     fn next(&self) -> Option<Arc<StopSnapshot>> {
         let deadline = Instant::now() + Duration::from_secs(20);
@@ -142,7 +160,7 @@ impl Run {
             if let Some(stop) = self.handle().stop() {
                 return Some(stop);
             }
-            if self.thread.as_ref().is_some_and(|t| t.is_finished()) {
+            if self.stepped() {
                 return None;
             }
             assert!(Instant::now() < deadline, "no stop and no finish");
@@ -166,6 +184,7 @@ impl Run {
 
     fn finish(mut self) -> Report {
         let report = self.done.recv_timeout(Duration::from_secs(10)).unwrap();
+        drop(self.release.take());
         self.thread.take().unwrap().join().unwrap();
         report
     }
@@ -174,6 +193,7 @@ impl Run {
 impl Drop for Run {
     fn drop(&mut self) {
         drop(self.handle.take());
+        drop(self.release.take());
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -358,6 +378,10 @@ fn step_out_of_the_outermost_function_continues_and_a_stale_stop_is_refused() {
         );
         let stop = run.stop();
         run.handle().resume(stop.stop, resume).unwrap();
+        // The step is over before the stale stop is tried again.
+        if resume == Resume::StepOut {
+            assert!(run.next().is_none(), "Step Out paused again");
+        }
         assert_eq!(
             run.handle().resume(stop.stop, other),
             Err(DebugError::StaleStop)

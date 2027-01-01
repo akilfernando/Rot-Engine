@@ -164,3 +164,48 @@ return {
     editor.run_queued_editor_script();
     assert!(!root.join("Assets/tripped.txt").exists());
 }
+
+/// `--run` uses no import script, so a new file keeps the default settings.
+/// That is said once, and only in a project with such a script.
+#[test]
+fn a_run_says_when_new_files_missed_the_import_scripts() {
+    const RULES: &str = "return { name = 'Rules', import = function() error('ran') end }";
+    let (folder, editor) = prefab_project(&[("place.lua", PLACE)]);
+    drop(editor);
+    let root = folder.path().join("Project");
+    let warnings = || {
+        let mut warnings = Vec::new();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let records = root.join("no-records");
+        LoadedScript::open(
+            &request(&root, false, &[]),
+            &records,
+            &cancel,
+            &mut |level, line| {
+                if level == Level::Warning {
+                    warnings.push(line.to_owned());
+                }
+            },
+        )
+        .unwrap_or_else(|error| panic!("{error:?}"));
+        warnings
+    };
+    let expected = Text::ImportScriptsNotRun.plain();
+    fs::write(root.join("Assets/one.lua"), "return {}").unwrap();
+    assert!(!warnings().iter().any(|line| line == expected));
+    assert!(root.join("Assets/one.lua.rotmeta").is_file());
+
+    fs::write(root.join("Editor/rules.lua"), RULES).unwrap();
+    assert!(
+        !warnings().iter().any(|line| line == expected),
+        "no new file"
+    );
+    fs::write(root.join("Assets/two.lua"), "return {}").unwrap();
+    let said = warnings();
+    assert_eq!(
+        said.iter().filter(|line| *line == expected).count(),
+        1,
+        "{said:?}"
+    );
+    assert!(root.join("Assets/two.lua.rotmeta").is_file());
+}

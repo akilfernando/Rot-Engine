@@ -1,6 +1,10 @@
 //! Bind an authored Play Check to the exact startup content staged for a Development Build.
-use super::{CreationManifest, DESCRIPTOR_NAME};
+use super::{
+    AddressedGame, AddressedList, CreationManifest, ADDRESSED_DOCUMENTS, ADDRESSED_LIST,
+    DESCRIPTOR_NAME,
+};
 use crate::ResourceRoot;
+use rot_behavior::part_assets::AssetFiles;
 use rot_behavior::play_check::{
     self, CheckIdentity, ComponentResources, PlayCheck, Report, Status, MAX_CASE_BYTES,
     PACKAGED_PATH,
@@ -83,6 +87,29 @@ fn content_digests(
     cancel: &AtomicBool,
 ) -> Result<ContentDigests, String> {
     let scene = file_digest(root, &manifest.scene, cooked_scene::MAX_BYTES, cancel)?;
+    let mut resources = Sha256::new();
+    resources.update(b"rot-component-play-check-resources\0");
+    add_files(&mut resources, root, manifest, cancel)?;
+    // Nothing for a build of a project without addresses.
+    if let Some(list) = AddressedList::load(root)? {
+        for path in [ADDRESSED_LIST, ADDRESSED_DOCUMENTS] {
+            resources.update(file_digest(root, path, cooked_scene::MAX_BYTES, cancel)?);
+        }
+        add_files(&mut resources, root, &list.resources, cancel)?;
+    }
+    Ok(ContentDigests {
+        scene: format!("{scene:x}"),
+        resources: format!("{:x}", resources.finalize()),
+    })
+}
+
+/// Add every file that `manifest` names beside its scene.
+fn add_files(
+    resources: &mut Sha256,
+    root: &ResourceRoot,
+    manifest: &CreationManifest,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
     let meshes = manifest.meshes.iter().map(|(id, path)| {
         let limit = if extension(path) == Some(rot_assets::PACKAGED_MESH_EXTENSION) {
             rot_assets::MAX_PACKAGED_MESH_BYTES
@@ -113,8 +140,6 @@ fn content_digests(
         .iter()
         .flatten()
         .map(|(id, path)| (b'A', id, path, rot_scene::MAX_CLIP_BYTES));
-    let mut resources = Sha256::new();
-    resources.update(b"rot-component-play-check-resources\0");
     for (kind, id, path, limit) in meshes.chain(textures).chain(sounds).chain(clips) {
         resources.update([kind]);
         for key in [id, path] {
@@ -123,10 +148,7 @@ fn content_digests(
         }
         resources.update(file_digest(root, path, limit, cancel)?);
     }
-    Ok(ContentDigests {
-        scene: format!("{scene:x}"),
-        resources: format!("{:x}", resources.finalize()),
-    })
+    Ok(())
 }
 
 fn extension(path: &str) -> Option<&str> {
@@ -299,7 +321,8 @@ fn run_verified(
         let meshes = Arc::new(manifest.load_meshes(root)?);
         let clips = manifest.load_clips(root, &Default::default())?.clips();
         let sounds = manifest.load_sounds(root)?;
-        Ok((scene, clips, meshes, sounds))
+        let addressed = AddressedGame::load(root)?;
+        Ok((scene, clips, meshes, sounds, addressed))
     })();
 
     for (path, bytes, limit) in [
@@ -314,7 +337,7 @@ fn run_verified(
     stamp.verify_manifest(&current)?;
     stamp.verify_content(root, &manifest, &cancel)?;
 
-    let (scene, clips, meshes, sounds) = loaded.map_err(|error| {
+    let (scene, clips, meshes, sounds, addressed) = loaded.map_err(|error| {
         invalid(format!(
             "Could not load packaged Play Check content: {error}."
         ))
@@ -330,6 +353,18 @@ fn run_verified(
         manifest.tick_duration().as_nanos() as u64,
     )
     .map_err(invalid)?;
+    let mut sound_durations = crate::audio::sound_durations(&sounds);
+    let mut sound_beats = crate::audio::sound_beats(&sounds);
+    if let Some((seconds, beats)) = addressed.as_ref().map(|game| game.heard()) {
+        sound_durations.extend(seconds.clone());
+        sound_beats.extend(beats.clone());
+    }
+    let own = AssetFiles {
+        meshes: meshes.keys().cloned().collect(),
+        textures: manifest.textures.keys().cloned().collect(),
+        sounds: sounds.keys().cloned().collect(),
+        clips: clips.keys().cloned().collect(),
+    };
     Ok(play_check::run_component_with_resources(
         scene,
         case,
@@ -337,8 +372,9 @@ fn run_verified(
         &clips,
         ComponentResources {
             meshes,
-            sound_durations: crate::audio::sound_durations(&sounds),
-            sound_beats: crate::audio::sound_beats(&sounds),
+            sound_durations,
+            sound_beats,
+            addressed: addressed.map(|game| game.for_scene(own)),
             physics: Arc::new(manifest.physics),
             game_variables: manifest.game_variables.into(),
             shader_values: manifest.shader_values.into(),

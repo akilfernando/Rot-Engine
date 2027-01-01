@@ -34,14 +34,25 @@ fn move_recovery_name(name: &str) -> bool {
 
 pub const MAX_PROJECT_SIDECAR_BYTES: usize = 4096;
 
+#[path = "project_addresses.rs"]
+mod addresses;
 #[path = "project_clips.rs"]
 mod clips;
 #[path = "project_edits.rs"]
 mod edits;
+#[path = "project_first_import.rs"]
+mod first_import;
+#[path = "project_import_plan.rs"]
+mod import_plan;
+#[path = "project_import_request.rs"]
+mod import_request;
 #[path = "project_materials.rs"]
 mod materials;
 #[path = "project_prefabs.rs"]
 mod prefabs;
+pub use addresses::{
+    address_key, checked_address, AddressKind, AddressedAsset, ProjectAddresses, MAX_ADDRESS_BYTES,
+};
 pub use clips::{
     publish_project_animation_clip, publish_project_material_function,
     publish_project_physics_material, publish_project_sprite_atlas, publish_project_timeline_file,
@@ -56,6 +67,8 @@ pub use edits::{
     label_key, normalize_labels, ImportEdit, ImportValue, PublishedImports, MAX_IMPORT_EDITS,
     MAX_LABELS, MAX_LABEL_BYTES,
 };
+pub use first_import::{ChosenSettings, FirstImports, ImportRefusal, ImportRules, NewSource};
+pub use import_plan::PlannedImports;
 pub use materials::{
     publish_project_material, verify_project_material, verify_project_material_sidecar,
     MaterialFile, MATERIAL_EXTENSION,
@@ -98,7 +111,7 @@ impl std::fmt::Display for ProjectFileIssue {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Metadata {
+pub(super) struct Metadata {
     id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mesh_normal_policy: Option<MeshNormalPolicy>,
@@ -133,21 +146,44 @@ struct Metadata {
     /// when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     labels: Vec<String>,
+    /// The name a script loads the asset by, and left out without one. One
+    /// that cannot be used is reported and stops nothing else.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    address: String,
 }
+
+pub(super) type ModelSettings = (
+    Option<ImportScale>,
+    Vec<LodRatio>,
+    Vec<String>,
+    crate::humanoid::HumanoidMap,
+);
 
 fn is_default_value<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
 
 impl Metadata {
-    /// Whether this entry holds the same settings as `other`. Labels change
-    /// nothing about how a file imports, so guards leave them out.
+    /// A model's Import Scale, LODs, retarget sources and humanoid bones.
+    pub(super) fn model_settings(self) -> ModelSettings {
+        (
+            self.import_scale,
+            self.lods,
+            self.retarget_from,
+            self.humanoid,
+        )
+    }
+
+    /// Whether this entry holds the same settings as `other`. Labels and the
+    /// address change nothing about how a file imports, so guards leave them
+    /// out.
     fn same_import(&self, other: &Self) -> bool {
-        let unlabelled = |entry: &Self| Self {
+        let settings = |entry: &Self| Self {
             labels: Vec::new(),
+            address: String::new(),
             ..entry.clone()
         };
-        unlabelled(self) == unlabelled(other)
+        settings(self) == settings(other)
     }
 
     fn sound_settings(&self) -> SoundImportSettings {
@@ -230,6 +266,7 @@ impl Importer {
             retarget_from: Vec::new(),
             humanoid: BTreeMap::new(),
             labels: Vec::new(),
+            address: String::new(),
         }
     }
 }
@@ -732,6 +769,20 @@ impl AssetStore {
         reimport: Option<&Path>,
         active: impl Fn() -> bool,
     ) -> Vec<ProjectFileIssue> {
+        let mut first = FirstImports::default();
+        self.reconcile_project_files_with_rules(changed, reimport, &mut first, active)
+    }
+
+    /// As above, asking `first` for the settings of new sources. The caller
+    /// keeps `first` between scans: it remembers which files were refused.
+    pub fn reconcile_project_files_with_rules(
+        &mut self,
+        changed: &BTreeSet<PathBuf>,
+        reimport: Option<&Path>,
+        first: &mut FirstImports,
+        active: impl Fn() -> bool,
+    ) -> Vec<ProjectFileIssue> {
+        first.begin_scan();
         let changed = |source: &str| {
             let source = Path::new(source);
             changed.iter().any(|path| source.starts_with(path))
@@ -876,11 +927,21 @@ impl AssetStore {
             } else {
                 Reconcile::Discover
             };
-            match self.reconcile_source(&source, importer, metadata, &sidecar_ids, mode, &active) {
+            let outcome = self.reconcile_source(
+                &source,
+                importer,
+                metadata,
+                &sidecar_ids,
+                mode,
+                first,
+                &active,
+            );
+            match outcome {
                 Ok(issues) => diagnostics.extend(issues),
                 Err(err) => diagnostics.push(ProjectFileIssue::invalid(source, err)),
             }
         }
+        first.end_scan(&self.root);
         let missing: Vec<_> = self
             .registry
             .assets
@@ -920,6 +981,7 @@ impl AssetStore {
         diagnostics
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn reconcile_source(
         &mut self,
         source: &str,
@@ -927,6 +989,7 @@ impl AssetStore {
         metadata: Option<Vec<Metadata>>,
         sidecar_ids: &BTreeMap<String, usize>,
         mode: Reconcile,
+        first: &mut FirstImports,
         active: &impl Fn() -> bool,
     ) -> Result<Vec<ProjectFileIssue>, AssetError> {
         let registered = self.registered_interpretations(source);
@@ -940,7 +1003,8 @@ impl AssetStore {
                 metadata.push(entry);
             }
         }
-        if metadata.is_empty() {
+        let is_new = metadata.is_empty();
+        if is_new {
             if self.awaiting_moved_sidecar(source, importer)? {
                 return Err(error("Move the asset's sidecar next to the source."));
             }
@@ -961,7 +1025,7 @@ impl AssetStore {
                 let path = confined_path(&self.root, source, false)?;
                 entry.sound_beat = crate::music::rendered_beat(&self.root, &path);
             }
-            metadata.push(entry);
+            metadata.push(first.choose(self, source, importer, entry)?);
         }
         let previous = self.verify_sidecar(source, importer, &metadata, sidecar_ids)?;
         let path = confined_path(&self.root, source, false)?;
@@ -978,6 +1042,7 @@ impl AssetStore {
                 }
                 write_metadata(&sidecar, old_metadata.as_deref(), &metadata)
             })?;
+            first.count(is_new);
         }
         let mode = if let Some(previous) = previous {
             self.relocate_source(&previous, source, importer, &metadata, active)?;
@@ -1367,6 +1432,7 @@ impl AssetStore {
                 retarget_from: Vec::new(),
                 humanoid: BTreeMap::new(),
                 labels: Vec::new(),
+                address: String::new(),
             })
             .chain(
                 self.registry
@@ -1488,7 +1554,7 @@ impl AssetStore {
     ) -> Result<(), AssetError> {
         let mutation = match importer {
             Importer::Asset(kind) => {
-                let (policy, role) = settings(kind, &metadata)?;
+                settings(kind, &metadata)?;
                 if let Some(record) = self.registry.assets.get(&metadata.id) {
                     let ready = self.infos[&metadata.id].status == AssetStatus::Ready;
                     if record.sound_settings() != metadata.sound_settings() {
@@ -1531,30 +1597,7 @@ impl AssetStore {
                     }
                     AssetMutation::Refresh { id: metadata.id }
                 } else {
-                    let settings = metadata.sound_settings();
-                    match kind {
-                        AssetKind::Mesh => AssetMutation::ImportMesh {
-                            import_scale: metadata.import_scale,
-                            id: metadata.id,
-                            source: source.into(),
-                            normal_policy: policy.expect("mesh policy"),
-                        },
-                        AssetKind::Texture => AssetMutation::ImportTexture {
-                            settings: metadata.texture_settings(),
-                            id: metadata.id,
-                            source: source.into(),
-                            role: role.expect("texture role"),
-                        },
-                        AssetKind::Sound => AssetMutation::ImportSound {
-                            id: metadata.id,
-                            source: source.into(),
-                            settings,
-                        },
-                        AssetKind::Script => AssetMutation::Import {
-                            id: metadata.id,
-                            source: source.into(),
-                        },
-                    }
+                    import_mutation(source, importer, metadata)?
                 }
             }
             Importer::Model => {
@@ -1571,10 +1614,7 @@ impl AssetStore {
                     }
                     AssetMutation::RefreshGlb { id: metadata.id }
                 } else {
-                    AssetMutation::ImportGlb {
-                        id: metadata.id,
-                        source: source.into(),
-                    }
+                    import_mutation(source, importer, metadata)?
                 }
             }
         };
@@ -1672,35 +1712,10 @@ impl AssetStore {
         &self,
         mutation: &AssetMutation,
     ) -> Result<(), AssetError> {
-        let (id, source) = match mutation {
-            AssetMutation::Import { id, source }
-            | AssetMutation::ImportMesh { id, source, .. }
-            | AssetMutation::ImportTexture { id, source, .. }
-            | AssetMutation::ImportSound { id, source, .. }
-            | AssetMutation::ImportGlb { id, source } => (id, source),
-            _ => return Ok(()),
+        let Some((source, importer, requested)) = requested_import(mutation)? else {
+            return Ok(());
         };
-        let importer =
-            Importer::from_path(source).ok_or_else(|| error("Unsupported asset source."))?;
-        let mut requested = importer.metadata(id.clone());
-        if requested.mesh_normal_policy.is_some() {
-            requested.mesh_normal_policy = Some(match mutation {
-                AssetMutation::ImportMesh { normal_policy, .. } => *normal_policy,
-                _ => MeshNormalPolicy::Flat,
-            });
-        }
-        if let AssetMutation::ImportTexture { role, settings, .. } = mutation {
-            requested.texture_role = Some(*role);
-            requested.set_texture_settings(*settings);
-        }
-        if let AssetMutation::ImportMesh { import_scale, .. } = mutation {
-            requested.import_scale = *import_scale;
-        }
-        if let AssetMutation::ImportSound { settings, .. } = mutation {
-            requested.sound_load_type = settings.load_type;
-            requested.sound_encoding = settings.encoding;
-            requested.sound_beat = settings.beat;
-        }
+        let id = &requested.id;
         let path = confined_path(&self.root, source, false)?;
         let sidecar = sidecar_path(&path);
         let mut entries = existing_metadata(&sidecar)?.unwrap_or_default();
@@ -1725,6 +1740,7 @@ impl AssetStore {
                         retarget_from: entry.retarget_from.clone(),
                         humanoid: entry.humanoid.clone(),
                         labels: entry.labels.clone(),
+                        address: entry.address.clone(),
                         ..requested.clone()
                     } == *entry
                 }
@@ -1733,7 +1749,7 @@ impl AssetStore {
                 return Err(error("Import settings differ from the source sidecar."));
             }
         } else {
-            entries.push(requested);
+            entries.push(requested.clone());
         }
         if self
             .verify_sidecar(source, importer, &entries, &BTreeMap::new())?
@@ -1849,6 +1865,82 @@ impl AssetStore {
     }
 }
 
+/// The source an import request names and the sidecar entry it stands for.
+/// None for a request that imports nothing new.
+fn requested_import(
+    mutation: &AssetMutation,
+) -> Result<Option<(&str, Importer, Metadata)>, AssetError> {
+    let (id, source) = match mutation {
+        AssetMutation::Import { id, source }
+        | AssetMutation::ImportMesh { id, source, .. }
+        | AssetMutation::ImportTexture { id, source, .. }
+        | AssetMutation::ImportSound { id, source, .. }
+        | AssetMutation::ImportGlb { id, source } => (id, source),
+        _ => return Ok(None),
+    };
+    let importer = Importer::from_path(source).ok_or_else(|| error("Unsupported asset source."))?;
+    let mut requested = importer.metadata(id.clone());
+    if requested.mesh_normal_policy.is_some() {
+        requested.mesh_normal_policy = Some(match mutation {
+            AssetMutation::ImportMesh { normal_policy, .. } => *normal_policy,
+            _ => MeshNormalPolicy::Flat,
+        });
+    }
+    if let AssetMutation::ImportTexture { role, settings, .. } = mutation {
+        requested.texture_role = Some(*role);
+        requested.set_texture_settings(*settings);
+    }
+    if let AssetMutation::ImportMesh { import_scale, .. } = mutation {
+        requested.import_scale = *import_scale;
+    }
+    if let AssetMutation::ImportSound { settings, .. } = mutation {
+        requested.sound_load_type = settings.load_type;
+        requested.sound_encoding = settings.encoding;
+        requested.sound_beat = settings.beat;
+    }
+    Ok(Some((source, importer, requested)))
+}
+
+/// The request that imports `source` with a sidecar entry's settings. A
+/// model takes the settings only a sidecar holds from there.
+fn import_mutation(
+    source: &str,
+    importer: Importer,
+    metadata: Metadata,
+) -> Result<AssetMutation, AssetError> {
+    let source = source.to_owned();
+    let Importer::Asset(kind) = importer else {
+        return Ok(AssetMutation::ImportGlb {
+            id: metadata.id,
+            source,
+        });
+    };
+    let (policy, role) = settings(kind, &metadata)?;
+    Ok(match kind {
+        AssetKind::Mesh => AssetMutation::ImportMesh {
+            import_scale: metadata.import_scale,
+            id: metadata.id,
+            source,
+            normal_policy: policy.expect("mesh policy"),
+        },
+        AssetKind::Texture => AssetMutation::ImportTexture {
+            settings: metadata.texture_settings(),
+            id: metadata.id,
+            source,
+            role: role.expect("texture role"),
+        },
+        AssetKind::Sound => AssetMutation::ImportSound {
+            settings: metadata.sound_settings(),
+            id: metadata.id,
+            source,
+        },
+        AssetKind::Script => AssetMutation::Import {
+            id: metadata.id,
+            source,
+        },
+    })
+}
+
 fn existing_asset_id(id: &str) -> AssetError {
     error(format!(
         "Asset ID {id} already belongs to another source. Move both the file and its sidecar."
@@ -1930,7 +2022,7 @@ fn existing_metadata(path: &Path) -> Result<Option<Vec<Metadata>>, AssetError> {
     }
 }
 
-/// Whether a sidecar holds only `entry`, whatever its labels.
+/// Whether a sidecar holds only `entry`, whatever its labels and address.
 fn is_only_import(entries: Option<&[Metadata]>, entry: &Metadata) -> bool {
     matches!(entries, Some([only]) if only.same_import(entry))
 }
@@ -2255,6 +2347,7 @@ mod tests {
             retarget_from: Vec::new(),
             humanoid: BTreeMap::new(),
             labels: Vec::new(),
+            address: String::new(),
         };
         write_metadata(&duplicate, None, &[metadata]).unwrap();
         let before = fs::read(root.path().join(REGISTRY)).unwrap();
@@ -2319,6 +2412,7 @@ mod tests {
             retarget_from: Vec::new(),
             humanoid: BTreeMap::new(),
             labels: Vec::new(),
+            address: String::new(),
         };
         write_metadata(&sidecar_path(&obj), None, std::slice::from_ref(&first)).unwrap();
         let before = fs::read(root.join(REGISTRY)).unwrap();

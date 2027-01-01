@@ -1,11 +1,12 @@
 //! Watch the open project's Assets tree without polling the filesystem.
+use super::import_scripts::{ImportLog, ImportScripts};
 #[cfg(target_os = "linux")]
 use crate::behavior_files::LaunchSpec;
 use crate::platform::watcher::{wake_channel, AssetWatcher, WakeReceiver, WakeSender};
 use eframe::egui::Context;
 use rot_assets::MATERIAL_EXTENSION;
 use rot_assets::{AnimationClipFile, AssetStore, MaterialFile, PrefabFile, ProjectFileIssue};
-use rot_assets::{AssetKind, AssetStatus};
+use rot_assets::{AssetKind, AssetStatus, FirstImports, PlannedImports};
 #[cfg(target_os = "linux")]
 use rustix::fd::OwnedFd;
 #[cfg(target_os = "linux")]
@@ -93,10 +94,18 @@ pub(super) struct Snapshot {
     /// Animation Clip and Timeline files.
     pub(super) clips: Vec<AnimationClipFile>,
     pub(super) labels: AssetLabels,
+    pub(super) addresses: AssetAddresses,
 }
 
 /// Each labelled asset's labels, by asset ID.
 pub(super) type AssetLabels = Arc<std::collections::BTreeMap<String, Vec<String>>>;
+pub(super) type AssetAddresses = Arc<rot_assets::ProjectAddresses>;
+
+/// The labels and addresses in the sidecars.
+fn read_notes(store: &AssetStore) -> (AssetLabels, AssetAddresses) {
+    let (labels, addresses) = store.read_project_notes();
+    (Arc::new(labels), Arc::new(addresses))
+}
 
 type Update = Result<Snapshot, String>;
 type Mailbox = Arc<Mutex<Option<Update>>>;
@@ -128,6 +137,8 @@ struct ImportBatch {
 #[derive(Default)]
 pub(super) struct ImportProgress {
     pub(super) done: AtomicUsize,
+    /// How many files there are, once import scripts have said which.
+    pub(super) total: AtomicUsize,
 }
 
 pub(super) struct ImportEditsFailure {
@@ -135,17 +146,25 @@ pub(super) struct ImportEditsFailure {
     pub(super) cancelled: bool,
 }
 
-pub(super) type ImportEditsResult = Result<(), ImportEditsFailure>;
+/// What the import scripts asked for, when a batch came from them.
+pub(super) type ImportEditsResult = Result<Option<PlannedImports>, ImportEditsFailure>;
 
 struct ImportEditsJob {
     edits: Vec<rot_assets::ImportEdit>,
+    /// Import scripts that choose the edits, and the assets to ask about.
+    scripts: Option<(ImportScripts, Vec<String>)>,
     cancel: Arc<AtomicBool>,
     progress: Arc<ImportProgress>,
     result: SyncSender<ImportEditsResult>,
 }
 
+/// The settings import scripts gave a new import, by their sidecar names.
+pub(super) type ScriptSettings = serde_json::Map<String, serde_json::Value>;
+
 pub(super) struct PublishedAsset {
     pub(super) outcome: rot_assets::AssetOutcome,
+    /// None when no import script was asked.
+    pub(super) script_settings: Option<ScriptSettings>,
     pub(super) warning: Option<String>,
 }
 
@@ -160,6 +179,7 @@ pub(super) struct AssetWrite {
 struct AssetJob {
     deadline: Instant,
     request: rot_assets::AssetRequest,
+    named: Vec<&'static str>,
     prepared: SyncSender<()>,
     publish: Receiver<()>,
     result: SyncSender<AssetResult>,
@@ -347,10 +367,45 @@ pub(super) struct ProjectAssets {
     worker: Option<JoinHandle<()>>,
     /// How many times `Editor/*.lua` changed on disk since the start.
     editor_changes: Arc<AtomicU64>,
+    /// The scripts the worker has, or will have before its next scan.
+    import_scripts: Option<Arc<ImportScripts>>,
+    first_imports: Arc<FirstImportState>,
+    /// Stops the last Apply Import Scripts.
+    applying: Option<Arc<AtomicBool>>,
+    /// Whether the Console has said that new files got no import scripts.
+    pub(super) import_scripts_off_told: bool,
+    /// `imported_without_scripts` when the project last had no import
+    /// scripts that were off.
+    pub(super) imported_before_scripts: u64,
+}
+
+/// What the editor and the worker share about first imports.
+#[derive(Default)]
+struct FirstImportState {
+    /// Scripts the worker has not taken yet. The inner None means none.
+    changed: Mutex<Option<Option<Arc<ImportScripts>>>>,
+    /// Files imported for the first time with no scripts, since the start.
+    without_scripts: AtomicU64,
+    log: Arc<ImportLog>,
 }
 
 impl ProjectAssets {
+    #[cfg(test)]
     pub(super) fn start(root: PathBuf, context: &Context) -> io::Result<Self> {
+        Self::start_with(root, context, &[])
+    }
+
+    /// Start with the scripts that choose settings for new files, so that
+    /// the first scan already has them.
+    pub(super) fn start_with(
+        root: PathBuf,
+        context: &Context,
+        import_scripts: &[(&str, &str)],
+    ) -> io::Result<Self> {
+        let first_imports = Arc::new(FirstImportState::default());
+        let import_scripts = first_imports.scripts(import_scripts);
+        first_imports.send(import_scripts.clone());
+        let worker_first_imports = first_imports.clone();
         let (signal, wake) = wake_channel()?;
         let (jobs, queued) = mpsc::sync_channel(1);
         let active = Arc::new(AtomicBool::new(true));
@@ -369,7 +424,7 @@ impl ProjectAssets {
                         ctx.request_repaint();
                     }
                 };
-                let editor = (&*worker_editor_changes, &ctx);
+                let editor = (&*worker_editor_changes, &*worker_first_imports, &ctx);
                 if let Err(err) = run(&root, &wake, &worker_active, &queued, editor, &mut send) {
                     send(Err(err));
                 }
@@ -381,7 +436,46 @@ impl ProjectAssets {
             latest,
             worker: Some(worker),
             editor_changes,
+            import_scripts,
+            first_imports,
+            applying: None,
+            import_scripts_off_told: false,
+            imported_before_scripts: 0,
         })
+    }
+
+    /// Use these scripts for files that are new from now on, and ask them
+    /// about the files the last ones refused. Does nothing when they are the
+    /// ones in use.
+    pub(super) fn set_import_scripts(&mut self, scripts: &[(&str, &str)]) {
+        let same = match &self.import_scripts {
+            Some(current) => current.same(scripts),
+            None => scripts.is_empty(),
+        };
+        if same {
+            return;
+        }
+        let next = self.first_imports.scripts(scripts);
+        // The worker must find the new ones when the old ones stop.
+        self.first_imports.send(next.clone());
+        if let Some(old) = std::mem::replace(&mut self.import_scripts, next) {
+            old.stop();
+        }
+        if self.import_scripts.is_none() {
+            self.stop_applying();
+        }
+        // A worker that is gone imports nothing either.
+        let _ = self.signal.signal();
+    }
+
+    /// What import scripts printed since the last call.
+    pub(super) fn take_import_log(&self) -> Vec<String> {
+        self.first_imports.log.take()
+    }
+
+    /// How many files were imported for the first time with no scripts.
+    pub(super) fn imported_without_scripts(&self) -> u64 {
+        self.first_imports.without_scripts.load(Ordering::Acquire)
     }
 
     /// How many times a script in `Editor/` changed on disk. Each change
@@ -426,10 +520,36 @@ impl ProjectAssets {
         let (result, reply) = mpsc::sync_channel(1);
         self.submit(Job::ImportEdits(ImportEditsJob {
             edits,
+            scripts: None,
             cancel,
             progress,
             result,
         }))?;
+        Ok(reply)
+    }
+
+    /// Ask the import scripts about `ids`, then change what they choose as
+    /// [`Self::edit_imports`] does.
+    pub(super) fn apply_import_scripts(
+        &mut self,
+        ids: Vec<String>,
+        cancel: Arc<AtomicBool>,
+        progress: Arc<ImportProgress>,
+    ) -> Result<Receiver<ImportEditsResult>, String> {
+        let scripts = self
+            .import_scripts
+            .as_ref()
+            .ok_or("The project has no import scripts that may run.")?
+            .with_cancel(cancel.clone());
+        let (result, reply) = mpsc::sync_channel(1);
+        self.submit(Job::ImportEdits(ImportEditsJob {
+            edits: Vec::new(),
+            scripts: Some((scripts, ids)),
+            cancel: cancel.clone(),
+            progress,
+            result,
+        }))?;
+        self.applying = Some(cancel);
         Ok(reply)
     }
 
@@ -458,9 +578,12 @@ impl ProjectAssets {
         Ok(reply)
     }
 
+    /// `named` are the settings the request itself chose, by their sidecar
+    /// names. Import scripts choose the others of a new import.
     pub(super) fn write_asset(
         &self,
         request: rot_assets::AssetRequest,
+        named: Vec<&'static str>,
         deadline: Instant,
     ) -> Result<AssetWrite, String> {
         let (prepared, ready) = mpsc::sync_channel(1);
@@ -469,6 +592,7 @@ impl ProjectAssets {
         self.submit(Job::AssetWrite(Box::new(AssetJob {
             deadline,
             request,
+            named,
             prepared,
             publish,
             result,
@@ -611,6 +735,48 @@ impl ProjectAssets {
     }
 }
 
+impl FirstImportState {
+    fn scripts(&self, scripts: &[(&str, &str)]) -> Option<Arc<ImportScripts>> {
+        let scripts: Vec<_> = scripts
+            .iter()
+            .map(|(file, text)| (file.to_string(), text.to_string()))
+            .collect();
+        (!scripts.is_empty()).then(|| {
+            Arc::new(ImportScripts::new(
+                scripts,
+                Arc::default(),
+                self.log.clone(),
+            ))
+        })
+    }
+
+    fn send(&self, scripts: Option<Arc<ImportScripts>>) {
+        *self.changed.lock().unwrap_or_else(|err| err.into_inner()) = Some(scripts);
+    }
+
+    /// In the worker, before a scan: take changed scripts. Returns the
+    /// files to look at again because the last ones refused them.
+    fn update(&self, first: &mut FirstImports) -> BTreeSet<PathBuf> {
+        let changed = self
+            .changed
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .take();
+        changed.map_or_else(BTreeSet::new, |scripts| {
+            first.set_rules(scripts.map(|scripts| scripts as Arc<dyn rot_assets::ImportRules>))
+        })
+    }
+
+    /// In the worker, after a scan: let the editor see what it did.
+    fn scanned(&self, first: &FirstImports, context: &Context) {
+        self.without_scripts
+            .store(first.without_rules as u64, Ordering::Release);
+        if !self.log.is_empty() {
+            context.request_repaint();
+        }
+    }
+}
+
 impl Drop for ProjectAssets {
     fn drop(&mut self) {
         self.stop();
@@ -618,8 +784,18 @@ impl Drop for ProjectAssets {
 }
 
 impl ProjectAssets {
+    fn stop_applying(&mut self) {
+        if let Some(cancel) = self.applying.take() {
+            cancel.store(true, Ordering::Release);
+        }
+    }
+
     fn stop(&mut self) {
         self.active.store(false, Ordering::Release);
+        self.stop_applying();
+        if let Some(scripts) = &self.import_scripts {
+            scripts.stop();
+        }
         let _ = self.signal.signal();
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
@@ -634,7 +810,7 @@ const CANCELLED: &str = "Cancelled.";
 /// time. A cancel or a failed import puts every sidecar back.
 fn apply_import_edits(
     store: &mut AssetStore,
-    job: &ImportEditsJob,
+    job: &mut ImportEditsJob,
     keep: &(dyn Fn() -> bool + Sync),
     context: &Context,
 ) -> ImportEditsResult {
@@ -643,16 +819,30 @@ fn apply_import_edits(
         cancelled: message == CANCELLED,
         message,
     };
+    let mut plan = None;
+    if let Some((scripts, ids)) = job.scripts.take() {
+        job.progress.total.store(ids.len(), Ordering::Release);
+        let planned = store
+            .plan_import_rules(&ids, &scripts, |done| {
+                job.progress.done.store(done, Ordering::Release);
+                context.request_repaint();
+                keep()
+            })
+            .map_err(|error| failed(error.to_string()))?;
+        job.edits.clone_from(&planned.edits);
+        let files: BTreeSet<_> = job.edits.iter().map(|edit| &edit.source).collect();
+        job.progress.done.store(0, Ordering::Release);
+        job.progress.total.store(files.len(), Ordering::Release);
+        plan = Some(planned);
+        if job.edits.is_empty() {
+            return Ok(plan);
+        }
+    }
     let published = store
         .publish_import_edits(&job.edits, keep)
         .map_err(|error| failed(error.to_string()))?;
-    // A label is not an import setting.
-    if job
-        .edits
-        .iter()
-        .all(|edit| matches!(edit.after, rot_assets::ImportValue::Labels(_)))
-    {
-        return Ok(());
+    if !job.edits.iter().any(|edit| edit.after.changes_import()) {
+        return Ok(plan);
     }
     for (index, source) in published.sources().enumerate() {
         let imported = if keep() {
@@ -671,7 +861,7 @@ fn apply_import_edits(
         job.progress.done.store(index + 1, Ordering::Release);
         context.request_repaint();
     }
-    Ok(())
+    Ok(plan)
 }
 
 /// Wait for changes under Assets. Changes to editor scripts are counted
@@ -696,7 +886,7 @@ fn run(
     wake: &WakeReceiver,
     active: &AtomicBool,
     queued: &Receiver<Job>,
-    (editor_changes, _context): (&AtomicU64, &Context),
+    (editor_changes, first_imports, _context): (&AtomicU64, &FirstImportState, &Context),
     send: &mut impl FnMut(Update),
 ) -> Result<(), String> {
     let root = fs::canonicalize(root).map_err(|err| err.to_string())?;
@@ -718,24 +908,27 @@ fn run(
     let attached = || active.load(Ordering::Acquire);
     let active = || attached() && same_root();
     let mut store = AssetStore::open(&root).map_err(|err| err.to_string())?;
-    let mut paths = BTreeSet::new();
+    let mut first = FirstImports::default();
+    let mut paths = first_imports.update(&mut first);
     let mut delivered = None;
     let mut read_at = Instant::now();
-    let mut labels = AssetLabels::default();
-    let mut delivered_labels = AssetLabels::default();
+    let mut notes = (AssetLabels::default(), AssetAddresses::default());
+    let mut delivered_notes = notes.clone();
     #[cfg(windows)]
     let mut delivered_folders = Arc::default();
     let mut watcher = match watcher {
         Ok(watcher) => watcher,
         Err(error) => {
-            let mut issues = store.reconcile_project_files(&paths, active);
+            let mut issues =
+                store.reconcile_project_files_with_rules(&paths, None, &mut first, active);
+            first_imports.scanned(&first, _context);
             let (prefabs, prefab_issues) = store.read_project_prefabs();
             issues.extend(prefab_issues);
             let (materials, material_issues) = store.read_project_materials();
             issues.extend(material_issues);
             let (clips, clip_issues) = read_motion_files(&store);
             issues.extend(clip_issues);
-            let labels = Arc::new(store.read_project_labels());
+            let (labels, addresses) = read_notes(&store);
             let warning = Some(format!("Couldn't watch Assets: {error}"));
             send(Ok(Snapshot {
                 read_at,
@@ -749,11 +942,13 @@ fn run(
                 materials,
                 clips,
                 labels,
+                addresses,
             }));
             return Ok(());
         }
     };
     while active() {
+        paths.extend(first_imports.update(&mut first));
         let mut warning = None;
         if paths.remove(Path::new(".rot-assets.json"))
             && store.with_current_catalog(|| Ok(())).is_err()
@@ -970,7 +1165,7 @@ fn run(
             #[cfg(windows)]
             Ok(Job::CreateScriptStarter(job, result)) => {
                 if !paths.is_empty() {
-                    store.reconcile_project_files(&paths, active);
+                    store.reconcile_project_files_with_rules(&paths, None, &mut first, active);
                 }
                 let outcome = script_starter::publish(&store, job, active, |held_id| {
                     project
@@ -997,7 +1192,7 @@ fn run(
             #[cfg(windows)]
             Ok(Job::CreateMaterial(job, result)) => {
                 if !paths.is_empty() {
-                    store.reconcile_project_files(&paths, active);
+                    store.reconcile_project_files_with_rules(&paths, None, &mut first, active);
                 }
                 let new_root = job.request.create_assets && job.folder_id.is_none();
                 let outcome =
@@ -1031,7 +1226,7 @@ fn run(
                 // A queued disk event may have arrived while the GPU was busy.
                 // Reconcile it before trusting the pinned accepted inputs.
                 if !paths.is_empty() {
-                    store.reconcile_project_files_with_reimport(&paths, None, active);
+                    store.reconcile_project_files_with_rules(&paths, None, &mut first, active);
                 }
                 let outcome = if store.matches_identity(&catalog) {
                     if lighting {
@@ -1052,25 +1247,21 @@ fn run(
                 }
                 reflection_write = Some((reply, outcome));
             }
-            Ok(Job::ImportEdits(job)) => {
-                let keep = || active() && !job.cancel.load(Ordering::Acquire);
-                let outcome = apply_import_edits(&mut store, &job, &keep, _context);
+            Ok(Job::ImportEdits(mut job)) => {
+                let cancel = job.cancel.clone();
+                let keep = || active() && !cancel.load(Ordering::Acquire);
+                let outcome = apply_import_edits(&mut store, &mut job, &keep, _context);
                 // One scan for the whole batch: it confirms the new files, or
                 // imports the old settings again after a cancel.
                 paths.extend(job.edits.iter().map(|edit| PathBuf::from(&edit.source)));
                 import_edits = Some((job.result, outcome));
             }
             Ok(Job::AssetWrite(job)) => {
-                let outcome = finish_asset_write(
-                    &mut store,
-                    _context,
-                    active,
-                    &job.prepared,
-                    &job.publish,
-                    job.request,
-                    job.deadline,
-                );
-                asset_write = Some((job.result, outcome));
+                let job = *job;
+                let reply = job.result.clone();
+                let outcome = finish_asset_write(&mut store, _context, active, job, &mut first);
+                first_imports.scanned(&first, _context);
+                asset_write = Some((reply, outcome));
             }
             Err(_) => {}
         }
@@ -1099,8 +1290,13 @@ fn run(
             Vec<MaterialFile>,
             Vec<AnimationClipFile>,
         ) = if !paths.is_empty() || delivered.is_none() || write_succeeded {
-            let mut issues =
-                store.reconcile_project_files_with_reimport(&paths, reimport.as_deref(), active);
+            let mut issues = store.reconcile_project_files_with_rules(
+                &paths,
+                reimport.as_deref(),
+                &mut first,
+                active,
+            );
+            first_imports.scanned(&first, _context);
             read_at = Instant::now();
             let (prefabs, prefab_issues) = store.read_project_prefabs();
             issues.extend(prefab_issues);
@@ -1124,7 +1320,7 @@ fn run(
                     (materials, material_issues)
                 };
             issues.extend(material_issues);
-            labels = Arc::new(store.read_project_labels());
+            notes = read_notes(&store);
             (issues, prefabs, materials, clips)
         } else {
             delivered.as_ref().map_or_else(
@@ -1148,7 +1344,7 @@ fn run(
             )
         };
         let write_warning = asset_write.as_ref().and_then(|(_, result)| {
-            let source = match result.as_ref().ok()? {
+            let source = match &result.as_ref().ok()?.0 {
                 rot_assets::AssetOutcome::Asset(info) => &info.source,
                 rot_assets::AssetOutcome::Model(model) => &model.source,
             };
@@ -1176,8 +1372,8 @@ fn run(
                 || prefabs.iter().any(|item| matches(&item.id, &item.source));
             (id, path, hash, authored)
         });
-        let labels_changed = labels != delivered_labels;
-        if labels_changed
+        let notes_changed = notes != delivered_notes;
+        if notes_changed
             || delivered.as_ref().is_none_or(
                 |(
                     previous,
@@ -1210,9 +1406,10 @@ fn run(
                 prefabs: prefabs.clone(),
                 materials: materials.clone(),
                 clips: clips.clone(),
-                labels: labels.clone(),
+                labels: notes.0.clone(),
+                addresses: notes.1.clone(),
             }));
-            delivered_labels = labels.clone();
+            delivered_notes = notes.clone();
             #[cfg(windows)]
             {
                 delivered_folders = folder_ids;
@@ -1382,8 +1579,9 @@ fn run(
             _context.request_repaint();
         }
         if let Some((result, outcome)) = asset_write {
-            let _ = result.try_send(outcome.map(|outcome| PublishedAsset {
+            let _ = result.try_send(outcome.map(|(outcome, script_settings)| PublishedAsset {
                 outcome,
+                script_settings,
                 warning: write_warning,
             }));
             _context.request_repaint();
@@ -1505,14 +1703,27 @@ fn finish_asset_write(
     store: &mut AssetStore,
     context: &Context,
     active: impl Fn() -> bool,
-    ready: &SyncSender<()>,
-    publish: &Receiver<()>,
-    request: rot_assets::AssetRequest,
-    deadline: Instant,
-) -> Result<rot_assets::AssetOutcome, String> {
+    job: AssetJob,
+    first: &mut FirstImports,
+) -> Result<(rot_assets::AssetOutcome, Option<ScriptSettings>), String> {
+    let AssetJob {
+        deadline,
+        mut request,
+        named,
+        prepared: ready,
+        publish,
+        result: _,
+    } = job;
     if !store.matches_identity(request.state_identity()) {
         return Err("Accepted catalog changed during preparation.".into());
     }
+    let is_new = request.is_new_import();
+    let chosen = first
+        .rules()
+        .filter(|_| is_new)
+        .map(|rules| request.choose_settings(&*rules, &named))
+        .transpose()
+        .map_err(|error| error.to_string())?;
     let prepared = request.prepare();
     ready
         .try_send(())
@@ -1531,9 +1742,13 @@ fn finish_asset_write(
             }
         }
     }
-    store
+    let outcome = store
         .publish_project_request(prepared, active)
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.to_string())?;
+    if is_new && chosen.is_none() {
+        first.without_rules += 1;
+    }
+    Ok((outcome, chosen))
 }
 
 #[cfg(target_os = "linux")]
@@ -2661,7 +2876,7 @@ mod tests {
             )
             .unwrap();
         let pending = worker
-            .write_asset(request, Instant::now() + Duration::from_secs(5))
+            .write_asset(request, Vec::new(), Instant::now() + Duration::from_secs(5))
             .unwrap();
         pending
             .prepared

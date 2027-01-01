@@ -81,14 +81,18 @@ impl ComponentWorkspace {
                     self.apply_play_values_menu_item(ui, Action::ApplyPlayValues);
                     self.menu_action(ui, Action::MuteGameAudio);
                     ui.menu_button(Text::DebuggerMenu.plain(), |ui| {
-                        let stopped = self.runtime.debug_snapshot().is_some();
-                        ui.add_enabled_ui(!blocked && stopped, |ui| {
-                            self.menu_action(ui, Action::DebugContinue);
-                            self.menu_action(ui, Action::DebugStep);
-                            self.menu_action(ui, Action::DebugStepInto);
-                            self.menu_action(ui, Action::DebugStepOut);
-                            self.menu_action(ui, Action::DebugStop);
-                        });
+                        let (go_on, step, stop) = self.debugger_commands();
+                        for (enabled, action) in [
+                            (go_on, Action::DebugContinue),
+                            (step, Action::DebugStep),
+                            (step, Action::DebugStepInto),
+                            (step, Action::DebugStepOut),
+                            (stop, Action::DebugStop),
+                        ] {
+                            ui.add_enabled_ui(!blocked && enabled, |ui| {
+                                self.menu_action(ui, action);
+                            });
+                        }
                     });
                     ui.separator();
                     self.menu_action(ui, Action::ProjectSettings);
@@ -156,6 +160,18 @@ impl ComponentWorkspace {
                                     let folder = self.asset_browser.import_folder();
                                     self.asset_browser
                                         .queue_new_script(project, folder, template);
+                                }
+                                if ui
+                                    .add_enabled(
+                                        self.session.path().is_some(),
+                                        egui::Button::new(Text::PlayTest.plain()),
+                                    )
+                                    .on_hover_text(Text::PlayTestCreateTip.plain())
+                                    .on_disabled_hover_text(Text::PlayTestNeedsScene.plain())
+                                    .clicked()
+                                {
+                                    self.create_play_test();
+                                    ui.close();
                                 }
                                 if ui.button(Text::AssetNewMaterial.plain()).clicked() {
                                     self.queue_material_dialog(

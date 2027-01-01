@@ -1,6 +1,6 @@
-//! The engine's own bus effects: a three-band equaliser, a compressor that
-//! reports how far it pulls the level down, and an echo whose time can change
-//! during Play.
+//! The engine's own bus effects: a low-pass or high-pass filter, a three-band
+//! equaliser, a compressor that reports how far it pulls the level down, and
+//! an echo whose time can change during Play.
 //!
 //! Each setting moves through a Kira [`Parameter`], so a change glides over
 //! the tween it is sent with instead of stepping. An equaliser band at 0 dB
@@ -14,8 +14,8 @@ use kira::{
     info::Info,
     Decibels, Frame, Mix, Parameter, Tween, Tweenable, Value,
 };
-use rot_scene::audio_mixer::{BusCompressor, BusEq};
-use std::{f64::consts::PI, sync::Arc};
+use rot_scene::audio_mixer::{BusCompressor, BusEq, FilterMix, LOW_PASS_RANGE};
+use std::{f64::consts::PI, sync::Arc, time::Duration};
 
 /// One setting on the audio thread: its parameter and the commands for it.
 struct Setting<T: Tweenable + Send> {
@@ -51,6 +51,14 @@ impl<T: Tweenable + Send + PartialEq> Setting<T> {
         self.value.read_command(&mut self.reader);
     }
 
+    /// Take a value sent at once, without its glide.
+    fn poll_jump(&mut self) {
+        if let Some(command) = self.reader.read() {
+            // A new parameter: a set one would still slide over the block.
+            self.value = Parameter::new(command.target, self.value.value());
+        }
+    }
+
     fn update(&mut self, seconds: f64, info: &Info) {
         self.value.update(seconds, info);
     }
@@ -62,6 +70,184 @@ impl<T: Tweenable + Send + PartialEq> Setting<T> {
 
     fn at(&self, amount: f64) -> T {
         self.value.interpolated_value(amount)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Filter
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Pass {
+    Low,
+    High,
+}
+
+/// How a filter's sound is blended with the sound it takes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Blend {
+    /// As Kira's filter does, keeping the power of two unlike sounds: for a
+    /// filter turned on or off by itself.
+    Power,
+    /// In even shares: for one a snapshot moves. It comes and goes nearly
+    /// open, where it gives nearly the sound it takes, and the other blend
+    /// would swell by 3 dB on the way.
+    Even,
+}
+
+/// A bus's low-pass or high-pass. It renders the same samples as Kira's
+/// filter except while a snapshot blends it in or out.
+pub(super) struct BusFilter {
+    pass: Pass,
+    cutoff: Setting<f64>,
+    wet: Setting<Mix>,
+    blend: Blend,
+    /// The blend last asked for. It is taken up once the filter is all in or
+    /// all out, where the two give the same samples.
+    next_blend: Blend,
+    blends: CommandReader<Blend>,
+    ic1: Frame,
+    ic2: Frame,
+}
+
+pub(super) struct BusFilterBuilder {
+    pub(super) pass: Pass,
+    pub(super) cutoff: Option<f32>,
+    pub(super) mix: FilterMix,
+}
+
+pub(super) struct BusFilterHandle {
+    cutoff: Control<f64>,
+    wet: Control<Mix>,
+    blend: CommandWriter<Blend>,
+    /// What was last sent.
+    sent: (Option<f32>, FilterMix),
+}
+
+fn blend(moving: bool) -> Blend {
+    if moving {
+        Blend::Even
+    } else {
+        Blend::Power
+    }
+}
+
+impl EffectBuilder for BusFilterBuilder {
+    type Handle = BusFilterHandle;
+
+    fn build(self) -> (Box<dyn Effect>, Self::Handle) {
+        let open = match self.pass {
+            Pass::Low => *LOW_PASS_RANGE.end(),
+            Pass::High => *LOW_PASS_RANGE.start(),
+        };
+        let (cutoff, cutoff_control) = setting(f64::from(self.cutoff.unwrap_or(open)));
+        let (wet, wet_control) = setting(Mix(self.mix.wet));
+        let (blend_writer, blends) = command_writer_and_reader();
+        let blend = blend(self.mix.moving);
+        (
+            Box::new(BusFilter {
+                pass: self.pass,
+                cutoff,
+                wet,
+                blend,
+                next_blend: blend,
+                blends,
+                ic1: Frame::ZERO,
+                ic2: Frame::ZERO,
+            }),
+            BusFilterHandle {
+                cutoff: cutoff_control,
+                wet: wet_control,
+                blend: blend_writer,
+                sent: (self.cutoff, self.mix),
+            },
+        )
+    }
+}
+
+impl BusFilterHandle {
+    /// Glide to `cutoff` and `mix` over `tween`. One turned off fades out
+    /// where it is.
+    pub(super) fn set(&mut self, cutoff: Option<f32>, mix: FilterMix, tween: Tween) {
+        let (was, was_mix) = self.sent;
+        if (was, was_mix) == (cutoff, mix) {
+            return;
+        }
+        self.sent = (cutoff, mix);
+        // The last step of a snapshot's move is still part of it.
+        let by_snapshot = mix.moving || was_mix.moving;
+        self.blend.write(blend(by_snapshot));
+        if let Some(cutoff) = cutoff.filter(|_| was != cutoff) {
+            // One that was off is there at once, unheard.
+            let duration = if was.is_some() {
+                tween.duration
+            } else {
+                Duration::ZERO
+            };
+            self.cutoff
+                .set(f64::from(cutoff), Tween { duration, ..tween });
+        }
+        // A plain change sends it again, as it always has, so one made while
+        // the filter fades in starts that fade over.
+        if !by_snapshot || mix.wet != was_mix.wet {
+            self.wet.set(Mix(mix.wet), tween);
+        }
+    }
+}
+
+impl Effect for BusFilter {
+    fn on_start_processing(&mut self) {
+        if let Some(blend) = self.blends.read() {
+            self.next_blend = blend;
+        }
+        let wet = self.wet.value.value().0;
+        if wet == 0.0 || wet == 1.0 {
+            self.blend = self.next_blend;
+        }
+        // While a snapshot has it unheard it takes a cutoff at once, so it
+        // never comes in on the way from the one it was last turned off at.
+        if self.blend == Blend::Even && wet == 0.0 {
+            self.cutoff.poll_jump();
+        } else {
+            self.cutoff.poll();
+        }
+        self.wet.poll();
+    }
+
+    fn process(&mut self, input: &mut [Frame], dt: f64, info: &Info) {
+        let seconds = dt * input.len() as f64;
+        self.cutoff.update(seconds, info);
+        self.wet.update(seconds, info);
+        let coefficients = |cutoff: f64| {
+            let g = (PI * (cutoff / (1.0 / dt)).clamp(0.0001, 0.5)).tan();
+            let a1 = 1.0 / (1.0 + g * (g + 2.0));
+            let a2 = g * a1;
+            (a1 as f32, a2 as f32, (g * a2) as f32)
+        };
+        let moving = self.cutoff.moving();
+        let (mut a1, mut a2, mut a3) = coefficients(self.cutoff.at(1.0));
+        let frames = input.len() as f64;
+        // An unheard filter still follows the sound, so it fades in clean.
+        for (index, frame) in input.iter_mut().enumerate() {
+            let amount = (index + 1) as f64 / frames;
+            if moving {
+                (a1, a2, a3) = coefficients(self.cutoff.at(amount));
+            }
+            let v3 = *frame - self.ic2;
+            let v1 = self.ic1 * a1 + v3 * a2;
+            let v2 = self.ic2 + self.ic1 * a2 + v3 * a3;
+            self.ic1 = v1 * 2.0 - self.ic1;
+            self.ic2 = v2 * 2.0 - self.ic2;
+            let output = match self.pass {
+                Pass::Low => v2,
+                Pass::High => *frame - v1 * 2.0 - v2,
+            };
+            let wet = self.wet.at(amount).0.clamp(0.0, 1.0);
+            let (wet, dry) = match self.blend {
+                Blend::Power => (wet.sqrt(), (1.0 - wet).sqrt()),
+                Blend::Even => (wet, 1.0 - wet),
+            };
+            *frame = output * wet + *frame * dry;
+        }
     }
 }
 
@@ -371,13 +557,18 @@ impl EffectBuilder for CompressorBuilder {
 
 impl CompressorHandle {
     /// Change the settings. Threshold, ratio and times take effect at once,
-    /// smoothed by the attack and release; makeup and turning it on or off
-    /// glide over `tween`. A compressor turned off keeps its settings.
-    pub(super) fn set(&mut self, compressor: Option<&BusCompressor>, tween: Tween) {
+    /// smoothed by the attack and release, or glide with a snapshot
+    /// (`moving`); makeup and turning it on or off glide over `tween`. A
+    /// compressor turned off keeps its settings.
+    pub(super) fn set(&mut self, compressor: Option<&BusCompressor>, moving: bool, tween: Tween) {
         let [threshold, ratio, attack, release, makeup, on] = compressor_values(compressor);
-        let now = Tween {
-            duration: std::time::Duration::ZERO,
-            ..tween
+        let now = if moving {
+            tween
+        } else {
+            Tween {
+                duration: Duration::ZERO,
+                ..tween
+            }
         };
         if compressor.is_some() {
             self.threshold.set(threshold, now);

@@ -112,7 +112,7 @@ class EditorPackageTests(unittest.TestCase):
             "tally.scene.json", "Assets/Counter.vscript",
             "Assets/Counter.vscript.rotmeta", "Assets/Tally.vscript",
             "Assets/Tally.vscript.rotmeta", "Assets/Marker.lua",
-            "Assets/Marker.lua.rotmeta",
+            "Assets/Marker.lua.rotmeta", "Tests/counter.lua",
         }
         expected = executables | {
             "manifest.json", "README.txt", "LICENSE-MIT", "LICENSE-APACHE",

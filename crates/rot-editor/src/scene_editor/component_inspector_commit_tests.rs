@@ -3405,6 +3405,8 @@ mod path_card;
 
 #[path = "target_group_card_tests.rs"]
 mod target_group_card;
+#[path = "world_part_card_tests.rs"]
+mod world_part_card;
 
 #[path = "component_sprite_tests.rs"]
 mod component_sprite;

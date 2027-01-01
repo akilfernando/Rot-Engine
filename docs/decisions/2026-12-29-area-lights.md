@@ -75,7 +75,9 @@ A texel of a tile that wide is 6 cm across at 4 metres, and the bias a Spot
 Light starts with left stripes on every wall beside the light. So a surface
 steps off itself by the two texels the filter reads, scaled by how far it
 turns from the map, before the light's own bias. The price is that a shadow
-starts up to that far from what casts it.
+starts up to that far from what casts it. A two-sided light has the six maps
+of a Point Light and since P5B-316 reads them as one does, without the step:
+each texel is compared with the depth the surface's own plane has there.
 `an_area_light_leaves_open_ground_clean_gpu_probe` draws a floor with the
 shadow on and off and wants the same picture.
 

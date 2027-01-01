@@ -1,0 +1,8 @@
+{
+  "id": "project-scripts-crate",
+  "texture_role": "base_color_srgb",
+  "texture_filter": "pixel",
+  "labels": [
+    "Pixel Art"
+  ]
+}

@@ -62,6 +62,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "vehicle",
     "water",
     "wind_zone",
+    "world_part",
 ];
 const PARTICLE_SHAPES: &[&str] = &["cone", "sphere", "box"];
 pub const COLLIDER_SHAPES: &[&str] = &["box", "sphere", "capsule", "mesh", "polygon"];
@@ -329,6 +330,20 @@ fn target_group_entry() -> Value {
     })
 }
 
+/// The World Part. Kept apart so the catalog's other entries stay as they
+/// were.
+fn world_part_entry() -> Value {
+    let part = crate::world_part::WorldPart::default();
+    json!({
+        "scene": optional("string or null", Value::Null, "File name of a saved scene in the project folder. During Play its objects stand under this object while the camera is near, as host.load_additive places them; null places nothing. Many World Parts may name one scene. The scene may hold no Application script and no net_sync."),
+        "center": optional("number[3]", part.center, "Centre of the box around the part in the object's own space, each axis within 20000."),
+        "size": optional("number[3]", part.size, "Box width, height and depth, each above 0 and at most 20000."),
+        "load_distance": optional("number", part.load_distance, "0..20000 world units from the box. Within it the part is made ready beside the game and placed 60 fixed ticks later, all of it in one tick; at the start of Play, or with the camera inside the box, at once."),
+        "unload_distance": optional("number", part.unload_distance, "Above load_distance, at most 20000. Beyond it the part's objects are taken away, wherever scripts moved them, but for those host.keep or a keep_across_scenes keeps. When it comes back it starts as its scene file has it, but for the objects of the last host.save.objects or host.save.restore."),
+        "from": optional("object ID or null", Value::Null, "The object the distance is measured from, for example the player. null: the active camera. Each game of a network session measures from its own, so the host does not place a part that only a client is near; keep the ground of synced objects in the scene itself. Split screen counts one camera.")
+    })
+}
+
 /// The Post Process Volume. Kept apart so the catalog's other entries stay
 /// as they were.
 fn post_process_volume_entry() -> Value {
@@ -345,7 +360,7 @@ fn post_process_volume_entry() -> Value {
         "blend_distance": optional("number", volume.blend_distance, "0..1000 scene units outside the box over which the change fades to none."),
         "weight": optional("number", volume.weight, "0..1. How much of the change applies inside."),
         "priority": optional("integer", volume.priority, "-1000..1000. Volumes apply lowest first, Global before local at equal priority, so the highest has the last word."),
-        "overrides": optional("object", json!({}), &format!("Only the overridden values, shaped like the scene's post_process, for example {{\"grading\": {{\"saturation\": 0.2}}}}. Each keeps its post_process range. They apply over the scene's own values and over host.post.set. Numbers blend by weight; an effect turned on fades in from intensity 0; grading.tonemapper, auto_exposure.enabled and motion_blur.quality switch at half weight. Names: {names}. Anti-aliasing and the lookup texture are set for the whole scene. screen_color: WGSL source (8 KiB) of a Screen Color Shader, checked as scene_display_set checks the scene's, that replaces the scene's while the camera is inside the box (everywhere when global, at any weight above 0); where several apply the highest priority wins, with no blending."))
+        "overrides": optional("object", json!({}), &format!("Only the overridden values, shaped like the scene's post_process, for example {{\"grading\": {{\"saturation\": 0.2}}}}. Each keeps its post_process range. They apply over the scene's own values and over host.post.set. Numbers blend by weight; an effect turned on fades in from intensity 0; grading.tonemapper, auto_exposure.enabled, motion_blur.quality and screen_reflections.quality switch at half weight. Names: {names}. Anti-aliasing and the lookup texture are set for the whole scene. screen_color: WGSL source (8 KiB) of a Screen Color Shader, checked as scene_display_set checks the scene's, that replaces the scene's while the camera is inside the box (everywhere when global, at any weight above 0); where several apply the highest priority wins, with no blending."))
     })
 }
 
@@ -861,7 +876,8 @@ pub fn catalog() -> Value {
         "trail": optional("object or null", particle.trail, "{time:0.01..10 seconds default 0.25, width:0.01..10 default 0.5, fade:boolean default true}: each particle draws a camera-facing ribbon through where it was over the last time seconds, width times its size wide, in its colour and the system's blend, fading to the tail when fade is on. Up to 4096 particles of a system carry one at once. null or omitted is off."),
         "noise": optional("object or null", particle.noise, "{strength:0..1000 units per second default 1, frequency:0.001..100 swirls per unit default 0.5, scroll_speed:0..100 swirls per second default 0}: particles drift through a smooth swirling field in the simulation space, at about strength units per second, on top of their velocity, which is unchanged. Higher frequency is finer motion; scroll_speed moves the field itself. Strength 0 is the same as none. Runs in Play and the Scene preview. null or omitted is off."),
         "sub_emitters": optional("object array", particle.sub_emitters, "Up to 4 [{trigger:death|collision default death, target: object ID, count:1..1000000 default 1}]. Where a particle dies (lifetime ends or a hit ends it) or hits a solid collider, the target object's first enabled Particle System emits count particles from its own shape and settings, placed there; nothing is inherited. The target must exist and following targets must not lead back to this system. Up to 4096 deaths and hits fire per tick in a scene."),
-        "mesh": optional("object or null", particle.mesh, "{geometry: as mesh_renderer, default cube, material: ID or null, cast_shadows: boolean default true, tumble: boolean default true}: Render As Mesh. Each particle draws as a lit mesh at the mesh's own size times the particle's, tinted by its colour, and its alpha multiplies the opacity of a Blend or Mask material. tumble starts each turned at random and turns it about an axis of its own by start_rotation and spin; off turns it about its up axis. texture, sheet_* and blend then apply to trails and billboards only. At most 20000 mesh particles live at once in a scene. null or omitted draws billboards.")
+        "mesh": optional("object or null", particle.mesh, "{geometry: as mesh_renderer, default cube, material: ID or null, cast_shadows: boolean default true, tumble: boolean default true}: Render As Mesh. Each particle draws as a lit mesh at the mesh's own size times the particle's, tinted by its colour, and its alpha multiplies the opacity of a Blend or Mask material. tumble starts each turned at random and turns it about an axis of its own by start_rotation and spin; off turns it about its up axis. texture, sheet_* and blend then apply to trails and billboards only. At most 20000 mesh particles live at once in a scene. null or omitted draws billboards."),
+        "simulate_on_gpu": optional("boolean", particle.simulate_on_gpu, "Simulate on GPU: the graphics card moves the particles, for hundreds of thousands at little cost to the game. Leaves out collision (and on_particle_hit), trail, sub_emitters and mesh, and another system's sub_emitters cannot fire this one; the Console names what a playing scene leaves out. Particles take other random values from the same ranges, and each counts towards max_particles until the longest start_lifetime has passed. is_playing, play, stop and emit work as before.")
     });
     catalog["camera"]["view"]["third_person_follow"] = chase_camera_view_schema();
     catalog["camera"]["view"]["vertical_fov_degrees"] = optional(
@@ -974,6 +990,7 @@ pub fn catalog() -> Value {
     catalog["path"] = path_entry();
     catalog["path_mesh"] = path_mesh_entry();
     catalog["target_group"] = target_group_entry();
+    catalog["world_part"] = world_part_entry();
     catalog["nav_obstacle"] = nav_obstacle_entry();
     catalog["animation_player"] = animation_player_entry();
     for (name, fields) in catalog.as_object_mut().unwrap() {
@@ -1095,6 +1112,7 @@ mod tests {
             Component::Path(_) => "path",
             Component::PathMesh(_) => "path_mesh",
             Component::TargetGroup(_) => "target_group",
+            Component::WorldPart(_) => "world_part",
         };
         ComponentInstance {
             id: id.into(),
@@ -1508,6 +1526,14 @@ mod tests {
                     weight: 2.0,
                     radius: 0.5,
                 }],
+            }),
+            Component::WorldPart(crate::world_part::WorldPart {
+                scene: Some("north.scene.json".into()),
+                center: [0.0, 5.0, 0.0],
+                size: [60.0, 20.0, 60.0],
+                load_distance: 40.0,
+                unload_distance: 60.0,
+                from: Some("runner".into()),
             }),
             Component::PostProcessVolume(crate::post_volume::PostProcessVolume {
                 global: true,

@@ -97,7 +97,7 @@ def close_minimized(editor, scene, original):
     window = int(subprocess.check_output(
         ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
          f"(Get-Process -Id {process.pid} -ErrorAction Stop).MainWindowHandle.ToInt64()"],
-        text=True, creationflags=subprocess.CREATE_NO_WINDOW, timeout=15).strip())
+        text=True, creationflags=subprocess.CREATE_NO_WINDOW, timeout=90).strip())
     user = c.WinDLL("user32", use_last_error=True)
     user.GetWindowThreadProcessId.argtypes = [w.HWND, c.POINTER(w.DWORD)]
     user.GetWindowThreadProcessId.restype = w.DWORD

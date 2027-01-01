@@ -36,6 +36,7 @@ pub(super) enum Pane {
     AudioMixer,
     Animator,
     BehaviorTree,
+    VersionControl,
     #[cfg(any(target_os = "linux", windows))]
     Agent,
     /// The second to fourth Scene views, in the dock only while open. The
@@ -47,7 +48,7 @@ pub(super) enum Pane {
 
 impl Pane {
     /// The panes every layout has.
-    pub(super) const ALL: [Self; 15 + cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub(super) const ALL: [Self; 16 + cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::Hierarchy,
         Self::Scene,
         Self::Game,
@@ -63,6 +64,7 @@ impl Pane {
         Self::AudioMixer,
         Self::Animator,
         Self::BehaviorTree,
+        Self::VersionControl,
         #[cfg(any(target_os = "linux", windows))]
         Self::Agent,
     ];
@@ -86,6 +88,7 @@ impl Pane {
             Self::AudioMixer => Text::AudioMixerTitle.plain(),
             Self::Animator => Text::AnimatorPaneTitle.plain(),
             Self::BehaviorTree => Text::BehaviorTree.plain(),
+            Self::VersionControl => Text::VersionControl.plain(),
             #[cfg(any(target_os = "linux", windows))]
             Self::Agent => Text::AgentPanelTitle.plain(),
             Self::UndoHistory => Action::ToggleUndoHistory.label(),
@@ -145,6 +148,7 @@ pub(super) fn default_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::AudioMixer);
     insert_hidden_pane(&mut tree, Pane::Animator);
     insert_hidden_pane(&mut tree, Pane::BehaviorTree);
+    insert_hidden_pane(&mut tree, Pane::VersionControl);
     #[cfg(any(target_os = "linux", windows))]
     insert_hidden_pane(&mut tree, Pane::Agent);
     tree
@@ -230,6 +234,7 @@ pub(super) fn side_by_side_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::AudioMixer);
     insert_hidden_pane(&mut tree, Pane::Animator);
     insert_hidden_pane(&mut tree, Pane::BehaviorTree);
+    insert_hidden_pane(&mut tree, Pane::VersionControl);
     #[cfg(any(target_os = "linux", windows))]
     insert_hidden_pane(&mut tree, Pane::Agent);
     tree
@@ -371,6 +376,7 @@ fn repair_tree(value: &serde_json::Value) -> Option<Tree<Pane>> {
                 Pane::AudioMixer,
                 Pane::Animator,
                 Pane::BehaviorTree,
+                Pane::VersionControl,
                 #[cfg(any(target_os = "linux", windows))]
                 Pane::Agent,
             ] {
@@ -848,6 +854,11 @@ impl ComponentWorkspace {
             Pane::BehaviorTree => {
                 egui::Frame::new().inner_margin(margin).show(ui, |ui| {
                     self.behavior_tree_graph_pane(ui, env.blocked || env.transform_active);
+                });
+            }
+            Pane::VersionControl => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.version_control_pane(ui, env.blocked || env.transform_active);
                 });
             }
             #[cfg(any(target_os = "linux", windows))]
@@ -1606,6 +1617,7 @@ impl ComponentWorkspace {
             (Action::ToggleAudioMixer, Pane::AudioMixer),
             (Action::ToggleAnimator, Pane::Animator),
             (Action::ToggleBehaviorTree, Pane::BehaviorTree),
+            (Action::ToggleVersionControl, Pane::VersionControl),
             #[cfg(any(target_os = "linux", windows))]
             (Action::ToggleAgent, Pane::Agent),
         ] {
@@ -1687,6 +1699,10 @@ impl ComponentWorkspace {
                 .filter(|_| !blocked && self.can_start_asset_creation()),
             ..actions
         };
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            self.asset_browser.import_scripts = self.import_scripts_offer(blocked);
+        }
         let (selected, place) = self.asset_browser.show(
             ui,
             &self.meshes,
@@ -2475,7 +2491,10 @@ impl ComponentWorkspace {
                         self.place_asset(&asset, None);
                     }
                     #[cfg(any(target_os = "linux", windows))]
-                    self.asset_label_controls(ui, blocked);
+                    {
+                        self.asset_address_controls(ui, blocked);
+                        self.asset_label_controls(ui, blocked);
+                    }
                     self.sound_audition_controls(ui, blocked);
                     self.physics_material_inspector(ui, blocked);
                     self.sprite_atlas_inspector(ui, blocked);
@@ -2964,6 +2983,10 @@ impl ComponentWorkspace {
                                 self.reveal_script_reference(target);
                                 ui.ctx().request_repaint();
                             }
+                            if let Some(file) = edits.open_beside {
+                                self.open_part_beside(&file);
+                                ui.ctx().request_repaint();
+                            }
                             if let Some(id) = edits.mesh_reveal {
                                 self.reveal_mesh_in_assets(&id);
                                 ui.ctx().request_repaint();
@@ -3044,6 +3067,7 @@ impl ComponentWorkspace {
             && self.scene_picker.is_none()
             && self.new_scene.is_none()
             && !self.surface_edit_pending()
+            && !self.project_scripts_question_open()
             && self.project_settings.is_none()
             && self.collider_tool.mode().is_none()
             && !popup_was_open

@@ -330,10 +330,11 @@ pub fn screen_color_at(volumes: &[VolumeFrame], eye: DVec3) -> Option<&Arc<str>>
 
 /// Effects that fade in from no strength when a volume turns them on, by
 /// their switch and the value that sets their strength.
-const FADES: [(&str, &str); 3] = [
+const FADES: [(&str, &str); 4] = [
     ("ssao.enabled", "ssao.intensity"),
     ("bloom.enabled", "bloom.intensity"),
     ("depth_of_field.enabled", "depth_of_field.blur"),
+    ("screen_reflections.enabled", "screen_reflections.intensity"),
 ];
 
 fn index_of(path: &str) -> usize {
@@ -616,6 +617,24 @@ mod tests {
         assert!(near.bloom.enabled);
         assert!((near.bloom.intensity - 0.4).abs() < 1e-6);
         assert!(!fade(0.0).unwrap().bloom.enabled);
+    }
+
+    #[test]
+    fn screen_reflections_fade_in_with_their_strength() {
+        let saved = json!({"screen_reflections": {"enabled": true, "distance": 30.0}});
+        let wet = at(volume(saved.clone()), [0.0; 3]);
+        assert_eq!(serde_json::to_value(&wet.volume.overrides).unwrap(), saved);
+        let base = PostProcess::default();
+        let at_x = |x: f64| {
+            resolve(&base, std::slice::from_ref(&wet), DVec3::new(x, 0.0, 0.0))
+                .map(|post| post.screen_reflections)
+        };
+        let edge = at_x(3.5).unwrap();
+        assert!(edge.enabled, "on from the edge, at none of its strength");
+        assert!((edge.intensity - 0.25).abs() < 1e-6, "{edge:?}");
+        assert!((edge.distance - 22.5).abs() < 1e-4, "{edge:?}");
+        assert_eq!(at_x(0.0).unwrap().intensity, 1.0);
+        assert_eq!(at_x(9.0), None, "outside the scene's own settings stay");
     }
 
     #[test]

@@ -905,6 +905,41 @@ pub fn framed_camera_in_frame<'a>(
     )
 }
 
+/// Fit `points` as Frame Selected fits objects, for what a frontend draws
+/// over the view itself.
+pub fn framed_camera_around(
+    points: impl Iterator<Item = DVec3>,
+    aspect: f32,
+    current: Option<CameraState>,
+    direction: Option<ViewPreset>,
+) -> Option<CameraState> {
+    let mut points = points.peekable();
+    points.peek()?;
+    let fit = Camera::fit_objects_with_points(
+        std::iter::empty(),
+        points,
+        &BTreeMap::new(),
+        &rot_scene::tilemap::GeneratedMeshes::NONE,
+        aspect,
+    )?;
+    fitted(fit, aspect, current, direction)
+}
+
+/// Turn a camera that fits into the one to show next.
+fn fitted(
+    fit: Camera,
+    aspect: f32,
+    current: Option<CameraState>,
+    direction: Option<ViewPreset>,
+) -> Option<CameraState> {
+    let mut camera = current.map_or(fit, Camera::from_state);
+    camera.frame(fit);
+    if let Some(direction) = direction {
+        camera.set_preset(direction);
+    }
+    camera.checked_matrices(aspect).map(|_| camera.state())
+}
+
 /// The corners of the box around what a frame draws at rest.
 pub(super) fn drawn_bounds(
     frame: &rot_scene::SceneDrawFrame,
@@ -976,12 +1011,7 @@ fn framed_camera_in<'a>(
         return None;
     }
     let fit = Camera::fit_objects_with_points(objects, points, meshes, draw.generated, aspect)?;
-    let mut camera = current.map_or(fit, Camera::from_state);
-    camera.frame(fit);
-    if let Some(direction) = direction {
-        camera.set_preset(direction);
-    }
-    camera.checked_matrices(aspect).map(|_| camera.state())
+    fitted(fit, aspect, current, direction)
 }
 
 impl ComponentPreview {
@@ -1659,6 +1689,7 @@ pub fn project_editor_keeping_lights(
                 | Component::Path(_)
                 | Component::PathMesh(_)
                 | Component::TargetGroup(_)
+                | Component::WorldPart(_)
                 | Component::ParticleSystem(_)
                 | Component::LineRenderer(_)
                 | Component::TrailRenderer(_)

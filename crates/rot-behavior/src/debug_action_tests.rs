@@ -767,3 +767,53 @@ fn without_breakpoints_no_line_hook_or_context_is_made() {
         panic!("a context is only made for a debugger")
     });
 }
+
+/// A debugger attached to a running game never saw On Start. The variables
+/// show once a callback of the script has run; a script that only listens to
+/// events shows what the event passed, not its variables (follow-ups.csv).
+#[test]
+fn attach_mid_run_shows_a_visual_scripts_variables() {
+    let (sender, hearer) = (Script::new(SENDER), Script::new(HEARER));
+    let script = Script::new(WAITING);
+    let scene = scene_of(&[
+        ("runner", &script),
+        ("sender", &sender),
+        ("hearer", &hearer),
+    ]);
+    let points = vec![
+        script.point("runner", "events[0].actions[5]"),
+        hearer.point("hearer", "events[0].actions[0]"),
+    ];
+    let actions = vec![script.actions(), hearer.actions()];
+    let (attached_tx, attached) = mpsc::channel();
+    let mut play = Play::with(scene, vec![], vec![], 12, move |engine, _, step| {
+        if step == 2 {
+            engine.set_debugger(None).unwrap();
+            let (session, handle) = DebugSession::new(
+                DebugRunId::new(2),
+                engine.cancellation(),
+                points.clone(),
+                None,
+            )
+            .unwrap();
+            handle.set_actions(actions.clone());
+            engine.set_debugger(Some(session)).unwrap();
+            attached_tx.send(handle).unwrap();
+        }
+    });
+    play.handle = Some(attached.recv_timeout(Duration::from_secs(30)).unwrap());
+    let mut waited = false;
+    while let Some(stop) = play.next() {
+        if stop.binding_id == "hearer-visual" {
+            assert_eq!(hearer.at(&stop), "events[0].actions[0]");
+            assert_eq!(value(&stop, 0, "payload"), "\"hello\"");
+        } else {
+            assert_eq!(script.at(&stop), "events[0].actions[5]");
+            let count: f64 = value(&stop, 0, "v.count").parse().unwrap();
+            assert!(count > 10.0, "{count}");
+            waited = true;
+        }
+        play.resume(&stop, Resume::Continue);
+    }
+    assert!(waited);
+}

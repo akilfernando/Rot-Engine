@@ -1,4 +1,6 @@
 //! Bounded, isolated fixed-step checks against a captured authored session.
+use crate::play_test::PlayTestAssets;
+use crate::scene_change::{start_next_scene, NextScene};
 use crate::{Diagnostic, DiagnosticCode, Engine, Limits, Runtime, SceneRequest, SceneSession};
 use rot_scene::{
     component_scene::ComponentScene, input::ActionFrame, physics_settings::PhysicsSettings,
@@ -583,6 +585,8 @@ pub struct ComponentResources {
     pub game_variables: Arc<[rot_scene::game_variables::GameVariable]>,
     /// The project's Shader Values; each run starts at their defaults.
     pub shader_values: Arc<[rot_scene::shader_values::ShaderValue]>,
+    /// What scripts can load by address, also in a scene the check loads.
+    pub addressed: Option<Arc<crate::addressed::Addressed>>,
 }
 
 /// Run against the accepted mesh, animation and sound metadata used by Play.
@@ -743,48 +747,15 @@ fn install_scene_load(
             target.file
         )));
     }
+    let assets = PlayTestAssets {
+        clips: target.clips.clone(),
+        meshes: target.resources.meshes,
+        sound_durations: target.resources.sound_durations,
+        sound_beats: target.resources.sound_beats,
+    };
     // Kept objects join the destination as they would in Play.
-    let mut scene = target.scene.clone();
-    let kept = source
-        .carry_kept_into(&mut scene)
-        .map_err(SceneLoadFailure::Request)?;
-    let mut meshes = target.resources.meshes;
-    let mut sound_durations = target.resources.sound_durations;
-    let mut sound_beats = target.resources.sound_beats;
-    if kept.is_some() {
-        // Kept sources' sounds come with them, as the player adopts the
-        // running scene's sounds the destination lacks.
-        for (id, seconds) in &source_engine.sound_durations {
-            sound_durations.entry(id.clone()).or_insert(*seconds);
-        }
-        for (id, beat) in source_engine.sound_beats.iter() {
-            sound_beats.entry(id.clone()).or_insert(*beat);
-        }
-        let missing: Vec<_> = source_engine
-            .collision_meshes
-            .iter()
-            .filter(|(id, _)| !meshes.contains_key(*id))
-            .collect();
-        if !missing.is_empty() {
-            let all = Arc::make_mut(&mut meshes);
-            for (id, mesh) in missing {
-                all.insert(id.clone(), mesh.clone());
-            }
-        }
-    }
-    let session = source.scene_session_for(file.clone()).with_kept(kept);
-    let mut engine = Engine::with_cancellation(
-        source_engine.limits.clone(),
-        Arc::clone(&source_engine.cancel),
-    )
-    .map_err(SceneLoadFailure::Reset)?;
-    engine.set_commands_enabled(source_engine.commands_enabled);
-    engine.set_clips(target.clips.clone());
-    engine.set_collision_meshes(meshes);
-    engine.set_sound_durations(sound_durations);
-    engine.set_sound_beats(sound_beats);
-    let next = engine
-        .reset_component_with_session(&scene, 0, false, session)
+    let next = NextScene::with_kept(source, target.scene).map_err(SceneLoadFailure::Request)?;
+    let (engine, next) = start_next_scene(source_engine, source, file.clone(), next, assets)
         .map_err(SceneLoadFailure::Reset)?;
     if next.has_scene_request() {
         return Err(SceneLoadFailure::Request(format!(
@@ -934,6 +905,7 @@ fn run_with_source(
             engine.set_collision_meshes(resources.meshes);
             engine.set_sound_durations(resources.sound_durations);
             engine.set_sound_beats(resources.sound_beats);
+            engine.set_addressed(resources.addressed);
             let (entries, source_file) = target.as_mut().map_or_else(
                 || (Vec::new(), component_scene.id.clone()),
                 |target| {
@@ -1351,12 +1323,15 @@ mod tests {
         }
 
         fn run(&self) -> Report {
-            let clips = Default::default();
+            self.run_with(&Default::default(), &Default::default())
+        }
+
+        fn run_with(&self, clips: &crate::Clips, destination: &crate::Clips) -> Report {
             run_component_with_scene_load(
                 &self.source,
                 &self.case,
                 self.case.identity.clone(),
-                &clips,
+                clips,
                 Default::default(),
                 SceneLoadTarget {
                     source_file: SOURCE.into(),
@@ -1370,7 +1345,7 @@ mod tests {
                     )
                     .unwrap(),
                     scene: &self.target,
-                    clips: &clips,
+                    clips: destination,
                     resources: Default::default(),
                 },
                 Arc::default(),
@@ -1471,6 +1446,43 @@ mod tests {
         );
         let report = fixture.run();
         assert_ne!(report.status, Status::Passed, "{report:?}");
+    }
+
+    #[test]
+    fn a_routed_check_uses_only_the_clips_of_the_destination() {
+        use crate::visual_script_runtime_fields_tests::{clip, CLIP};
+        let mut fixture = RoutedFixture::new(
+            r#"return {
+                on_start = function(_, _, host) host.keep(host.find("badge")) end,
+                on_update = function(_, _, _, host) host.load_scene("atrium") end,
+            }"#,
+            "return {on_update = function() end}",
+        );
+        let object = crate::lua_component_tests::simple_object;
+        let mut badge = object("badge", None);
+        let player = serde_json::json!({"id": "badge-animator", "enabled": true,
+            "type": "animator",
+            "binding": {"clip": CLIP, "looping": true, "targets": {"Rig": "rig"}}});
+        badge
+            .components
+            .push(serde_json::from_value(player).unwrap());
+        fixture.source.objects.push(badge);
+        fixture.source.objects.push(object("rig", Some("badge")));
+        fixture.case.frames.truncate(1);
+        fixture
+            .case
+            .expectations
+            .push(equal_to(Selection::Tick, StateValue::Number(1.)));
+        let clips: crate::Clips = [(CLIP.to_owned(), clip())].into();
+        // A saved check keeps the result it had before play tests came.
+        let report = fixture.run_with(&clips, &Default::default());
+        assert_eq!(report.status, Status::ScriptError, "{report:?}");
+        assert!(
+            report.diagnostic.as_ref().unwrap().contains(CLIP),
+            "{report:?}"
+        );
+        let report = fixture.run_with(&clips, &clips);
+        assert_eq!(report.status, Status::Passed, "{report:?}");
     }
 
     #[test]

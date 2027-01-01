@@ -3157,6 +3157,15 @@ impl RuntimeUi {
                     runtime_scene,
                 ));
                 let clips = decode_clips(!component_scene.all_animation_clip_ids().is_empty())?;
+                let addressed = match (project_route, assets) {
+                    (Some(_), Some(store)) => crate::scene_editor::PlayAddressed::capture(store)?,
+                    _ => None,
+                };
+                let mut project_sources = project_sources;
+                for (key, source) in addressed.iter().flat_map(|all| &all.sources) {
+                    let source = || source.clone();
+                    project_sources.entry(key.clone()).or_insert_with(source);
+                }
                 let key = self.new_run(ctx, generation, revision)?;
                 self.project_sources = project_sources;
                 self.synced_scene = Some(Arc::new(scene.clone()));
@@ -3221,6 +3230,7 @@ impl RuntimeUi {
                                 open_parts: self.open_parts.next().to_vec(),
                                 actions: Arc::new(actions.clone()),
                                 assets: assets.map(rot_assets::AssetStore::play_snapshot),
+                                addressed,
                             }
                         })
                     }

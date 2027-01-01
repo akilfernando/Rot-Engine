@@ -240,7 +240,9 @@ impl ComponentWorkspace {
             return None;
         }
         if let Some((filename, save)) = response.inner.1 {
-            let result = if draft.save_as {
+            let result = if let Some(error) = self.commit_in_the_way() {
+                Err(error)
+            } else if draft.save_as {
                 self.save_variant(&filename)
             } else {
                 self.create_sibling(&filename, save)

@@ -115,6 +115,12 @@ enum ContextAction {
         id: String,
         source: String,
     },
+    /// Apply Import Scripts to one asset, or to the selected ones.
+    #[cfg(any(target_os = "linux", windows))]
+    ApplyImportScripts(Option<String>),
+    /// Apply Import Scripts to a folder and the folders in it.
+    #[cfg(any(target_os = "linux", windows))]
+    ApplyImportScriptsTo(PathBuf),
 }
 
 const SEARCH: &str = "v23_asset_search";
@@ -405,6 +411,10 @@ pub(in crate::scene_editor) struct Browser {
     pub(super) label_filter: Option<String>,
     #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
     pub(super) label_draft: LabelDraft,
+    /// The project's addresses, and the one being typed.
+    pub(super) addresses: crate::scene_editor::project_assets::AssetAddresses,
+    #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+    pub(super) address_draft: super::component_asset_address::AddressDraft,
     pub(super) catalog: Option<AssetStateIdentity>,
     folders: Vec<PathBuf>,
     #[cfg(windows)]
@@ -421,6 +431,9 @@ pub(in crate::scene_editor) struct Browser {
     thumbnails: Thumbnails,
     #[cfg(any(target_os = "linux", windows))]
     context_action: Option<ContextAction>,
+    /// Whether the menus offer Apply Import Scripts, set before each frame.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) import_scripts: super::component_asset_scripts::Offer,
     #[cfg(any(target_os = "linux", windows))]
     creation_choice: Option<(AssetStateIdentity, FileDialog)>,
     #[cfg(any(target_os = "linux", windows))]
@@ -498,6 +511,8 @@ impl Default for Browser {
             label_names: LabelNames::new(),
             label_filter: None,
             label_draft: LabelDraft::default(),
+            addresses: Default::default(),
+            address_draft: Default::default(),
             catalog: None,
             folders: vec![PathBuf::new(), "Assets".into()],
             #[cfg(windows)]
@@ -513,6 +528,8 @@ impl Default for Browser {
             thumbnails: Thumbnails::default(),
             #[cfg(any(target_os = "linux", windows))]
             context_action: None,
+            #[cfg(any(target_os = "linux", windows))]
+            import_scripts: None,
             #[cfg(any(target_os = "linux", windows))]
             creation_choice: None,
             #[cfg(any(target_os = "linux", windows))]
@@ -1689,6 +1706,17 @@ impl Browser {
                                             Some(ContextAction::CreateSpriteAtlas(folder.clone()));
                                         ui.close();
                                     }
+                                    if folder.starts_with("Assets")
+                                        && super::component_asset_scripts::item(
+                                            ui,
+                                            self.import_scripts,
+                                        )
+                                    {
+                                        self.context_action = Some(
+                                            ContextAction::ApplyImportScriptsTo(folder.clone()),
+                                        );
+                                        ui.close();
+                                    }
                                     #[cfg(target_os = "linux")]
                                     if ui.button(Text::AssetShowInFileManager.plain()).clicked() {
                                         self.context_action =
@@ -1845,6 +1873,18 @@ impl Browser {
                                     }
                                 }
                                 response.context_menu(|ui| {
+                                    #[cfg(any(target_os = "linux", windows))]
+                                    if matches!(row.kind, "Texture" | "Sound")
+                                        && super::component_asset_scripts::item(
+                                            ui,
+                                            self.import_scripts,
+                                        )
+                                    {
+                                        let id = (!one_of_several).then(|| row.id.clone());
+                                        self.context_action =
+                                            Some(ContextAction::ApplyImportScripts(id));
+                                        ui.close();
+                                    }
                                     if one_of_several {
                                         ui.label(Text::AssetSelectOne.plain());
                                         ui.disable();
@@ -2871,6 +2911,15 @@ impl ComponentWorkspace {
             }
         }
         match self.asset_browser.context_action.take() {
+            #[cfg(any(target_os = "linux", windows))]
+            Some(ContextAction::ApplyImportScripts(id)) => {
+                let ids = id.map_or_else(|| self.asset_browser.selected_ids(), |id| vec![id]);
+                self.apply_import_scripts(ids);
+            }
+            #[cfg(any(target_os = "linux", windows))]
+            Some(ContextAction::ApplyImportScriptsTo(folder)) => {
+                self.apply_import_scripts_to_folder(&folder)
+            }
             Some(ContextAction::AttachToAgent(key)) => {
                 self.attach_asset_to_agent(Some(key));
                 ctx.request_repaint();
