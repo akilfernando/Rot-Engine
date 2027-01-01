@@ -1538,5 +1538,5 @@ Build and platforms,not verified,"Nobody has started a real Windows game from a 
 "Terrain, foliage, water",left out,"Chunks change step at once, without blending, and far ground uses its full textures",P5B-314,package,open
 Editor shell,left out,Only terrain steps have a limit on what Undo holds in memory; steps with other files have none,P5B-314,small,open
 "Terrain, foliage, water",not verified,The hosted Windows terrain step does not run the Terrain Settings editor tests: add the filter terrain_settings_ and grep lines for its two main tests in ci.yml,P5B-314,small,open
-"Terrain, foliage, water",flaw,"Play takes about 1.1 s longer to start for a 513 x 513 terrain with a Mesh Collider (release, loaded laptop; the brief gives 68 ms at 257): time it idle, then a height field",P5B-314,package,open
-"Terrain, foliage, water",flaw,"Dragging a stamp picture very large on a 513 x 513 terrain can take over 33 ms a frame: 37 of 100 in release on a loaded laptop, median 25 ms, worst 51",P5B-314,small,open
+"Terrain, foliage, water",flaw,"Play start with a Mesh Collider of 513 x 513 samples takes 0.62 s (release, quiet computer), over twice its share of 68 ms at 257: time 257 again, then try a height field",P5B-314,package,open
+"Terrain, foliage, water",flaw,"Dragging a Stamp picture very large on a 513 x 513 terrain can take over 33 ms: 15 to 17 of 100 in release on a quiet computer, median 21.5 ms, worst 41",P5B-314,small,open
