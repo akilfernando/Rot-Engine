@@ -7,6 +7,7 @@ use crate::{
     ui_kit::{self, tokens::*},
 };
 use eframe::egui::{self, accesskit::Live};
+use rot_support::docs;
 
 /// What a button of the panel asks for.
 #[derive(Clone, Copy)]
@@ -16,6 +17,7 @@ enum Ask {
     Show,
     Guide(&'static str),
     Leave,
+    NewProject,
 }
 
 impl ComponentWorkspace {
@@ -41,7 +43,7 @@ impl ComponentWorkspace {
         let (index, state) = (progress.index(), progress.state());
         describe(ui, tutorial, step, index, state);
         ui.add_space(SPACE_S);
-        let Some(ask) = step_buttons(ui, step, index, state) else {
+        let Some(ask) = step_buttons(ui, tutorial, step, index, state) else {
             return;
         };
         match ask {
@@ -53,13 +55,22 @@ impl ComponentWorkspace {
                 }
             }
             Ask::Leave => self.leave_tutorial(),
-            Ask::Guide(guide) => {
-                let (path, heading) = match guide.split_once('#') {
-                    Some((path, heading)) => (path, Some(heading)),
-                    None => (guide, None),
-                };
-                self.documentation.open_at(path, heading);
-            }
+            Ask::NewProject => self.new_tutorial_project(),
+            Ask::Guide(guide) => self.open_guide(guide),
+        }
+    }
+
+    /// A page of the documentation opens in its window, and another file of
+    /// the repository in the browser.
+    pub(super) fn open_guide(&mut self, guide: &str) {
+        let (path, heading) = match guide.split_once('#') {
+            Some((path, heading)) => (path, Some(heading)),
+            None => (guide, None),
+        };
+        if docs::page_index(path).is_some() {
+            self.documentation.open_at(path, heading);
+        } else {
+            self.url_request = Some(docs::github_url(path, heading));
         }
     }
 
@@ -140,13 +151,14 @@ fn describe(
     ui_kit::section_title(ui, title);
     let note = match state {
         State::Open => None,
-        State::Done => Some(Text::TutorialDone.plain()),
-        State::Missing(_) => Some(Text::TutorialMissing.plain()),
+        State::Done => Some(Text::TutorialDone.plain().to_owned()),
+        State::Missing(_) => Some(Text::TutorialMissing.plain().to_owned()),
+        State::Absent(name) => Some(Text::TutorialAbsent.plain().replace("{name}", name)),
     };
     // One ID for every step, so a reader follows one region.
     let scope = ui.make_persistent_id(egui::IdSalt::new("tutorial_text"));
     ui.scope_builder(egui::UiBuilder::new().scope_id(scope), |ui| {
-        let shown = [Some(text), note].into_iter().flatten();
+        let shown = [Some(text), note.as_deref()].into_iter().flatten();
         let shown = shown.filter(|line| !line.is_empty()).collect::<Vec<_>>();
         let response = ui.add(egui::Label::new(shown.join("\n\n")).wrap());
         let mut spoken = vec![place.as_str(), title];
@@ -168,6 +180,7 @@ fn describe(
 
 fn step_buttons(
     ui: &mut egui::Ui,
+    tutorial: &'static Tutorial,
     step: Option<&'static Step>,
     index: usize,
     state: State,
@@ -185,10 +198,17 @@ fn step_buttons(
             if back.inner.clicked() {
                 ask = Some(Ask::Back);
             }
+            if let State::Absent(_) = state {
+                if tipped(ui, Text::LabelNewProject, Text::TutorialNewProjectTip) {
+                    ask = Some(Ask::NewProject);
+                }
+            }
             if let Some(step) = step {
                 let (label, tip) = match state {
                     State::Done => (Text::TutorialNext, Text::TutorialNextTip),
-                    State::Open | State::Missing(_) => (Text::TutorialSkip, Text::TutorialSkipTip),
+                    State::Open | State::Missing(_) | State::Absent(_) => {
+                        (Text::TutorialSkip, Text::TutorialSkipTip)
+                    }
                 };
                 if tipped(ui, label, tip) {
                     ask = Some(Ask::Next);
@@ -204,6 +224,13 @@ fn step_buttons(
                 if let Some(guide) = &step.guide {
                     if tipped(ui, Text::TutorialGuide, Text::TutorialGuideTip) {
                         ask = Some(Ask::Guide(guide));
+                    }
+                }
+            } else {
+                for lead in &tutorial.next {
+                    let link = ui_kit::button(ui, &lead.title);
+                    if link.on_hover_text(Text::TutorialLinkTip.plain()).clicked() {
+                        ask = Some(Ask::Guide(&lead.guide));
                     }
                 }
             }

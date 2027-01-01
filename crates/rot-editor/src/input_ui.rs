@@ -1781,10 +1781,15 @@ fn key_rows_up_to(
                 }
             });
         }
-        let add = ui.add_enabled(
-            occupied.len() < limit,
-            egui::Button::new(Text::AddKey.plain()),
-        );
+        // Its own ID, so focus stays on it when it adds a row above itself.
+        let add = egui::UiBuilder::new().scope_id(scope.with("add"));
+        let add = ui.scope_builder(add, |ui| {
+            ui.add_enabled(
+                occupied.len() < limit,
+                egui::Button::new(Text::AddKey.plain()),
+            )
+        });
+        let add = add.inner;
         result.ids.push(add.id);
         if add.gained_focus() {
             add.scroll_to_me(None);

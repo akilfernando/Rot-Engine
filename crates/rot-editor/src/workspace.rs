@@ -2030,6 +2030,8 @@ pub(super) struct Workspace {
     pub settings_open: bool,
     /// No preferences file existed: offer the style chooser once.
     pub first_launch: bool,
+    /// The scene of a new project that begins with the tutorial.
+    pub tutorial_scene: Option<PathBuf>,
     pub layout_generation: u64,
     capture: Option<Action>,
     /// The style the first-launch chooser is previewing.
@@ -2129,6 +2131,7 @@ impl Workspace {
             error: String::new(),
             settings_open: false,
             first_launch: false,
+            tutorial_scene: None,
             layout_generation: 0,
             capture: None,
             settings_page: SettingsPage::General,

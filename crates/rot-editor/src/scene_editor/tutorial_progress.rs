@@ -3,7 +3,7 @@
 use super::{
     conditions::{Change, Found, Snapshot, Watch},
     pointing::Showing,
-    Condition, Control, Object, Step, Tutorial,
+    Condition, Control, Object, Pane, Step, Tutorial, WALK,
 };
 use crate::{scene_editor::component_workspace::ComponentWorkspace, workspace::TutorialPlace};
 use std::path::PathBuf;
@@ -17,6 +17,8 @@ pub(super) enum State {
     Done,
     /// The scene has no object that this earlier step found.
     Missing(usize),
+    /// The scene has no object of this name, such as in another project.
+    Absent(&'static str),
 }
 
 pub(in crate::scene_editor) struct Progress {
@@ -42,17 +44,29 @@ pub(super) enum Look {
 }
 
 impl Step {
+    /// The names the step's objects have in the template.
+    fn names(&self) -> impl Iterator<Item = &str> {
+        self.objects().filter_map(|object| match object {
+            Object::Named(name) => Some(name.as_str()),
+            Object::Found(_) => None,
+        })
+    }
+
     /// The names of found objects that the step is about.
     fn needs(&self) -> impl Iterator<Item = &String> {
+        self.objects().filter_map(|object| match object {
+            Object::Found(name) => Some(name),
+            Object::Named(_) => None,
+        })
+    }
+
+    fn objects(&self) -> impl Iterator<Item = &Object> {
         let rows = self.target.iter().filter_map(|control| match control {
             Control::Row(object) => Some(object),
             Control::Panel(_) | Control::Label(_) => None,
         });
         let conditions = self.done.iter().filter_map(Condition::object);
-        conditions.chain(rows).filter_map(|object| match object {
-            Object::Found(name) => Some(name),
-            Object::Named(_) => None,
-        })
+        conditions.chain(rows)
     }
 }
 
@@ -129,7 +143,7 @@ impl Progress {
     pub(super) fn back(&mut self) {
         match self.state {
             State::Missing(finder) => self.show(finder),
-            State::Open | State::Done => self.show(self.step.saturating_sub(1)),
+            State::Open | State::Done | State::Absent(_) => self.show(self.step.saturating_sub(1)),
         }
     }
 
@@ -164,7 +178,7 @@ impl Progress {
         look
     }
 
-    fn state_of(&self, step: &Step, now: &Snapshot) -> State {
+    fn state_of(&self, step: &'static Step, now: &Snapshot) -> State {
         let missing = step.needs().find(|name| {
             let id = self.found.get(*name);
             !id.is_some_and(|id| now.scene.objects.iter().any(|object| object.id == *id))
@@ -175,10 +189,14 @@ impl Progress {
             return State::Missing(finder.expect("read checks that a step finds it"));
         }
         if step.is_done(now, &self.found) {
-            State::Done
-        } else {
-            State::Open
+            return State::Done;
         }
+        let objects = &now.scene.objects;
+        let absent = step.names().find(|name| {
+            let mut names = objects.iter().map(|object| &object.name);
+            !names.any(|other| other == name)
+        });
+        absent.map_or(State::Open, State::Absent)
     }
 }
 
@@ -240,6 +258,16 @@ impl ComponentWorkspace {
             self.keep_tutorial_place();
         }
         look
+    }
+
+    /// A project just made with Start the Tutorial begins with its first step.
+    pub(in crate::scene_editor) fn start_tutorial_of_new_project(&mut self) {
+        let scene = self.workspace.tutorial_scene.as_ref();
+        if scene.is_some_and(|scene| *scene == self.path) {
+            self.workspace.tutorial_scene = None;
+            self.start_tutorial(&WALK);
+            self.show_pane(Pane::Tutorials, false);
+        }
     }
 
     fn keep_tutorial_place(&mut self) {

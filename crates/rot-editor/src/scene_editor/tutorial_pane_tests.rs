@@ -1,23 +1,25 @@
 //! The Tutorials panel in the editor's window, as egui draws it.
 use super::*;
 use crate::scene_editor::{
-    component_workspace::ComponentWorkspace, project_picker::templates::Template,
+    component_workspace::ComponentWorkspace, project_picker::create_basic_project, OpenedScene,
 };
 use crate::workspace::{Action, Workspace};
 use eframe::egui::{
     self,
-    accesskit::{Live, Node, NodeId, Role},
+    accesskit::{Live, Node, NodeId, Role, Toggled},
 };
 use rot_scene::component_scene::ComponentSession;
 use std::time::{Duration, Instant};
 
 pub(super) struct Window {
-    _folder: tempfile::TempDir,
+    folder: tempfile::TempDir,
+    /// The scene that the editor asks to open.
+    opened: Option<OpenedScene>,
     pub(super) editor: ComponentWorkspace,
     pub(super) ctx: egui::Context,
     pub(super) shapes: Vec<egui::epaint::ClippedShape>,
-    nodes: Vec<(NodeId, Node)>,
-    focus: NodeId,
+    pub(super) nodes: Vec<(NodeId, Node)>,
+    pub(super) focus: NodeId,
     repaint: Duration,
     time: f64,
 }
@@ -26,8 +28,8 @@ impl Window {
     /// A new Basic 3D project, its assets loaded and nothing selected.
     pub(super) fn new() -> Self {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("main.scene.json");
-        Template::Basic3d.save_new(&path).unwrap();
+        create_basic_project(folder.path(), "Walk");
+        let path = folder.path().join("Walk/scene.json");
         let mut editor =
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
         editor.adopt_workspace(Workspace::at_for_test(folder.path().join("editor.json")));
@@ -35,7 +37,8 @@ impl Window {
         crate::editor_theme::configure(&ctx);
         ctx.enable_accesskit();
         let mut window = Self {
-            _folder: folder,
+            folder,
+            opened: None,
             editor,
             ctx,
             shapes: Vec::new(),
@@ -53,6 +56,7 @@ impl Window {
     pub(super) fn frame(&mut self, events: Vec<egui::Event>) {
         self.time += 1.0 / 60.0;
         let editor = &mut self.editor;
+        let opened = &mut self.opened;
         let mut output = self.ctx.run_ui(
             egui::RawInput {
                 focused: true,
@@ -65,7 +69,9 @@ impl Window {
                 ..Default::default()
             },
             |ui| {
-                editor.show_workspace(ui, true);
+                if let Some(scene) = editor.show_workspace(ui, true) {
+                    *opened = Some(scene);
+                }
             },
         );
         output.textures_delta.clear();
@@ -131,14 +137,7 @@ impl Window {
 
     pub(super) fn click(&mut self, name: &str) {
         let node = self.button(name);
-        let bounds = node
-            .unwrap_or_else(|| panic!("no {name} in {:?}", self.names()))
-            .bounds()
-            .unwrap();
-        let pos = egui::pos2(
-            (bounds.x0 + bounds.x1) as f32 / 2.0,
-            (bounds.y0 + bounds.y1) as f32 / 2.0,
-        );
+        let pos = center(node.unwrap_or_else(|| panic!("no {name} in {:?}", self.names())));
         self.click_at(pos);
     }
 
@@ -181,6 +180,14 @@ impl Window {
         self.frame(vec![]);
         self.click(Text::TutorialStart.plain());
     }
+}
+
+fn center(node: &Node) -> egui::Pos2 {
+    let bounds = node.bounds().unwrap();
+    egui::pos2(
+        (bounds.x0 + bounds.x1) as f32 / 2.0,
+        (bounds.y0 + bounds.y1) as f32 / 2.0,
+    )
 }
 
 fn start_of(status: &str, step: usize) -> bool {
@@ -352,4 +359,112 @@ fn the_panel_hides_none_of_the_others() {
     ] {
         assert!(window.editor.pane_visible(pane), "{pane:?}");
     }
+}
+
+/// Fill in the New Project form, which has focus on the name.
+fn fill(window: &mut Window, name: &str) {
+    let folder = window.folder.path().display().to_string();
+    window.frame(vec![egui::Event::Text(name.into())]);
+    // The location, with its text replaced.
+    window.key(egui::Key::Tab);
+    let all = egui::Modifiers {
+        ctrl: true,
+        ..egui::Modifiers::COMMAND
+    };
+    window.key_with(all, egui::Key::A);
+    window.frame(vec![egui::Event::Text(folder)]);
+}
+
+/// Create the project, in the editor that opens it.
+fn create(window: &mut Window) -> ComponentWorkspace {
+    window.click("Create Project");
+    let Some(OpenedScene::Components(path, session)) = window.opened.take() else {
+        panic!("no project in {:?}", window.names());
+    };
+    let mut next = ComponentWorkspace::new(path, *session);
+    next.adopt_workspace(window.editor.take_workspace());
+    next
+}
+
+fn start_box(window: &Window) -> &Node {
+    let mut nodes = window.nodes.iter().map(|(_, node)| node);
+    let label = Text::TutorialInNewProject.plain();
+    nodes
+        .find(|node| node.role() == Role::CheckBox && node.label() == Some(label))
+        .unwrap_or_else(|| panic!("no {label} in {:?}", window.names()))
+}
+
+/// Without the template's Cube the first step says so and leads to a project
+/// that has it, where the tutorial begins.
+#[test]
+fn a_step_whose_object_is_not_here_leads_to_a_new_project() {
+    let mut window = Window::new();
+    window.select("Cube");
+    window.editor.command(Action::Delete);
+    window.editor.command(Action::Save);
+    window.start();
+    let status = window.status().to_owned();
+    assert!(status.contains("No object here is named Cube."), "{status}");
+    assert!(window.button("Show Me").unwrap().is_disabled());
+    window.click("New Project…");
+    window.frame(vec![]);
+    assert_eq!(start_box(&window).toggled(), Some(Toggled::True));
+    fill(&mut window, "Lesson");
+    let mut next = create(&mut window);
+    assert!(next.path.starts_with(window.folder.path().join("Lesson")));
+    assert_eq!(next.tutorial.as_ref().unwrap().index(), 0);
+    assert!(next.pane_visible(Pane::Tutorials));
+    // Once only: the project opens like any other from then on.
+    assert!(next.workspace.tutorial_scene.is_none());
+}
+
+#[test]
+fn a_new_project_starts_the_tutorial_only_when_asked() {
+    for template in ["Basic 3D", "Empty"] {
+        for asked in [false, true] {
+            let mut window = Window::new();
+            window.editor.command(Action::OpenProject);
+            window.frame(vec![]);
+            window.click("New Project…");
+            window.frame(vec![]);
+            assert_eq!(start_box(&window).toggled(), Some(Toggled::False));
+            fill(&mut window, "Game");
+            if asked {
+                let at = center(start_box(&window));
+                window.click_at(at);
+                assert_eq!(start_box(&window).toggled(), Some(Toggled::True));
+            }
+            let mut nodes = window.nodes.iter().map(|(_, node)| node);
+            let tile = nodes.find(|node| node.label() == Some(template)).unwrap();
+            let at = center(tile);
+            window.click_at(at);
+            let basic = template == "Basic 3D";
+            assert_eq!(start_box(&window).is_disabled(), !basic);
+            let mut next = create(&mut window);
+            assert_eq!(next.tutorial.is_some(), basic && asked, "{template}");
+            assert_eq!(next.pane_visible(Pane::Tutorials), basic && asked);
+        }
+    }
+}
+
+#[test]
+fn the_end_leads_on_to_the_guide_and_the_sample() {
+    let mut window = Window::new();
+    window.start();
+    let end = WALK.steps.len();
+    window.editor.tutorial.as_mut().unwrap().show(end);
+    window.frame(vec![]);
+    window.click("Build a Short Course");
+    let (path, heading) = window.editor.documentation.location();
+    assert_eq!(path, "docs/guide/walk-controller.md");
+    assert_eq!(heading, Some("lay-out-a-short-route"));
+
+    // Without a click, which would open a browser.
+    assert!(window.button("Button Counter").is_some());
+    window.editor.open_guide(&WALK.next[1].guide);
+    let address = window.editor.url_request.take().unwrap();
+    assert!(
+        address.ends_with("/examples/content/button-counter/README.md"),
+        "{address}"
+    );
 }

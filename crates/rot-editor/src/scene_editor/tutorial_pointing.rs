@@ -254,8 +254,11 @@ impl ComponentWorkspace {
         (end, seen)
     }
 
+    /// The Inspector shows this object. It shows an asset or a folder first.
     fn only_selected(&self, object: &Object) -> bool {
         self.selection.len() == 1
+            && self.asset_browser.selected.is_none()
+            && self.current_folder.is_none()
             && self
                 .tutorial_object(object)
                 .is_some_and(|id| self.selection.contains(id))

@@ -23,3 +23,11 @@ Decided by the agent in P5B-315, not by the user.
   than the focus ring and outside the control, so the two can be told apart.
 - **Show Me focuses, it does not press.** It opens the panel, reveals the
   object's row or focuses the control; Enter is left to the creator.
+- **Start the Tutorial follows the scene it was asked for.** The choice is kept
+  in memory with the preferences that pass to the opened project, and is used
+  once. Neither the project nor the saved preferences hold it.
+- **A scene without the named object says so** and offers New Project in the
+  hub that File → Open Project… shows, so **Back to Editor** and the question
+  about unsaved changes stay as they are.
+- **Button Counter opens as its page on GitHub.** An installed editor cannot
+  rely on a copy of the sample that the creator may change.

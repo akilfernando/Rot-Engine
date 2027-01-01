@@ -18,6 +18,9 @@ mod conditions;
 #[cfg(test)]
 #[path = "tutorial_conditions_tests.rs"]
 mod conditions_tests;
+#[cfg(test)]
+#[path = "tutorial_finish_tests.rs"]
+mod finish_tests;
 #[path = "tutorial_pane.rs"]
 mod pane;
 #[cfg(test)]
@@ -55,6 +58,17 @@ struct Tutorial {
     id: String,
     title: String,
     steps: Vec<Step>,
+    /// Where to go on at the end.
+    next: Vec<Lead>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lead {
+    title: String,
+    /// A page of the documentation and a heading of it, or another file of
+    /// the repository, which opens in the browser.
+    guide: String,
 }
 
 #[derive(Debug, Deserialize)]

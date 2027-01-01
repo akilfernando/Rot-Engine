@@ -1,5 +1,6 @@
 //! Keep the active workspace until a replacement project is accepted.
 use super::{editor_theme, egui, project_picker, ComponentWorkspace, OpenedScene, Text};
+use crate::workspace::Action;
 
 pub(super) struct ProjectSwitch {
     picker: project_picker::ProjectPicker,
@@ -17,13 +18,29 @@ impl ProjectSwitch {
             candidate: None,
         }
     }
+
+    /// The hub with New Project open and Start the Tutorial on.
+    pub(super) fn to_tutorial() -> Self {
+        Self {
+            picker: project_picker::ProjectPicker::switching_to_tutorial(),
+            candidate: None,
+        }
+    }
 }
 
 impl ComponentWorkspace {
+    /// As File → Open Project…, at New Project with Start the Tutorial on.
+    pub(super) fn new_tutorial_project(&mut self) {
+        self.command(Action::OpenProject);
+        if self.project_switch.is_some() {
+            self.project_switch = Some(ProjectSwitch::to_tutorial());
+        }
+    }
+
     pub(super) fn show_project_switch(&mut self, ui: &mut egui::Ui) -> Option<OpenedScene> {
         let mut switch = self.project_switch.take()?;
         let (candidate, back) = switch.picker.show(ui, &self.workspace);
-        switch.picker.apply_remove(&mut self.workspace);
+        switch.picker.apply_choices(&mut self.workspace);
         if back || candidate.is_some() {
             ui.ctx().request_repaint();
         }
@@ -88,7 +105,6 @@ impl ComponentWorkspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workspace::Action;
     use rot_scene::component_scene::ComponentSession;
     use std::{fs, path::Path};
 

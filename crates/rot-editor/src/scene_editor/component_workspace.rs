@@ -2664,6 +2664,7 @@ impl ComponentWorkspace {
             self.remember_open_scenes();
             self.refresh_view();
         }
+        self.start_tutorial_of_new_project();
     }
 
     /// The scene is closing: its Scene view camera is remembered first.

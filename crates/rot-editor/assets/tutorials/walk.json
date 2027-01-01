@@ -109,7 +109,7 @@
     {
       "id": "sideways-keys",
       "title": "Choose the sideways keys",
-      "text": "Open {ComponentEditMenu}, {LabelProjectSettings}, {InputUiInputActions}. Choose {AddAxis}. Type move_x as the {StableId}, give it A as negative and D as positive key, then choose {ApplyAction}.",
+      "text": "Open {ComponentEditMenu}, {LabelProjectSettings}, {InputUiInputActions}. Choose {AddAxis}. Set {StableId} to move_x, give it A as negative and D as positive key, then choose {ApplyAction}.",
       "target": [
         { "label": "ComponentEditMenu" },
         { "label": "LabelProjectSettings" },
@@ -123,7 +123,7 @@
     {
       "id": "forward-keys",
       "title": "Choose the forward keys",
-      "text": "Choose {AddAxis} again. Type move_z as the {StableId}, give it W as negative and S as positive key, then choose {ApplyAction}. Close {ProjectSettings}.",
+      "text": "Choose {AddAxis} again. Set {StableId} to move_z, give it W as negative and S as positive key, then choose {ApplyAction}. Close {ProjectSettings}.",
       "target": [
         { "label": "ComponentEditMenu" },
         { "label": "LabelProjectSettings" },
@@ -158,5 +158,12 @@
       "done": ["saved"],
       "guide": "docs/guide/getting-started.md#save-your-work"
     }
+  ],
+  "next": [
+    {
+      "title": "Build a Short Course",
+      "guide": "docs/guide/walk-controller.md#lay-out-a-short-route"
+    },
+    { "title": "Button Counter", "guide": "examples/content/button-counter/README.md" }
   ]
 }

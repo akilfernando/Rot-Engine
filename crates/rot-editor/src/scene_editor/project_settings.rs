@@ -129,6 +129,8 @@ pub(super) fn settings_window(
                             "project-settings-page"
                         })
                         .max_height(body)
+                        // Key capture ends if its button is not in view at once.
+                        .animated(false)
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
                             body_ui(ui, *page);

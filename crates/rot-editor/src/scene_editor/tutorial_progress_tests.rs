@@ -145,12 +145,14 @@ fn a_deleted_object_asks_for_another() {
     progress.look(&desk.snapshot());
     assert_eq!(
         (shown(&progress), progress.state()),
-        ("select-cube", State::Open)
+        ("select-cube", State::Absent("Cube"))
     );
     let mut other = cube;
     other.id = "other".into();
     desk.scene.objects.push(other);
     desk.edited();
+    progress.look(&desk.snapshot());
+    assert_eq!(progress.state(), State::Open);
     select(&mut desk, "Cube");
     assert_eq!(progress.look(&desk.snapshot()), Look::Step);
     assert_eq!(progress.place().found["cube"], "other");

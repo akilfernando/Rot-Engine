@@ -1,0 +1,347 @@
+//! The walk tutorial from its first step to its last, in a new project that
+//! runs in Play.
+use super::pane_tests::Window;
+use super::progress::State;
+use super::*;
+use crate::{scene_editor::component_inspector::AddComponent, workspace::Action};
+use eframe::egui::{self, accesskit::Role, Key};
+use rot_scene::{
+    component_scene::{Component, ComponentSession, ObjectNode},
+    input::{ActionDefinition, ActionKind, InputKey},
+};
+
+impl Window {
+    fn step(&self) -> Option<&'static str> {
+        let progress = self.editor.tutorial.as_ref().unwrap();
+        progress.step().map(|step| step.id.as_str())
+    }
+
+    fn state(&self) -> State {
+        self.editor.tutorial.as_ref().unwrap().state()
+    }
+
+    /// The step `id` is shown and was not done before.
+    fn at_open(&mut self, id: &str) {
+        self.until(id, |window| window.step() == Some(id));
+        self.frame(vec![]);
+        assert_eq!((self.step(), self.state()), (Some(id), State::Open));
+    }
+
+    fn type_text(&mut self, text: &str) {
+        self.frame(vec![egui::Event::Text(text.into())]);
+        self.frame(vec![]);
+    }
+
+    /// Give the selected object's settings as the Inspector does.
+    fn edit(&mut self, change: impl FnOnce(&mut ObjectNode)) {
+        change(self.editor.draft.as_mut().expect("a selected object"));
+        assert!(self.editor.apply(), "{:?}", self.editor.inspector_error);
+        self.frame(vec![]);
+    }
+
+    fn walk_script(&self) -> Option<String> {
+        let assets = self.editor.assets.as_ref()?;
+        let info = assets.infos().find(|info| info.source.ends_with(".lua"))?;
+        Some(info.id.clone())
+    }
+
+    /// Hold W in the running game until the tutorial sees a metre of way.
+    fn walk(&mut self) {
+        let key = |pressed| {
+            vec![egui::Event::Key {
+                key: Key::W,
+                physical_key: Some(Key::W),
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]
+        };
+        self.until("the game's controls", |window| {
+            window.editor.runtime.input_owned()
+        });
+        assert_eq!(self.step(), Some("walk"));
+        self.frame(key(true));
+        self.until("one metre", |window| window.step() != Some("walk"));
+        self.frame(key(false));
+    }
+
+    fn finished(&mut self) {
+        self.until("the end", |window| window.step().is_none());
+        assert!(!self.editor.session.is_dirty());
+        let saved = ComponentSession::open(&self.editor.path).unwrap();
+        assert_eq!(saved.scene().objects, self.editor.session.scene().objects);
+        for lead in &WALK.next {
+            assert!(self.button(&lead.title).is_some(), "{}", lead.title);
+        }
+    }
+}
+
+#[test]
+fn the_walk_tutorial_can_be_finished() {
+    let mut window = Window::new();
+    window.start();
+    window.at_open("select-cube");
+    window.select("Cube");
+
+    window.at_open("create-script");
+    let project = window.editor.startup_project.as_ref().unwrap();
+    let folder = window.editor.asset_browser.import_folder();
+    let template = crate::scene_editor::project_assets::ScriptTemplate::WalkController;
+    window
+        .editor
+        .asset_browser
+        .queue_new_script(project, folder, template);
+    window.frame(vec![]);
+    window.frame(vec![]);
+    window.type_text("Walk");
+    window.key(Key::Enter);
+
+    window.at_open("add-script");
+    window.select("Cube");
+    let owner = window.editor.draft.as_ref().unwrap().id.clone();
+    let source = window.walk_script().unwrap();
+    window
+        .editor
+        .add_component(AddComponent::Script { source, owner });
+
+    window.at_open("add-controller");
+    window
+        .editor
+        .add_component(AddComponent::CharacterController);
+
+    window.at_open("shape-cube");
+    window.edit(|cube| {
+        cube.transform.translation[1] = 0.55;
+        cube.transform.scale = [0.4, 1.0, 0.4];
+    });
+
+    window.at_open("size-controller");
+    window.edit(|cube| {
+        let sizes = cube
+            .components
+            .iter_mut()
+            .find_map(|part| match &mut part.kind {
+                Component::CharacterController { radius, height, .. } => Some((radius, height)),
+                _ => None,
+            });
+        let (radius, height) = sizes.unwrap();
+        (*radius, *height) = (0.3, 1.0);
+    });
+
+    window.at_open("solid-ground");
+    window.select("Ground");
+    window.editor.add_component(AddComponent::Collider);
+
+    for (step, id, negative, positive) in [
+        ("sideways-keys", "move_x", InputKey::A, InputKey::D),
+        ("forward-keys", "move_z", InputKey::W, InputKey::S),
+    ] {
+        window.at_open(step);
+        let action = ActionDefinition {
+            kind: ActionKind::Axis1d {
+                negative: vec![negative],
+                positive: vec![positive],
+                mouse: None,
+                gamepad: None,
+                sensitivity: 1.0,
+            },
+            ..ActionDefinition::default()
+        };
+        let revision = window.editor.session.revision();
+        let editor = &mut window.editor;
+        editor.set_input_action(revision, id, Some(action)).unwrap();
+        window.editor.refresh();
+    }
+
+    window.at_open("walk");
+    window.editor.command(Action::Play);
+    window.until("Play", |window| window.editor.runtime.in_play_mode());
+    window.editor.command(Action::FocusRuntime);
+    window.walk();
+
+    window.at_open("stop");
+    window.click("Stop");
+    window.at_open("save");
+    window.editor.command(Action::Save);
+    window.finished();
+}
+
+fn tab(pressed: bool) -> egui::Event {
+    egui::Event::Key {
+        key: Key::Tab,
+        physical_key: Some(Key::Tab),
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+impl Window {
+    /// Go to the control with Tab, as far as it takes.
+    fn reach(&mut self, name: &str) {
+        // A menu's command names its shortcut too.
+        let prefix = format!("{name} ");
+        let is_named = |label: &str| label == name || label.starts_with(&prefix);
+        // A number loses its name while it has focus and can be typed in.
+        let named = self.nodes.iter().filter(|(_, node)| {
+            node.role() == Role::SpinButton && node.label().is_some_and(is_named)
+        });
+        let numbers = named.map(|(id, _)| *id).collect::<Vec<_>>();
+        for _ in 0..300 {
+            if numbers.contains(&self.focus) || self.focused().is_some_and(is_named) {
+                return;
+            }
+            self.frame([true, false].map(tab).into());
+            self.frame(vec![]);
+        }
+        panic!("Tab does not reach {name}: {:?}", self.names());
+    }
+
+    fn press(&mut self, name: &str) {
+        self.reach(name);
+        self.key(Key::Enter);
+        self.frame(vec![]);
+    }
+
+    fn show_me(&mut self) {
+        self.press(Text::TutorialShowMe.plain());
+        self.frame(vec![]);
+        self.frame(vec![]);
+    }
+
+    fn select_all_and_type(&mut self, text: &str) {
+        let modifiers = egui::Modifiers {
+            ctrl: true,
+            ..egui::Modifiers::COMMAND
+        };
+        self.key_with(modifiers, Key::A);
+        self.type_text(text);
+    }
+
+    fn tab_back(&mut self) {
+        self.key_with(egui::Modifiers::SHIFT, Key::Tab);
+    }
+
+    /// From the focused **Add Key**: a key that is captured.
+    fn add_key(&mut self, key: Key) {
+        self.reach(Text::AddKey.plain());
+        self.key(Key::Enter);
+        self.tab_back();
+        self.tab_back();
+        assert_eq!(self.focused(), Some(Text::Capture.plain()));
+        self.key(Key::Enter);
+        assert_eq!(self.focused(), Some(Text::CancelKeyCapture.plain()));
+        self.key(key);
+        // Past this row's own Add Key.
+        self.reach(Text::AddKey.plain());
+        self.key(Key::Tab);
+    }
+
+    fn add(&mut self, name: &str) {
+        self.show_me();
+        assert_eq!(self.focused(), Some(Text::ComponentAdd.plain()));
+        self.key(Key::Enter);
+        self.frame(vec![]);
+        self.type_text(name);
+        self.key(Key::Enter);
+        self.frame(vec![]);
+    }
+}
+
+/// From the first step to the last without a pointer.
+#[test]
+fn the_tutorial_works_with_keys_alone() {
+    let mut window = Window::new();
+    window.editor.command(Action::Tutorials);
+    window.frame(vec![]);
+    window.frame(vec![]);
+    window.press(Text::TutorialStart.plain());
+
+    window.at_open("select-cube");
+    window.show_me();
+    window.key(Key::Enter);
+
+    window.at_open("create-script");
+    window.show_me();
+    window.key(Key::Enter);
+    window.press(Text::ComponentCreate.plain());
+    window.press(Text::AssetNewWalkController.plain());
+    window.frame(vec![]);
+    window.type_text("Walk");
+    window.key(Key::Enter);
+
+    window.at_open("add-script");
+    // The Inspector shows the new script, so the cube is to be chosen again.
+    window.show_me();
+    assert_eq!(window.focused(), Some("Cube"));
+    window.key(Key::Enter);
+    window.add(Text::ComponentScript.plain());
+    window.type_text("Walk");
+    window.key(Key::Enter);
+
+    window.at_open("add-controller");
+    window.add(Text::ComponentCharacterController.plain());
+
+    window.at_open("shape-cube");
+    window.reach("Position Y");
+    window.select_all_and_type("0.55");
+    window.key(Key::Enter);
+    window.show_me();
+    // Scale X.
+    window.select_all_and_type("0.4");
+    window.key(Key::Enter);
+    window.reach("Scale Z");
+    window.select_all_and_type("0.4");
+    window.key(Key::Enter);
+
+    window.at_open("size-controller");
+    window.show_me();
+    window.select_all_and_type("1");
+    window.key(Key::Enter);
+    window.show_me();
+    window.tab_back();
+    window.select_all_and_type("0.3");
+    window.key(Key::Enter);
+
+    window.at_open("solid-ground");
+    window.show_me();
+    window.key(Key::Enter);
+    window.add(Text::ComponentCollider.plain());
+
+    window.at_open("sideways-keys");
+    window.show_me();
+    window.key(Key::Enter);
+    window.press(Text::LabelProjectSettings.plain());
+    window.press(Text::InputUiInputActions.plain());
+    for (step, id, negative, positive) in [
+        ("sideways-keys", "move_x", Key::A, Key::D),
+        ("forward-keys", "move_z", Key::W, Key::S),
+    ] {
+        window.at_open(step);
+        window.press(Text::AddAxis.plain());
+        window.select_all_and_type(id);
+        window.add_key(negative);
+        window.add_key(positive);
+        window.press(Text::ApplyAction.plain());
+    }
+    window.key(Key::Escape);
+
+    window.at_open("walk");
+    window.show_me();
+    assert_eq!(window.focused(), Some(Text::LabelPlay.plain()));
+    window.key(Key::Enter);
+    window.until("Play", |window| window.editor.runtime.in_play_mode());
+    // Play gives the game the keyboard.
+    window.walk();
+
+    window.at_open("stop");
+    window.key(Key::Escape);
+    window.show_me();
+    window.key(Key::Enter);
+
+    window.at_open("save");
+    window.show_me();
+    window.key(Key::Enter);
+    window.press(Text::LabelSave.plain());
+    window.finished();
+}

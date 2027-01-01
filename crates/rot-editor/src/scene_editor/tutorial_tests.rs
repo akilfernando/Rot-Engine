@@ -1,6 +1,7 @@
 use super::*;
 use rot_support::docs;
 use serde_json::{json, Value};
+use std::path::Path;
 
 /// Every embedded tutorial.
 fn tutorials() -> [&'static Tutorial; 1] {
@@ -18,7 +19,7 @@ fn step(id: &str) -> Value {
 }
 
 fn read(steps: &[Value]) -> Result<Tutorial, String> {
-    Tutorial::read(&json!({"id": "test", "title": "Test", "steps": steps}).to_string())
+    Tutorial::read(&json!({"id": "test", "title": "Test", "steps": steps, "next": []}).to_string())
 }
 
 /// What `read` says about a step with `value` in `field`.
@@ -26,6 +27,17 @@ fn refusal(field: &str, value: Value) -> String {
     let mut changed = step("one");
     changed[field] = value;
     read(&[changed]).unwrap_err()
+}
+
+/// Whether the documentation has the page and the heading of it.
+fn is_page(guide: &str) -> bool {
+    let (path, heading) = match guide.split_once('#') {
+        Some((path, heading)) => (path, Some(heading)),
+        None => (guide, None),
+    };
+    docs::page_index(path).is_some_and(|page| {
+        heading.is_none_or(|heading| docs::corpus().find(page, heading).is_some())
+    })
 }
 
 #[test]
@@ -43,16 +55,16 @@ fn every_tutorial_names_real_labels_targets_and_guides() {
                 "{name}: {}",
                 step.text
             );
-            let guide = step.guide.as_deref().unwrap();
-            let (path, heading) = match guide.split_once('#') {
-                Some((path, heading)) => (path, Some(heading)),
-                None => (guide, None),
-            };
-            let page = docs::page_index(path).unwrap_or_else(|| panic!("{name}: no page {path}"));
-            if let Some(heading) = heading {
-                let section = docs::corpus().find(page, heading);
-                assert!(section.is_some(), "{name}: no heading {heading}");
-            }
+            assert!(is_page(step.guide.as_deref().unwrap()), "{name}");
+        }
+        for lead in &tutorial.next {
+            assert!(!lead.title.is_empty());
+            let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            assert!(
+                is_page(&lead.guide) || file.join(&lead.guide).is_file(),
+                "{}",
+                lead.guide
+            );
         }
     }
 }
