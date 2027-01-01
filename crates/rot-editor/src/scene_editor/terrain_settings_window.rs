@@ -349,9 +349,12 @@ impl ComponentWorkspace {
                         part.id = match &mut part.kind {
                             Component::MeshRenderer {
                                 geometry: Geometry::Imported { asset: shown },
+                                lod_levels,
                                 ..
                             } => {
                                 *shown = asset.clone();
+                                // They show the first terrain's ground.
+                                lod_levels.clear();
                                 component.clone()
                             }
                             Component::Collider {

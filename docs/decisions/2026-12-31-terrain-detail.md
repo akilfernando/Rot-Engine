@@ -89,3 +89,41 @@ a sample, turned, scaled or showing the same file is named with the reason.
 **Terrain Settings stays open** after Apply, as the next step is often a
 neighbor or a match. It shares its place with Shape Terrain and Sculpt
 Terrain, and only one of the three is open.
+
+## Release timings
+
+Taken in release on the development laptop on 2027-01-01, on terrain of 513 by
+513 samples. Other work ran on it at the same time, with a load of 10 to 17, so
+a quiet machine should be faster.
+
+| What | Median | Worst |
+| --- | --- | --- |
+| Choose the steps for one view | 0.031 ms | 0.059 ms |
+| Write its triangles, after a change of step | 0.88 ms | not taken |
+| Work out what each step loses, once for each mesh, on a worker | 79 ms | one run |
+| Start Play with the terrain as a Mesh Collider | 1,133 ms | 1,371 ms |
+| First tick with a navigation grid of 512 by 512 cells | 346 ms | 359 ms |
+| Later ticks | 0.017 ms | not taken |
+
+Painted hills seen by someone in their middle draw 125,280 of 524,288
+triangles, 23.9%.
+
+A stamp is the editor's CPU work from the pointer to the mesh it hands to the
+view, with a brush of radius 32. The upload is not in it. The limit of 33 ms is
+for the next stamps of a stroke; the first one after taking up the brush makes
+the whole mesh.
+
+| Brush | First, median | Next, median | Next, worst |
+| --- | --- | --- | --- |
+| Raise | 35.5 ms | 9.3 ms | 13.9 ms |
+| Lower | 36.1 ms | 8.7 ms | 10.8 ms |
+| Smooth | 38.5 ms | 8.1 ms | 26.1 ms |
+| Flatten | 36.0 ms | 9.1 ms | 15.9 ms |
+| Paint | 41.6 ms | 6.4 ms | 18.2 ms |
+| Hole | 57.0 ms | 14.2 ms | 28.8 ms |
+| Noise | 54.3 ms | 12.4 ms | 21.0 ms |
+| Stamp | 51.7 ms | 25.3 ms | 51.2 ms |
+| Erode | 57.2 ms | 20.5 ms | 27.7 ms |
+
+Every brush is within the limit at its median. Stamp was over it in 37 of its
+100 next stamps, all from dragging one picture to a radius of about 200.

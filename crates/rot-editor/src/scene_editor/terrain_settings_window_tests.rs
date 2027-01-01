@@ -3,7 +3,7 @@ use super::super::component_terrain::tests::{create, editor, settle, wait};
 use super::*;
 use crate::workspace::Action;
 use rot_assets::{TerrainNoise, TerrainShape};
-use rot_scene::component_scene::ComponentSession;
+use rot_scene::component_scene::{ComponentSession, MeshLodLevel};
 use std::time::{Duration, Instant};
 
 const FILE: &str = "Assets/Terrain.terrain";
@@ -332,6 +332,15 @@ fn add_neighbor_stands_edge_to_edge_with_the_same_look_as_one_undo_step() {
     turned.transform.scale = [2.0, 1.0, 0.5];
     turned.transform.translation = [30.0, -4.0, 9.0];
     turned.layer = 3;
+    // A simpler mesh of this ground is none of the new one's.
+    for part in &mut turned.components {
+        if let Component::MeshRenderer { lod_levels, .. } = &mut part.kind {
+            lod_levels.push(MeshLodLevel {
+                geometry: Geometry::Cube,
+                screen_height: 0.2,
+            });
+        }
+    }
     put(&mut editor, turned.clone());
     open(&mut editor, &first);
     let count = editor.session.scene().objects.len();
@@ -347,6 +356,11 @@ fn add_neighbor_stands_edge_to_edge_with_the_same_look_as_one_undo_step() {
         assert_eq!(new.name, format!("Terrain {}", made + 2));
         assert_eq!((new.layer, new.components.len()), (3, 2));
         assert_eq!(new.transform.rotation, turned.transform.rotation);
+        for part in &new.components {
+            if let Component::MeshRenderer { lod_levels, .. } = &part.kind {
+                assert_eq!(*lod_levels, [], "{side:?}");
+            }
+        }
         // It stands where Match Edges looks for it, and meets already.
         let beside = editor.terrains_beside(&first);
         let found = beside
