@@ -7,7 +7,9 @@ use crate::{
     hud::GameUiPainter,
     TextureMap,
 };
-use rot_scene::game_ui::{UiButton, UiDrawPlan, UiLayer, UiOverride, UiRect, UiRow};
+use rot_scene::game_ui::{
+    UiButton, UiDrawPlan, UiInputContentType, UiLayer, UiOverride, UiRect, UiRow,
+};
 use std::sync::Arc;
 
 /// A name box across the middle of a 200 by 200 screen, x 20 to 180 and
@@ -78,6 +80,7 @@ struct Pass {
     native: rot_scene::input::NativeInputFrame,
     copied: Vec<String>,
     fills: Vec<(Rect, egui::Color32)>,
+    painted_text: Vec<String>,
 }
 
 struct Rig {
@@ -86,6 +89,7 @@ struct Rig {
     painter: GameUiPainter,
     frame: UiFrame,
     session: UiSession,
+    screen: Rect,
     /// egui's clock, in seconds: a sixtieth on each pass. Only egui's
     /// double-click timing reads it.
     time: f64,
@@ -99,24 +103,30 @@ impl Rig {
             painter: GameUiPainter::default(),
             frame: entry(field, None),
             session: UiSession::default(),
+            screen: Rect::from_min_size(Pos2::ZERO, Vec2::splat(200.0)),
             time: 0.0,
         }
     }
 
-    fn screen() -> Rect {
-        Rect::from_min_size(Pos2::ZERO, Vec2::splat(200.0))
-    }
-
     /// One input pass and one painting, as the Game view and the player run.
     fn pass(&mut self, events: Vec<egui::Event>) -> Pass {
+        self.pass_with_pad(events, None)
+    }
+
+    fn pass_with_pad(
+        &mut self,
+        events: Vec<egui::Event>,
+        mut pad: Option<&mut GamepadFrame>,
+    ) -> Pass {
         let mut input = None;
         let mut native = None;
+        let screen = self.screen;
         self.time += 1.0 / 60.0;
         let (nav, painter, frame, session) =
             (&mut self.nav, &mut self.painter, &self.frame, &self.session);
         let mut output = self.ctx.run_ui(
             egui::RawInput {
-                screen_rect: Some(Self::screen()),
+                screen_rect: Some(screen),
                 time: Some(self.time),
                 events,
                 ..Default::default()
@@ -124,24 +134,17 @@ impl Rig {
             |ui| {
                 input = Some(nav.interact(
                     ui,
-                    Self::screen(),
+                    screen,
                     Some(frame),
                     session,
-                    None,
+                    pad.as_deref_mut(),
                     true,
                     true,
                     false,
                 ));
-                native =
-                    Some(crate::NativeActionInput::default().frame(ui.ctx(), Some(Self::screen())));
+                native = Some(crate::NativeActionInput::default().frame(ui.ctx(), Some(screen)));
                 let layer = ui.ctx().layer_painter(egui::LayerId::background());
-                painter.paint_with_navigation(
-                    &layer,
-                    Self::screen(),
-                    frame,
-                    &TextureMap::new(),
-                    Some(nav),
-                );
+                painter.paint_with_navigation(&layer, screen, frame, &TextureMap::new(), Some(nav));
             },
         );
         output.textures_delta.clear();
@@ -164,11 +167,20 @@ impl Rig {
                 _ => None,
             })
             .collect();
+        let painted_text = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(shape) => Some(shape.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect();
         Pass {
             input: input.unwrap(),
             native: native.unwrap(),
             copied,
             fills,
+            painted_text,
         }
     }
 
@@ -357,6 +369,607 @@ fn the_length_limit_holds_on_insert_and_on_paste() {
 }
 
 #[test]
+fn enter_submits_or_breaks_the_line_according_to_line_type() {
+    let submit = || UiInput::Submit("name".into());
+    let newline = || changed("Ada\n");
+    for (line_type, enter, shift_enter) in [
+        (UiInputLineType::SingleLine, submit(), submit()),
+        (UiInputLineType::MultiLineSubmit, submit(), newline()),
+        (UiInputLineType::MultiLineNewline, newline(), newline()),
+    ] {
+        for (modifiers, expected) in [(egui::Modifiers::NONE, enter), (SHIFT, shift_enter)] {
+            let mut rig = Rig::new(UiInputField {
+                line_type,
+                ..UiInputField::default()
+            });
+            rig.pass(vec![text("Ada")]);
+            let entered = rig.pass(vec![press(egui::Key::Enter, modifiers)]);
+            assert_eq!(entered.input.events, [expected], "{line_type:?}");
+        }
+    }
+}
+
+#[test]
+fn a_multiline_paste_counts_each_line_ending_once() {
+    for line_type in [
+        UiInputLineType::MultiLineSubmit,
+        UiInputLineType::MultiLineNewline,
+    ] {
+        let mut rig = Rig::new(UiInputField {
+            line_type,
+            max_length: 7,
+            ..UiInputField::default()
+        });
+        let pasted = rig.pass(vec![egui::Event::Paste("Ada\r\nB\ty\nron".into())]);
+        assert_eq!(pasted.input.events, [changed("Ada\nBy\n")]);
+    }
+}
+
+#[test]
+fn multiline_text_wraps_at_words_and_starts_at_the_top() {
+    let mut rig = Rig::new(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        font_size: 14.0,
+        text: "Alpha beta gamma delta epsilon zeta".into(),
+        ..UiInputField::default()
+    });
+    rig.pass(vec![press(egui::Key::Home, CTRL)]);
+    let views = rig.nav.field_views.borrow();
+    let view = &views["name"];
+    assert!(view.laid.galley.rows.len() > 1);
+    let first: String = view.laid.galley.rows[0]
+        .glyphs
+        .iter()
+        .map(|g| g.chr)
+        .collect();
+    assert!(["Alpha", "beta", "gamma", "delta", "epsilon", "zeta"]
+        .contains(&first.split_whitespace().last().unwrap()));
+    assert_eq!(view.origin.y, 85.0);
+    // Both sides of a soft wrap share one byte offset. The caret stays
+    // with the character it touches, whichever row it was on.
+    for (index, before) in [(0, false), (1, true)] {
+        let caret = view.laid.field_caret_rect(
+            Caret {
+                at: first.len(),
+                before,
+            }
+            .into(),
+        );
+        assert_eq!(caret.top(), view.laid.galley.rows[index].rect().top());
+    }
+}
+
+#[test]
+fn multiline_scroll_follows_the_caret_to_the_empty_last_row_and_back() {
+    let mut rig = Rig::new(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        font_size: 14.0,
+        ..UiInputField::default()
+    });
+    let caret_box = |pass: Pass| {
+        pass.fills
+            .into_iter()
+            .find(|(rect, color)| {
+                *color == rgba(UiInputField::default().text_color) && rect.width() == 2.0
+            })
+            .unwrap()
+            .0
+    };
+    let last = caret_box(rig.pass(vec![text("a\nb\nc\n")]));
+    assert!(rig.nav.field_scroll("name") > 0.0);
+    assert_eq!(last.left(), 26.0);
+    assert!(last.top() > 85.0 && last.bottom() <= 115.0);
+    let first = caret_box(rig.pass(vec![press(egui::Key::Home, CTRL)]));
+    assert_eq!(rig.nav.field_scroll("name"), 0.0);
+    assert_eq!(first.top(), 85.0);
+}
+
+#[test]
+fn multiline_drag_highlights_three_rows_including_an_empty_line() {
+    let mut rig = mixed_rig(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        font_size: 14.0,
+        ..UiInputField::default()
+    });
+    let field = Arc::make_mut(&mut rig.frame.plan).layers[0].rows[0]
+        .rect
+        .as_mut()
+        .unwrap();
+    field.offset_min[1] = -42.0;
+    field.offset_max[1] = 42.0;
+    let value = "ab\n\nשלום";
+    rig.pass(vec![text(value)]);
+    let (from, to) = {
+        let views = rig.nav.field_views.borrow();
+        let view = &views["name"];
+        let row_y = |index: usize| view.laid.galley.rows[index].rect().center().y;
+        (
+            view.origin + Vec2::new(0.0, row_y(0)),
+            view.origin + Vec2::new(0.0, row_y(2)),
+        )
+    };
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    rig.pass(vec![egui::Event::PointerMoved(from), button(from, true)]);
+    assert_eq!(rig.caret(), (0, ""));
+    rig.pass(vec![egui::Event::PointerMoved(to)]);
+    let selected = rig.pass(vec![button(to, false)]);
+    assert_eq!(rig.caret(), (value.len(), value));
+    let mut rows: Vec<_> = selected
+        .fills
+        .iter()
+        .filter(|(_, color)| *color == rgba(SELECTION))
+        .map(|(rect, _)| rect.top())
+        .collect();
+    rows.dedup();
+    assert_eq!(rows.len(), 3, "{rows:?}");
+}
+
+#[test]
+fn multiline_up_uses_a_letter_typed_in_the_same_pass() {
+    use egui::Key;
+    let mut rig = Rig::new(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: "WWWW\nW".into(),
+        ..UiInputField::default()
+    });
+    rig.pass(Vec::new());
+    let moved = rig.pass(vec![text("WWW"), plain(Key::ArrowUp)]);
+    assert_eq!(moved.input.events, [changed("WWWW\nWWWW")]);
+    assert!(moved.native.transitions.is_empty());
+    assert_eq!(rig.nav.focus.as_deref(), Some("name"));
+    assert_eq!(rig.caret(), (4, ""));
+}
+
+#[test]
+fn multiline_arrows_keep_the_column_over_short_and_empty_rows() {
+    use egui::Key;
+    let mut rig = Rig::new(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: "WWWW\nW\n\nWWWW".into(),
+        ..UiInputField::default()
+    });
+    // Compute the first movement before any text has been painted.
+    rig.pass(vec![
+        press(Key::Home, CTRL),
+        plain(Key::ArrowRight),
+        plain(Key::ArrowRight),
+        plain(Key::ArrowRight),
+        plain(Key::ArrowDown),
+    ]);
+    assert_eq!(rig.caret(), (6, ""));
+    for at in [7, 11] {
+        let moved = rig.pass(vec![plain(Key::ArrowDown)]);
+        assert!(moved.input.text_capture && moved.native.transitions.is_empty());
+        assert_eq!(rig.caret(), (at, ""));
+    }
+    rig.pass(vec![press(Key::ArrowUp, SHIFT)]);
+    assert_eq!(rig.caret(), (7, "\nWWW"));
+    rig.pass(vec![press(Key::ArrowUp, SHIFT), press(Key::ArrowUp, SHIFT)]);
+    assert_eq!(rig.caret(), (3, "W\nW\n\nWWW"));
+}
+
+#[test]
+fn multiline_home_and_end_use_the_wrapped_row_unless_modified() {
+    use egui::Key;
+    let value = "Alpha beta gamma delta epsilon zeta";
+    let mut rig = Rig::new(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: value.into(),
+        ..UiInputField::default()
+    });
+    rig.pass(vec![press(Key::Home, CTRL)]);
+    let wrap = rig.nav.field_views.borrow()["name"].laid.galley.rows[0]
+        .glyphs
+        .len();
+    assert!(wrap < value.len());
+
+    rig.pass(vec![plain(Key::End)]);
+    assert_eq!(rig.caret(), (wrap, ""));
+    assert!(!rig.nav.caret("name").unwrap().0.before);
+    rig.pass(vec![plain(Key::ArrowDown), plain(Key::Home)]);
+    assert_eq!(rig.caret(), (wrap, ""));
+    assert!(rig.nav.caret("name").unwrap().0.before);
+
+    rig.pass(vec![press(Key::End, CTRL)]);
+    assert_eq!(rig.caret(), (value.len(), ""));
+    rig.pass(vec![press(Key::Home, CTRL)]);
+    assert_eq!(rig.caret(), (0, ""));
+}
+
+#[test]
+fn multiline_row_keys_follow_reading_order_and_keep_emoji_whole() {
+    use egui::Key;
+    let emoji = "👍🏽";
+    let mixed = "שלום Ali";
+    let last = "مرحبا";
+    let mut rig = mixed_rig(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: format!("{emoji}\n{mixed}\n{last}"),
+        ..UiInputField::default()
+    });
+    rig.pass(vec![press(Key::Home, CTRL), plain(Key::End)]);
+    assert_eq!(rig.caret(), (emoji.len(), ""));
+    rig.pass(vec![plain(Key::ArrowDown), plain(Key::Home)]);
+    let mixed_start = emoji.len() + 1;
+    assert_eq!(rig.caret(), (mixed_start, ""));
+    rig.pass(vec![press(Key::End, SHIFT)]);
+    assert_eq!(rig.caret(), (mixed_start + mixed.len(), mixed));
+    rig.pass(vec![plain(Key::ArrowDown), plain(Key::End)]);
+    assert_eq!(
+        rig.caret(),
+        (mixed_start + mixed.len() + 1 + last.len(), "")
+    );
+    rig.pass(vec![plain(Key::ArrowUp), plain(Key::ArrowUp)]);
+    assert!([0, emoji.len()].contains(&rig.caret().0));
+}
+
+#[test]
+fn multiline_mixed_end_paints_at_the_row_edge_and_uses_that_column() {
+    use egui::Key;
+    let first = "abc שלום";
+    let value = format!("{first}\nabcdefghijk");
+    let command = egui::Modifiers {
+        mac_cmd: true,
+        command: true,
+        ..egui::Modifiers::NONE
+    };
+    for end in [plain(Key::End), press(Key::ArrowRight, command)] {
+        let mut rig = mixed_rig(UiInputField {
+            line_type: UiInputLineType::MultiLineNewline,
+            text: value.clone(),
+            ..UiInputField::default()
+        });
+        let moved = rig.pass(vec![press(Key::Home, CTRL), end]);
+        assert_eq!(rig.caret(), (first.len(), ""));
+        let down = {
+            let views = rig.nav.field_views.borrow();
+            let view = &views["name"];
+            let rows = &view.laid.galley.rows;
+            let right = rows[0].rect().right();
+            assert_at(multiline_caret_left(&moved), view.origin.x + right);
+            view.laid
+                .caret_at(Vec2::new(right, rows[1].rect().center().y))
+                .at
+        };
+        rig.pass(vec![plain(Key::ArrowDown)]);
+        assert_eq!(rig.caret(), (down, ""));
+    }
+}
+
+#[test]
+fn multiline_mixed_end_stays_on_the_upper_row_of_a_soft_wrap() {
+    use egui::Key;
+    let value = "abcשלוםשלוםשלוםשלוםשלום";
+    let mut rig = mixed_rig(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: value.into(),
+        ..UiInputField::default()
+    });
+    let moved = rig.pass(vec![press(Key::Home, CTRL), plain(Key::End)]);
+    let next_top = {
+        let views = rig.nav.field_views.borrow();
+        let view = &views["name"];
+        let rows = &view.laid.galley.rows;
+        assert!(rows.len() > 1);
+        let wrap: usize = rows[0]
+            .glyphs
+            .iter()
+            .map(|glyph| glyph.chr.len_utf8())
+            .sum();
+        assert!(wrap > "abc".len() && wrap < value.len());
+        assert_eq!(rig.caret(), (wrap, ""));
+        let selection = rig.nav.caret("name").unwrap().0;
+        let mark = view.laid.field_caret_rect(selection.field_place());
+        assert_eq!(mark.top(), rows[0].rect().top());
+        assert_at(
+            multiline_caret_left(&moved),
+            (view.origin.x + rows[0].rect().right()).min(RIGHT),
+        );
+        rows[1].rect().top()
+    };
+    rig.pass(vec![plain(Key::ArrowRight)]);
+    let selection = rig.nav.caret("name").unwrap().0;
+    let views = rig.nav.field_views.borrow();
+    let mark = views["name"].laid.field_caret_rect(selection.field_place());
+    assert_eq!(mark.top(), next_top);
+}
+
+#[test]
+fn multiline_delete_and_backspace_join_hard_lines() {
+    use egui::Key;
+    let mut rig = Rig::new(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: "A\nB".into(),
+        ..UiInputField::default()
+    });
+    let deleted = rig.pass(vec![
+        press(Key::Home, CTRL),
+        plain(Key::End),
+        plain(Key::Delete),
+    ]);
+    assert_eq!(deleted.input.events, [changed("AB")]);
+    let joined = rig.pass(vec![plain(Key::Enter), plain(Key::Backspace)]);
+    assert_eq!(joined.input.events, [changed("A\nB"), changed("AB")]);
+    assert_eq!(rig.caret(), (1, ""));
+}
+
+#[test]
+fn multiline_tab_and_gamepad_keep_moving_focus_and_south_submits() {
+    use egui::Key;
+    let mut rig = Rig::new(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: "First\nSecond".into(),
+        ..UiInputField::default()
+    });
+    rig.pass(vec![plain(Key::Tab)]);
+    assert_eq!(rig.nav.focus.as_deref(), Some("ok"));
+
+    let mut pad = GamepadFrame {
+        connected: true,
+        events: vec![GamepadEvent::Button(GamepadButton::DpadUp, true)],
+        ..Default::default()
+    };
+    rig.pass_with_pad(Vec::new(), Some(&mut pad));
+    assert_eq!(rig.nav.focus.as_deref(), Some("name"));
+    assert!(pad.events.is_empty());
+
+    pad.events = vec![GamepadEvent::Button(GamepadButton::South, true)];
+    let submitted = rig.pass_with_pad(Vec::new(), Some(&mut pad));
+    assert_eq!(submitted.input.events, [UiInput::Submit("name".into())]);
+    assert_eq!(rig.text(), "First\nSecond");
+    assert!(pad.events.is_empty());
+
+    pad.events = vec![GamepadEvent::Button(GamepadButton::DpadDown, true)];
+    rig.pass_with_pad(Vec::new(), Some(&mut pad));
+    assert_eq!(rig.nav.focus.as_deref(), Some("ok"));
+    assert!(pad.events.is_empty());
+}
+
+#[test]
+fn multiline_tab_routes_text_later_in_the_pass_to_the_new_field() {
+    let field = UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        ..UiInputField::default()
+    };
+    let mut rig = Rig::new(field.clone());
+    Arc::make_mut(&mut rig.frame.plan).layers[0].rows[1]
+        .button
+        .as_mut()
+        .unwrap()
+        .input = Some(field);
+    rig.pass(vec![text("first")]);
+    let moved = rig.pass(vec![plain(egui::Key::Tab), text("second")]);
+    assert_eq!(
+        moved.input.events,
+        [UiInput::TextChanged("ok".into(), "second".into())]
+    );
+    assert_eq!(rig.nav.input_text("ok"), Some("second"));
+}
+
+#[test]
+fn multiline_right_stays_at_the_final_ltr_edge_after_an_rtl_line() {
+    use egui::Key;
+    let value = "שלום\nABC";
+    let mut rig = mixed_rig(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: value.into(),
+        ..UiInputField::default()
+    });
+    rig.pass(vec![press(Key::End, CTRL), plain(Key::ArrowRight)]);
+    assert_eq!(rig.caret(), (value.len(), ""));
+    rig.pass(vec![plain(Key::ArrowLeft)]);
+    assert_eq!(rig.caret(), (value.len() - 1, ""));
+}
+
+#[test]
+fn multiline_horizontal_arrows_visit_both_edges_of_a_soft_wrap() {
+    use egui::Key;
+    let mut rig = Rig::new(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: "Alpha beta gamma delta epsilon zeta".into(),
+        ..UiInputField::default()
+    });
+    rig.pass(vec![press(Key::Home, CTRL), plain(Key::End)]);
+    let wrap = rig.nav.field_views.borrow()["name"].laid.galley.rows[0]
+        .glyphs
+        .len();
+    assert_eq!(rig.caret(), (wrap, ""));
+    assert!(!rig.nav.caret("name").unwrap().0.before);
+
+    rig.pass(vec![press(Key::ArrowRight, SHIFT)]);
+    assert_eq!(rig.caret(), (wrap, ""));
+    assert!(rig.nav.caret("name").unwrap().0.before);
+    rig.pass(vec![press(Key::ArrowRight, SHIFT)]);
+    assert_eq!(rig.caret().0, wrap + 1);
+    assert_eq!(rig.caret().1.len(), 1);
+    rig.pass(vec![plain(Key::ArrowLeft)]);
+    assert_eq!(rig.caret(), (wrap, ""));
+    assert!(rig.nav.caret("name").unwrap().0.before);
+    rig.pass(vec![plain(Key::ArrowLeft)]);
+    assert_eq!(rig.caret(), (wrap, ""));
+    assert!(!rig.nav.caret("name").unwrap().0.before);
+}
+
+#[test]
+fn multiline_horizontal_arrows_cross_a_hard_break_and_an_empty_row() {
+    use egui::Key;
+    let rtl = "שלום";
+    let mut rig = mixed_rig(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: format!("{rtl}\n\nABC"),
+        ..UiInputField::default()
+    });
+    rig.pass(vec![press(Key::Home, CTRL), plain(Key::End)]);
+    assert_eq!(rig.caret(), (rtl.len(), ""));
+    rig.pass(vec![plain(Key::ArrowLeft)]);
+    assert_eq!(rig.caret(), (rtl.len() + 1, ""));
+    rig.pass(vec![press(Key::ArrowRight, SHIFT)]);
+    assert_eq!(rig.caret(), (rtl.len() + 2, "\n"));
+    rig.pass(vec![plain(Key::ArrowRight)]);
+    assert_eq!(rig.caret(), (rtl.len() + 2, ""));
+    rig.pass(vec![plain(Key::ArrowLeft), plain(Key::ArrowLeft)]);
+    assert_eq!(rig.caret(), (rtl.len(), ""));
+}
+
+#[test]
+fn multiline_left_crosses_to_the_right_edge_of_a_wrapped_rtl_row() {
+    use egui::Key;
+    let value = "שלום Ali שלום Ali שלום Ali";
+    let mut rig = mixed_rig(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: value.into(),
+        ..UiInputField::default()
+    });
+    rig.pass(vec![press(Key::Home, CTRL)]);
+    let next_row = rig.nav.field_views.borrow()["name"].laid.galley.rows[1].rect();
+    let caret_rect = |rig: &Rig| {
+        let (selection, _) = rig.nav.caret("name").unwrap();
+        rig.nav.field_views.borrow()["name"]
+            .laid
+            .field_caret_rect(selection.field_place())
+    };
+    let mut from = caret_rect(&rig);
+    for _ in value.chars() {
+        rig.pass(vec![plain(Key::ArrowLeft)]);
+        let to = caret_rect(&rig);
+        if to.top() != from.top() {
+            assert_eq!(to.top(), next_row.top());
+            assert_at(to.left(), next_row.right());
+            return;
+        }
+        assert!(to.left() < from.left(), "{to:?} left of {from:?}");
+        from = to;
+    }
+    panic!("Left never crossed the wrap");
+}
+
+#[test]
+fn multiline_word_moves_follow_the_current_rows_direction() {
+    use egui::Key;
+    let value = "שלום\none two";
+    let mut rig = mixed_rig(UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        text: value.into(),
+        ..UiInputField::default()
+    });
+    rig.pass(vec![press(Key::End, CTRL), press(Key::ArrowLeft, CTRL)]);
+    assert_eq!(rig.caret(), (value.find("two").unwrap(), ""));
+    rig.pass(vec![press(Key::ArrowRight, CTRL)]);
+    assert_eq!(rig.caret(), (value.len(), ""));
+}
+
+#[test]
+fn password_paints_only_dots_and_never_copies_or_cuts_text() {
+    use egui::Key;
+    let field = UiInputField {
+        content_type: UiInputContentType::Password,
+        ..UiInputField::default()
+    };
+    let value = "Aé e\u{301}👍🏽 عربي";
+    let dots = "•".repeat(10);
+    let expected = std::slice::from_ref(&dots);
+    let mut rig = mixed_rig(field.clone());
+    let typed = rig.pass(vec![text(value)]);
+    assert_eq!(typed.input.events, [changed(value)]);
+    assert_eq!(typed.painted_text.as_slice(), expected);
+
+    rig.pass(vec![press(Key::A, CTRL)]);
+    let clipboard = rig.pass(vec![egui::Event::Copy, egui::Event::Cut]);
+    assert!(clipboard.copied.is_empty());
+    assert!(clipboard.input.events.is_empty());
+    assert_eq!(rig.caret(), (value.len(), value));
+    assert_eq!(clipboard.painted_text.as_slice(), expected);
+
+    rig.frame = entry(field, Some(value));
+    let unfocused = rig.pass(vec![plain(Key::Tab)]);
+    assert_eq!(rig.nav.focus.as_deref(), Some("ok"));
+    assert_eq!(unfocused.painted_text.as_slice(), expected);
+}
+
+#[test]
+fn password_click_and_drag_use_dot_positions_in_a_right_to_left_game() {
+    use egui::Key;
+    let part = "é👍🏽";
+    let value = format!("a{part} عربي");
+    let mut rig = mixed_rig(UiInputField {
+        content_type: UiInputContentType::Password,
+        ..UiInputField::default()
+    });
+    rig.frame.direction.right_to_left = true;
+    rig.pass(vec![text(&value)]);
+    assert_at(caret_left(&rig.pass(vec![plain(Key::Home)])), LEFT);
+    assert_eq!(rig.caret(), (0, ""));
+    rig.pass(vec![plain(Key::ArrowRight)]);
+    assert_eq!(rig.caret(), (1, ""));
+
+    let dot_gap = |n| rig.gap(n * '•'.len_utf8());
+    let (from, to) = (dot_gap(1), dot_gap(3));
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    rig.pass(vec![egui::Event::PointerMoved(from), button(from, true)]);
+    assert_eq!(rig.caret(), (1, ""));
+    rig.pass(vec![egui::Event::PointerMoved(to)]);
+    let selected = rig.pass(vec![button(to, false)]);
+    assert_eq!(rig.caret(), (1 + part.len(), part));
+    let boxes: Vec<_> = selected
+        .fills
+        .iter()
+        .filter(|(_, color)| *color == rgba(SELECTION))
+        .map(|(rect, _)| *rect)
+        .collect();
+    assert_eq!(boxes.len(), 1);
+    assert_at(boxes[0].left(), from.x);
+    assert_at(boxes[0].right(), to.x);
+    assert_at(caret_left(&selected), to.x);
+}
+
+#[test]
+fn password_word_commands_and_double_click_use_the_field_edges() {
+    use egui::Key;
+    let value = "hello عربي world";
+    let mut rig = mixed_rig(UiInputField {
+        content_type: UiInputContentType::Password,
+        ..UiInputField::default()
+    });
+    rig.pass(vec![text(value), press(Key::ArrowLeft, CTRL)]);
+    assert_eq!(rig.caret(), (0, ""));
+    rig.pass(vec![
+        plain(Key::ArrowRight),
+        press(Key::ArrowRight, with_shift(CTRL)),
+    ]);
+    assert_eq!(rig.caret(), (value.len(), &value[1..]));
+
+    let inside = rig.gap(2 * '•'.len_utf8());
+    for pressed in [true, false, true, false] {
+        rig.pass(vec![egui::Event::PointerButton {
+            pos: inside,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+    }
+    assert_eq!(rig.caret(), (value.len(), value));
+
+    let deleted = rig.pass(vec![
+        plain(Key::Home),
+        plain(Key::ArrowRight),
+        press(Key::Delete, CTRL),
+    ]);
+    assert_eq!(deleted.input.events, [changed("h")]);
+    let deleted = rig.pass(vec![text("a b"), press(Key::Backspace, CTRL)]);
+    assert_eq!(deleted.input.events, [changed("ha b"), changed("")]);
+}
+
+#[test]
 fn a_combined_character_and_an_emoji_are_moved_over_and_removed_whole() {
     let mut rig = Rig::new(UiInputField::default());
     // e with a combining accent, a thumbs-up with a skin tone, then x.
@@ -513,6 +1126,33 @@ fn caret_keys_stay_out_of_gameplay_only_while_a_field_has_focus() {
 }
 
 #[test]
+fn input_field_live_patch_clears_invalid_pending_text_before_the_next_letter() {
+    for content_type in [UiInputContentType::Standard, UiInputContentType::Password] {
+        for (draft, next) in [("a\nb", "c"), ("ab", "ac")] {
+            let mut rig = Rig::new(UiInputField {
+                line_type: UiInputLineType::MultiLineNewline,
+                ..UiInputField::default()
+            });
+            let started = rig.pass(vec![text(draft), press(egui::Key::ArrowLeft, SHIFT)]);
+            assert_eq!(started.input.events, [changed(draft)]);
+            assert_eq!(rig.caret(), (draft.len() - 1, "b"));
+            // The runtime publishes the new type before this view has seen
+            // the typed text. The authored value is still empty.
+            rig.frame = entry(
+                UiInputField {
+                    content_type,
+                    ..UiInputField::default()
+                },
+                None,
+            );
+            let typed = rig.pass(vec![text("c")]);
+            assert_eq!(typed.input.events, [changed(next)]);
+            assert_eq!(rig.caret(), (next.len(), ""));
+        }
+    }
+}
+
+#[test]
 fn a_script_setting_the_text_mid_edit_leaves_the_caret_inside_it() {
     let field = UiInputField::default();
     let mut rig = Rig::new(field.clone());
@@ -615,13 +1255,113 @@ fn mixed_rig(field: UiInputField) -> Rig {
     rig
 }
 
+const LONG_NOTES: [(&str, &str, char); 2] =
+    [("Latin", "abcdefgh", 'e'), ("Arabic", "سلامبرحن", 'م')];
+
+fn type_the_last_letter_in_a_long_note(
+    alphabet: &str,
+    letter: char,
+    edit: impl FnOnce(&mut Rig, Vec<egui::Event>) -> Pass,
+) {
+    let max_length = UiInputField::MAX_LENGTH;
+    let alphabet: Vec<char> = alphabet.chars().collect();
+    let letters = alphabet.as_slice();
+    // Vary the words so that warming the field also fills the font cache
+    // as it would for a note with many distinct words.
+    let before: String = (0_usize..)
+        .flat_map(|mut word| {
+            (0..5)
+                .map(move |_| {
+                    let letter = letters[word % letters.len()];
+                    word /= letters.len();
+                    letter
+                })
+                .chain([' '])
+        })
+        .take(max_length as usize - 1)
+        .collect();
+    let mut after = before.clone();
+    after.push(letter);
+    assert_eq!(after.chars().count(), max_length as usize);
+
+    // Use the Notes and Password sample's field size and text settings.
+    let mut rig = mixed_rig(UiInputField {
+        line_type: UiInputLineType::MultiLineSubmit,
+        text: before,
+        max_length,
+        font_size: 24.0,
+        ..UiInputField::default()
+    });
+    rig.screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1920.0, 1080.0));
+    let layer = &mut Arc::make_mut(&mut rig.frame.plan).layers[0];
+    layer.reference_height = 1080.0;
+    layer.rows.truncate(1);
+    let rect = layer.rows[0].rect.as_mut().unwrap();
+    rect.offset_min = [-210.0, -20.0];
+    rect.offset_max = [210.0, 100.0];
+    let warm = rig.pass(Vec::new());
+    assert!(warm.input.events.is_empty());
+    assert!(rig.nav.field_views.borrow()["name"].laid.galley.rows.len() > 1);
+
+    let typed = edit(&mut rig, vec![text(&letter.to_string())]);
+    assert_eq!(typed.input.events, [changed(&after)]);
+    assert_eq!(typed.painted_text, [after]);
+}
+
+#[test]
+fn a_long_multiline_note_accepts_and_paints_its_last_letter() {
+    for (_, alphabet, letter) in LONG_NOTES {
+        type_the_last_letter_in_a_long_note(alphabet, letter, Rig::pass);
+    }
+}
+
+/// Run this focused test in release with `--ignored --nocapture` on a
+/// quiet machine. Record machine load with `uptime` before and after.
+#[test]
+#[ignore = "release timing probe"]
+fn bench_multiline_input_field_typing_at_max_length() {
+    use std::time::{Duration, Instant};
+
+    const ROUNDS: usize = 15;
+    let mut samples: [Vec<Duration>; LONG_NOTES.len()] = Default::default();
+    for _ in 0..ROUNDS {
+        // Alternate languages so both see the same machine load.
+        for ((_, alphabet, letter), samples) in LONG_NOTES.into_iter().zip(&mut samples) {
+            type_the_last_letter_in_a_long_note(alphabet, letter, |rig, events| {
+                let start = Instant::now();
+                let typed = rig.pass(events);
+                samples.push(start.elapsed());
+                typed
+            });
+        }
+    }
+    for ((language, _, _), samples) in LONG_NOTES.into_iter().zip(&mut samples) {
+        samples.sort_unstable();
+        println!(
+            "{language} multiline input and paint to {} characters ({ROUNDS} passes): median {:?}, min {:?}, max {:?}",
+            UiInputField::MAX_LENGTH,
+            samples[ROUNDS / 2],
+            samples[0],
+            samples[ROUNDS - 1],
+        );
+    }
+}
+
 /// Where the lit caret was painted.
 fn caret_left(pass: &Pass) -> f32 {
+    caret_left_matching_width(pass, |width| width == 2.0)
+}
+
+fn multiline_caret_left(pass: &Pass) -> f32 {
+    caret_left_matching_width(pass, |width| (width - 2.0).abs() <= 1.0 / 32.0)
+}
+
+fn caret_left_matching_width(pass: &Pass, matches: impl Fn(f32) -> bool) -> f32 {
     let color = rgba(UiInputField::default().text_color);
     let carets: Vec<_> = pass
         .fills
         .iter()
-        .filter(|(rect, fill)| *fill == color && rect.width() == 2.0)
+        .filter(|(rect, fill)| *fill == color && matches(rect.width()))
         .collect();
     assert_eq!(carets.len(), 1, "{:?}", pass.fills);
     carets[0].0.left()
@@ -761,6 +1501,65 @@ fn a_field_starts_on_the_side_of_its_language_or_its_text() {
     // In English, Latin text is at the left as before.
     rig.frame.show_language(&strings, &Arc::from("en"), false);
     assert_at(caret_left(&rig.pass(Vec::new())), LEFT);
+}
+
+#[test]
+fn multiline_rows_align_to_the_side_of_the_language_or_their_text() {
+    use egui::Key;
+    let field = UiInputField {
+        line_type: UiInputLineType::MultiLineNewline,
+        font_size: 12.0,
+        ..UiInputField::default()
+    };
+    let mut rig = mixed_rig(field.clone());
+    rig.frame
+        .show_language(&Arc::default(), &Arc::from("ar"), true);
+    let empty = rig.pass(Vec::new());
+    assert_at(multiline_caret_left(&empty), RIGHT);
+    assert_at(
+        rig.nav.field_views.borrow()["name"].laid.galley.rows[0]
+            .rect()
+            .right()
+            + LEFT,
+        RIGHT,
+    );
+
+    // Up is handled before the new text is painted. The right edges of the
+    // short and long rows must be in the same column in both layouts.
+    let moved = rig.pass(vec![text("WWWW\nW"), plain(Key::ArrowUp)]);
+    assert_eq!(rig.caret(), (4, ""));
+    assert_at(multiline_caret_left(&moved), RIGHT);
+
+    let mut rig = mixed_rig(UiInputField {
+        text: "שלום\nabc".into(),
+        ..field
+    });
+    let rect = Arc::make_mut(&mut rig.frame.plan).layers[0].rows[0]
+        .rect
+        .as_mut()
+        .unwrap();
+    rect.offset_min[1] = -42.0;
+    rect.offset_max[1] = 42.0;
+    rig.pass(Vec::new());
+    let views = rig.nav.field_views.borrow();
+    let view = &views["name"];
+    let rows = &view.laid.galley.rows;
+    assert_at(view.origin.x + rows[0].rect().right(), RIGHT);
+    assert_at(view.origin.x + rows[1].rect().left(), LEFT);
+    let point = Pos2::new(RIGHT - 0.5, view.origin.y + rows[0].rect().center().y);
+    drop(views);
+    let pressed = rig.pass(vec![
+        egui::Event::PointerMoved(point),
+        egui::Event::PointerButton {
+            pos: point,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ]);
+    assert!(pressed.input.pointer, "click at {point:?}");
+    assert_eq!(rig.caret(), (0, ""));
+    assert_at(multiline_caret_left(&pressed), RIGHT);
 }
 
 #[test]

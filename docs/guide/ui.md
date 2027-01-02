@@ -137,34 +137,56 @@ translating them and the device in use.
 
 ## Let the player type
 
-Choose **Object → UI → Input Field** for a name, a seed or a search box.
-Set **Placeholder** for the hint shown while it is empty and **Max
-Length** for the most characters a player may type. In Play, click the
-field or move focus to it, type and press Enter to submit; Up, Down and
-Tab move focus on.
+Choose **Object → UI → Input Field** for a name, a note or a password.
+Set **Placeholder** for the hint shown while it is empty. Set **Max Length**
+to limit the text, up to 4,096 Unicode code points. In Play, click the field
+or move focus to it to start typing. Tab moves focus to the next control and
+Shift+Tab moves back. The field's **Line Type** sets what Enter does in Play.
+
+| Line Type | Enter | Shift+Enter |
+| --- | --- | --- |
+| Single Line | Submit | Submit |
+| Multi Line Submit | Submit | Insert a line break |
+| Multi Line Newline | Insert a line break | Insert a line break |
+
+Multiline text starts at the top, wraps at words and scrolls to keep the
+caret in view. Up and Down move the caret and remember its column across
+short rows. Home and End move to the ends of the current row. Ctrl+Home
+and Ctrl+End move to the ends of the text (Command on a Mac). At a wrap,
+the caret stays by the character it touches. Typing at the wrap can leave
+it at the end of the upper row. Clicking at the start of the next row
+places it on that row. In a single-line field, Up and Down move focus and
+Home and End move to the ends of the text.
 
 Inside the field the caret works as in any text box. A click puts it at
 the nearest gap, a drag selects, and a double click selects a word. Left
-and Right move one character, Ctrl+Left and Ctrl+Right a word (Alt on a
-Mac), and Home and End go to either end; with Shift they select. Ctrl+A
+and Right move one character, and Ctrl+Left and Ctrl+Right move a word
+(Alt on a Mac). Hold Shift while moving the caret to select. Ctrl+A
 selects everything. Backspace and Delete remove the selection or the
 character before or after the caret, and with Ctrl a word. Typing replaces
-the selection. Copy, cut and paste use the system clipboard; a paste is
-put on one line and cut to the room left. A held key repeats. An accented
-letter or an emoji counts as one character for the caret, though **Max
-Length** counts its Unicode code points. The caret blinks on the game's
-tick and holds still while the game is paused. For Arabic, Hebrew and lines
-of mixed text see
+the selection. Paste fits the remaining room. Single-line fields drop
+line breaks from pasted text. Multiline fields keep them and turn each
+Windows line ending into one line break.
+A held key repeats. The caret treats an accented letter or a joined emoji
+as one character and blinks on the game's tick. It holds still while the
+game is paused. For Arabic, Hebrew and lines of mixed text see
 [right-to-left languages](localization.md#show-arabic-hebrew-and-other-right-to-left-languages).
 
-On a gamepad, South submits and Up and Down move focus; no other button or
-stick reaches the game while the field has focus. Attach a Script
-with `on_value_changed` and `on_submit` callbacks and read
+Setting **Content Type** to **Password** switches the field to **Single
+Line** and removes line breaks from **Text**. Undo restores the previous
+mode and text together. In Play the field shows one dot per character and
+reads left to right. Copy and cut are disabled. Word shortcuts move to
+either end and a double click selects the whole value. Scripts and
+`on_value_changed` receive the original text. Saved values and MCP reads
+also use plain text.
+
+On a gamepad, South submits in every mode. Up and Down move focus.
+Attach a Script with `on_value_changed` and `on_submit` callbacks and read
 `host.self:component("UiInputField").text`, as the
 [Lua API](../LUA-API.md#canvas-input-fields) describes. Text composed with
 an input method (IME), as for Chinese or Japanese, is not supported. Open
-the [Input Field sample](../../examples/content/ui-input/README.md) for a
-name box that greets whoever types.
+the [Input Field samples](../../examples/content/ui-input/README.md) to try
+a name box, a multiline note and a password.
 
 ## Line items up
 
@@ -482,9 +504,9 @@ view's language to German to see its button grow with its longer label.
 
 ## Limits
 
-- An **Input Field** is one line: no IME composition, masking, number-only
-  mode, Undo inside the field or caret moves from a gamepad. Its selection
-  tint and caret colour are fixed.
+- An **Input Field** has a fixed selection tint and caret colour. IME
+  composition, number-only mode, Undo inside the field and caret movement
+  from a gamepad are unavailable.
 - A **Layout Group** has no wrapping, flexible sizes or per-child
   alignment, and a grid has no fixed row count.
 - Rich Text has no images, links, underline or strikethrough. Fitting

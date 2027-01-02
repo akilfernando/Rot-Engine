@@ -89,7 +89,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Animation | 2 | 17 of 17 done, 0 partial | State machines on layers, foot placement on ground, look-at and longer IK chains, retargeting beyond humanoids | 5B |
 | Audio | 2 | 17 of 17 done, 0 partial | Mixer snapshots, ducking, more EQ bands and a free effect order, and Windows listening | 5A, 5B |
 | Input | 2 | 13 of 15 done, 2 partial | Two real gamepads at once, a join flow and a keyboard-only player, rumble in the editor's Play view, physical controller and Windows coverage | 5A, 5B |
-| Game UI | 2 | 18 of 18 done, 0 partial | Composed text (IME), several lines and Undo in input fields | Future UI work |
+| Game UI | 2 | 17 of 18 done, 1 partial | Composed text (IME) and Undo in Input Fields | Future UI work |
 | Cameras | 2 | 17 of 17 done, 0 partial | Cursor lock with a real mouse, camera rails, group framing and 3D confiners | 5A, 5B |
 | Scenes and game flow | 2 | 12 of 12 done, 0 partial | Streaming (a part's assets load with the scene that refers to it), loading progress by size, a timed built-game load | 5B |
 | Save data | 2 | 9 of 9 done, 0 partial | Native Windows end-to-end proof, a creator-facing save inspector, and saving a spawned object's children | 5A; inspector unplanned |
@@ -107,7 +107,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 16 of 17 done, 1 partial | A node canvas, drag to reorder, breakpoints, vector and Collider properties; functions shared between files | 5B, 6 |
 | Localization | 2 | 14 of 14 done, 0 partial | Right-to-left text, number and date formats, places and plurals in the stopped preview | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 502 done, 13 partial and 9 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 501 done, 14 partial and 9 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms was rated while it waited for Windows and is due

@@ -5,7 +5,13 @@ This covers all 190 open rows of size `user` in
 
 - **Hands-on checks** (172 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
+<<<<<<< HEAD
   grouped so each project is opened once. About 747 minutes of checks plus
+||||||| c99c14153
+  grouped so each project is opened once. About 715 minutes of checks plus
+=======
+  grouped so each project is opened once. About 723 minutes of checks plus
+>>>>>>> cf145e6b71acd73e8315f1e10b0bbeb9e68fd725
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -438,6 +444,18 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. In `strings.csv` change the date's style in the opened line to `short`, `long`, `time` and `date and time` in turn, as the guide shows. Play in a language you read well and look at each. 2. Do the same for a price of 1,234.50 and one below zero.
 - Works: Each looks as a shop or a newspaper in that language writes it.
 - Fault: A wrong order, month form, sign, side or space. Write down the language, the style, what it shows and what is right.
+
+### G18. Game UI — Hand typing and the system clipboard in Notes and Password (P5B-309, 5 min)
+- Open: `ui-input/notes-and-password.scene.json`. Press **Play** and click **Game**.
+- Do: 1. Type a note by hand and press Shift+Enter. Paste two lines copied from a text editor. Select across the break, copy, and paste back into the text editor. 2. Press Tab, type a sample password, and try Ctrl+C and Ctrl+X with part of it selected. Paste into the text editor again. 3. Build the scene and repeat in the game window.
+- Works: The note preserves line breaks in both directions. The password shows dots, and copying or cutting it leaves the clipboard and password unchanged.
+- Fault: Keys reach the editor, pasted lines join, or any password text reaches the clipboard.
+
+### G19. Game UI — Edit an Input Field through a connected MCP client (P5B-309, 3 min)
+- Open: the Notes and Password scene from G18 with Play stopped. Connect an MCP client as in A7.
+- Do: 1. Ask the client to set the Note's **Text** to `first` and `second` on separate lines. Check the Inspector, then Undo and Redo once. Save and reopen. 2. Ask it to try setting **Content Type** to **Password** while keeping the note's **Line Type** and **Text**.
+- Works: Both lines appear, Undo and Redo move the edit as one step, and the lines survive reopening. The invalid type change is refused with a reason and the note stays as it was.
+- Fault: The client cannot edit the field, the break is lost, or the invalid change alters the scene.
 
 ## H. Built games (terminal, no editor needed)
 

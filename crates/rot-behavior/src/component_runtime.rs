@@ -1282,6 +1282,9 @@ fn build_trial_overrides(
                 entry.text.clone_from(&changes.text);
                 entry.values = None;
             }
+            if changes.input_text_change.is_some() {
+                entry.input_text_change = changes.input_text_change;
+            }
             if changes.values.is_some() {
                 entry.values.clone_from(&changes.values);
                 entry.text = None;
@@ -2422,8 +2425,15 @@ impl Engine {
                                         overrides_changed |= entry.interactable.take().is_some();
                                     }
                                     // An authored text or length edit replaces the typed text.
+                                    // A single-line mode keeps it only if it still fits.
                                     if before.text != after.text
                                         || before.max_length != after.max_length
+                                        || before.allows_newlines()
+                                            && !after.allows_newlines()
+                                            && entry
+                                                .text
+                                                .as_deref()
+                                                .is_some_and(|text| !after.accepts(text))
                                     {
                                         overrides_changed |= entry.text.take().is_some();
                                     }

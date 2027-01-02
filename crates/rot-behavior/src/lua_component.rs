@@ -3549,6 +3549,21 @@ pub(super) struct CallbackSnapshot {
 }
 
 impl CallbackSnapshot {
+    fn write_input_text(&self, id: &str, text: &str, scripted: bool) {
+        let previous = self
+            .visual_overrides
+            .ui
+            .get(id)
+            .and_then(|entry| entry.input_text_change);
+        let revision = previous.map_or(1, |change| change.revision.saturating_add(1));
+        let mut writes = self.writes.borrow_mut();
+        let entry = writes.ui.entry(id.to_owned()).or_default();
+        entry.text = Some(Arc::from(text));
+        entry.input_text_change =
+            Some(rot_scene::game_ui::UiInputTextChange { revision, scripted });
+        self.writes_dirty.set(true);
+    }
+
     fn collision_layers(&self) -> CollisionLayers<'_> {
         CollisionLayers {
             settings: self.scene.physics_settings(),
@@ -3999,14 +4014,15 @@ impl CurrentCallback {
             .components
             .iter()
             .find_map(|component| match &component.kind {
-                Component::UiInputField(field) if field.accepts(text) => Some(component.id.clone()),
+                Component::UiInputField(field) if field.accepts(text) => {
+                    Some(component.id.as_str())
+                }
                 _ => None,
             })
         else {
             return false;
         };
-        snapshot.writes.borrow_mut().ui.entry(id).or_default().text = Some(Arc::from(text));
-        snapshot.writes_dirty.set(true);
+        snapshot.write_input_text(id, text, false);
         true
     }
 
