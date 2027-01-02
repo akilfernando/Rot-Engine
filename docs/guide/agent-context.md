@@ -6,6 +6,7 @@ entry points for a connected agent working on a component project.
 | What do you need to know? | Where to look |
 | --- | --- |
 | “Which gate do I have selected?” | The first page of `scene_inspect` identifies the active document, selection and object IDs. It also accepts a name or ID search. Use `scene_components_inspect` for the selected object's authored fields. |
+| “Do these two coats inherit the same material?” | Pass the object and Mesh Renderer component IDs to `scene_components_inspect`. In `prefab_material`, compare `asset_id`, `source_hash` and a non-null `source_material_id`. The `source_object_id` names the part inside that prefab. For one copy, use the scene object, component and `material_id` with `scene_material_copy` before editing the new material. A local binding has no inherited material ID. |
 | “What other levels are saved in this project?” | `project_scene_list` under `rot_tools` lists saved files and marks the open scene, startup scene and start destination. Continue with its next offset and listing token. If the listing changes, start again from the first page. |
 | “Where did this known asset move?” | `asset_entry_inspect` under `rot_tools` returns the registered row and asset revision for one exact ID from `asset_inspect`. Pass `kind: "material"` for its source, hashes and instance parent or `kind: "model"` for its path, Import Scale and generated LODs. |
 | “Which file supplies this Model's attached animation?” | Call `asset_entry_inspect` with `kind: "model_clip"` and the attached ID as `asset_id`. It returns the accepted clip name, duration, owning model ID and path. |
@@ -22,6 +23,19 @@ or stopped. With Game inactive, Rot renders the Game camera on demand and
 returns the scene revision and the Play run and tick when present. The
 `offscreen_game` source shows the game world, Canvas and HUD. Editor
 controls stay outside the image.
+
+To identify one of two matching coats, pause Play with **Game** visible.
+Use `viewport_inspect` for the Game view, then `viewport_capture_start` and
+`viewport_capture_inspect`. When `grounding` reports `available` for
+`game_geometry`, pass that capture ID and the point to `viewport_capture_pick`.
+Measure `u` and `v` from the image's top left as fractions of its width and
+height. A hit gives the authored child and Mesh Renderer IDs for that
+committed frame. Check their material binding before choosing the edit scope.
+
+This tests geometry. It cannot identify individual blended pixels. Inactive
+Game captures, overlays such as HUDs, and ambiguous or runtime-only targets
+can prevent a pick. If the frame changes, capture again. Never substitute a
+similarly named object.
 
 When preparing a scene edit, pass the session and revision from your read
 as edit guards. Include any asset or source guards the operation requires.

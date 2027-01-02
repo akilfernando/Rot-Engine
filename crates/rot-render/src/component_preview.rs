@@ -981,6 +981,19 @@ pub fn surface_at_in_frame(
     )
 }
 
+/// Like [`surface_at_in_frame`], but refuse coincident hits instead of
+/// choosing whichever draw came first. For read-only Game inspection.
+pub fn unique_surface_at_in_frame(
+    frame: &rot_scene::SceneDrawFrame,
+    meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+    matrices: CameraMatrices,
+    rect: egui::Rect,
+    position: egui::Pos2,
+) -> Option<super::SurfaceHit> {
+    let (projection, ndc) = sample(matrices, rect, position)?;
+    super::surface_pick::unique_surface(DrawScene::from_frame(frame), meshes, projection, ndc)
+}
+
 fn framed_camera_in<'a>(
     draw: DrawScene<'_>,
     mesh_owner_ids: &std::collections::HashSet<&str>,
