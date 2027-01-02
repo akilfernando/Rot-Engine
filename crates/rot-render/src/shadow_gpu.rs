@@ -1054,7 +1054,10 @@ impl ShadowGpu {
                     .slice(..),
             );
         }
-        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+        pass.set_index_buffer(
+            group.index_buffer(mesh).slice(..),
+            wgpu::IndexFormat::Uint32,
+        );
     }
 
     fn draw_shadow_groups(
@@ -1083,15 +1086,20 @@ impl ShadowGpu {
                 continue;
             }
             self.bind_shadow_mesh(pass, geometry, group, mesh);
+            let parts = group.parts_in_light(mesh, frustum);
             let mut draw = |pass: &mut wgpu::RenderPass<'_>, range: std::ops::Range<u32>| {
-                pass.draw_indexed(0..mesh.count, 0, range.clone());
-                draw_calls += 1;
+                let calls = crate::terrain_draw::draw_parts(pass, &parts, range.clone()).calls;
+                if calls == 0 {
+                    return;
+                }
+                draw_calls += calls;
                 if let Some(trace) = &mut trace {
                     trace.push(capture::Draw {
                         group: index,
                         slot,
                         tile,
                         range,
+                        parts: parts.clone(),
                     });
                 }
             };
@@ -1778,6 +1786,7 @@ mod tests {
                 instances,
                 casts_shadows: true,
                 fade: Default::default(),
+                terrain: None,
             }
         };
 
@@ -2222,6 +2231,7 @@ mod tests {
                     instances: vec![make_instance(Mat4::IDENTITY, [1., 1., 1., 0.], pbr_w)],
                     casts_shadows: true,
                     fade: Default::default(),
+                    terrain: None,
                 },
             ]
         };
@@ -2459,6 +2469,7 @@ mod tests {
                 instances: vec![floor_inst],
                 casts_shadows: true,
                 fade: Default::default(),
+                terrain: None,
             },
             DrawGroup {
                 alpha_mode: AlphaMode::Opaque,
@@ -2482,6 +2493,7 @@ mod tests {
                 instances: vec![skinned_inst],
                 casts_shadows: true,
                 fade: Default::default(),
+                terrain: None,
             },
         ];
 

@@ -536,6 +536,7 @@ impl Rig2d {
             skin_weights,
             colors: None,
             shapes: Vec::new(),
+            terrain: false,
         })
     }
 }

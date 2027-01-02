@@ -1,5 +1,12 @@
 //! Join or drop a run of history entries, for commands made of several edits.
-use super::{ComponentSession, HistoryEntry, HistoryOrigin};
+use super::{ComponentSession, HistoryEntry, HistoryOrigin, ProjectFileEdit};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+/// Most bytes of terrain files one scene's Undo holds. A terrain of 513 by
+/// 513 samples with paint and holes is 1.8 MB, and a step shares one of its
+/// two files with the step before it.
+pub const TERRAIN_HISTORY_BYTES: usize = 256 * 1024 * 1024;
 
 /// The Redo entries a guarded command set aside, and how many Undo entries
 /// were applied when it started.
@@ -107,8 +114,69 @@ impl ComponentSession {
             prefab_files,
             project_file: None,
             moved: None,
+            forgotten: false,
         });
         true
+    }
+
+    /// Keep the terrain files that Undo holds within a fixed size, after a
+    /// step was added.
+    pub(super) fn bound_terrain_history(&mut self) {
+        self.bound_terrain_history_to(TERRAIN_HISTORY_BYTES);
+    }
+
+    fn bound_terrain_history_to(&mut self, limit: usize) {
+        let Some((newest, older)) = self.undo.split_last_mut() else {
+            return;
+        };
+        // Entries hold the edit Undo would make: from the newer file, `before`,
+        // to the older one, `after`.
+        let Some(ProjectFileEdit::Terrain {
+            path,
+            before: written,
+            after: replaced,
+        }) = &mut newest.project_file
+        else {
+            return;
+        };
+        // The file this step replaced is the one the last step wrote.
+        let last = older
+            .iter()
+            .rev()
+            .find_map(|entry| match &entry.project_file {
+                Some(ProjectFileEdit::Terrain {
+                    path: other,
+                    before,
+                    ..
+                }) if other == path => Some(before),
+                _ => None,
+            });
+        if let Some(last) = last.filter(|last| *last == replaced) {
+            *replaced = last.clone();
+        }
+        let mut held = HashSet::new();
+        let mut size = 0;
+        for file in [&*written, &*replaced] {
+            if held.insert(file.as_ptr()) {
+                size += file.len();
+            }
+        }
+        for entry in older.iter_mut().rev() {
+            let Some(ProjectFileEdit::Terrain { before, after, .. }) = &mut entry.project_file
+            else {
+                continue;
+            };
+            for file in [&*before, &*after] {
+                if held.insert(file.as_ptr()) {
+                    size += file.len();
+                }
+            }
+            // Once over, so are all older steps.
+            if size > limit {
+                entry.forgotten = true;
+                (*before, *after) = (Arc::from([]), Arc::from([]));
+            }
+        }
     }
 
     /// Forget the newest `count` Redo entries, after a failed command was
@@ -122,7 +190,9 @@ impl ComponentSession {
 
 #[cfg(test)]
 mod tests {
-    use crate::component_scene::{ComponentScene, ComponentSession, HistoryOrigin};
+    use crate::component_scene::{
+        ComponentScene, ComponentSession, HistoryOrigin, ProjectFileEdit,
+    };
     use crate::{Scene, Session};
 
     fn session() -> ComponentSession {
@@ -256,6 +326,89 @@ mod tests {
         assert_eq!(session.history_label(false), None);
     }
 
+    /// Bytes of terrain files the steps on Undo hold, each file once.
+    fn held(session: &ComponentSession) -> usize {
+        let mut files = std::collections::BTreeMap::new();
+        for entry in &session.undo {
+            if let Some(ProjectFileEdit::Terrain { before, after, .. }) = &entry.project_file {
+                files.insert(before.as_ptr(), before.len());
+                files.insert(after.as_ptr(), after.len());
+            }
+        }
+        files.values().sum()
+    }
+
+    #[test]
+    fn terrain_steps_share_their_files_and_the_oldest_are_let_go() {
+        const FILE: usize = 1_000;
+        let mut session = session();
+        let sculpt = |session: &mut ComponentSession, path: &str, from: u8| {
+            let edit = ProjectFileEdit::Terrain {
+                path: path.into(),
+                before: vec![from; FILE].into(),
+                after: vec![from + 1; FILE].into(),
+            };
+            let revision = session.revision();
+            session
+                .edit_project_file(revision, "Sculpt Terrain", edit, || Ok(()))
+                .unwrap();
+        };
+        for from in 0..6 {
+            sculpt(&mut session, "Assets/A.terrain", from);
+        }
+        assert_eq!(held(&session), 7 * FILE, "one file more than steps");
+        // Another terrain is another file, though the bytes may be alike.
+        sculpt(&mut session, "Assets/B.terrain", 6);
+        assert_eq!(held(&session), 9 * FILE);
+        let mut object = session.scene().objects[0].clone();
+        object.name = "Moved".into();
+        session.put_object(session.revision(), object).unwrap();
+        sculpt(&mut session, "Assets/A.terrain", 6);
+        assert_eq!(held(&session), 10 * FILE);
+
+        session.bound_terrain_history_to(6 * FILE);
+        assert_eq!(held(&session), 6 * FILE);
+        assert_eq!(session.history_position(), (9, 9), "every step is listed");
+        let undo = |session: &mut ComponentSession| {
+            let mut wrote = None;
+            let revision = session.revision();
+            session
+                .move_history_with_project(
+                    revision,
+                    true,
+                    |_| unreachable!("no prefab"),
+                    |edit| {
+                        let ProjectFileEdit::Terrain { before, after, .. } = edit else {
+                            panic!("a terrain edit");
+                        };
+                        assert_eq!((before.len(), after.len()), (FILE, FILE));
+                        wrote = Some(after[0]);
+                        Ok(())
+                    },
+                )
+                .map(|_| wrote)
+        };
+        assert_eq!(undo(&mut session).unwrap(), Some(6));
+        assert_eq!(undo(&mut session).unwrap(), None, "the object");
+        assert_eq!(undo(&mut session).unwrap(), Some(6), "the other terrain");
+        assert_eq!(undo(&mut session).unwrap(), Some(5));
+        assert_eq!(undo(&mut session).unwrap(), Some(4));
+        // The step before is too old: Undo says so and changes nothing.
+        let (position, revision) = (session.history_position(), session.revision());
+        let error = undo(&mut session).unwrap_err();
+        assert!(matches!(error, crate::SceneError::UndoForgotten));
+        assert_eq!(
+            error.to_string(),
+            "Undo keeps the last 256 MB of terrain changes; this step is older."
+        );
+        assert_eq!(session.history_position(), position);
+        assert_eq!(session.revision(), revision);
+        // What was undone can be done again.
+        session
+            .move_history_with_project(revision, false, |_| unreachable!(), |_| Ok(()))
+            .unwrap();
+    }
+
     #[test]
     fn squash_leaves_project_file_edits_as_separate_steps() {
         use crate::component_scene::ProjectPlayerEdit;
@@ -281,7 +434,6 @@ mod tests {
 
     #[test]
     fn a_terrain_stroke_between_scene_edits_undoes_and_redoes_in_order() {
-        use crate::component_scene::ProjectFileEdit;
         use crate::SceneError;
         let mut session = session();
         let mut object = session.scene().objects[0].clone();

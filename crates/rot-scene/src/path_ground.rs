@@ -2,15 +2,18 @@
 //! scene and nothing else. A terrain is known by its mesh, a grid of heights
 //! as `Terrain::to_mesh` writes it, so the editor, Play and a built game,
 //! which holds no `.terrain` file, read the same heights without physics.
-use std::sync::{Arc, Mutex, Weak};
+use std::cmp::Ordering;
+use std::sync::Arc;
 
 use glam::{DMat4, DVec3};
 use rot_assets::Mesh;
 
+use crate::mesh_memory::MeshMemory;
+
 /// How a mesh's vertices are laid out as a grid of heights: one vertex to a
 /// sample, along X then Z, evenly spaced.
 #[derive(Debug, PartialEq)]
-pub(crate) struct HeightGrid {
+pub struct HeightGrid {
     columns: usize,
     rows: usize,
     /// X and Z of the first sample, and the distance to the next.
@@ -22,34 +25,26 @@ pub(crate) struct HeightGrid {
     holes: Vec<bool>,
 }
 
-/// Grids found lately, by the mesh they were found in.
-type Known = Vec<(Weak<Mesh>, Arc<HeightGrid>)>;
-static GRIDS: Mutex<Known> = Mutex::new(Vec::new());
-const KEPT: usize = 32;
-
-/// The height grid a mesh is, if it is one. Meshes that are not are told by
-/// their first few vertices, so asking costs little.
-pub(crate) fn height_grid(mesh: &Arc<Mesh>) -> Option<Arc<HeightGrid>> {
-    let known = || GRIDS.lock().unwrap_or_else(|poison| poison.into_inner());
-    if let Some((_, grid)) = known()
-        .iter()
-        .find(|(kept, _)| std::ptr::eq(kept.as_ptr(), Arc::as_ptr(mesh)))
-    {
-        return Some(Arc::clone(grid));
-    }
-    let grid = Arc::new(HeightGrid::find(mesh)?);
-    let mut known = known();
-    known.retain(|(kept, _)| kept.strong_count() > 0);
-    if known.len() >= KEPT {
-        known.remove(0);
-    }
-    known.push((Arc::downgrade(mesh), Arc::clone(&grid)));
-    Some(grid)
+/// The height grid a mesh is, if it is one. Each mesh is read once; one that
+/// is not a grid is mostly told by its first few vertices.
+pub fn height_grid(mesh: &Arc<Mesh>) -> Option<Arc<HeightGrid>> {
+    static GRIDS: MeshMemory<Option<Arc<HeightGrid>>> = MeshMemory::new();
+    GRIDS.get(mesh, |mesh| HeightGrid::find(mesh).map(Arc::new))
 }
 
 impl HeightGrid {
+    /// Samples along X and Z.
+    pub fn samples(&self) -> [usize; 2] {
+        [self.columns, self.rows]
+    }
+
+    /// Grid squares with no triangles, row by row; empty when there are none.
+    pub fn holes(&self) -> &[bool] {
+        &self.holes
+    }
+
     /// How far apart the samples are along X and Z.
-    pub(crate) fn step(&self) -> [f32; 2] {
+    pub fn step(&self) -> [f32; 2] {
         self.step.map(|step| step as f32)
     }
 
@@ -60,10 +55,18 @@ impl HeightGrid {
             return None;
         }
         let first = at(0);
-        let columns = mesh
-            .vertices
-            .iter()
-            .position(|vertex| vertex.position[2] != first[2])?;
+        // The first row runs along X until Z changes. A mesh that lies flat in
+        // Z turns back somewhere, so it is not read to its end.
+        let mut columns = 1;
+        while at(columns)[2] == first[2] {
+            if at(columns)[0].partial_cmp(&at(columns - 1)[0]) != Some(Ordering::Greater) {
+                return None;
+            }
+            columns += 1;
+            if columns == count {
+                return None;
+            }
+        }
         if columns < 2 || !count.is_multiple_of(columns) {
             return None;
         }

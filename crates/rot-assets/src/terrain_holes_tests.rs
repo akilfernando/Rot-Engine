@@ -146,6 +146,6 @@ fn the_largest_terrain_takes_a_hole_and_reads_back() {
     let cut = cut_squares(&terrain).len();
     assert_eq!(
         terrain.to_mesh().unwrap().indices.len(),
-        (256 * 256 - cut) * 6
+        ((MAX_TERRAIN_SAMPLES - 1) * 256 - cut) * 6
     );
 }

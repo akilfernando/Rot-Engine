@@ -181,11 +181,23 @@ The editor's Play and the shipped player run the same runtime.
   and builds its mesh. `parse_mesh_source` picks it by extension for
   import, packaging and the player. `terrain_shape.rs` beside it holds the
   noise, stamps, erosion and paint rules, in arithmetic that gives the same
-  file on every machine. `rot-scene/src/foliage.rs` stores
+  file on every machine. `terrain_remesh.rs` brings a mesh up to its ground
+  after a stamp, for the rows that changed. `terrain_resample.rs` gives ground
+  another size or grid, and `terrain_join.rs` carries it on beside an edge
+  or changes edges to meet the terrains beside them.
+  `scene_editor/terrain_settings_window.rs` finds those terrains and hands the
+  work to the asset worker. `rot-scene/src/foliage.rs` stores
   immutable local placements. Scene and Play append one prototype row per
   visible group after ordinary meshes and sprites. The renderer expands
   them into instances, and the Inspector and MCP share the terrain stamp
   transaction in `scene_editor/component_foliage.rs`.
+  A terrain is drawn in chunks: `rot-render/src/terrain_chunks.rs` gives a
+  chunk's triangles for its step and its neighbors', `terrain_detail.rs`
+  finds on a worker how far each step departs from the full ground and lets
+  a camera choose, and `terrain_draw.rs` gives each terrain a draw group of
+  its own, with one index buffer in each view and the ranges a pass draws.
+  Only indices change, so physics, picking and bakes keep the full mesh. See
+  [the decision](decisions/2026-12-31-terrain-detail.md).
 - **Timeline:** `rot-scene/src/timeline.rs` holds the tracks and samples a
   pose; `rot-behavior/src/timeline.rs` advances playing timelines at the
   start of each tick, before animators and scripts, and stages their

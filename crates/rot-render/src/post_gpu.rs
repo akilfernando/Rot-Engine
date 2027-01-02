@@ -1256,6 +1256,7 @@ mod tests {
                 instances,
                 casts_shadows: true,
                 fade: Default::default(),
+                terrain: None,
             }
         };
         let ambient_packed = PackedLighting::try_pack(&Lighting::Authored {

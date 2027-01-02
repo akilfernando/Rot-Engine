@@ -1,11 +1,13 @@
 use super::*;
 use crate::frame_debugger::{Builder, Event, Kind, Pass, Preview, Trace};
+use crate::terrain_draw::{draw_parts, Parts};
 
 pub(super) struct Draw {
     pub group: usize,
     pub slot: usize,
     pub tile: Option<[u32; 4]>,
     pub range: std::ops::Range<u32>,
+    pub parts: Parts,
 }
 
 impl ShadowGpu {
@@ -36,7 +38,8 @@ impl ShadowGpu {
         for draw in recorded.ops {
             let group = &geometry.groups[draw.group];
             let mesh = geometry.mesh(group);
-            let event = debugger.mesh_event(kind, size, group, mesh.count, draw.range.clone());
+            let event =
+                debugger.mesh_event(kind, size, group, draw.parts.indices(), draw.range.clone());
             if let Some(view) = scratch
                 .as_ref()
                 .filter(|_| debugger.has_preview_space(kind))
@@ -49,7 +52,7 @@ impl ShadowGpu {
                         pass.set_scissor_rect(x, y, w, h);
                     }
                     self.bind_shadow_mesh(&mut pass, geometry, group, mesh);
-                    pass.draw_indexed(0..mesh.count, 0, draw.range);
+                    draw_parts(&mut pass, &draw.parts, draw.range);
                 }
                 debugger.snapshot(device, encoder, event, view, Preview::Depth);
             } else {

@@ -958,8 +958,11 @@ impl View {
                     1,
                     mesh.skin.as_ref().unwrap_or(scene.default_skin).slice(..),
                 );
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..mesh.count, 0, range);
+                pass.set_index_buffer(
+                    group.index_buffer(mesh).slice(..),
+                    wgpu::IndexFormat::Uint32,
+                );
+                group.draw_in_view(&mut pass, mesh, range);
             }
         }
         if let Some(debugger) = debugger {

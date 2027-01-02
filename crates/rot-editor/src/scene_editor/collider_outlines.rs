@@ -9,7 +9,7 @@ use rot_scene::{
     ColliderShape, ResolvedShape, Transform,
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     f64::consts::{PI, TAU},
     sync::{Arc, Weak},
 };
@@ -33,6 +33,8 @@ struct CachedMesh {
     asset: Option<Weak<Mesh>>,
     vertices: Vec<DVec3>,
     edges: Vec<[usize; 2]>,
+    /// The ground between the borders of a terrain, painted lighter.
+    inner: Vec<[usize; 2]>,
 }
 
 impl CachedMesh {
@@ -413,21 +415,37 @@ impl ComponentWorkspace {
                     let convex =
                         dynamic || matches!(collider.shape, ColliderShape::Mesh { convex: true });
                     let key = (std::ptr::from_ref(mesh) as usize, convex);
-                    if made.is_some() && !outlines.meshes.contains_key(&key) {
-                        // A road being changed makes a mesh a frame.
+                    if !outlines.meshes.contains_key(&key) {
+                        // A road being changed, or ground under a brush, makes
+                        // a mesh a frame.
                         outlines.meshes.retain(|_, mesh| mesh.alive());
                     }
                     let wire = outlines.meshes.entry(key).or_insert_with(|| {
+                        // Only ground: a model laid out as a grid shows its
+                        // own edges, with every hole.
+                        if let Some(asset) = asset.filter(|one| one.terrain && !convex) {
+                            if let Some(grid) = rot_scene::height_grid(asset) {
+                                return ground_lines(asset, &grid);
+                            }
+                        }
                         let (vertices, faces) =
                             rot_behavior::mesh_collider_outline(mesh, DMat4::IDENTITY, convex)
                                 .unwrap_or_default();
-                        feature_edges(&vertices, &faces, asset.map(Arc::downgrade))
+                        outline(&vertices, &faces, asset.map(Arc::downgrade))
                     });
                     for &[a, b] in &wire.edges {
                         line(
                             matrix.transform_point3(wire.vertices[a]),
                             matrix.transform_point3(wire.vertices[b]),
                         );
+                    }
+                    // Thin, so that the ground stays in sight.
+                    let thin = egui::Stroke::new(1.0, color.gamma_multiply(0.5));
+                    for &edge in &wire.inner {
+                        let [a, b] = edge.map(|at| matrix.transform_point3(wire.vertices[at]));
+                        if let Some(segment) = projected_segment(camera, a, b) {
+                            painter.line_segment(segment, thin);
+                        }
                     }
                 }
             }
@@ -510,6 +528,120 @@ pub(super) fn projected_segment(camera: Projector, a: DVec3, b: DVec3) -> Option
     Some([screen(start)?, screen(end)?])
 }
 
+/// The most edges a mesh's outline paints. Each costs the CPU two shapes in
+/// every frame.
+const MAX_EDGES: usize = 2_048;
+
+/// The most gaps between a terrain's lines each way, and the most pieces along
+/// one line.
+const GROUND_LINES: usize = 16;
+const GROUND_PIECES: usize = 64;
+
+/// A mesh's edges, or those of a coarser copy when there are too many.
+fn outline(points: &[[f64; 3]], faces: &[[u32; 3]], asset: Option<Weak<Mesh>>) -> CachedMesh {
+    let mut wire = feature_edges(points, faces, asset.clone());
+    if wire.edges.len() <= MAX_EDGES {
+        return wire;
+    }
+    let (mut low, mut high) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
+    for &point in points {
+        low = low.min(point.into());
+        high = high.max(point.into());
+    }
+    let size = (high - low).max_element();
+    for cells in [32.0, 24.0, 16.0, 12.0, 8.0, 6.0] {
+        // The first vertex in a cell of the lattice stands for all in it.
+        let mut first = HashMap::new();
+        let stands: Vec<u32> = (0..)
+            .zip(points)
+            .map(|(index, &point)| {
+                let cell = ((DVec3::from(point) - low) / size * cells).round();
+                *first.entry(cell.as_ivec3()).or_insert(index)
+            })
+            .collect();
+        let mut seen = HashSet::new();
+        let fewer: Vec<_> = faces
+            .iter()
+            .map(|face| face.map(|index| stands[index as usize]))
+            .filter(|&[a, b, c]| {
+                let mut same = [a, b, c];
+                same.sort_unstable();
+                a != b && b != c && c != a && seen.insert(same)
+            })
+            .collect();
+        wire = feature_edges(points, &fewer, asset.clone());
+        if wire.edges.len() <= MAX_EDGES {
+            return wire;
+        }
+    }
+    wire.edges.truncate(MAX_EDGES);
+    wire
+}
+
+/// A terrain's border, and some lines over the ground between that follow its
+/// heights. A piece that would pass a square with no ground on either side is
+/// left out, so no line runs over a hole.
+fn ground_lines(mesh: &Arc<Mesh>, grid: &rot_scene::HeightGrid) -> CachedMesh {
+    let [columns, rows] = grid.samples();
+    let holes = grid.holes();
+    let solid = |column: usize, row: usize| {
+        column + 1 < columns
+            && row + 1 < rows
+            && !holes
+                .get(row * (columns - 1) + column)
+                .is_some_and(|open| *open)
+    };
+    // Every nth sample, and always the last.
+    let stops = |samples: usize, most: usize| {
+        let last = samples - 1;
+        let step = last.div_ceil(most);
+        (0..last).step_by(step).chain([last]).collect::<Vec<_>>()
+    };
+    let mut wire = CachedMesh {
+        asset: Some(Arc::downgrade(mesh)),
+        vertices: Vec::new(),
+        edges: Vec::new(),
+        inner: Vec::new(),
+    };
+    for along_x in [true, false] {
+        let (length, across) = if along_x {
+            (columns, rows)
+        } else {
+            (rows, columns)
+        };
+        for line in stops(across, GROUND_LINES) {
+            let border = line == 0 || line + 1 == across;
+            for piece in stops(length, GROUND_PIECES).windows(2) {
+                let ground = |side: usize, at: usize| {
+                    if along_x {
+                        solid(at, side)
+                    } else {
+                        solid(side, at)
+                    }
+                };
+                if (piece[0]..piece[1])
+                    .any(|at| !ground(line, at) && (line == 0 || !ground(line - 1, at)))
+                {
+                    continue;
+                }
+                let start = wire.vertices.len();
+                for &at in piece {
+                    let (column, row) = if along_x { (at, line) } else { (line, at) };
+                    let position = mesh.vertices[row * columns + column].position;
+                    wire.vertices.push(DVec3::from(position.map(f64::from)));
+                }
+                let edges = if border {
+                    &mut wire.edges
+                } else {
+                    &mut wire.inner
+                };
+                edges.push([start, start + 1]);
+            }
+        }
+    }
+    wire
+}
+
 // Weld split renderer vertices for display. Keep boundaries and creases, and omit coplanar diagonals.
 fn feature_edges(points: &[[f64; 3]], faces: &[[u32; 3]], asset: Option<Weak<Mesh>>) -> CachedMesh {
     let mut vertices = Vec::new();
@@ -550,8 +682,13 @@ fn feature_edges(points: &[[f64; 3]], faces: &[[u32; 3]], asset: Option<Weak<Mes
         asset,
         vertices,
         edges,
+        inner: Vec::new(),
     }
 }
+
+#[cfg(test)]
+#[path = "collider_outline_bound_tests.rs"]
+pub(super) mod bound_tests;
 
 #[cfg(test)]
 mod tests {

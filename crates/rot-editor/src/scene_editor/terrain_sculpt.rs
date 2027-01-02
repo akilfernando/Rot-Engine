@@ -54,6 +54,9 @@ pub(in crate::scene_editor::component_workspace) struct Tool {
     /// The sculpted copy's mesh, shown in place of the file's while a stroke
     /// is held.
     preview: Option<Arc<Mesh>>,
+    /// The last ground a preview was made of, and its mesh: the next one is
+    /// made from these and the rows that differ.
+    made: Option<(Terrain, Arc<Mesh>)>,
     /// A mesh asset whose shown mesh must go back to the imported one.
     revert: Option<String>,
     /// A mesh asset whose stroke the asset worker is writing.
@@ -89,6 +92,7 @@ impl Default for Tool {
             unstamped: None,
             stroke: None,
             preview: None,
+            made: None,
             revert: None,
             committed: None,
         }
@@ -167,6 +171,7 @@ impl Tool {
     pub(in crate::scene_editor::component_workspace) fn exit(&mut self) {
         self.cancel_stroke();
         self.target = None;
+        self.made = None;
     }
 
     /// A stroke is held: the brush owns the pointer until release.
@@ -294,7 +299,7 @@ impl Tool {
         }
     }
 
-    /// Apply a stamp to the copy and rebuild the mesh the view shows.
+    /// Apply a stamp to the copy and bring the mesh the view shows up to it.
     fn stamp_copy(&mut self, brush: &TerrainBrush) -> bool {
         let Some(terrain) = self
             .target
@@ -309,8 +314,16 @@ impl Tool {
         {
             return false;
         }
-        match terrain.to_mesh() {
-            Ok(mesh) => self.preview = Some(Arc::new(mesh)),
+        let mesh = match self.made.take() {
+            Some((before, mesh)) => terrain.remesh(&before, Arc::unwrap_or_clone(mesh)),
+            None => terrain.to_mesh(),
+        };
+        match mesh {
+            Ok(mesh) => {
+                let mesh = Arc::new(mesh);
+                self.made = Some((terrain.clone(), mesh.clone()));
+                self.preview = Some(mesh);
+            }
             Err(error) => {
                 if let Some(target) = &mut self.target {
                     target.error = Some(error.to_string());
@@ -921,6 +934,7 @@ mod shape_tests;
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::terrain_pictures::Shipped;
     use super::*;
 
     #[test]
@@ -1169,6 +1183,38 @@ mod tests {
         assert!(!tool.stroking() && tool.preview.is_none());
         assert!(tool.release().is_none());
         assert!(!tool.drag([5.0, 5.0], 11.0), "no stroke, no stamp");
+    }
+
+    /// Each stamp starts from the last mesh, also when the ground under it
+    /// was put back: by a drag that sizes a stamp, or by reading the file.
+    #[test]
+    fn the_view_shows_the_mesh_of_the_copy_after_every_stamp() {
+        fn check(tool: &Tool) {
+            let copy = tool.target.as_ref().unwrap().terrain.as_ref().unwrap();
+            assert!(**tool.preview.as_ref().unwrap() == copy.to_mesh().unwrap());
+        }
+        let mut tool = stroke_tool(TerrainBrushMode::Raise);
+        let file = tool.target.as_ref().unwrap().terrain.clone();
+        assert!(tool.press([-5.0, -5.0], false, 0.0));
+        check(&tool);
+        assert!(tool.drag([5.0, 4.0], 0.1));
+        check(&tool);
+        // Escape, and the file is read again.
+        assert!(tool.cancel_stroke());
+        tool.target.as_mut().unwrap().terrain = file;
+        assert!(tool.press([4.0, 5.0], false, 1.0));
+        check(&tool);
+        tool.release();
+        tool.mode = TerrainBrushMode::Stamp(TerrainStamp::DEFAULT);
+        tool.picture = Some(Arc::new(Shipped::Mountain.picture().unwrap()));
+        assert!(tool.press([0.0, 0.0], false, 2.0));
+        check(&tool);
+        for reach in [[7.0, 0.0], [0.0, 3.0]] {
+            assert!(tool.drag(reach, 2.1));
+            check(&tool);
+        }
+        tool.exit();
+        assert!(tool.made.is_none(), "nothing is kept without the brush");
     }
 
     #[test]

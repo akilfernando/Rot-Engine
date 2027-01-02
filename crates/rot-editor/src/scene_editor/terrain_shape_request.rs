@@ -11,9 +11,9 @@ use serde_json::{Map, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-type Failure = (String, String);
+pub(super) type Failure = (String, String);
 
-fn invalid(message: impl Into<String>) -> Failure {
+pub(super) fn invalid(message: impl Into<String>) -> Failure {
     ("invalid_arguments".into(), message.into())
 }
 
@@ -60,7 +60,7 @@ fn settings<'a>(
 }
 
 /// Take a value in when it is there. One of another kind is refused.
-fn take<T>(
+pub(super) fn take<T>(
     map: &Map<String, Value>,
     key: &str,
     target: &mut T,
@@ -72,11 +72,11 @@ fn take<T>(
     Ok(())
 }
 
-fn number(value: &Value) -> Option<f32> {
+pub(super) fn number(value: &Value) -> Option<f32> {
     value.as_f64().map(|number| number as f32)
 }
 
-fn whole<T: TryFrom<u64>>(value: &Value) -> Option<T> {
+pub(super) fn whole<T: TryFrom<u64>>(value: &Value) -> Option<T> {
     T::try_from(value.as_u64()?).ok()
 }
 
@@ -411,7 +411,7 @@ mod tests {
             }
             let (lease, mut reply, _authority) =
                 crate::bridge::owned_test_lease_from_app(limit(), Some("codex-mcp-client"));
-            editor.dispatch_terrain_job("test-token", &args, lease, true);
+            editor.dispatch_terrain_job("test-token", &args, lease, "terrain_sculpt");
             let deadline = limit();
             loop {
                 if let Some(answer) = reply() {

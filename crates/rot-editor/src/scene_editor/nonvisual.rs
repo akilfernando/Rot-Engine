@@ -487,8 +487,8 @@ impl Host {
                     return;
                 }
                 #[cfg(any(target_os = "linux", windows))]
-                if op == "terrain_create" || op == "terrain_sculpt" {
-                    component.dispatch_terrain_job(&token, &args, lease, op == "terrain_sculpt");
+                if matches!(op, "terrain_create" | "terrain_sculpt" | "terrain_settings") {
+                    component.dispatch_terrain_job(&token, &args, lease, op);
                     return;
                 }
                 #[cfg(any(target_os = "linux", windows))]

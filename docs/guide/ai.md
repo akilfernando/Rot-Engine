@@ -590,7 +590,8 @@ shows the value as a `scene_ref`. No asset revision is needed.
 
 ## Sculpt a terrain
 
-Discover `terrain_create` and `terrain_sculpt` through `rot_tools`.
+Discover `terrain_create`, `terrain_sculpt` and `terrain_settings` through
+`rot_tools`.
 
 `terrain_create` without an `image` writes a flat `Assets/Terrain.terrain`
 (then `Terrain 2`, and so on); with one, the heights come from the image.
@@ -628,6 +629,24 @@ alone to change only the paint:
 
 The step is named **Shape Terrain** in the Undo history. The same settings
 and seed give the same ground.
+
+`terrain_settings` does what the
+[Terrain Settings window](terrain.md#change-the-size-or-the-number-of-samples)
+does. It takes the inspected session, revision and asset revision and the
+`object_id` that shows the terrain, and one of these in each call:
+
+- any of `size`, `height`, `columns` and `rows`. What is left out stays.
+  `columns - 1` and `rows - 1` can only grow, both by the same whole factor;
+  for other counts the error names those that work.
+- `add_neighbor` with a side, `-X`, `+X`, `-Z` or `+Z`. The reply's
+  `object_id` is the new terrain's object.
+- `match_edges: true`, to make this terrain's edges meet its neighbors, or a
+  side such as `"-X"` to meet only the terrain there.
+
+Each is one Undo step credited to the app. A neighbor that cannot be joined
+is refused with the reason, and nothing changes. When the terrain is already
+as asked, such as edges that meet, the call succeeds with `changed` false,
+and there is no file change and no Undo step.
 
 The textures a terrain paints are the material's `terrain_layers`, set
 with `scene_material_set`. `terrain_layer_tiling` gives each one its own

@@ -387,6 +387,7 @@ impl ComponentWorkspace {
         // Two previews of one mesh would fight.
         self.terrain_tool.exit();
         self.terrain_preview_frame();
+        self.close_terrain_settings();
         self.terrain_shape.open = Some(Open {
             object,
             asset,
@@ -405,6 +406,9 @@ impl ComponentWorkspace {
     /// Put the window away: stop its work and show the imported mesh. The
     /// file has not been touched.
     pub(super) fn close_terrain_shape(&mut self) {
+        // What puts this window away, another tool or a bake, does so to
+        // Terrain Settings too.
+        self.close_terrain_settings();
         if let Some(open) = self.terrain_shape.open.take() {
             if open.preview().is_some() {
                 self.show_imported_terrain(&open.asset);
@@ -554,7 +558,7 @@ impl ComponentWorkspace {
         }
     }
 
-    fn terrain_worker_busy(&self) -> bool {
+    pub(super) fn terrain_worker_busy(&self) -> bool {
         self.asset_worker_busy() || self.ai_asset_write.is_some() || self.terrain_reply.is_some()
     }
 

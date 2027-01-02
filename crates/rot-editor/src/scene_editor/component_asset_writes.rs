@@ -222,7 +222,7 @@ fn terrain_request(
             .map(|count| count as usize)
             .filter(|count| (2..=rot_assets::MAX_TERRAIN_SAMPLES).contains(count))
             .map(Some)
-            .ok_or_else(|| invalid("columns and rows must be whole numbers in 2..=257")),
+            .ok_or_else(|| invalid("columns and rows must be whole numbers in 2..=513")),
     };
     let size = match map.get("size") {
         None => None,
@@ -348,23 +348,38 @@ impl ComponentWorkspace {
             .map(|info| info.source.as_str().into())
     }
 
-    /// `terrain_create` and `terrain_sculpt`: queue the same asset job as the
-    /// editor's own command and answer once the file has imported.
+    /// `terrain_create`, `terrain_sculpt` and `terrain_settings`: queue the
+    /// same asset job as the editor's own command and answer once the file has
+    /// imported.
     #[cfg(any(target_os = "linux", windows))]
     pub(in crate::scene_editor) fn dispatch_terrain_job(
         &mut self,
         token: &str,
         args: &Value,
         lease: RequestLease,
-        sculpt: bool,
+        op: &str,
     ) {
         use crate::scene_editor::project_assets::TerrainEdit;
+        enum Asked {
+            Create(TerrainEdit),
+            Sculpt(String, super::terrain_shape_request::SculptRequest),
+            Settings(String, super::terrain_settings_request::SettingsRequest),
+        }
         let failed = |code: &str, message: &str| (code.to_owned(), message.to_owned());
         let prepared = (|| {
-            let (create, stamp) = if sculpt {
-                (None, Some(super::terrain_shape_request::request(args)?))
-            } else {
-                (Some(terrain_request(args)?), None)
+            let asked = match op {
+                "terrain_sculpt" => {
+                    let (asset, request) = super::terrain_shape_request::request(args)?;
+                    Asked::Sculpt(asset, request)
+                }
+                "terrain_settings" => {
+                    let (object, request) = super::terrain_settings_request::request(args)?;
+                    Asked::Settings(object, request)
+                }
+                _ => {
+                    let (image, settings) = terrain_request(args)?;
+                    Asked::Create(TerrainEdit::Create { image, settings })
+                }
             };
             if args["expected_session_token"].as_str() != Some(token) {
                 return Err(failed("stale_session", "Inspect the open scene again."));
@@ -410,23 +425,25 @@ impl ComponentWorkspace {
                 ));
             }
             let catalog = store.state_identity();
-            match (create, stamp) {
-                (Some((image, settings)), _) => {
-                    Ok((TerrainEdit::Create { image, settings }, None, catalog))
+            match asked {
+                Asked::Create(edit) => Ok((edit, None, None, catalog)),
+                Asked::Settings(object, request) => {
+                    let (edit, changed, beside) = self.terrain_settings_job(object, request)?;
+                    Ok((edit, changed, beside, catalog))
                 }
-                (None, Some((asset, request))) => {
+                Asked::Sculpt(asset, request) => {
                     let source = self.terrain_source(&asset).ok_or_else(|| {
                         failed(
                             "invalid_arguments",
                             "asset_id must name a mesh asset made from a .terrain file",
                         )
                     })?;
-                    Ok((request.edit(source.clone()), Some((asset, source)), catalog))
+                    let edit = request.edit(source.clone());
+                    Ok((edit, Some((asset, source)), None, catalog))
                 }
-                (None, None) => unreachable!("one request was parsed"),
             }
         })();
-        let (action, sculpted, catalog) = match prepared {
+        let (action, sculpted, beside, catalog) = match prepared {
             Ok(prepared) => prepared,
             Err(failure) => {
                 lease.respond(self.ai_response(token, Err(failure)));
@@ -447,6 +464,10 @@ impl ComponentWorkspace {
             Ok(reply) => {
                 self.asset_import = Some(reply);
                 self.asset_import_error = None;
+                if beside.is_some() {
+                    self.terrain_placement = Some(None);
+                    self.terrain_beside = beside;
+                }
                 self.terrain_reply = Some(TerrainReply {
                     token: token.into(),
                     commit,
@@ -460,31 +481,56 @@ impl ComponentWorkspace {
         }
     }
 
-    /// Answer a waiting `terrain_create` with the worker's result.
+    /// Answer a waiting `terrain_create`, `terrain_sculpt` or
+    /// `terrain_settings` with the worker's result; `changed` is false when
+    /// the file was already as asked. A terrain that was asked for beside
+    /// another is placed first.
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn finish_terrain_create(
         &mut self,
         errors: &[String],
         created: Option<(String, std::path::PathBuf)>,
+        changed: bool,
     ) {
         let Some(TerrainReply {
             token,
             commit,
             sculpted,
-            ..
+            app,
         }) = self.terrain_reply.take()
         else {
             return;
         };
+        let mut placed = None;
+        if self.terrain_placement.is_some() {
+            let revision = self.session.revision();
+            self.place_created_terrain(created.clone());
+            if self.session.revision() != revision {
+                self.note_ai_edit(revision, Text::TerrainAddNeighbor, app);
+                placed = self.selection.iter().next().cloned();
+            } else if errors.is_empty() {
+                let why = self.error.clone().unwrap_or_default();
+                let reply = Err(("not_placed".to_owned(), why));
+                commit.complete(self.ai_response(&token, reply));
+                return;
+            }
+        }
         let reply = match (errors.first(), created.or(sculpted)) {
-            (None, Some((id, source))) => Ok(json!({
-                "asset_id": id,
-                "source": source.to_string_lossy(),
-                "asset_revision": self
-                    .assets
-                    .as_ref()
-                    .map(|store| store.revision().to_string()),
-            })),
+            (None, Some((id, source))) => {
+                let mut answer = json!({
+                    "asset_id": id,
+                    "source": source.to_string_lossy(),
+                    "changed": changed,
+                    "asset_revision": self
+                        .assets
+                        .as_ref()
+                        .map(|store| store.revision().to_string()),
+                });
+                if let Some(object) = placed {
+                    answer["object_id"] = json!(object);
+                }
+                Ok(answer)
+            }
             (Some(error), _) => Err(("asset_error".to_owned(), error.clone())),
             (None, None) => Err((
                 "asset_error".to_owned(),
@@ -1177,7 +1223,7 @@ mod tests {
             edit(&mut args);
             let (lease, mut reply, _authority) =
                 crate::bridge::owned_test_lease_from_app(limit(), Some("codex-mcp-client"));
-            editor.dispatch_terrain_job("test-token", &args, lease, false);
+            editor.dispatch_terrain_job("test-token", &args, lease, "terrain_create");
             let deadline = limit();
             loop {
                 if let Some(answer) = reply() {
@@ -1247,7 +1293,7 @@ mod tests {
                 "invalid_arguments",
             ),
             (
-                Box::new(|args: &mut Value| args["rows"] = json!(258)),
+                Box::new(|args: &mut Value| args["rows"] = json!(514)),
                 "invalid_arguments",
             ),
             (
@@ -1350,7 +1396,7 @@ mod tests {
             edit(&mut args);
             let (lease, mut reply, _authority) =
                 crate::bridge::owned_test_lease_from_app(limit(), Some("codex-mcp-client"));
-            editor.dispatch_terrain_job("test-token", &args, lease, true);
+            editor.dispatch_terrain_job("test-token", &args, lease, "terrain_sculpt");
             let deadline = limit();
             loop {
                 if let Some(answer) = reply() {

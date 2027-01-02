@@ -116,10 +116,11 @@ pub use project_files::{
     ChosenSettings, FirstImports, ImportRefusal, ImportRules, NewSource, PlannedImports,
 };
 pub use terrain::{
-    publish_project_terrain, read_project_image, read_project_terrain, ShapedTerrain, Terrain,
-    TerrainBrush, TerrainBrushMode, TerrainErosion, TerrainJoin, TerrainNoise, TerrainPaintRules,
-    TerrainPicture, TerrainProgress, TerrainShape, TerrainStamp, MAX_TERRAIN_EROSION_PASSES,
-    MAX_TERRAIN_SAMPLES, MAX_TERRAIN_STROKE, TERRAIN_EXTENT,
+    publish_project_terrain, read_project_image, read_project_terrain, terrain_sample_counts,
+    ShapedTerrain, Terrain, TerrainBrush, TerrainBrushMode, TerrainErosion, TerrainJoin,
+    TerrainNeighbor, TerrainNoise, TerrainPaintRules, TerrainPicture, TerrainProgress,
+    TerrainShape, TerrainSide, TerrainStamp, MAX_TERRAIN_EROSION_PASSES, MAX_TERRAIN_SAMPLES,
+    MAX_TERRAIN_STROKE, TERRAIN_EXTENT,
 };
 pub use terrain_path::{TerrainPath, MAX_TERRAIN_PATH};
 pub use texture::cooked as cooked_texture;
@@ -147,6 +148,8 @@ const PACKAGE_SOURCE_HASH: &str =
 // magic, version, vertex/index counts, ASCII source SHA-256, binary SHA-256.
 const CACHE_SEMANTIC_BYTES: usize = 8 + 4 + 4 + 4 + 64;
 const CACHE_HEADER_BYTES: usize = CACHE_SEMANTIC_BYTES + 32;
+/// In the vertex count of a binary mesh: it comes from a terrain.
+const COOKED_TERRAIN: u32 = 1 << 26;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -178,6 +181,10 @@ pub struct Mesh {
     /// Blend shapes, in source order with names of their own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shapes: Vec<MeshShape>,
+    /// Made from a `.terrain` file. A model may have the same layout, but only
+    /// a terrain is drawn in steps, and its colors are shares of layers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub terrain: bool,
 }
 impl Mesh {
     pub fn has_complete_uvs(&self) -> bool {
@@ -1207,7 +1214,7 @@ impl ExportSnapshot {
                 }
                 let bytes = if let (Some(cache), Some(policy)) = (cook, source.mesh_normal_policy) {
                     let mut digest = Sha256::new();
-                    digest.update(b"rot-cooked-obj-v1");
+                    digest.update(b"rot-cooked-obj-v2");
                     cook_cache::field(&mut digest, source.hash.as_bytes());
                     digest.update(policy.cache_version().to_le_bytes());
                     if let Some(scale) = source.import_scale {
@@ -1409,7 +1416,12 @@ impl AssetStore {
                             hash,
                             record.mesh_normal_policy.expect("validated mesh policy"),
                         )
-                        .map(|(mesh, current)| (Payload::Mesh(mesh), current)),
+                        .map(|(mesh, current)| {
+                            // A terrain cached before its mesh said so.
+                            let current =
+                                current && mesh.terrain == record.source.ends_with(".terrain");
+                            (Payload::Mesh(mesh), current)
+                        }),
                     AssetKind::Texture => store
                         .read_texture_cache(
                             hash,
@@ -2152,6 +2164,7 @@ impl AssetStore {
             skin_weights: None,
             colors: None,
             shapes: Vec::new(),
+            terrain: false,
         };
         validate_mesh(&mesh)?;
         Ok(mesh)
@@ -2271,7 +2284,8 @@ fn encode_binary_mesh(
             0
         } else {
             shapes::COOKED_FLAG
-        };
+        }
+        | if mesh.terrain { COOKED_TERRAIN } else { 0 };
     bytes.extend_from_slice(&((mesh.vertices.len() as u32) | flags).to_le_bytes());
     bytes.extend_from_slice(&(mesh.indices.len() as u32).to_le_bytes());
     bytes.extend_from_slice(hash.as_bytes());
@@ -2382,8 +2396,9 @@ fn decode_binary_mesh(
     let has_skinning = version >= 3 && raw_count & (1 << 29) != 0;
     let has_colors = version >= 3 && raw_count & (1 << 28) != 0;
     let has_shapes = version >= 3 && raw_count & shapes::COOKED_FLAG != 0;
+    let terrain = version >= 3 && raw_count & COOKED_TERRAIN != 0;
     let vertex_count = (if version >= 3 {
-        raw_count & !(0b1_1111 << 27)
+        raw_count & !(0b11_1111 << 26)
     } else {
         raw_count
     }) as usize;
@@ -2509,6 +2524,7 @@ fn decode_binary_mesh(
         } else {
             Vec::new()
         },
+        terrain,
     };
     validate_mesh(&mesh)?;
     Ok(mesh)
@@ -3018,6 +3034,7 @@ pub fn parse_obj_with_normal_policy(
         skin_weights: None,
         colors: None,
         shapes: Vec::new(),
+        terrain: false,
     };
     for (number, line) in source.lines().enumerate() {
         let words: Vec<_> = line
@@ -3393,6 +3410,7 @@ mod tests {
             skin_weights: None,
             colors: None,
             shapes: Vec::new(),
+            terrain: false,
         };
         assert!(!serde_json::to_string(&legacy)
             .unwrap()

@@ -362,6 +362,7 @@ fn grid(cells: [u32; 2]) -> Mesh {
         skin_weights: None,
         colors: None,
         shapes: Vec::new(),
+        terrain: false,
     }
 }
 

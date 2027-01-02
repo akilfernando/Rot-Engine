@@ -1539,6 +1539,7 @@ mod tests {
                 instances,
                 casts_shadows: true,
                 fade: Default::default(),
+                terrain: None,
             }
         };
         let render = |resources: &mut egui_wgpu::CallbackResources,
@@ -1996,6 +1997,7 @@ mod tests {
                 }],
                 casts_shadows: true,
                 fade: Default::default(),
+                terrain: None,
             }]
         };
         let mut render = |eye: Vec3,

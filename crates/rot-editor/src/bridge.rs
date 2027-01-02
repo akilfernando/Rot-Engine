@@ -2229,6 +2229,7 @@ pub(crate) mod tests {
             project_file_tools
         );
         assert!(operations.contains(&"terrain_create"));
+        assert!(operations.contains(&"terrain_settings"));
         assert!(operations.contains(&"project_audio_edit"));
         assert!(operations.contains(&"project_audio_inspect"));
         for music_op in [

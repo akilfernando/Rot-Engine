@@ -128,6 +128,7 @@ pub(super) struct ViewResources {
     pub(super) reflections: crate::screen_reflections::View,
     pub(super) particles: Option<particles::ParticleGpu>,
     pub(super) world_ui: world_ui::View,
+    pub(super) terrains: crate::terrain_draw::IndexBuffers,
     /// While the view draws a Lit sprite or tilemap.
     pub(super) lights_2d: Option<crate::lights_2d::View>,
     /// Made on the first frame with `host.debug` line pieces.
@@ -232,6 +233,7 @@ impl ViewResources {
             reflections: Default::default(),
             particles: None,
             world_ui: Default::default(),
+            terrains: Default::default(),
             lights_2d: None,
             debug_lines: None,
             instances,

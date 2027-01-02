@@ -1,6 +1,7 @@
 //! Incremental replay of the exact color and selection draw streams.
 
 use super::*;
+use crate::terrain_draw::Drawn;
 use crate::{SceneCallback, ScenePipelines, SharedResources, Target, ViewResources};
 
 #[derive(Clone, Copy)]
@@ -81,7 +82,7 @@ impl ColorReplay<'_> {
                         Pass::Color,
                         target.size,
                         group,
-                        mesh.count,
+                        group.parts_in_view(mesh).indices(),
                         group.visible_range.clone(),
                     )
                 }
@@ -235,7 +236,7 @@ impl ColorReplay<'_> {
                 Pass::Selection,
                 target.size,
                 group,
-                mesh.count,
+                group.parts_in_view(mesh).indices(),
                 draw.range.clone(),
             );
             if let (Some(scratch), Some((color, msaa))) = (
@@ -251,7 +252,7 @@ impl ColorReplay<'_> {
                     );
                     pass.set_bind_group(0, &view.camera_bind, &[]);
                     bind_selection(&mut pass, r, pipelines, group);
-                    pass.draw_indexed(0..mesh.count, 0, draw.range.clone());
+                    group.draw_in_view(&mut pass, mesh, draw.range.clone());
                 }
                 debugger.snapshot(self.device, encoder, event, color, Preview::Mask);
             } else {
@@ -295,7 +296,7 @@ pub(crate) fn draw_mesh_range(
     pipelines: &ScenePipelines,
     group: &crate::DrawGroup,
     range: std::ops::Range<u32>,
-) -> u32 {
+) -> Drawn {
     // A material with a surface function draws with its own variation of
     // the HDR bank; elsewhere, and when its source failed, as built in.
     let pipelines = r.lod_fades.for_group(group).unwrap_or_else(|| {
@@ -316,7 +317,7 @@ pub(crate) fn draw_mesh_with(
     pipelines: &ScenePipelines,
     group: &crate::DrawGroup,
     range: std::ops::Range<u32>,
-) -> u32 {
+) -> Drawn {
     pass.set_bind_group(1, r.materials.bind(&group.binding), &[]);
     let mesh = r.builtins.group_mesh(group, &r.meshes);
     pass.set_pipeline(pipelines.for_mesh(mesh, group.double_sided, group.alpha_mode));
@@ -330,9 +331,11 @@ pub(crate) fn draw_mesh_with(
             .slice(..),
     );
     pass.set_vertex_buffer(3, mesh.skin.as_ref().unwrap_or(&r.default_skin).slice(..));
-    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-    pass.draw_indexed(0..mesh.count, 0, range);
-    mesh.count
+    pass.set_index_buffer(
+        group.index_buffer(mesh).slice(..),
+        wgpu::IndexFormat::Uint32,
+    );
+    group.draw_in_view(pass, mesh, range)
 }
 
 pub(crate) fn draw_grid(
@@ -355,7 +358,10 @@ pub(crate) fn bind_selection<'a>(
     pass.set_pipeline(pipelines.for_sided(group.double_sided, mesh.skin.is_some()));
     pass.set_vertex_buffer(0, mesh.vertices.slice(..));
     pass.set_vertex_buffer(1, mesh.skin.as_ref().unwrap_or(&r.default_skin).slice(..));
-    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+    pass.set_index_buffer(
+        group.index_buffer(mesh).slice(..),
+        wgpu::IndexFormat::Uint32,
+    );
     mesh
 }
 

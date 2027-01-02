@@ -31,7 +31,7 @@ pub use session::{
     DuplicatedObjects, FolderPlace, HistoryAction, HistoryOrigin, MoveStep, ObjectClip,
     PrefabApplyLevel, PrefabChange, PrefabDrop, PrefabDropChange, PrefabFileEdit, ProjectFileEdit,
     ProjectMaterialEdit, ProjectPlayerEdit, ProjectStringsEdit, SavedComponentPin,
-    SavedComponentScene, SceneMove,
+    SavedComponentScene, SceneMove, TERRAIN_HISTORY_BYTES,
 };
 #[cfg(unix)]
 pub use session::{ComponentSave, PreparedComponentSave};

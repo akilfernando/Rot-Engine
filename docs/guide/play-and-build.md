@@ -909,8 +909,8 @@ Quality** on the **Player** page:
 Anti-aliasing is the most samples a scene may use; a scene's own
 **Anti-Aliasing** setting can ask for fewer. **Shadow Resolution** is the
 largest Sun shadow map. Below 1, **LOD Bias** changes meshes with LOD levels
-to simpler ones sooner; above 1 it keeps detail further away. **Light
-Shafts** is the most a scene's
+to simpler ones sooner, and draws far terrain with fewer triangles; above 1
+it keeps detail further away. **Light Shafts** is the most a scene's
 [**Shaft Quality**](look.md#light-shafts-in-fog) may be, and **Off** draws
 none; it never turns them on or raises them. **Screen Reflections** does the
 same for a scene's [**Mirror Quality**](look.md#screen-reflections). Each value

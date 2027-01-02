@@ -1,7 +1,7 @@
 //! Check both kinds of client against the editor's platform-specific dispatch.
 use super::*;
 
-const COMMANDS: [(&str, bool, bool); 8] = [
+const COMMANDS: [(&str, bool, bool); 9] = [
     ("scene_save", true, cfg!(unix)),
     ("scene_persistence_inspect", true, cfg!(unix)),
     ("asset_import", true, cfg!(target_os = "linux")),
@@ -15,6 +15,11 @@ const COMMANDS: [(&str, bool, bool); 8] = [
     ),
     (
         "terrain_sculpt",
+        false,
+        cfg!(any(target_os = "linux", windows)),
+    ),
+    (
+        "terrain_settings",
         false,
         cfg!(any(target_os = "linux", windows)),
     ),

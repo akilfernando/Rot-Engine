@@ -28,7 +28,8 @@ file stays in **Assets**. The next terrain is `Terrain 2.terrain`.
 ## Make ground from a height image
 
 1. Put a PNG, JPEG or TGA image in **Assets**. Bright pixels are high
-   ground and dark pixels are low. Up to 257 by 257 pixels are used.
+   ground and dark pixels are low. Up to 513 by 513 pixels are used;
+   a larger image is resampled to that.
 2. Select it and choose **Assets → Create → Terrain from Selected Image**.
    In the Linux editor its **Asset Actions** have **Create Terrain** too.
    A `.terrain` file appears beside it and imports as a mesh, 64 by 64
@@ -250,15 +251,116 @@ Open [Foxglove Ridge](../../examples/content/foliage/foxglove-ridge.scene.json)
 to try a painted grove using one Bayberry mesh and material, with a Draw
 Distance of 60 m and a light wind.
 
+## Change the size or the number of samples
+
+1. Select the object that shows the terrain and choose the Scene view's
+   **Tools → Terrain Settings…**.
+2. Set **Width** and **Length** in units along X and Z, **Height**, the
+   highest the ground can reach, and choose the **Samples** along X and Z.
+   The window says how far apart they are.
+3. Choose **Apply** or press Enter. The file changes as one **Change
+   Terrain** step on Undo.
+
+A new footprint stretches the ground and its paint, and every place keeps its
+height. A **Height** below the highest ground is refused. Move or paint again
+what stood on ground that was stretched, such as plants.
+
+**Samples** offers the numbers the terrain has and those that cut every square
+into 2 by 2, 3 by 3 and so on, up to 513 a side. A terrain of 129 by 129 can
+have 257 by 257, 385 by 385 or 513 by 513. So every peak, edge and hole stays
+where it is, and you can sculpt finer shapes between. Other numbers, and fewer
+samples, would change the ground and are not offered.
+
+A file holds heights in 65,535 steps from 0 to **Height**, and the share of
+each layer in 255. Between two steps it takes the nearer one. With a Height of
+100 that moves the ground by less than a thousandth of a unit, and a share of
+paint by less than one in a hundred. A much greater Height makes the steps
+coarser for good.
+
+## Put terrains side by side
+
+1. In **Terrain Settings…**, choose a side beside **Add Neighbor**: -X, +X,
+   -Z or +Z. A new file with the same settings is written, and
+   an object with the same material, collider, turn and scale stands edge to
+   edge with the first. Its ground goes on from the shared edge and levels
+   out. Undo removes the object; the file stays in **Assets**.
+2. Sculpt and paint both. A brush stops at the edge of its terrain.
+3. Select one of the two and choose **Match All Edges** in its Terrain Settings.
+
+**Match All Edges** changes only the selected terrain, as one Undo step. Its
+edges take the heights and paint of the terrains beside it, and the ground
+next to them takes their slope, so that the light agrees too. The change
+fades into the ground over 32 samples. It takes all four sides at once, or
+only one: choose -X, +X, -Z or +Z beside it. Terrains of scenes open beside
+this one count.
+
+Terrains can be matched when they stand edge to edge with the same turn,
+scale and distance between samples, and their shared edges are equally long.
+A gap or an overlap of more than a millimetre is not edge to edge.
+The one that changes needs at least 4 samples from that edge to the opposite
+one.
+Otherwise the window says what is wrong, and nothing changes.
+
+Both **Add Neighbor** and **Match All Edges** carry the slope of an edge on by
+one sample, and need room for it. Where the ground rises from 5 to 7 units at
+an edge, 9 comes next, and the window names that as the least **Height**.
+Where it would fall below 0, make the slope at the edge gentler, or for a
+match put the selected terrain's object lower.
+
+Give the materials of both terrains the same layers in the same order, as
+paint is matched by layer.
+
+Where four terrains share a corner, two neighbors of one terrain may have
+different heights or paint there. It cannot meet both, and the window says so. Join
+such terrains in turn:
+
+1. Leave the first as it is.
+2. Go on to one beside it, and match only the side they share.
+3. Do the same with each next one, for every side with a terrain that is done
+   already. For four terrains in a square that is four sides in all.
+
+If two neighbors share a corner but slope differently there, the light can
+still change within a sample of it.
+
+The [Long Valley sample](../../examples/content/long-valley/README.md) has two
+matched terrains of 513 by 257 samples and a walker who crosses from one to
+the other.
+
+A connected AI app uses `terrain_settings` for all of this; see
+[Sculpt a terrain](ai.md#sculpt-a-terrain).
+
+## Large terrain
+
+A terrain is drawn in chunks of 32 by 32 squares. Far chunks have fewer
+triangles, only where the difference is less than a pixel on screen, and
+painted paths keep their shape for as long as they can be seen. There is
+nothing to set up. **LOD Bias** in Project Settings → Player, **Quality**,
+draws more detail above 1 and less below it. Rough ground has little to
+leave out and keeps more of its triangles than smooth hills.
+
+A Mesh Renderer with its own **LOD** list or with baked light, a material that
+is Transparent or moves its vertices, and a terrain in a Foliage group are
+drawn whole. So is an imported model, also one laid out as a grid.
+Colliders, navigation, foliage and light bakes always use the full ground.
+
 ## Limits
 
-- A terrain holds at most 257 by 257 samples, with no chunks or level of
-  detail for larger worlds.
+- A terrain holds at most 513 by 513 samples: 512 metres a side with one
+  sample a metre. For more, [put several side by
+  side](#put-terrains-side-by-side).
+- A scene holds 256 MiB of meshes at a time, about twelve terrains of that
+  size.
+- Nav Agents plan on a grid of at most 512 cells a side over the whole
+  level. On ground 512 metres wide a cell is a metre, so a gap narrower
+  than that may count as closed.
+- Undo keeps the last 256 MB of terrain changes in a scene, at least 140
+  steps on the largest terrain. An older terrain step stays listed in
+  Undo History, but Undo stops there and says why.
 - Noise, stamps and erosion are written into the heights. There are no
   layers of edits to change later, only Undo.
 - A stamp picture has 256 grey levels, softened so that they leave no steps.
-- A terrain cannot be resized or resampled after it is made, and its
-  settings are not in the Inspector.
+- A terrain's settings are in Tools → Terrain Settings…, not in the
+  Inspector.
 - The edge of a hole follows the grid squares.
 - Layers have no roughness or mask maps, and the collider is a mesh, not
   a height field.
