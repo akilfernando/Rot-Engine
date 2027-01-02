@@ -240,6 +240,11 @@ impl ComponentWorkspace {
         })
     }
 
+    /// The docked pane drawn at `point`, its tab bar included.
+    pub(in super::super) fn pane_at(&self, point: egui::Pos2) -> Option<Pane> {
+        pane_at(self.drawn_tree()?, point)
+    }
+
     /// The pane under the pointer, else (with `focus`) the one holding
     /// keyboard focus. Popups, menus and dialogs are not part of any pane.
     /// Reading the focused widget's response registers it with egui, so

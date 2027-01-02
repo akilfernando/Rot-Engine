@@ -13,6 +13,7 @@ use super::super::version_control::{FileStatus, Status as VersionControl};
 use super::component_asset_labels::{LabelDraft, LabelNames, Query};
 use super::{ComponentWorkspace, Geometry, Transform};
 use crate::ui_kit::tokens::{SPACE_L, SPACE_XS};
+use crate::workspace::Action;
 use crate::{editor_theme, strings::Text};
 use eframe::egui;
 use rot_assets::{
@@ -368,6 +369,14 @@ impl AssetDrag {
     }
 }
 
+/// The asset whose tile has the keyboard. The file is kept too, as two rows
+/// can share an ID.
+struct FocusedTile {
+    widget: egui::Id,
+    id: String,
+    source: String,
+}
+
 /// Assets selected together.
 #[derive(Default)]
 struct Selection {
@@ -389,8 +398,14 @@ pub(in crate::scene_editor) struct Browser {
     clicked: Option<Selection>,
     /// The pane was drawn in the last frame.
     shown: bool,
-    /// A tile held keyboard focus in the last frame.
-    tile_focused: bool,
+    /// The tile that held keyboard focus in the last frame.
+    focused_tile: Option<FocusedTile>,
+    /// The tile that gets the keyboard back when its file dialog closes.
+    #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+    return_to_tile: Option<String>,
+    /// The shortcuts of Rename, Duplicate and Delete, for the menus.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(super) file_shortcuts: [String; 3],
     reveal_focus: Option<String>,
     edit_material: Option<String>,
     pub(super) open_prefab: Option<String>,
@@ -495,7 +510,9 @@ impl Default for Browser {
             anchor: None,
             clicked: None,
             shown: false,
-            tile_focused: false,
+            focused_tile: None,
+            return_to_tile: None,
+            file_shortcuts: Default::default(),
             reveal_focus: None,
             edit_material: None,
             open_prefab: None,
@@ -741,6 +758,7 @@ impl Browser {
             self.creation_choice = None;
             self.file_dialog = None;
             self.project_uses = None;
+            self.return_to_tile = None;
         }
     }
 
@@ -1347,10 +1365,83 @@ impl Browser {
         }
     }
 
+    /// The tile focused in the last frame still has the keyboard.
+    pub(super) fn focused_tile_is(&self, ctx: &egui::Context) -> bool {
+        self.focused_tile
+            .as_ref()
+            .is_some_and(|tile| ctx.memory(|memory| memory.has_focus(tile.widget)))
+    }
+
+    /// The one asset Rename, Duplicate and Delete mean: the focused tile's,
+    /// as a right-click there would, else the selected one. Looked up by ID
+    /// each time, as an import can change the rows.
+    fn file_command_row(&self) -> Result<&AssetRow, Text> {
+        if let Some(tile) = &self.focused_tile {
+            if self.has_several() && self.several.contains(&tile.id) {
+                return Err(Text::AssetsSelectedNoCommand);
+            }
+            return self
+                .rows
+                .iter()
+                .find(|row| row.id == tile.id && row.source == tile.source)
+                .ok_or(Text::AssetSelectOne);
+        }
+        if self.has_several() {
+            return Err(Text::AssetsSelectedNoCommand);
+        }
+        let id = self.selected.as_ref().ok_or(Text::AssetSelectOne)?;
+        let index = *self.by_id.get(id).ok_or(Text::AssetSelectOne)?;
+        #[cfg(any(target_os = "linux", windows))]
+        if self.ambiguous_agent_assets.contains(id) {
+            return Err(Text::AssetFileCommandRefused);
+        }
+        Ok(&self.rows[index])
+    }
+
+    #[cfg(target_os = "linux")]
+    fn file_command(&self, action: Action) -> Result<ContextAction, Text> {
+        file_command_of(self.file_command_row()?, action).ok_or(Text::AssetFileCommandRefused)
+    }
+
+    /// Why `action` can't change the asset in use.
+    pub(super) fn file_command_refusal(&self, action: Action) -> Result<(), Text> {
+        #[cfg(target_os = "linux")]
+        return self.file_command(action).map(drop);
+        // The menus have no file commands there either.
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = action;
+            self.file_command_row()
+                .and(Err(Text::AssetFileCommandRefused))
+        }
+    }
+
+    /// Do what the asset's own menu does for `action`.
+    pub(super) fn queue_file_command(&mut self, action: Action) {
+        #[cfg(target_os = "linux")]
+        if let Ok(command) = self.file_command(action) {
+            self.return_to_tile = self
+                .focused_tile
+                .as_ref()
+                .filter(|_| action != Action::Duplicate)
+                .map(|tile| tile.id.clone());
+            self.context_action = Some(command);
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = action;
+    }
+
+    pub(super) fn file_command_queued(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        return self.context_action.is_some();
+        #[cfg(not(target_os = "linux"))]
+        false
+    }
+
     /// Whether Select All means the assets shown here: the pane is open and
     /// an asset was the last thing selected, or a tile has the keyboard.
     pub(super) fn takes_select_all(&self) -> bool {
-        self.shown && (self.selected.is_some() || self.tile_focused)
+        self.shown && (self.selected.is_some() || self.focused_tile.is_some())
     }
 
     /// Select every asset shown. The primary one stays when it is shown.
@@ -1374,7 +1465,7 @@ impl Browser {
     /// The pane is not drawn.
     pub(super) fn hide(&mut self) {
         self.shown = false;
-        self.tile_focused = false;
+        self.focused_tile = None;
     }
 
     pub(super) fn reveal(&mut self, id: &str) -> bool {
@@ -1780,7 +1871,7 @@ impl Browser {
             scroll = scroll.vertical_scroll_offset(0.0);
         }
         let mut clicked = None;
-        let mut tile_focused = false;
+        let mut focused_tile = None;
         let has_several = self.has_several();
         let mut thumbnails = self.thumbnails.begin(self.size, ui.ctx());
         scroll.show_rows(
@@ -1813,10 +1904,16 @@ impl Browser {
                                     self.selected.as_ref() == Some(&row.id)
                                         || has_several && self.several.contains(&row.id),
                                 );
-                                tile_focused |= response.has_focus();
                                 let one_of_several = has_several && self.several.contains(&row.id);
                                 if reveal_index == Some(index) {
                                     response.request_focus();
+                                }
+                                if response.has_focus() {
+                                    focused_tile = Some(FocusedTile {
+                                        widget: response.id,
+                                        id: row.id.clone(),
+                                        source: row.source.clone(),
+                                    });
                                 }
                                 let prefab = row.kind == "Prefab";
                                 let openable =
@@ -1969,7 +2066,7 @@ impl Browser {
                                             assets,
                                             actions.attach_agent_shortcut.is_some(),
                                         )
-                                        .or_else(|| file_actions(ui, row))
+                                        .or_else(|| file_actions(ui, row, &self.file_shortcuts))
                                         {
                                             self.context_action = Some(action);
                                         }
@@ -1986,7 +2083,7 @@ impl Browser {
             .as_deref()
             .zip(clicked)
             .map(|(id, modifiers)| self.selection_after(id, modifiers));
-        self.tile_focused = tile_focused;
+        self.focused_tile = focused_tile;
         (selected, place)
     }
 
@@ -2212,8 +2309,8 @@ impl Browser {
             let attach = actions.attach_agent_shortcut.is_some()
                 && !self.ambiguous_agent_assets.contains(&row.id);
             #[cfg(target_os = "linux")]
-            if let Some(action) =
-                model_clip_action(ui, row, assets, attach).or_else(|| file_actions(ui, row))
+            if let Some(action) = model_clip_action(ui, row, assets, attach)
+                .or_else(|| file_actions(ui, row, &self.file_shortcuts))
             {
                 self.context_action = Some(action);
             }
@@ -2367,11 +2464,40 @@ fn move_action(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
 }
 
 #[cfg(target_os = "linux")]
-fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
+/// Rename, Duplicate or Delete for one asset's file, where it can have it.
+/// Its menus and the shortcuts both ask here.
+fn file_command_of(row: &AssetRow, action: Action) -> Option<ContextAction> {
+    let source = Path::new(&row.source);
+    let duplicate = rot_assets::AssetStore::project_source_limit(&row.source).is_ok()
+        && row.status != AssetStatus::Missing;
+    let can_move = duplicate && source.starts_with("Assets");
+    let source = source.to_owned();
+    match action {
+        Action::Rename => can_move.then_some(ContextAction::Rename(source)),
+        Action::Duplicate => {
+            duplicate.then_some(ContextAction::File(FileAction::Duplicate(source)))
+        }
+        Action::Delete => can_move.then_some(ContextAction::Delete(source)),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn file_actions(
+    ui: &mut egui::Ui,
+    row: &AssetRow,
+    shortcuts: &[String; 3],
+) -> Option<ContextAction> {
     let source = Path::new(&row.source);
     let supported = rot_assets::AssetStore::project_source_limit(&row.source).is_ok();
-    let duplicate = supported && row.status != AssetStatus::Missing;
-    let can_move = duplicate && source.starts_with("Assets");
+    let can_move = supported && row.status != AssetStatus::Missing && source.starts_with("Assets");
+    let [rename_keys, duplicate_keys, delete_keys] = shortcuts;
+    let item = |ui: &mut egui::Ui, action, label: &str, keys: &String| {
+        let command = file_command_of(row, action);
+        let button = egui::Button::new(label).shortcut_text(keys);
+        let clicked = ui.add_enabled(command.is_some(), button).clicked();
+        command.filter(|_| clicked)
+    };
     let action = if row.source_restore == Some(SourceRestore::Candidate)
         && ui.button(Text::AssetRestoreMissingSource.plain()).clicked()
     {
@@ -2414,39 +2540,34 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
         )))
     } else if row.can_import_roughness && ui.button(Text::AssetCreateTerrain.plain()).clicked() {
         Some(ContextAction::CreateTerrain(source.to_owned()))
-    } else if ui
-        .add_enabled(
-            can_move,
-            egui::Button::new(Text::AssetRenameCommand.plain()),
-        )
-        .clicked()
-    {
-        Some(ContextAction::Rename(source.to_owned()))
+    } else if let Some(action) = item(
+        ui,
+        Action::Rename,
+        Text::AssetRenameCommand.plain(),
+        rename_keys,
+    ) {
+        Some(action)
     } else if let Some(action) = move_action(ui, row) {
         Some(action)
-    } else if ui
-        .add_enabled(
-            duplicate,
-            egui::Button::new(crate::workspace::Action::Duplicate.label()),
-        )
-        .clicked()
-    {
-        Some(ContextAction::File(FileAction::Duplicate(
-            source.to_owned(),
-        )))
+    } else if let Some(action) = item(
+        ui,
+        Action::Duplicate,
+        Action::Duplicate.label(),
+        duplicate_keys,
+    ) {
+        Some(action)
     } else if ui
         .add_enabled(supported, egui::Button::new(Text::AssetReimport.plain()))
         .clicked()
     {
         Some(ContextAction::File(FileAction::Reimport(source.to_owned())))
-    } else if ui
-        .add_enabled(
-            can_move,
-            egui::Button::new(Text::AssetDeleteCommand.plain()),
-        )
-        .clicked()
-    {
-        Some(ContextAction::Delete(source.to_owned()))
+    } else if let Some(action) = item(
+        ui,
+        Action::Delete,
+        Text::AssetDeleteCommand.plain(),
+        delete_keys,
+    ) {
+        Some(action)
     } else if ui.button(Text::AssetShowInFileManager.plain()).clicked() {
         Some(ContextAction::Reveal(row.folder.clone()))
     } else {
@@ -2882,6 +3003,17 @@ impl ComponentWorkspace {
             return;
         }
         let dialog_action = self.asset_browser.show_file_dialog(ctx);
+        let browser = &mut self.asset_browser;
+        if browser.return_to_tile.is_some()
+            && browser.context_action.is_none()
+            && browser.file_dialog.is_none()
+        {
+            // egui gives no focus behind a dialog until the frame after it.
+            if ctx.memory(egui::Memory::top_modal_layer).is_none() {
+                browser.reveal_focus = browser.return_to_tile.take();
+            }
+            ctx.request_repaint();
+        }
         #[cfg(target_os = "linux")]
         if self.asset_browser.file_dialog.is_none()
             && self

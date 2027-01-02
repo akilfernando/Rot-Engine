@@ -457,6 +457,11 @@ new handle type to the registration drift test in `lua_api_docs_tests.rs`.
    preferences file still loads.
 4. If AI apps need it, route the MCP operation to the same function.
 
+Rename, Duplicate and Delete act on the pane in use.
+`scene_editor/component_edit_target.rs` notes that pane and sends them to
+the objects or the asset. Code that selects objects calls `leave_assets()`,
+which ends the asset selection and gives the objects the keys.
+
 ### 4.3a Editor scripts
 
 `<project>/Editor/*.lua` files become Tools menu and palette commands.

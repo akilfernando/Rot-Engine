@@ -113,7 +113,7 @@ Networking,not verified,Servicing while paused in a real window; a long editor s
 AI workflow,flaw,"MCP refusals name wrong or missing keys only, not wrong values",P5B-42,small,open
 AI workflow,flaw,A real client did not find that `behavior_runtime_reset` must come before play; say so in the tool descriptions,P5B-60,small,done
 AI workflow,not verified,Live AI approval prompts need a hands-on review,,user,open
-Inspector,flaw,Build and Build and Run shortcuts are blocked by a focused non-text Inspector control,,small,open
+Inspector,flaw,Build and Build and Run shortcuts are blocked by a focused non-text Inspector control,,small,done
 Inspector,flaw,New and Open shortcuts are blocked by a focused non-text Inspector control,,small,open
 Inspector,flaw,Compact Inspector rows can truncate longer labels such as Camera Mode (full label on hover),,small,open
 Editor shell,not verified,Dock pane requests: only the Profiler path is tested; no native run,R-DOCK,small,done
@@ -1192,7 +1192,7 @@ Assets and import,flaw,"A bulk change imports one file at a time: 200 textures o
 Assets and import,left out,"An editor or computer that stops during a bulk change leaves some files new and some old with no Undo step; nothing at the next start says so",P5B-271,small,open
 Assets and import,left out,"Labels are compared after lower-casing only: two spellings of one accented letter in different Unicode forms count as two labels",P5B-271,small,open
 Assets and import,not verified,Labels and bulk changes were never run on Windows: hosted CI builds the editor code there but its new tests are for Linux only,P5B-271,hardware,open
-Assets and import,flaw,"With one asset selected, Delete and Ctrl+D can act on the objects still selected in the Hierarchy. F2 can start a Hierarchy rename or be swallowed.",P5B-271,small,open
+Assets and import,flaw,"With one asset selected, Delete and Ctrl+D can act on the objects still selected in the Hierarchy. F2 can start a Hierarchy rename or be swallowed.",P5B-271,small,done
 Build and platforms,not verified,Nobody has made two build configurations or run an editor script from a terminal by hand; checks were tests and injected events,P5B-276,user,open
 Build and platforms,not verified,"Building configurations and running an editor script from a Windows terminal, with a drive-letter output folder, was only read, not run on a Windows machine",P5B-276,hardware,open
 Build and platforms,left out,"Player settings such as name, icon and window size are shared by every build configuration",P5B-276,package,open
@@ -1560,3 +1560,5 @@ Prefabs,left out,"A prefab edited and then put back leaves the unsaved mark on s
 Prefabs,left out,"A new scale on a base prefab's root does not reach its variants; a variant takes the scale only when it is made",P5B-321,small,open
 Prefabs,not verified,"GitHub's Windows workspace tests failed on P5B-321 (dd40630ea and 59639b4ed); which test and why was not visible to the lane, nor whether main fails too",P5B-321,small,open
 Documentation,flaw,"Under 1100 px of width (UI Scale counts) the editor changes layout and hides Tutorials, so a running tutorial vanishes",P5B-315,small,open
+Assets and import,left out,"Assets has no Rename, Duplicate or Delete on Windows, in its menus or from the keyboard; the keys say the file can't be changed",P5B-322,package,open
+Assets and import,not verified,"Nobody has used the asset keys, the dialogs or the Build chords with a real keyboard in a window; tests inject the keys",P5B-322,user,open

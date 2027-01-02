@@ -330,6 +330,8 @@ editor_text! {
     AssetSearchTip => "Find by name, folder, kind or ID, or type label:enemy",
     AssetsSelected => "{count} assets selected",
     AssetsSelectedNoCommand => "Several assets are selected. Select one, or an object, first.",
+    AssetFileCommandRefused => "This file can't be renamed, copied or deleted here.",
+    AssetCommandChoose => "Click the asset or the object to change first.",
     AssetSelectOne => "Select one asset to move, place or manage its file.",
     AssetsNotReady => "Some of these did not import. Fix or deselect them first.",
     AssetAddress => "Address",

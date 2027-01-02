@@ -225,6 +225,32 @@ uses, select just that one: with several selected, these do nothing and the
 menu says so. The **Delete**, **Duplicate**, **Cut** and **Rename** commands
 also leave the scene's objects alone then.
 
+## Rename, duplicate or delete an asset
+
+On Linux, click a file in **Assets**, or press **Tab** until its tile is
+outlined. Then use the same keys as for objects:
+
+| To | Press |
+| --- | --- |
+| Rename the file | **F2**, type the name, **Enter** |
+| Duplicate it | **Ctrl+D** |
+| Delete it | **Delete**, then choose **Move to Trash** |
+
+The keys act on the asset while **Assets** is the pane you used last, even
+with an object selected in the scene. The outlined tile counts before the
+selected one. Click a row in the **Hierarchy** or click in the **Scene**, and
+they act on objects again. In another pane, such as the Inspector, they do
+nothing while an asset is selected.
+
+**Edit → Duplicate**, **Rename** and **Delete** follow the same rule, and so
+does the command palette. Right-click a file for the same commands with their
+keys. To change the keys, open **Help → Keyboard Shortcuts…**.
+
+Renaming keeps the asset's ID, so scenes still find it. **Delete** lists
+where the file is used first, and moves it with its import settings to the
+project's `.rot-trash`. **Escape** closes either dialog and changes nothing.
+**Edit → Undo** does not reverse these file changes.
+
 ## Set a texture's size, filter and edges
 
 Select a texture in **Assets**. The **Inspector** shows its
