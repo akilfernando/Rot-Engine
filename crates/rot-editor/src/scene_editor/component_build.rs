@@ -51,6 +51,7 @@ use notice::{BuildStage, ResultReport};
 pub(crate) use project_request::build_project;
 #[cfg(test)]
 pub(crate) use project_request::left_out_warning;
+pub(super) use project_request::several_scenes;
 pub(crate) use project_request::{
     build_project_with, installed_player, BuildRun, ConfiguredProject, ProjectBuild,
     ProjectBuildError,
@@ -762,6 +763,11 @@ impl BuildUi {
 
     pub(super) fn prefer_run(&mut self, run: bool) {
         self.prefer_run = run;
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn prefers_run(&self) -> bool {
+        self.prefer_run
     }
 
     pub(super) fn progress(&self) -> Option<(Text, bool)> {
@@ -4193,6 +4199,10 @@ mod visual_script_test;
 #[cfg(test)]
 #[path = "component_build/cli_build_test.rs"]
 mod cli_build_test;
+
+#[cfg(test)]
+#[path = "component_build/startup_build_test.rs"]
+mod startup_build_test;
 
 #[cfg(test)]
 #[path = "component_build/configurations_test.rs"]

@@ -30,7 +30,7 @@ Build and platforms,flaw,`rot-editor --build` uses a debug binary and is Linux o
 Build and platforms,flaw,The Build dialog does not refuse a destination inside `Assets`,P5B-89,small,done
 Build and platforms,not verified,Open Build Folder against a native file manager,,user,open
 Build and platforms,not verified,Stats showed dashes on Canopy's title menu in a development build; not checked on a gameplay scene,P5B-94,small,open
-Build and platforms,not verified,"Build and Run with the Development tick, and the archive format with `--development`",P5B-94,small,open
+Build and platforms,not verified,"Build and Run with the Development tick, seen in a window. P5B-323 tested the launch with a stand-in player, and the Development archive with the real one",P5B-94,small,open
 Build and platforms,flaw,A player older than P5B-94 refuses a development build,P5B-94,small,dropped
 Build and platforms,left out,An in-game console for a built game (the log file landed in P5B-143),P5B-94,package,open
 Build and platforms,not verified,Physical Windows export and editor (P5A-04),,hardware,open
@@ -113,7 +113,7 @@ Networking,not verified,Servicing while paused in a real window; a long editor s
 AI workflow,flaw,"MCP refusals name wrong or missing keys only, not wrong values",P5B-42,small,open
 AI workflow,flaw,A real client did not find that `behavior_runtime_reset` must come before play; say so in the tool descriptions,P5B-60,small,done
 AI workflow,not verified,Live AI approval prompts need a hands-on review,,user,open
-Inspector,flaw,Build and Build and Run shortcuts are blocked by a focused non-text Inspector control,,small,open
+Inspector,flaw,Build and Build and Run shortcuts are blocked by a focused non-text Inspector control,,small,done
 Inspector,flaw,New and Open shortcuts are blocked by a focused non-text Inspector control,,small,open
 Inspector,flaw,Compact Inspector rows can truncate longer labels such as Camera Mode (full label on hover),,small,open
 Editor shell,not verified,Dock pane requests: only the Profiler path is tested; no native run,R-DOCK,small,done
@@ -376,7 +376,7 @@ Profiling and debugging,not verified,The Windows log path (%APPDATA%\<game>\logs
 AI workflow,left out,Resume Agent conversations after reopening through the Hub or restarting the editor,P5B-AGENT-SCENE-CONTINUITY,package,done
 Visual scripting,left out,"Game Variables (P5B-144 step 4) were not built. Helper's design: game-variables.json at the project root, game.<name> in scripts, host.vars.get and set, change events on the next tick",P5B-144,package,done
 Visual scripting,not verified,"Variable and event name fields in the Visual Script editor could not be typed into by the driver, so the driven script kept default names; names are covered by MCP and the sample",P5B-144,user,open
-Visual scripting,flaw,"rot-editor --build opens scene.json when a project has no startup settings, so a sample whose scene has another name builds only from a renamed copy (seen in P5B-137, 141 and 144)",P5B-144,small,open
+Visual scripting,flaw,"rot-editor --build opens scene.json when a project has no startup settings, so a sample whose scene has another name builds only from a renamed copy (seen in P5B-137, 141 and 144)",P5B-144,small,done
 Prefabs,left out,"Tags, layer and script overrides cannot be reverted through MCP (apply takes them with a prefab_id); a missing prefab file is not reported through MCP",P5B-145,small,open
 Prefabs,flaw,"A prefab nested in a scene instance shows as an italic part with no tag, while Find Uses lists it as an instance inside the outer prefab",P5B-145,small,open
 Prefabs,left out,Select All Instances is only in the Uses dialog and Find Uses only in the Assets context menu; neither is in the Inspector's Prefab section,P5B-145,small,open
@@ -1192,7 +1192,7 @@ Assets and import,flaw,"A bulk change imports one file at a time: 200 textures o
 Assets and import,left out,"An editor or computer that stops during a bulk change leaves some files new and some old with no Undo step; nothing at the next start says so",P5B-271,small,open
 Assets and import,left out,"Labels are compared after lower-casing only: two spellings of one accented letter in different Unicode forms count as two labels",P5B-271,small,open
 Assets and import,not verified,Labels and bulk changes were never run on Windows: hosted CI builds the editor code there but its new tests are for Linux only,P5B-271,hardware,open
-Assets and import,flaw,"With one asset selected, Delete and Ctrl+D can act on the objects still selected in the Hierarchy. F2 can start a Hierarchy rename or be swallowed.",P5B-271,small,open
+Assets and import,flaw,"With one asset selected, Delete and Ctrl+D can act on the objects still selected in the Hierarchy. F2 can start a Hierarchy rename or be swallowed.",P5B-271,small,done
 Build and platforms,not verified,Nobody has made two build configurations or run an editor script from a terminal by hand; checks were tests and injected events,P5B-276,user,open
 Build and platforms,not verified,"Building configurations and running an editor script from a Windows terminal, with a drive-letter output folder, was only read, not run on a Windows machine",P5B-276,hardware,open
 Build and platforms,left out,"Player settings such as name, icon and window size are shared by every build configuration",P5B-276,package,open
@@ -1213,7 +1213,7 @@ Shaders,not verified,Nobody has set a shared Shader Value or a material's Shader
 Shaders,left out,"A Timeline cannot key a Shader Value; a script sets it with host.shader.set",P5B-272,package,open
 Shaders,left out,"A Material Graph reads Number, Vector 3 and Color Shader Values; Vector 2 and Vector 4 need WGSL",P5B-272,small,open
 Shaders,not verified,"Shader Values and switches were drawn on Intel Iris Xe only, not on NVIDIA, AMD or a Windows build",P5B-272,small,open
-Build and platforms,flaw,"The build's startup check gets no Game Variables (component_build/publish.rs), so a script reading one at start may fail it; read in code, not run",P5B-272,small,open
+Build and platforms,flaw,"The build's startup check gets no Game Variables (component_build/publish.rs), so a script reading one at start may fail it; read in code, not run",P5B-272,small,done
 Localization,not verified,"Nobody has changed the language by hand and watched a picture and a sound follow; only tests and injected events have",P5B-278,user,open
 Localization,not verified,"The date and money tables for 22 languages are copied from Unicode CLDR 49; nobody who reads those languages has reviewed what they write",P5B-278,user,open
 Localization,not verified,"Local time on Windows was type-checked but never run; it uses the computer's offset now for every date, so a date across a clock change is an hour off",P5B-278,small,open
@@ -1577,4 +1577,10 @@ Prefabs,left out,"A prefab edited and then put back leaves the unsaved mark on s
 Prefabs,left out,"A new scale on a base prefab's root does not reach its variants; a variant takes the scale only when it is made",P5B-321,small,open
 Prefabs,not verified,"GitHub's Windows workspace tests failed on P5B-321 (dd40630ea and 59639b4ed); which test and why was not visible to the lane, nor whether main fails too",P5B-321,small,open
 Documentation,flaw,"Under 1100 px of width (UI Scale counts) the editor changes layout and hides Tutorials, so a running tutorial vanishes",P5B-315,small,open
+Assets and import,left out,"Assets has no Rename, Duplicate or Delete on Windows, in its menus or from the keyboard; the keys say the file can't be changed",P5B-322,package,open
+Assets and import,not verified,"Nobody has used the asset keys, the dialogs or the Build chords with a real keyboard in a window; tests inject the keys",P5B-322,user,open
+Assets and import,not verified,"GitHub's Windows workspace tests failed on P5B-322 (0def483c5 and 62a5ed504) as on P5B-321; which test and why was not visible to the lane",P5B-322,small,open
 "Terrain, foliage, water",flaw,"Far from the origin, about 8,000 units and more, a terrain made by Add Neighbor can be refused by Match Edges: rounding its position can pass the limit of a millimetre",P5B-314,small,open
+Build and platforms,flaw,"GitHub's Windows workspace check (tests) failed on P5B-323 (13db27503 and d12382cf7) as on P5B-321 and 322; which test and why was not visible to the lane",P5B-323,small,open
+Build and platforms,flaw,"rot-editor --build says it found no scene but not which names count: scene.json, or a name that ends in .scene.json",P5B-323,small,open
+Build and platforms,not verified,"Development Build and Run was not exercised with the real player in a window, and nobody has checked such a game by hand",P5B-323,user,open

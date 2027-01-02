@@ -225,26 +225,37 @@ pub(crate) fn build_warnings(left_out: &[String], missing_prefabs: &[String]) ->
         .collect()
 }
 
-/// Scene files named in a left-out warning before "and N more".
-const LEFT_OUT_NAMED: usize = 5;
+/// Scene files a message names before "and N more".
+const SCENES_NAMED: usize = 5;
+
+fn scene_names(scenes: &[String]) -> String {
+    let mut names = scenes[..scenes.len().min(SCENES_NAMED)].join(", ");
+    if scenes.len() > SCENES_NAMED {
+        let more = Text::BuildScenesLeftOutMore
+            .plain()
+            .replace("{count}", &(scenes.len() - SCENES_NAMED).to_string());
+        names.push_str(&more);
+    }
+    names
+}
+
+/// `text` with the scenes it names, and where to choose what a build holds.
+fn about_scenes(text: Text, scenes: &[String]) -> String {
+    format!(
+        "{} {}",
+        text.plain().replace("{scenes}", &scene_names(scenes)),
+        Text::BuildScenesLeftOutHint.plain()
+    )
+}
 
 /// The warning for scene files a build leaves out, if any.
 pub(crate) fn left_out_warning(scenes: &[String]) -> Option<String> {
-    if scenes.is_empty() {
-        return None;
-    }
-    let mut names = scenes[..scenes.len().min(LEFT_OUT_NAMED)].join(", ");
-    if scenes.len() > LEFT_OUT_NAMED {
-        let more = Text::BuildScenesLeftOutMore
-            .plain()
-            .replace("{count}", &(scenes.len() - LEFT_OUT_NAMED).to_string());
-        names.push_str(&more);
-    }
-    Some(format!(
-        "{} {}",
-        Text::BuildScenesLeftOut.plain().replace("{scenes}", &names),
-        Text::BuildScenesLeftOutHint.plain()
-    ))
+    (!scenes.is_empty()).then(|| about_scenes(Text::BuildScenesLeftOut, scenes))
+}
+
+/// Why a project with several scenes and no Startup Scene is not built.
+pub(crate) fn several_scenes(scenes: &[String]) -> String {
+    about_scenes(Text::BuildSceneSeveral, scenes)
 }
 
 impl BuildStartup {
@@ -425,7 +436,8 @@ pub(crate) fn build_project(
 /// Build the project folder's saved game to `destination` without a window,
 /// through the same capture, staging and publication as the Build dialog.
 /// When the project names no Startup Scene, the scene built is
-/// `scene.json`, the scene Open Project opens. `development` comes from the
+/// `scene.json`, the scene Open Project opens, or else the project's only
+/// scene. `development` comes from the
 /// command line only: what the Build dialog remembers does not apply here.
 pub(crate) fn build_project_with(
     project: &Path,
@@ -581,14 +593,17 @@ fn build_observed(
         .to_owned();
     let startup = load_startup(observed).map_err(ProjectBuildError::project)?;
     let opened;
-    let session = match startup.saved.as_deref() {
-        Some(saved) => saved,
+    let (session, inferred) = match startup.saved.as_deref() {
+        Some(saved) => (saved, None),
         None => {
-            let path = root.join("scene.json");
+            let file = startup.observed.only_scene().map_err(|error| {
+                ProjectBuildError::project(format!("{}: {error}", root.display()))
+            })?;
+            let path = root.join(&file);
             opened = ComponentSession::open(&path).map_err(|error| {
                 ProjectBuildError::project(format!("{}: {error}", path.display()))
             })?;
-            &opened
+            (&opened, Some(file))
         }
     };
     let import = if run_scripts {
@@ -598,7 +613,7 @@ fn build_observed(
     };
     let assets = open_assets(&root, import, run, &mut progress)?;
     let mut request = startup.capture_request(session, Some(&assets), CapturePurpose::Export)?;
-    let left_out = startup.scenes_left_out(Some("scene.json"), &request);
+    let left_out = startup.scenes_left_out(inferred.as_deref(), &request);
     let missing_prefabs = request.prefab_warnings();
     request.prepare_development(development, Some(&assets));
     #[cfg(target_os = "linux")]

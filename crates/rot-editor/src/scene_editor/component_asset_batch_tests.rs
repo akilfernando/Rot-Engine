@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 #[path = "component_asset_scripts_tests.rs"]
 mod import_scripts;
+#[path = "component_asset_keys_tests.rs"]
+mod keys;
 
 const WAIT: Duration = Duration::from_secs(60);
 
@@ -37,6 +39,8 @@ enum Pane {
     Assets,
     Details,
     Address,
+    /// The whole editor window, with its shortcuts and menus.
+    Window,
 }
 
 impl Rig {
@@ -144,6 +148,9 @@ impl Rig {
                     editor.several_assets_inspector(ui, false)
                 }
                 Pane::Details => editor.asset_label_controls(ui, false),
+                Pane::Window => {
+                    editor.show_workspace(ui, true);
+                }
             },
         );
         output.textures_delta.clear();
