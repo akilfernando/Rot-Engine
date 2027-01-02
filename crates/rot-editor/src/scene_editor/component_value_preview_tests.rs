@@ -135,10 +135,11 @@ fn press(rig: &mut Rig, at: egui::Pos2) {
     rig.frame(vec![button(at, true)]);
 }
 
-/// Move the held pointer to `at`, then draw one more frame, so a view drawn
-/// before the Inspector shows the value too.
+/// Move the held pointer to `at`. A first movement only starts the drag, and
+/// the view is drawn before the Inspector, so each takes one more frame.
 fn drag_to(rig: &mut Rig, at: egui::Pos2) -> Vec<egui::epaint::ClippedShape> {
     rig.frame(vec![egui::Event::PointerMoved(at)]);
+    rig.frame(vec![]);
     rig.frame(vec![])
 }
 
@@ -570,6 +571,176 @@ fn a_dragged_decal_size_moves_its_box() {
     assert_eq!(rig.editor.session.history_position(), (1, 1));
 }
 
+/// The axis letters of the vector row `label`, from left to right.
+fn axes(rig: &mut Rig, label: Text) -> [egui::Pos2; 3] {
+    let row = caption(rig, label);
+    let shapes = rig.frame(vec![]);
+    ["X", "Y", "Z"].map(|letter| {
+        (shapes.iter())
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == letter => {
+                    Some(egui::Rect::from_min_size(text.pos, text.galley.size()).center())
+                }
+                _ => None,
+            })
+            .filter(|point| point.x > 960.0 && point.y > row.y - 10.0)
+            .min_by(|a, b| a.y.total_cmp(&b.y))
+            .unwrap_or_else(|| panic!("the {letter} of {}", label.plain()))
+    })
+}
+
+/// Click the number field at `at` and type over its text.
+fn type_at(rig: &mut Rig, at: egui::Pos2, value: &str) {
+    press(rig, at);
+    release(rig, at);
+    let modifiers = egui::Modifiers::COMMAND;
+    rig.frame(vec![
+        egui::Event::ModifiersChanged(modifiers),
+        egui::Event::Key {
+            key: egui::Key::A,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        },
+        egui::Event::ModifiersChanged(egui::Modifiers::NONE),
+        egui::Event::Text(value.into()),
+    ]);
+}
+
+fn saved_box_size(rig: &Rig) -> [f32; 3] {
+    let scene = rig.editor.session.scene();
+    let object = (scene.objects.iter())
+        .find(|object| object.id == SELECTED[0])
+        .unwrap();
+    match &object.components[0].kind {
+        Component::Collider {
+            shape: rot_scene::ColliderShape::Box { half_extents },
+            ..
+        } => half_extents.map(|half| 2.0 * half),
+        other => panic!("box: {other:?}"),
+    }
+}
+
+/// An axis letter is dragged from the press on, in the frame that also takes
+/// the text of the field left behind.
+#[test]
+fn a_typed_number_is_kept_when_an_axis_letter_is_pressed_next() {
+    // The letter beside the typed field, its own letter, and a move that
+    // comes in the same frame as the press.
+    for (letter, moved_at_once) in [(1, false), (0, false), (1, true)] {
+        let case = format!("letter {letter}, moved at once: {moved_at_once}");
+        let mut rig = rig(1, box_collider);
+        let start = saved_box_size(&rig);
+        let letters = axes(&mut rig, Text::ComponentSize);
+        type_at(&mut rig, letters[0].lerp(letters[1], 0.5), "3");
+        assert_eq!(saved_box_size(&rig), start, "{case}: still typing");
+        let at = letters[letter];
+        if moved_at_once {
+            rig.frame(vec![
+                egui::Event::PointerMoved(at),
+                button(at, true),
+                egui::Event::PointerMoved(right(at, 2.0)),
+            ]);
+        } else {
+            press(&mut rig, at);
+        }
+        assert_eq!(saved_box_size(&rig)[0], 3.0, "{case}: saved by the press");
+        assert_eq!(rig.editor.session.history_position(), (1, 1), "{case}");
+        drag_to(&mut rig, right(at, 60.0));
+        assert!(rig.editor.value_preview.is_some(), "{case}: still dragging");
+        assert_eq!(rig.editor.session.history_position(), (1, 1), "{case}");
+        release(&mut rig, right(at, 60.0));
+        let size = saved_box_size(&rig);
+        if letter == 0 {
+            assert!(size[0] > 3.1, "{case}: {size:?}");
+        } else {
+            assert_eq!(size[0], 3.0, "{case}");
+            assert!(size[letter] > start[letter] + 0.1, "{case}: {size:?}");
+        }
+        assert_eq!(rig.editor.session.history_position(), (2, 2), "{case}");
+        rig.editor.command(Action::Undo);
+        rig.editor.command(Action::Undo);
+        assert_eq!(saved_box_size(&rig), start, "{case}");
+    }
+}
+
+/// A Transform value typed first is saved, and does not end the new drag.
+#[test]
+fn a_typed_position_does_not_end_the_drag_of_an_axis_letter() {
+    let mut rig = rig(1, box_collider);
+    let start = saved_box_size(&rig);
+    let position = axes(&mut rig, Text::ComponentPosition);
+    let letters = axes(&mut rig, Text::ComponentSize);
+    type_at(&mut rig, position[0].lerp(position[1], 0.5), "7");
+    press(&mut rig, letters[1]);
+    drag_to(&mut rig, right(letters[1], 60.0));
+    assert!(rig.editor.value_preview.is_some(), "still dragging");
+    release(&mut rig, right(letters[1], 60.0));
+    assert!(saved_box_size(&rig)[1] > start[1] + 0.1);
+    let scene = rig.editor.session.scene();
+    let object = (scene.objects.iter())
+        .find(|object| object.id == SELECTED[0])
+        .unwrap();
+    assert_eq!(object.transform.translation[0], 7.0);
+    assert_eq!(rig.editor.session.history_position(), (2, 2));
+}
+
+/// The frame that starts a drag does not show its value, so it asks for the
+/// next one: a pointer that then rests sends no event.
+#[test]
+fn a_first_movement_shows_without_a_second() {
+    let mut rig = rig(1, light);
+    let at = field(&rig, Text::Intensity);
+    press(&mut rig, at);
+    let moved = egui::Event::PointerMoved(right(at, 50.0));
+    let output = rig.frame_output(vec![moved]);
+    let wait = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+    assert!(wait.is_zero(), "{wait:?}");
+    rig.frame(vec![]);
+    assert!(drawn_intensity(&rig, 0) > 1.1);
+}
+
+#[test]
+fn a_dragged_navigation_link_moves_its_arc() {
+    let mut rig = rig(1, |index| {
+        vec![AddComponent::NavLink.instance(format!("link-{index}"))]
+    });
+    let before = rig.editor.session.scene().clone();
+    let arc = |shapes: &[egui::epaint::ClippedShape]| -> Vec<[egui::Pos2; 2]> {
+        (shapes.iter())
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::LineSegment { points, stroke } if stroke.width == 2.0 => Some(*points),
+                _ => None,
+            })
+            .collect()
+    };
+    let start = arc(&rig.frame(vec![]));
+    assert!(start.len() >= 24, "{}", start.len());
+    let at = field(&rig, Text::NavLinkArc);
+    press(&mut rig, at);
+    let moved = arc(&drag_to(&mut rig, right(at, 60.0)));
+    assert_ne!(moved, start);
+    assert_untouched(&rig, &before);
+    release(&mut rig, right(at, 60.0));
+    assert_eq!(arc(&rig.frame(vec![])), moved);
+}
+
+#[test]
+fn walkable_ground_stays_while_a_number_is_dragged() {
+    let mut rig = rig(1, light);
+    rig.editor.physics_debug.show_walkable_for_test();
+    rig.frame(vec![]);
+    assert!(rig.editor.physics_debug.walkable_shown_for_test());
+    let at = field(&rig, Text::Intensity);
+    press(&mut rig, at);
+    drag_to(&mut rig, right(at, 50.0));
+    assert!(rig.editor.value_preview.is_some());
+    assert!(rig.editor.physics_debug.walkable_shown_for_test());
+    release(&mut rig, right(at, 50.0));
+    assert!(rig.editor.physics_debug.walkable_shown_for_test());
+}
+
 #[test]
 #[ignore = "timing; run with --ignored --nocapture"]
 fn bench_one_movement_in_a_scene_of_5000_objects() {
@@ -599,10 +770,11 @@ fn bench_one_movement_in_a_scene_of_5000_objects() {
     };
     let idle = (0..40).map(|_| frame(&mut rig, vec![])).collect();
     press(&mut rig, at);
+    // The first movement is long enough to start the drag.
+    drag_to(&mut rig, right(at, 10.0));
     let start = projections();
     let moved = (1..=40)
         .map(|step| {
-            // The first movement is long enough to start the drag.
             let to = right(at, 10.0 + 5.0 * step as f32);
             frame(&mut rig, vec![egui::Event::PointerMoved(to)])
         })

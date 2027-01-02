@@ -33,6 +33,18 @@ pub(in crate::scene_editor::component_workspace) struct Overlay {
     preview_visible: bool,
 }
 
+#[cfg(test)]
+impl Overlay {
+    pub(in crate::scene_editor::component_workspace) fn show_walkable_for_test(&mut self) {
+        self.walkable = true;
+    }
+
+    /// Whether the editing view draws the outline of the last bake.
+    pub(in crate::scene_editor::component_workspace) fn walkable_shown_for_test(&self) -> bool {
+        self.walkable && self.preview_visible
+    }
+}
+
 impl Overlay {
     pub(in crate::scene_editor::component_workspace) fn current_link_bindings(
         &self,

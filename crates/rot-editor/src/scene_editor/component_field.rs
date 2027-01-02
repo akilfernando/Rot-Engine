@@ -714,6 +714,11 @@ pub(super) fn scrub_axis(
         ui.data_mut(|data| data.insert_temp(cancelled_id, scrub.dragging));
         return None;
     }
+    // The field beside the letter takes its typed text in the frame the drag
+    // starts, so the letter moves the value from the next one on.
+    if scrub.dragging && ui.ctx().drag_started_id().is_some() {
+        return None;
+    }
     if scrub.dragging {
         let original = *value;
         let previous = input.map_or(original, |input| input.value);

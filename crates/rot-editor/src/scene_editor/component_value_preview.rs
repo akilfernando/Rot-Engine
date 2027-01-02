@@ -136,13 +136,21 @@ impl ComponentWorkspace {
     }
 
     /// Let dragged numbers write their unfinished value into the Inspector's
-    /// draft, which the caller puts back. Returns whether one may.
+    /// draft, which the caller puts back. Returns whether one may. Not in the
+    /// frame a drag starts: a press also ends typing in another field, whose
+    /// text goes into the draft in that frame and has to be saved.
     pub(super) fn begin_value_drag(&self, ui: &egui::Ui, blocked: bool) -> bool {
-        let live = !blocked && !self.runtime.in_play_mode() && ui.ctx().dragged_id().is_some();
-        if live {
-            component_field::begin_live(ui);
+        let ctx = ui.ctx();
+        if blocked || self.runtime.in_play_mode() || ctx.dragged_id().is_none() {
+            return false;
         }
-        live
+        if ctx.drag_started_id().is_some() {
+            // The first movement shows even when the pointer then rests.
+            ctx.request_repaint();
+            return false;
+        }
+        component_field::begin_live(ui);
+        true
     }
 
     /// Show `objects`, which hold the value of a drag that goes on.

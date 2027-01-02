@@ -254,7 +254,7 @@ command that also draws.
 
 The gizmos are drawn while editing, never in Play. The editor draws them
 again when the scene, an asset, the selection or the script changes, and
-hides them during a drag. **View Presets → Script Gizmos** in the Scene
+hides them while you drag an object or a Transform number. **View Presets → Script Gizmos** in the Scene
 view switches them off. The function has no `editor` table and cannot
 change anything. Each file gets 1 million instructions, 16 MiB and 16
 printed lines each time, and all files together 1,024 shapes; over a limit,

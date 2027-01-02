@@ -1588,4 +1588,6 @@ Build and platforms,flaw,"GitHub's Windows workspace check (tests) failed on P5B
 Build and platforms,flaw,"rot-editor --build says it found no scene but not which names count: scene.json, or a name that ends in .scene.json",P5B-323,small,open
 Build and platforms,not verified,"Development Build and Run was not exercised with the real player in a window, and nobody has checked such a game by hand",P5B-323,user,open
 Game view and Play,flaw,"Clicking an object's name in a Play Check assertion can do nothing, without saying so: when an unsaved edit has deleted the object from the open scene",P5B-324,small,open
-Inspector,left out,"A number dragged on a Particle System, a Sprite Animator or a Navigation Area shows in its Scene view preview only on release; those previews read the saved scene",P5B-326,small,open
+Inspector,left out,"A number dragged on a Particle System, a Sprite Animator or a Navigation Area, and its effect on Walkable Ground and script gizmos, shows in the Scene view only on release",P5B-326,small,open
+Inspector,not verified,"GitHub's Windows workspace check (tests) failed on P5B-326 (05a814d3b) as on P5B-321 to 324; which test and why was not visible to the lane",P5B-326,small,open
+Inspector,not verified,"The 16 ms limit of a dragged number counts projecting the scene and its guides; the Camera Preview plan, collider outlines and uploads to the graphics card are not counted or measured",P5B-326,small,open

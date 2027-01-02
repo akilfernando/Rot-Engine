@@ -188,8 +188,9 @@ impl ComponentWorkspace {
                 })
             });
         let active = editing && (self.physics_debug.walkable || selected_crossing);
-        // Hidden while a drag or scrub shows a pose the scene does not have yet.
-        self.physics_debug.preview_visible = active && !self.authored_edit_pending();
+        // Hidden while a drag or scrub shows a pose the scene does not have
+        // yet. A component number being dragged leaves the saved outline.
+        self.physics_debug.preview_visible = active && !self.edit_pending_beside_value();
         if !active {
             self.physics_debug.preview.stop();
             return;

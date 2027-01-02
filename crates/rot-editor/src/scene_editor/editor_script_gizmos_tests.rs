@@ -203,6 +203,25 @@ fn a_pass_runs_once_per_change_and_never_without_gizmo_scripts() {
     assert_eq!(labels(&editor), ["Renamed Door=5"]);
 }
 
+/// A component number dragged in the Inspector is in no scene yet, so the
+/// gizmos of the saved one stay and no script runs for each movement.
+#[test]
+fn gizmos_stay_while_a_component_number_is_dragged() {
+    let (_folder, mut editor, _, _) = door_project(&[("labels.lua", LABELS)]);
+    assert!(editor.script_gizmos_frame());
+    let drawn = labels(&editor);
+    let mut dragged = editor.session.scene().objects[0].clone();
+    dragged.components.clear();
+    editor.stage_value_preview(
+        &eframe::egui::Context::default(),
+        vec![(0, dragged)],
+        std::time::Instant::now(),
+    );
+    assert!(editor.authored_edit_pending());
+    assert!(editor.script_gizmos_frame());
+    assert_eq!((labels(&editor), passes(&editor)), (drawn, 1));
+}
+
 #[test]
 fn nothing_runs_with_the_switch_off_or_in_play() {
     let (_folder, mut editor, door, _) = door_project(&[("labels.lua", LABELS)]);

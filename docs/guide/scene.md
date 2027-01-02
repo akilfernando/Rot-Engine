@@ -207,8 +207,8 @@ Some things change only when you let go:
   it can in a scene with a large terrain or thousands of objects.
 - Numbers in a clip, a Timeline or a curve, and every number while a clip or
   Timeline preview is open.
-- The previews of a Particle System and a Sprite Animator, and the outlines
-  of Navigation Areas.
+- The previews of a Particle System and a Sprite Animator, the outlines of
+  Navigation Areas, **Walkable Ground** and the gizmos of editor scripts.
 - Numbers in windows outside the Inspector, such as Project Settings.
 
 A value the scene cannot use is not drawn: the last good picture stays.

@@ -14,6 +14,12 @@ value on release, and that a movement over 16 ms draws on release.
   it draw on other layers and keep their numbers until release. So do the
   keys of a clip, a Timeline and a curve, which hold their own state while
   dragged.
+- **The frame that starts a drag shows nothing yet.** A press also ends
+  typing in another field, and that text has to reach the scene. The value
+  shows from the next frame on.
+- **Overlays made from the saved scene stay as they are.** Walkable Ground
+  and script gizmos take a pass or a bake, so they follow on release rather
+  than disappear.
 - **Two slow movements in a row end the live picture for that drag.** One
   slow movement can be chance. After two, the view shows the saved value
   again until release. The next drag tries afresh.

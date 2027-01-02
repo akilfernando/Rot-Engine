@@ -102,7 +102,9 @@ impl ComponentWorkspace {
             self.editor_scripts.gizmos.handles.clear();
             return false;
         }
-        if self.authored_edit_pending() {
+        // A component number being dragged is in no scene yet: the shapes of
+        // the saved one stay.
+        if self.edit_pending_beside_value() {
             // A handle drag keeps the shapes it was started from.
             return self.script_handles.active();
         }

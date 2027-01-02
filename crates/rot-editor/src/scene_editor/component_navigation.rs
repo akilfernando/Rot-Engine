@@ -75,7 +75,7 @@ impl super::ComponentWorkspace {
         let Some(index) = self.selected_index else {
             return;
         };
-        let Some(owner) = self.session.scene().objects.get(index) else {
+        let Some(owner) = self.shown_scene().objects.get(index) else {
             return;
         };
         let mut links = owner
