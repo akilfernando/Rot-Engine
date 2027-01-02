@@ -94,7 +94,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Scenes and game flow | 2 | 12 of 12 done, 0 partial | Streaming (a part's assets load with the scene that refers to it), loading progress by size, a timed built-game load | 5B |
 | Save data | 2 | 9 of 9 done, 0 partial | Native Windows end-to-end proof, a creator-facing save inspector, and saving a spawned object's children | 5A; inspector unplanned |
 | Particles and effects | 2 | 20 of 20 done, 0 partial | Curves beyond size, sub emitters on birth, sphere-cast collision, GPU simulation | 5B |
-| Terrain, foliage, water | 2 | 16 of 16 done, 0 partial | Large worlds (a higher grid limit with chunks and level of detail), a height field collider, water that reflects the scene | 5B |
+| Terrain, foliage, water | 2 | 16 of 16 done, 0 partial | A height field collider, water that reflects the scene | 5B |
 | Navigation and AI | 2 | 15 of 15 done, 0 partial | Behavior Tree decorators and a list of a Script's functions; floors inside one mesh collider and an agent height | 5B |
 | Timeline and cinematics | 2 | 15 of 15 done, 0 partial | Tangents per channel, clip blending | 5B |
 | Build and platforms | 1 | 14 of 17 done, 1 partial | Physical Windows proof of export and editor, an installer | 5A |

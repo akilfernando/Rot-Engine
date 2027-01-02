@@ -1573,3 +1573,4 @@ Documentation,flaw,"Save As pauses the tutorial on the old file: the copy offers
 Documentation,flaw,"The tutorial's Choose the forward keys text does not say where to go if Project Settings was closed",P5B-315,small,open
 Documentation,flaw,"In Prefab Mode the tutorial's note says to undo, rename or start a new project, not to go back to the scene",P5B-315,small,open
 Documentation,flaw,"Under 1100 px of width (UI Scale counts) the editor changes layout and hides Tutorials, so a running tutorial vanishes",P5B-315,small,open
+"Terrain, foliage, water",flaw,"Far from the origin, about 8,000 units and more, a terrain made by Add Neighbor can be refused by Match Edges: rounding its position can pass the limit of a millimetre",P5B-314,small,open
