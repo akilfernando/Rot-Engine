@@ -4,7 +4,7 @@ Editor shell,Close a panel and reopen it from a menu,Window menu,Window menu,com
 Editor shell,Undo and redo any edit,Undo and Redo,Undo and Redo,common,done,
 Editor shell,Browse the undo history and jump to a step,Undo History,Undo History,common,done,Window → Undo History; guide scene.md
 Editor shell,Find any command by typing its name,Search (Ctrl+K),,common,done,Command palette
-Editor shell,Rebind keyboard shortcuts,Shortcuts Manager,Keyboard Shortcuts preferences,common,done,Help → Keyboard Shortcuts; P5B-322 planned
+Editor shell,Rebind keyboard shortcuts,Shortcuts Manager,Keyboard Shortcuts preferences,common,done,Help → Keyboard Shortcuts; rebound edit and build keys follow the focused pane (P5B-322)
 Editor shell,Set personal editor preferences,Preferences,Editor Preferences,common,done,Edit → Preferences
 Editor shell,Set project-wide settings,Project Settings,Project Settings,common,done,Edit → Project Settings
 Editor shell,"Create, open and switch projects from a launcher with recent projects",Unity Hub,Project Browser,common,done,Projects hub; recent list in workspace.rs
@@ -22,9 +22,9 @@ Hierarchy,See every object in the scene as a tree,Hierarchy window,Outliner,comm
 Hierarchy,Create empty objects and basic shapes,GameObject menu,Place Actors panel,common,done,Object menu and Create Child
 Hierarchy,Make one object the child of another by dragging,Drag to parent,Drag to attach,common,done,
 Hierarchy,Reorder objects among their siblings,Drag to reorder,,common,done,Drag or the sibling move items in the context menu
-Hierarchy,Rename an object in place,Rename (F2),Rename (F2),common,done,P5B-322 planned
-Hierarchy,Duplicate an object,Duplicate (Ctrl+D),Duplicate (Ctrl+D),common,done,P5B-322 planned
-Hierarchy,Delete an object and its children,Delete,Delete,common,done,P5B-322 planned
+Hierarchy,Rename an object in place,Rename (F2),Rename (F2),common,done,F2 from the Hierarchy or Edit menu; a selected asset is left alone (P5B-322)
+Hierarchy,Duplicate an object,Duplicate (Ctrl+D),Duplicate (Ctrl+D),common,done,Ctrl+D from the Hierarchy or Scene; a selected asset is left alone (P5B-322)
+Hierarchy,Delete an object and its children,Delete,Delete,common,done,Delete from the Hierarchy or Scene; a selected asset is left alone (P5B-322)
 Hierarchy,"Copy, cut and paste objects with their children",Copy and Paste,Copy and Paste,common,done,Also into another scene; guide scene.md
 Hierarchy,Select several objects with Ctrl and Shift,Multi-selection,Multi-selection,common,done,
 Hierarchy,Find objects by name,Hierarchy search,Outliner search,common,done,component_hierarchy_search.rs
@@ -112,9 +112,9 @@ Assets and import,Mark a texture as color or as linear data,sRGB (Color Texture)
 Assets and import,Choose a texture's maximum size and compression,Max Size and Compression,Maximum Texture Size and Compression,common,done,"Max Size, and Compression Automatic or None with the build format and size shown (P5B-142, 174)"
 Assets and import,Set a texture to pixel-sharp filtering or clamped edges,Filter Mode and Wrap Mode,Filter and Tiling Method,common,done,Filter and Edges on the texture; a material's own choice still wins (P5B-142)
 Assets and import,Change a model's import scale,Scale Factor,Import Uniform Scale,common,done,"Import Scale on OBJ, GLB and FBX; refused while a scene or prefab places the model (P5B-142)"
-Assets and import,Create folders and rename assets without breaking references,Project window,Content Browser,common,done,New Folder and Rename in the Assets panel. .rotmeta keeps identity. P5B-322 planned
+Assets and import,Create folders and rename assets without breaking references,Project window,Content Browser,common,done,New Folder and Rename in Assets; F2 on a file (Linux); .rotmeta keeps its identity (P5B-322)
 Assets and import,Move an asset to another folder,Drag in Project window,Move in Content Browser,common,done,Move to Folder for every catalog kind; refused when a file names it by path; not undoable (P5B-142)
-Assets and import,Duplicate or delete an asset,Duplicate and Delete,Duplicate and Delete,common,done,Duplicate and Delete (Move to Trash) in the Assets context menu; P5B-322 planned
+Assets and import,Duplicate or delete an asset,Duplicate and Delete,Duplicate and Delete,common,done,Ctrl+D and Delete in Assets or its context menu; Delete moves to Trash (Linux) (P5B-322)
 Assets and import,Find where an asset is used,Find References In Scene,Reference Viewer,common,done,"Find Uses lists saved scenes, prefabs, materials and settings; Delete warns with it (P5B-142)"
 Assets and import,Share a folder of assets with another project,Export Package,Migrate,common,partial,Linux only; assets used from outside the folder are left out
 Assets and import,Get ready-made assets from a store,Asset Store,Fab,common,none,
@@ -481,8 +481,8 @@ Timeline and cinematics,Nest one sequence inside another,Control Track with a ne
 Timeline and cinematics,Render a sequence to video,Recorder,Movie Render Queue,advanced,partial,Render Sequence saves pictures and a WAV and shows the FFmpeg command; no video file of its own (P5B-300)
 Timeline and cinematics,Fade the screen in and out,,Fade Track,advanced,done,A Fades list covers the picture and Game UI with a colour in or out (P5B-263)
 Build and platforms,Choose the scenes and settings that go into a build,Build Profiles,Project Settings Packaging,common,done,Project Settings > Build; play-and-build.md; P5B-323 planned
-Build and platforms,Build a runnable desktop game,Build,Package Project,common,done,File > Build; folder or archive; P5B-322 planned; P5B-323 planned
-Build and platforms,Build and launch the game in one step,Build And Run,Launch,common,done,File > Build and Run; P5B-322 planned; P5B-323 planned
+Build and platforms,Build a runnable desktop game,Build,Package Project,common,done,File > Build or its shortcut; folder or archive (P5B-322); P5B-323 planned
+Build and platforms,Build and launch the game in one step,Build And Run,Launch,common,done,File > Build and Run or a key you bind (P5B-322); P5B-323 planned
 Build and platforms,"Set the game's name, version and icon",Player Settings,Project Settings Description,common,done,"Display Name, Product Version, Icon"
 Build and platforms,Set the starting window size and fullscreen mode,Resolution and Presentation,Game User Settings defaults,common,done,Initial window size and mode in Build settings
 Build and platforms,Make a debug build with extra tools,Development Build,Development configuration,common,done,P5B-94 Development Build toolbar and Stats; P5B-323 planned

@@ -455,7 +455,14 @@ fn shift_v_arms_vertex_snap_and_v_still_arms_surface_snap() {
                 events: vec![key(shift)],
                 ..Default::default()
             },
-            |ui| action = editor.workspace.component_shortcuts(ui.ctx(), false, false),
+            |ui| {
+                action = editor.workspace.component_shortcuts(
+                    ui.ctx(),
+                    false,
+                    false,
+                    crate::workspace::AssetKeys::None,
+                )
+            },
         )
         .drop_without_applying_deltas();
         action

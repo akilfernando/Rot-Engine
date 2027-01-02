@@ -1012,7 +1012,39 @@ fn is_function_key(key: egui::Key) -> bool {
         .strip_prefix('F')
         .is_some_and(|number| number.parse::<u8>().is_ok())
 }
+/// Whether an asset takes Rename, Duplicate and Delete.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssetKeys {
+    /// The commands are not for Assets.
+    None,
+    /// Assets is the pane in use; another control may have the keyboard.
+    Pane,
+    /// A tile in Assets has the keyboard.
+    Tile,
+}
+
 impl Binding {
+    /// Not a key a focused control answers itself: Enter and Space press it,
+    /// and Tab, the arrows and Escape move on.
+    fn leaves_control_keys(&self) -> bool {
+        use egui::Key;
+        self.ctrl
+            || self.alt
+            || !matches!(
+                self.key,
+                Some(
+                    Key::Enter
+                        | Key::Space
+                        | Key::Tab
+                        | Key::Escape
+                        | Key::ArrowUp
+                        | Key::ArrowDown
+                        | Key::ArrowLeft
+                        | Key::ArrowRight
+                )
+            )
+    }
+
     fn consume_press(&self, ctx: &egui::Context) -> bool {
         let Some(key) = self.key else {
             return false;
@@ -2502,7 +2534,7 @@ impl Workspace {
     }
     #[cfg(test)]
     pub fn shortcuts(&mut self, ctx: &egui::Context, blocked: bool) -> Option<Action> {
-        self.workspace_shortcuts(ctx, blocked, false, false)
+        self.workspace_shortcuts(ctx, blocked, false, false, AssetKeys::None)
     }
 
     /// The history bindings can run on a focused editor surface that owns its other keys.
@@ -2554,8 +2586,9 @@ impl Workspace {
         ctx: &egui::Context,
         blocked: bool,
         object_clipboard: bool,
+        asset_keys: AssetKeys,
     ) -> Option<Action> {
-        self.workspace_shortcuts(ctx, blocked, true, object_clipboard)
+        self.workspace_shortcuts(ctx, blocked, true, object_clipboard, asset_keys)
     }
 
     pub fn capturing_shortcut(&self) -> bool {
@@ -2587,6 +2620,7 @@ impl Workspace {
         blocked: bool,
         component_hierarchy: bool,
         object_clipboard: bool,
+        asset_keys: AssetKeys,
     ) -> Option<Action> {
         if let Some(action) = self.capture {
             if !ctx.input(|i| i.focused)
@@ -2700,6 +2734,27 @@ impl Workspace {
                         | Action::Rotate
                         | Action::Scale
                 );
+            // Build opens its dialog from a control that is not in use.
+            let build_from_control = component_hierarchy
+                && !text_focused
+                && matches!(binding.action, Action::Export | Action::BuildAndRun)
+                && (binding.ctrl || binding.alt || binding.shift)
+                && binding.leaves_control_keys()
+                && !egui::Popup::is_any_open(ctx)
+                && ctx.dragged_id().is_none();
+            // A focused tile in Assets gives the asset its edit keys.
+            let asset_action = asset_keys != AssetKeys::None
+                && matches!(
+                    binding.action,
+                    Action::Rename | Action::Duplicate | Action::Delete
+                );
+            if asset_action && egui::Popup::is_any_open(ctx) {
+                return None;
+            }
+            let asset_from_tile = asset_action
+                && !text_focused
+                && asset_keys == AssetKeys::Tile
+                && binding.leaves_control_keys();
             let palette_from_row =
                 component_hierarchy && !text_focused && binding.action == Action::CommandPalette;
             #[cfg(any(target_os = "linux", windows))]
@@ -2719,6 +2774,8 @@ impl Workspace {
                 && !history_from_control
                 && !palette_from_row
                 && !attach_from_control
+                && !build_from_control
+                && !asset_from_tile
                 && !(object_action && object_clipboard)
                 && !matches!(
                     binding.action,
@@ -3995,7 +4052,10 @@ mod tests {
             true,
             vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
             &mut |ui| {
-                assert_eq!(workspace.component_shortcuts(&ctx, false, false), None);
+                assert_eq!(
+                    workspace.component_shortcuts(&ctx, false, false, AssetKeys::None),
+                    None
+                );
                 let stamp = ui.button("Stamp");
                 assert!(stamp.has_focus());
                 assert!(stamp.clicked());
@@ -4007,7 +4067,7 @@ mod tests {
             &mut |ui| {
                 assert!(ctx.egui_wants_keyboard_input());
                 assert_eq!(
-                    workspace.component_shortcuts(&ctx, false, false),
+                    workspace.component_shortcuts(&ctx, false, false, AssetKeys::None),
                     Some(Action::Save)
                 );
                 assert!(!ui.button("Stamp").clicked());
@@ -4043,7 +4103,7 @@ mod tests {
                     egui::Popup::open_id(&ctx, egui::Id::unique("save-focus-test-popup"));
                 }
                 assert_eq!(
-                    workspace.component_shortcuts(&ctx, blocked, false),
+                    workspace.component_shortcuts(&ctx, blocked, false, AssetKeys::None),
                     expected
                 );
                 if popup {
@@ -4058,7 +4118,10 @@ mod tests {
         frame(true, vec![save], &mut |ui| {
             ui.text_edit_singleline(&mut draft);
             assert!(ctx.text_edit_focused());
-            assert_eq!(workspace.component_shortcuts(&ctx, false, false), None);
+            assert_eq!(
+                workspace.component_shortcuts(&ctx, false, false, AssetKeys::None),
+                None
+            );
         });
         assert_eq!(draft, "uncommitted");
 
@@ -4070,7 +4133,10 @@ mod tests {
             true,
             vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
             &mut |ui| {
-                assert_eq!(workspace.component_shortcuts(&ctx, false, false), None);
+                assert_eq!(
+                    workspace.component_shortcuts(&ctx, false, false, AssetKeys::None),
+                    None
+                );
                 assert!(ui.button("Stamp").clicked());
             },
         );

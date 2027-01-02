@@ -213,6 +213,8 @@ use component_project_switch::ProjectSwitch;
 mod apply_play_values;
 #[path = "component_commands.rs"]
 mod component_commands;
+#[path = "component_edit_target.rs"]
+mod component_edit_target;
 #[path = "component_hud.rs"]
 mod component_hud;
 #[path = "component_path_ground.rs"]
@@ -1019,6 +1021,8 @@ pub(super) struct ComponentWorkspace {
     hierarchy_focus: Option<(usize, bool)>,
     hierarchy_clipboard_focus: Option<egui::Id>,
     scene_clipboard_focus: bool,
+    /// What Rename, Duplicate and Delete act on.
+    edit_target: component_edit_target::EditTarget,
     scene_clipboard_anchor: Option<egui::Id>,
     hierarchy_rename: Option<HierarchyRename>,
     hierarchy_name_click: Option<egui::Id>,
@@ -1444,6 +1448,7 @@ impl ComponentWorkspace {
             hierarchy_focus: None,
             hierarchy_clipboard_focus: None,
             scene_clipboard_focus: false,
+            edit_target: Default::default(),
             scene_clipboard_anchor: None,
             hierarchy_rename: None,
             hierarchy_name_click: None,
@@ -2761,7 +2766,7 @@ impl ComponentWorkspace {
             }
             DeferredSelection::Objects(ids) => {
                 self.current_folder = None;
-                self.asset_browser.selected = None;
+                self.leave_assets();
                 self.selection = ids.into_iter().collect();
                 self.selection_anchor = None;
                 self.rebuild_draft();
@@ -2780,7 +2785,7 @@ impl ComponentWorkspace {
 
     fn select(&mut self, id: Option<String>) {
         self.current_folder = None;
-        self.asset_browser.selected = None;
+        self.leave_assets();
         self.selection.clear();
         self.selection.extend(id.iter().cloned());
         self.selection_anchor = id;
@@ -2839,7 +2844,7 @@ impl ComponentWorkspace {
 
     fn select_row(&mut self, row: usize, modifiers: egui::Modifiers) {
         self.current_folder = None;
-        self.asset_browser.selected = None;
+        self.leave_assets();
         let objects = &self.session.scene().objects;
         let id = objects[self.row_at(row).0].id.clone();
         let additive = modifiers.command || modifiers.ctrl;
@@ -3947,7 +3952,7 @@ impl ComponentWorkspace {
                 };
                 (code, error.to_string())
             })?;
-        self.asset_browser.selected = None;
+        self.leave_assets();
         self.selection = copies.root_ids.iter().cloned().collect();
         self.selection_anchor = copies.root_ids.first().cloned();
         self.refresh();
@@ -4581,6 +4586,10 @@ impl ComponentWorkspace {
             return;
         }
         self.command(action);
+        if self.asset_browser.file_command_queued() {
+            // The main window runs it, also when Assets has its own window.
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        }
         if action == Action::OpenProject && self.project_switch.is_some() {
             self.runtime.release_input(ctx);
             ctx.request_repaint();
@@ -4623,7 +4632,7 @@ impl ComponentWorkspace {
         if !self.prefab_stage_allows(action) {
             return Handled::Done;
         }
-        if self.refuse_runtime_edit(action) {
+        if self.command_for_asset(action) || self.refuse_runtime_edit(action) {
             return Handled::Done;
         }
         // Objects stay selected in the Hierarchy while assets are selected.
@@ -7079,11 +7088,17 @@ impl ComponentWorkspace {
             || transform_active
             || self.runtime.input_owned()
             || self.palette.is_some();
+        self.note_edit_target(&ctx, None);
         let object_clipboard = self.object_clipboard_shortcuts(&ctx, shortcuts_blocked);
+        let asset_keys = self.asset_keys(&ctx);
         let panel_history = self.focused_panel_history(&ctx, shortcuts_blocked);
         if let Some(action) = panel_history.or_else(|| {
-            self.workspace
-                .component_shortcuts(&ctx, shortcuts_blocked, object_clipboard)
+            self.workspace.component_shortcuts(
+                &ctx,
+                shortcuts_blocked,
+                object_clipboard,
+                asset_keys,
+            )
         }) {
             self.use_view_under_pointer();
             self.command_from_ui(&ctx, action);
@@ -7292,6 +7307,9 @@ impl ComponentWorkspace {
                             && !transform_active
                             && self.project_settings.is_none()
                             && self.can_attach_selected_asset_to_agent();
+                    }
+                    if let Some(enabled) = self.asset_edit_enabled(action) {
+                        return !blocked && enabled;
                     }
                     !blocked
                         && self.prefab_stage_allows(action)

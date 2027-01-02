@@ -328,7 +328,7 @@ impl ComponentWorkspace {
 
     pub(super) fn select_folder(&mut self, id: String, additive: bool) {
         let objects = self.in_folder(&id);
-        self.asset_browser.selected = None;
+        self.leave_assets();
         if !additive {
             self.selection.clear();
         }

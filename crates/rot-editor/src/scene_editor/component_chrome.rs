@@ -58,14 +58,11 @@ impl ComponentWorkspace {
                         self.menu_action(ui, Action::Paste);
                     });
                     ui.separator();
-                    ui.add_enabled_ui(self.selected_index.is_some(), |ui| {
-                        self.menu_action(ui, Action::Duplicate);
-                    });
-                    let named = self.selected_index.is_some() || self.folder().is_some();
-                    ui.add_enabled_ui(named, |ui| {
-                        self.menu_action(ui, Action::Rename);
-                        self.menu_action(ui, Action::Delete);
-                    });
+                    let object = self.selected_index.is_some();
+                    self.edit_menu_action(ui, Action::Duplicate, object);
+                    let named = object || self.folder().is_some();
+                    self.edit_menu_action(ui, Action::Rename, named);
+                    self.edit_menu_action(ui, Action::Delete, named);
                     ui.separator();
                     self.menu_action(ui, Action::SelectAll);
                     ui.add_enabled_ui(!self.selection.is_empty(), |ui| {

@@ -475,12 +475,18 @@ impl ComponentWorkspace {
         if !blocked && !env.asset_dialog && pane == Pane::FrameDebugger {
             self.frame_debugger.handle_keys(&ctx);
         }
+        self.note_edit_target(&ctx, Some(pane));
         let object_clipboard = self.object_clipboard_shortcuts(&ctx, shortcuts_blocked);
+        let asset_keys = self.asset_keys(&ctx);
         let action = self
             .focused_panel_history(&ctx, shortcuts_blocked)
             .or_else(|| {
-                self.workspace
-                    .component_shortcuts(&ctx, shortcuts_blocked, object_clipboard)
+                self.workspace.component_shortcuts(
+                    &ctx,
+                    shortcuts_blocked,
+                    object_clipboard,
+                    asset_keys,
+                )
             });
         // Panel moves, Maximize and Pop Out act on the main window's dock.
         if let Some(action) = action.filter(|action| {

@@ -1460,9 +1460,12 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    if let Some(action) =
-                        editor.workspace.component_shortcuts(ui.ctx(), false, false)
-                    {
+                    if let Some(action) = editor.workspace.component_shortcuts(
+                        ui.ctx(),
+                        false,
+                        false,
+                        crate::workspace::AssetKeys::None,
+                    ) {
                         editor.command(action);
                     }
                     let popup = egui::Popup::is_any_open(ui.ctx());
