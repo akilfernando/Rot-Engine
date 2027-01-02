@@ -305,7 +305,7 @@ impl ComponentWorkspace {
             return;
         }
         self.current_folder = None;
-        self.asset_browser.selected = None;
+        self.leave_assets();
         self.hierarchy_search_reveal = ids.first().cloned();
         self.selection_anchor = ids.first().cloned();
         self.selection = ids.into_iter().collect();

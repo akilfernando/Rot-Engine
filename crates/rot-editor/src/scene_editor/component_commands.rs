@@ -192,7 +192,7 @@ impl ComponentWorkspace {
         };
         match pasted {
             Ok(pasted) => {
-                self.asset_browser.selected = None;
+                self.leave_assets();
                 self.selection = pasted.root_ids.iter().cloned().collect();
                 self.selection_anchor = pasted.root_ids.first().cloned();
                 self.error = None;
@@ -220,7 +220,7 @@ impl ComponentWorkspace {
             return;
         }
         self.current_folder = None;
-        self.asset_browser.selected = None;
+        self.leave_assets();
         self.selection_anchor = ids.first().cloned();
         self.selection = ids.into_iter().collect();
         self.rebuild_draft();

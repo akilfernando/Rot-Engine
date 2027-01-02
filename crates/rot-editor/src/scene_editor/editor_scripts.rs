@@ -717,7 +717,7 @@ impl ComponentWorkspace {
         self.session.discard_redo(undone);
         self.session.release_redo();
         self.current_folder = None;
-        self.asset_browser.selected = None;
+        self.leave_assets();
         self.selection = selection;
         self.selection_anchor = anchor;
         self.refresh();

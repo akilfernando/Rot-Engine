@@ -1134,7 +1134,7 @@ impl ComponentWorkspace {
             ui.ctx().request_repaint();
         }
         if maximized && !self.popped.contains(Pane::Assets) || !self.pane_active(Pane::Assets) {
-            self.asset_browser.hide();
+            self.assets_hidden();
             if self.asset_browser.has_thumbnail_demand() {
                 self.asset_browser.hide_thumbnails();
             }
@@ -1739,6 +1739,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn assets_panel(&mut self, ui: &mut egui::Ui, blocked: bool) {
+        self.set_asset_shortcuts();
         let actions = self.asset_browser_actions(blocked);
         #[cfg(any(target_os = "linux", windows))]
         let actions = super::asset_panel::BrowserActions {
@@ -2522,6 +2523,7 @@ impl ComponentWorkspace {
                         return;
                     }
                     let actions = self.asset_browser_actions(blocked);
+                    self.set_asset_shortcuts();
                     if let Some((id, kind)) = self.asset_browser.selected_usage_asset() {
                         if ui
                             .add_enabled(
@@ -3168,6 +3170,11 @@ mod documentation_window_tests;
 #[cfg(test)]
 #[path = "tooltip_audit_tests.rs"]
 mod tooltip_audit_tests;
+
+#[cfg(all(test, target_os = "linux"))]
+pub(super) fn pane_rect_for_test(editor: &ComponentWorkspace, pane: Pane) -> egui::Rect {
+    tests::pane_rect(editor, pane)
+}
 
 #[cfg(test)]
 mod tests {

@@ -1,5 +1,6 @@
 # Architecture and project decisions
 
+- [Edit keys for the pane in use](2027-01-02-keys-for-the-pane-in-use.md) records how P5B-322 decides whether Rename, Duplicate and Delete mean an asset or an object.
 - [Terrain in chunks with steps of detail](2026-12-31-terrain-detail.md) records how P5B-314 decides how coarse far ground may be, and why paint and light count.
 - [Prefab size and updated copies](2027-01-01-updated-prefab-copies.md) records how P5B-321 tells a prefab's new copies from the creator's edits, and what Save and a changed file do with them.
 - [Linux first, and proof before breadth](2027-01-01-linux-first.md) records the user's decision that Windows blocks nothing for now, and that new features wait.

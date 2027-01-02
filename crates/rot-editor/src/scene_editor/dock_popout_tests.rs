@@ -1289,6 +1289,38 @@ fn a_shortcut_goes_to_the_window_that_has_focus() {
     assert!(matches!(editor.transform_tool.tool, Tool::Scale));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn rename_in_the_popped_out_assets_window_is_for_the_asset() {
+    let mut rig = Rig::new();
+    std::fs::create_dir_all(rig.dir.path().join("Assets")).unwrap();
+    std::fs::write(rig.dir.path().join("Assets/Walk.lua"), "return {}").unwrap();
+    let (mut editor, windows) = popped_scene(&mut rig, cube_and_floor());
+    editor.pop_out(Pane::Assets);
+    let (store, _) = rot_assets::AssetStore::open_project(rig.dir.path()).unwrap();
+    let id = store.infos().next().unwrap().id.clone();
+    editor.asset_browser.refresh(&store, vec![], &[], &[], &[]);
+    editor.assets = Some(store);
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    editor.select(Some("cube".into()));
+    let scene = editor.session.scene().clone();
+    editor.asset_browser.selected = Some(id);
+    let window = viewport_id(Pane::Assets);
+    windows.borrow_mut().focus_window(window);
+    // A press in the window, then the key: the object stays selected.
+    for events in [
+        vec![button(egui::pos2(400.0, 580.0), true)],
+        vec![button(egui::pos2(400.0, 580.0), false)],
+        key(egui::Key::F2, egui::Modifiers::NONE),
+    ] {
+        windows.borrow_mut().send(window, events);
+        unfocused(&mut rig, &mut editor, &windows, 1);
+    }
+    unfocused(&mut rig, &mut editor, &windows, 1);
+    assert!(editor.asset_browser.file_dialog_open());
+    assert_eq!(editor.session.scene(), &scene);
+}
+
 // --- P5B-248: the Game view in its own window --------------------------
 
 /// Logs each Space press it sees and asks for the cursor grab.
