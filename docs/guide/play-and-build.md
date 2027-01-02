@@ -1023,10 +1023,17 @@ rot-editor --build ~/Games/Canopy --config Demo
 
 Save your changes in the editor before building. Without `--config`, the
 command uses the project's saved **Scenes in Build**, **Startup Scene**
-and **Player** settings. If no startup scene is set, it starts from
-`scene.json`. To match the opening scene in **File → Build…**, set a
-**Startup Scene** for **Default** or pass `--config` with the name selected
-in the editor.
+and **Player** settings. If no startup scene is set, it builds
+`scene.json`, or the project's only scene when that has another name. With
+several scenes and no `scene.json` the command stops, names them and writes
+nothing: add the ones to ship under **Scenes in Build**. To match the opening
+scene in **File → Build…**, set a **Startup Scene** for **Default** or pass
+`--config` with the name selected in the editor.
+
+Without **Scenes in Build**, **Build** and this command also start the scene
+once before they publish it, with each
+[Game Variable](../LUA-API.md#game-variables) at its default. An error in `on_start`
+stops the build and leaves no destination.
 
 - `--config NAME` builds a saved configuration: its scenes, format,
   **Development Build** and **Output Folder**. `--out`, `--format` and
