@@ -31,6 +31,11 @@ Decided by the agent in P5B-315, not by the user.
   time, so the step names **Edit** under that action and outlines it there, and
   says how to make it an Axis. Scrolled out of view it has no outline, but
   Show Me still goes to it.
+- **The form of an Input Action leads key by key.** It goes from Stable ID to
+  the kind, the negative and the positive key, and to Apply Action only when
+  all are there. A key on the wrong side is removed first, as the lists do not
+  offer it twice. Keys the action had before stay, unless it is full. Enter in
+  a text field still submits the form, as everywhere.
 - **An edited walk script still counts**, as long as it reads `move_x` and
   `move_z` the way the starter does.
 - **Controls are marked where they are drawn.** Only those on the shown step's

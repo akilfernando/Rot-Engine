@@ -2,6 +2,7 @@
 use super::pane_tests::{center, Window};
 use super::pointing::{marks_of, End, Mark, Marks, Place, OUTLINE};
 use super::*;
+use crate::input_ui::{Next, Side};
 use crate::scene_editor::project_settings::ProjectPage;
 use crate::workspace::Action;
 use eframe::egui::{
@@ -42,19 +43,53 @@ impl Window {
         self.frame(vec![]);
     }
 
-    /// Turn the wheel over the form, as far as it takes.
-    fn scroll_to_the_end(&mut self) {
-        for _ in 0..200 {
-            if self.at_the_end() {
-                return;
+    /// Do what the outline of the open form asks for, up to Apply Action.
+    /// Returns the way it took.
+    fn follow_form(&mut self) -> Vec<Next> {
+        let step = self.marks().unwrap().step;
+        let [Condition::InputAxisExists {
+            id,
+            negative,
+            positive,
+        }] = &step.done[..]
+        else {
+            panic!("{} has no form", step.id);
+        };
+        let mut way = Vec::new();
+        loop {
+            let (end, seen) = self.way();
+            let mark = seen.unwrap_or_else(|| panic!("{id}: no outline at {end:?}"));
+            let Place::Form(next) = mark.place else {
+                panic!("{id}: {:?} is outlined", mark.place);
+            };
+            way.push(next);
+            if next == Next::Apply {
+                return way;
             }
-            self.frame(vec![egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                source: egui::MouseWheelSource::Unknown,
-                delta: egui::vec2(0.0, -20.0),
-                phase: egui::TouchPhase::Move,
-                modifiers: egui::Modifiers::NONE,
-            }]);
+            assert!(way.len() < 10, "{id}: {way:?}");
+            self.click_at(mark.rect.center());
+            match next {
+                Next::Id => {
+                    let all = egui::Modifiers {
+                        ctrl: true,
+                        ..egui::Modifiers::COMMAND
+                    };
+                    self.key_with(all, egui::Key::A);
+                    self.frame(vec![egui::Event::Text(id.clone())]);
+                }
+                Next::Capture(side, _) => {
+                    // Nothing is outlined while a key is waited for.
+                    assert_eq!(outline(self), None);
+                    let key = match side {
+                        Side::Negative => negative,
+                        _ => positive,
+                    };
+                    self.key(egui::Key::from_name(&key.id().to_uppercase()).unwrap());
+                }
+                _ => {}
+            }
+            self.frame(vec![]);
+            self.frame(vec![]);
         }
     }
 
@@ -70,6 +105,7 @@ impl Window {
             Control::Row(_) => Place::Row,
             Control::Asset(_) => Place::Asset,
             Control::EditAction(_) => Place::EditAction,
+            Control::ActionForm => Place::Form(Next::Apply),
             Control::OpenField => marks.field.clone().expect("a number to set"),
         };
         let mut drawn = marks.drawn.iter();
@@ -110,17 +146,18 @@ fn every_target_is_drawn() {
             _ => {}
         }
         window.show_step(&step.id);
+        let mut followed = None;
         for _ in 0..8 {
             if window.at_the_end() {
                 break;
             }
             let (end, seen) = window.way();
             let mark = seen.unwrap_or_else(|| panic!("{}: nothing outlined at {end:?}", step.id));
-            window.click_at(mark.rect.center());
-            if mark.place == Place::Label(Text::StableId.plain()) {
-                // The rest of the form is further down.
-                window.scroll_to_the_end();
+            if matches!(mark.place, Place::Form(_)) {
+                followed = Some(window.follow_form());
+                continue;
             }
+            window.click_at(mark.rect.center());
             window.frame(vec![]);
             // A list scrolls to the choice after its first frame.
             window.frame(vec![]);
@@ -131,6 +168,20 @@ fn every_target_is_drawn() {
             step.id,
             window.way().0
         );
+        if step.action().is_some() {
+            // Apply Action was not pointed at before the keys were there. A new
+            // row comes with the first free key, which is A.
+            let mut expected = vec![Next::Id, Next::Add(Side::Negative)];
+            if step.id == "forward-keys" {
+                expected.push(Next::Capture(Side::Negative, 0));
+            }
+            expected.extend([
+                Next::Add(Side::Positive),
+                Next::Capture(Side::Positive, 0),
+                Next::Apply,
+            ]);
+            assert_eq!(followed, Some(expected), "{}", step.id);
+        }
         if step.id == "save" {
             // The button alone is not enough: this frame without its outline.
             let save = Place::Label(Text::LabelSave.plain());

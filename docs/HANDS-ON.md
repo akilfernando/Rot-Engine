@@ -5,7 +5,7 @@ This covers all 190 open rows of size `user` in
 
 - **Hands-on checks** (172 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 745 minutes of checks plus
+  grouped so each project is opened once. About 747 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -148,11 +148,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Fault: A browser opens before step 4, the window keeps growing or will not close, a result or **Open Help** lands on the wrong heading, a tip is missing or only repeats the label, or the editor stalls. In step 4 a 404 can mean you are signed out of GitHub; sign in and try once more.
 - Also covers (P5B-208): "The Documentation window and the new tips were checked with injected events and screenshots at 1280x800, not by a person…". Steps 1, 3 and 4 are that check.
 
-### B4. Documentation — The tutorial has not been followed with a real screen reader (15 min)
+### B4. Documentation — The tutorial has not been followed with a real screen reader (17 min)
 - Open: **Projects → New Project…**, then **Basic 3D**, named `Lesson`, in `~/rot-hands-on`, with **Start the Tutorial** on. Needs an editor installed from main after P5B-315, and a screen reader such as Orca running before the editor starts.
-- Do: 1. Listen to the first step in the **Tutorials** panel. 2. With the keyboard alone, press **Show Me**, then Enter, and go on like this to the step **Let the cube move**. 3. Press **Back**, then **Next**. 4. Press **Leave**, then **Resume**.
-- Works: Each new step is read once: its number, its name and what to do. Focus stays where you were when a step appears. **Show Me** moves it to the control the step means, and that control's name is read. **Back** also says that the step is done.
-- Fault: A step is silent, is read twice or cuts off what you are doing, a button has no name, or focus jumps when a step appears.
+- Do: 1. Listen to the first step in the **Tutorials** panel. 2. With the keyboard alone, press **Show Me**, then Enter, and go on like this to the step **Let the cube move**. 3. Press **Back**, then **Next**. 4. Press **Leave**, then **Resume**. 5. In **Edit → Preferences… → General**, set **UI Scale** to 1.5 and close the window. Follow three more steps, press **Back** and **Skip**, and set the scale back.
+- Works: Each new step is read once: its number, its name and what to do. Focus stays where you were when a step appears. **Show Me** moves it to the control the step means, and that control's name is read. **Back** also says that the step is done. At 1.5 the outline is still around the control the step means, all of it in view and on no neighbour, and the panel's text and buttons are not cut off.
+- Fault: A step is silent, is read twice or cuts off what you are doing, a button has no name, or focus jumps when a step appears. At 1.5 the outline is beside its control, too large or missing, or the panel is cut off.
+- Also covers (P5B-315): "Nobody has looked at the tutorial's outline and panel at UI scale 1.5". Step 5 is that check.
 
 ### B5. Documentation — Nobody new to Rot has followed the walk tutorial (15 min)
 - Open: a new Basic 3D project made as in B4, named `First Walk`, with someone who has not used Rot before at the computer and no screen reader. Needs an editor installed from main after P5B-315.

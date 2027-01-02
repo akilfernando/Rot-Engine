@@ -4,6 +4,7 @@ use super::pane_tests::Window;
 use super::pointing_tests::assert_on;
 use super::progress::State;
 use super::*;
+use crate::input_ui::{Next, Side};
 use crate::{scene_editor::component_inspector::AddComponent, workspace::Action};
 use eframe::egui::{self, accesskit::Role, Key};
 use rot_scene::{
@@ -545,6 +546,10 @@ fn an_action_that_exists_is_edited() {
             let kind = nodes
                 .find(|node| node.role() == Role::ComboBox && text(node) == Text::Button.plain());
             let kind = super::pane_tests::center(kind.expect("the kind"));
+            assert_eq!(
+                window.way().1.map(|mark| mark.place),
+                Some(super::pointing::Place::Form(Next::Kind))
+            );
             window.click_at(kind);
             window.click(Text::InputAxis.plain());
         }
@@ -556,6 +561,130 @@ fn an_action_that_exists_is_edited() {
     }
     window.frame(vec![]);
     assert_eq!((window.step(), window.state()), (Some("walk"), State::Open));
+}
+
+impl Window {
+    /// The form of `step`, opened in Project Settings.
+    fn open_form(&mut self, step: &str, button: &str) {
+        self.start();
+        self.at_open("select-cube");
+        self.select("Cube");
+        self.at_open("create-script");
+        let index = WALK.steps.iter().position(|one| one.id == step).unwrap();
+        self.editor.tutorial.as_mut().unwrap().show(index);
+        self.at_open(step);
+        self.show_me();
+        self.key(Key::Enter);
+        self.press(Text::LabelProjectSettings.plain());
+        self.press(Text::InputUiInputActions.plain());
+        self.show_me();
+        assert_eq!(self.focused(), Some(button));
+        self.key(Key::Enter);
+        self.frame(vec![]);
+    }
+
+    fn outlined_next(&self) -> Option<Next> {
+        match self.way().1?.place {
+            super::pointing::Place::Form(next) => Some(next),
+            _ => None,
+        }
+    }
+
+    /// What the form lacks next.
+    fn next(&self) -> Next {
+        match self.way().0 {
+            super::pointing::End::Control(super::pointing::Place::Form(next)) => next,
+            end => panic!("no form at {end:?}"),
+        }
+    }
+}
+
+/// Apply Action in sight is not where an unfinished form goes on.
+#[test]
+fn an_unfinished_action_is_not_applied() {
+    let mut window = Window::new();
+    window.size = egui::vec2(1280.0, 720.0);
+    window.open_form("sideways-keys", Text::AddAxis.plain());
+    assert_eq!(window.next(), Next::Id);
+    let field = window.way().1.unwrap().rect.center();
+    window.frame(vec![egui::Event::PointerMoved(field)]);
+    for _ in 0..40 {
+        window.frame(vec![egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            source: egui::MouseWheelSource::Unknown,
+            delta: egui::vec2(0.0, -60.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+    }
+    let apply = window.button(Text::ApplyAction.plain()).unwrap();
+    let apply = super::pane_tests::center(apply);
+    assert!(apply.y < window.size.y, "{apply:?}");
+    let strokes = super::pointing_tests::strokes(&window);
+    assert!(!strokes.iter().any(|at| at.contains(apply)));
+    assert_eq!(window.next(), Next::Id);
+    window.show_me();
+    let focus = window.focus;
+    let field = window.nodes.iter().find(|(id, _)| *id == focus).unwrap();
+    assert_eq!(field.1.value(), Some("action-1"));
+    assert_eq!(window.outlined_next(), Some(Next::Id));
+    window.select_all_and_type("move_x");
+    window.frame(vec![]);
+    assert_eq!(window.outlined_next(), Some(Next::Add(Side::Negative)));
+    window.show_me();
+    assert_eq!(window.focused(), Some(Text::AddKey.plain()));
+}
+
+/// Each key is on the other side, where the lists do not offer it a second
+/// time. Show Me and Enter lead through, and the creator's own key stays.
+#[test]
+fn an_axis_with_its_keys_the_wrong_way_round_can_be_put_right() {
+    let mut window = Window::new();
+    let action = ActionDefinition {
+        kind: ActionKind::Axis1d {
+            negative: vec![InputKey::ArrowLeft, InputKey::D],
+            positive: vec![InputKey::A],
+            mouse: None,
+            gamepad: None,
+            sensitivity: 1.0,
+        },
+        ..ActionDefinition::default()
+    };
+    let revision = window.editor.session.revision();
+    let editor = &mut window.editor;
+    editor
+        .set_input_action(revision, "move_x", Some(action))
+        .unwrap();
+    window.editor.refresh();
+    window.open_form("sideways-keys", Text::ComponentEditMenu.plain());
+    let mut way = Vec::new();
+    loop {
+        let next = window.next();
+        way.push(next);
+        assert!(way.len() < 10, "{way:?}");
+        window.show_me();
+        window.key(Key::Enter);
+        match next {
+            Next::Capture(Side::Negative, _) => window.key(Key::A),
+            Next::Capture(..) => window.key(Key::D),
+            _ => {}
+        }
+        window.frame(vec![]);
+        if next == Next::Apply {
+            break;
+        }
+    }
+    assert_eq!(way[0], Next::Remove(Side::Positive, 0));
+    assert!(way.contains(&Next::Remove(Side::Negative, 1)), "{way:?}");
+    let ActionKind::Axis1d {
+        negative, positive, ..
+    } = &window.editor.input_action_map["move_x"].kind
+    else {
+        panic!("an axis");
+    };
+    assert_eq!(negative, &[InputKey::ArrowLeft, InputKey::A]);
+    assert_eq!(positive, &[InputKey::D]);
+    window.at_open("forward-keys");
 }
 
 /// From the first step to the last without a pointer.

@@ -3,12 +3,15 @@
 //!
 //! Controls are marked where they are drawn. Only the ones on the way of the
 //! shown step are kept, for one frame, so nothing is kept without a tutorial.
-use super::{conditions::objects, progress::State, Control, Object, Pane, Progress, Step};
+use super::{
+    conditions::objects, progress::State, Condition, Control, Object, Pane, Progress, Step,
+};
 use crate::{
-    editor_theme, scene_editor::component_workspace::ComponentWorkspace, strings::Text,
-    ui_kit::tokens::*,
+    editor_theme, input_ui::Next, scene_editor::component_workspace::ComponentWorkspace,
+    strings::Text, ui_kit::tokens::*,
 };
 use eframe::egui;
+use rot_scene::input::InputKey;
 
 /// Wider than the ring of keyboard focus, and outside the control, so the two
 /// can be told apart.
@@ -27,6 +30,8 @@ pub(super) enum Place {
     Asset,
     /// **Edit** of the Input Action the step changes.
     EditAction,
+    /// What comes next in the form of the Input Action.
+    Form(Next),
     /// The Inspector's padlock.
     Lock,
     Pane(Pane),
@@ -48,7 +53,7 @@ pub(super) struct Mark {
 /// The marks of this frame.
 #[derive(Clone)]
 pub(super) struct Marks {
-    step: &'static Step,
+    pub(super) step: &'static Step,
     /// The controls on the way there is now.
     pub(super) target: &'static [Control],
     /// The object of the step's row, if the scene has it.
@@ -62,6 +67,8 @@ pub(super) struct Marks {
     /// The Tutorials panel is drawn.
     panel: bool,
     panel_before: bool,
+    /// The form of an Input Action is drawn in place of their list.
+    form: bool,
     pub(super) drawn: Vec<Mark>,
 }
 
@@ -125,6 +132,7 @@ impl Marks {
             Control::Row(_) => *place == Place::Row,
             Control::Asset(_) => *place == Place::Asset,
             Control::EditAction(_) => *place == Place::EditAction,
+            Control::ActionForm => matches!(place, Place::Form(_)),
             Control::OpenField => self.field.as_ref() == Some(place),
         })
     }
@@ -212,6 +220,49 @@ pub(crate) fn mark_action(ui: &egui::Ui, id: &str, response: &egui::Response) {
     if wanted {
         keep_response(response, Place::EditAction);
         scroll_when_it_appears(ui, &Place::EditAction, response);
+    }
+}
+
+/// The axis a tutorial's step waits for.
+pub(crate) struct WantedAxis {
+    pub(crate) id: &'static str,
+    pub(crate) negative: InputKey,
+    pub(crate) positive: InputKey,
+}
+
+/// The form of an Input Action is about to be drawn: the axis it is for, if a
+/// step asks for one.
+pub(crate) fn wanted_axis(ui: &egui::Ui) -> Option<WantedAxis> {
+    let step = ui.data_mut(|data| {
+        let marks = data.get_temp_mut_or_default::<Option<Marks>>(marks_id());
+        marks.as_mut().map(|marks| {
+            marks.form = true;
+            marks.step
+        })
+    })?;
+    step.done.iter().find_map(|condition| match condition {
+        Condition::InputAxisExists {
+            id,
+            negative,
+            positive,
+        } => Some(WantedAxis {
+            id,
+            negative: *negative,
+            positive: *positive,
+        }),
+        _ => None,
+    })
+}
+
+/// `response` is the control for `part` of the form, which has come to `next`.
+pub(crate) fn mark_form(ui: &egui::Ui, next: Option<Next>, part: Next, response: &egui::Response) {
+    if next != Some(part) || !ui.is_visible() {
+        return;
+    }
+    let place = Place::Form(part);
+    keep_response(response, place.clone());
+    if !ui.clip_rect().contains_rect(response.rect) {
+        scroll_when_it_appears(ui, &place, response);
     }
 }
 
@@ -340,6 +391,7 @@ impl ComponentWorkspace {
                 _ => None,
             }),
             panel: false,
+            form: false,
             drawn: Vec::new(),
         });
         ctx.data_mut(|data| data.insert_temp(marks_id(), marks));
@@ -414,6 +466,16 @@ impl ComponentWorkspace {
                     if marks.find(&Place::EditAction).is_some() {
                         seen = in_sight(&Place::EditAction);
                         end = End::Control(Place::EditAction);
+                    }
+                }
+                // The form is in place of the page's list. While it waits for a
+                // key none of its controls can be used.
+                Control::ActionForm => {
+                    if marks.form {
+                        let is_next = |mark: &&Mark| matches!(mark.place, Place::Form(_));
+                        let next = marks.drawn.iter().find(is_next);
+                        seen = next.filter(|mark| mark.rect.is_positive()).cloned();
+                        end = next.map_or(End::Nowhere, |mark| End::Control(mark.place.clone()));
                     }
                 }
                 Control::OpenField => {

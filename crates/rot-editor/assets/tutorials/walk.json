@@ -117,18 +117,16 @@
         { "label": "LabelProjectSettings" },
         { "label": "InputUiInputActions" },
         { "label": "AddAxis" },
-        { "label": "StableId" },
-        { "label": "ApplyAction" }
+        "action_form"
       ],
       "existing": {
-        "text": "Open {ComponentEditMenu}, {LabelProjectSettings}, {InputUiInputActions}. Choose {ComponentEditMenu} under move_x. If it is a {Button} or {InputAxis2d}, change that to {InputAxis}. Then give it A as negative and D as positive key and choose {ApplyAction}.",
+        "text": "Open {ComponentEditMenu}, {LabelProjectSettings}, {InputUiInputActions}. Choose {ComponentEditMenu} under move_x. If it is a {Button} or {InputAxis2d}, change that to {InputAxis}. Remove A and D from the wrong side. Then give it A as negative and D as positive key and choose {ApplyAction}.",
         "target": [
           { "label": "ComponentEditMenu" },
           { "label": "LabelProjectSettings" },
           { "label": "InputUiInputActions" },
           { "edit_action": "move_x" },
-          { "label": "AddKey" },
-          { "label": "ApplyAction" }
+          "action_form"
         ]
       },
       "done": [{ "input_axis_exists": { "id": "move_x", "negative": "a", "positive": "d" } }],
@@ -143,18 +141,16 @@
         { "label": "LabelProjectSettings" },
         { "label": "InputUiInputActions" },
         { "label": "AddAxis" },
-        { "label": "StableId" },
-        { "label": "ApplyAction" }
+        "action_form"
       ],
       "existing": {
-        "text": "Choose {ComponentEditMenu} under move_z. If it is a {Button} or {InputAxis2d}, change that to {InputAxis}. Then give it W as negative and S as positive key and choose {ApplyAction}.",
+        "text": "Choose {ComponentEditMenu} under move_z. If it is a {Button} or {InputAxis2d}, change that to {InputAxis}. Remove W and S from the wrong side. Then give it W as negative and S as positive key and choose {ApplyAction}.",
         "target": [
           { "label": "ComponentEditMenu" },
           { "label": "LabelProjectSettings" },
           { "label": "InputUiInputActions" },
           { "edit_action": "move_z" },
-          { "label": "AddKey" },
-          { "label": "ApplyAction" }
+          "action_form"
         ]
       },
       "done": [{ "input_axis_exists": { "id": "move_z", "negative": "w", "positive": "s" } }],

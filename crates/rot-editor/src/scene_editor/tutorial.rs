@@ -34,7 +34,9 @@ mod pointing;
 mod pointing_tests;
 #[path = "tutorial_progress.rs"]
 mod progress;
-pub(crate) use pointing::{mark, mark_action, mark_choice, mark_field, mark_script};
+pub(crate) use pointing::{
+    mark, mark_action, mark_choice, mark_field, mark_form, mark_script, wanted_axis, WantedAxis,
+};
 pub(super) use pointing::{mark_lock, mark_pane, mark_row, mark_tab};
 pub(super) use progress::Progress;
 #[cfg(test)]
@@ -124,6 +126,8 @@ enum Control {
     Asset(String),
     /// **Edit** of the Input Action with this ID.
     EditAction(String),
+    /// What the form of the step's Input Action lacks, and then Apply Action.
+    ActionForm,
     /// The first number the step sets that is not right yet.
     OpenField,
 }
@@ -144,6 +148,7 @@ impl Control {
             | Self::Label(_)
             | Self::Asset(_)
             | Self::EditAction(_)
+            | Self::ActionForm
             | Self::OpenField => None,
         }
     }
@@ -313,6 +318,10 @@ impl Tutorial {
                 .target
                 .iter()
                 .chain(other.iter().flat_map(|way| &way.target));
+            let mut forms = controls.clone();
+            if forms.any(|control| *control == Control::ActionForm) && step.action().is_none() {
+                return refuse("it points at a form and waits for no Input Action");
+            }
             for id in controls.filter_map(Control::action) {
                 if step.action() != Some(id) {
                     return refuse(&format!("it edits {id} and does not wait for it"));
