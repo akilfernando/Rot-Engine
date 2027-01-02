@@ -699,6 +699,11 @@ fn run_scene(
     };
     match execute(snapshot, Work::Run, cancel.clone()) {
         Ok(Completion::Ran(report)) => from_report(scene, report, store, &session),
+        Ok(Completion::SceneChanged(diagnostic)) => {
+            let mut result = SceneResult::new(scene, Outcome::Stale);
+            result.diagnostic = Some(diagnostic);
+            result
+        }
         Ok(Completion::Refused { status, diagnostic }) => {
             let mut result = SceneResult::new(scene, Outcome::from_refusal(status));
             result.diagnostic = Some(diagnostic);

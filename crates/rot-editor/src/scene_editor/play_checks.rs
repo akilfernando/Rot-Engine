@@ -31,6 +31,7 @@ mod recording;
 mod refresh;
 mod scene_load;
 pub(crate) mod suite;
+mod trial;
 pub(super) use refresh::RefreshStatus;
 
 const RETAINED: usize = 8;
@@ -59,6 +60,8 @@ pub(super) struct Host {
     pub(super) open: bool,
     page: Page,
     latest_run: Option<Result<u64, String>>,
+    /// The scene the latest run was started for.
+    latest_scene: Option<PathBuf>,
     edit_message: String,
     next: u64,
     active: Option<Job>,
@@ -97,6 +100,7 @@ enum DialogAction {
     Reopen,
     Capture,
     Run,
+    RunCurrentScene,
     RunAll,
     Save,
     Cancel,
@@ -110,6 +114,8 @@ struct Job {
     kind: &'static str,
     state: &'static str,
     dismissed: bool,
+    /// The run tries the saved check on the current scene.
+    trial: bool,
     path: PathBuf,
     cancel: Arc<AtomicBool>,
     receiver: Receiver<Result<Completion, String>>,
@@ -122,6 +128,9 @@ enum Completion {
     RefreshPrepared(refresh::Proposal),
     RecordingVerified(recording::Verified),
     Ran(Report),
+    /// The saved check is out of date because of the scene alone, so it can
+    /// be tried on the current scene.
+    SceneChanged(String),
     Refused {
         status: &'static str,
         diagnostic: String,
@@ -138,6 +147,15 @@ enum Work {
     Save(Box<PlayCheck>, Option<Vec<u8>>),
     VerifyRecording(recording::Verify),
     Run,
+    /// Run the saved input and assertions on the current scene, once, without
+    /// touching the saved check.
+    RunCurrentScene,
+}
+
+impl Work {
+    fn is_run(&self) -> bool {
+        matches!(self, Self::Run | Self::RunCurrentScene)
+    }
 }
 use super::script_prefab_assets::ScriptPrefabs;
 
@@ -496,8 +514,9 @@ impl Host {
             Work::PrepareRefresh => "refresh",
             Work::Save(..) if approved_refresh.is_some() => "refresh",
             Work::Save(..) => "save",
-            Work::Run => "run",
+            Work::Run | Work::RunCurrentScene => "run",
         };
+        let trial = matches!(work, Work::RunCurrentScene);
         let state = if matches!(work, Work::PrepareRefresh) {
             "preparing"
         } else {
@@ -519,11 +538,15 @@ impl Host {
             })
             .map_err(|e| e.to_string())?;
         self.next = self.next.max(id);
+        if kind == "run" {
+            self.latest_scene = Some(path.clone());
+        }
         self.active = Some(Job {
             id,
             kind,
             state,
             dismissed: false,
+            trial,
             path,
             cancel,
             receiver,
@@ -553,7 +576,15 @@ impl Host {
         }
         let mut receipt =
             json!({"operation_id":job.id.to_string(),"operation":job.kind,"state":"complete"});
+        if job.trial {
+            trial::label(&mut receipt, &job.path);
+        }
         match result {
+            Ok(Completion::SceneChanged(diagnostic)) => {
+                self.message = diagnostic.chars().take(1024).collect();
+                receipt["report"] = json!({"status":"stale","diagnostic":self.message});
+                trial::offer(&mut receipt, &job.path);
+            }
             Ok(Completion::Refused { status, diagnostic }) => {
                 self.message = diagnostic.chars().take(1024).collect();
                 if job.kind == "refresh" {
@@ -569,8 +600,13 @@ impl Host {
             Ok(Completion::Ran(report)) => {
                 receipt["report"] = json!(report);
                 let status = status_label(&receipt["report"]["status"]);
+                let scene = if job.trial {
+                    " on the current scene"
+                } else {
+                    ""
+                };
                 self.message = format!(
-                    "Play check {} · {status} · completed tick {}",
+                    "Play check {}{scene} · {status} · completed tick {}",
                     report.name, report.completed_tick
                 );
             }
@@ -696,7 +732,11 @@ impl Host {
 
 impl Job {
     fn inspect(&self) -> Value {
-        json!({"operation_id":self.id.to_string(),"operation":self.kind,"state":self.state,"cancellation_requested":self.cancel.load(Ordering::Acquire)})
+        let mut value = json!({"operation_id":self.id.to_string(),"operation":self.kind,"state":self.state,"cancellation_requested":self.cancel.load(Ordering::Acquire)});
+        if self.trial {
+            trial::label(&mut value, &self.path);
+        }
+        value
     }
 }
 fn status_label(status: &Value) -> &'static str {
@@ -766,7 +806,8 @@ fn execute_guarded(
     } else {
         None
     };
-    let loaded = if matches!(work, Work::Run) {
+    let trial = matches!(work, Work::RunCurrentScene);
+    let loaded = if work.is_run() {
         match PlayCheck::decode(&read_case(&sidecar)?) {
             Ok(case) => Some(case),
             Err(diagnostic) => {
@@ -779,6 +820,9 @@ fn execute_guarded(
     } else {
         None
     };
+    if trial {
+        trial::check_single_scene(loaded.as_ref().expect("read saved case"))?;
+    }
     let saved_load = match &work {
         Work::Save(case, _) => case.scene_load.as_ref(),
         _ => loaded.as_ref().and_then(|case| case.scene_load.as_ref()),
@@ -822,7 +866,7 @@ fn execute_guarded(
     };
     let (project, physics, resources, identity, scripts) = match prepare() {
         Ok(prepared) => prepared,
-        Err(error) if matches!(work, Work::Run) => {
+        Err(error) if work.is_run() => {
             return Ok(stale(format!(
                 "Check resources changed or are unavailable. {error}"
             )));
@@ -831,11 +875,20 @@ fn execute_guarded(
     };
     if let Some(case) = &loaded {
         let fields = case.identity.stale_fields(&identity);
-        if !fields.is_empty() {
-            return Ok(stale(format!(
+        let scene_only = trial::only_scene_changed(case, &identity);
+        if trial && fields.is_empty() {
+            return Err(Text::PlayChecksAlreadyCurrent.plain().into());
+        }
+        if !fields.is_empty() && !(trial && scene_only) {
+            let diagnostic = format!(
                 "Changed {}; re-pin the case explicitly without replacing its expectations.",
                 fields.join(", ")
-            )));
+            );
+            return Ok(if scene_only {
+                Completion::SceneChanged(diagnostic)
+            } else {
+                stale(diagnostic)
+            });
         }
     }
     let prepare_load = |(file, previous_scene_id)| {
@@ -853,7 +906,7 @@ fn execute_guarded(
     };
     let load = match target.map(prepare_load).transpose() {
         Ok(load) => load,
-        Err(error) if matches!(work, Work::Run) => return Ok(stale(error)),
+        Err(error) if work.is_run() => return Ok(stale(error)),
         Err(error) => return Err(error),
     };
     if cancel.load(Ordering::Acquire) {
@@ -891,8 +944,12 @@ fn execute_guarded(
             load.verify(&snapshot.saved, &resources, &identity, &physics)?;
             Ok(Completion::CapturedSceneLoad(identity, load.expected))
         }
-        Work::Run => {
-            let case = loaded.expect("read saved case");
+        Work::Run | Work::RunCurrentScene => {
+            let mut case = loaded.expect("read saved case");
+            if trial {
+                // Only this run's copy; the saved check keeps its identity.
+                case.identity.clone_from(&identity);
+            }
             let runtime = component_check_runtime(
                 &snapshot.saved,
                 scripts,
@@ -960,6 +1017,14 @@ fn execute_guarded(
             {
                 return Ok(stale(
                     "Project collision settings changed during the check.".into(),
+                ));
+            }
+            if trial
+                && report.status != check::Status::Cancelled
+                && snapshot.saved.with_verified_saved(|| ()).is_err()
+            {
+                return Ok(stale(
+                    "The saved scene changed outside the editor. Reopen it.".into(),
                 ));
             }
             Ok(Completion::Ran(report))
@@ -1399,7 +1464,7 @@ impl Host {
                         if self.showing_suite {
                             self.open_source = self.suite.show(ui).or(self.open_source.take());
                         } else {
-                            self.show_results(ui);
+                            action = self.show_results(ui, path, busy).or(action.take());
                         }
                     }
                     Page::Edit => {
@@ -1631,12 +1696,17 @@ impl Host {
             }
             return;
         }
-        if action == DialogAction::Run {
+        if matches!(action, DialogAction::Run | DialogAction::RunCurrentScene) {
             self.page = Page::Results;
             self.showing_suite = false;
         }
         let result = (|| {
             let snapshot = snapshot(action != DialogAction::Reopen)?;
+            if action == DialogAction::RunCurrentScene
+                && self.latest_scene.as_ref() != Some(&snapshot.path)
+            {
+                return Err(Text::PlayChecksOtherScene.plain().into());
+            }
             self.draft_path = Some(snapshot.path.clone());
             let work = match action {
                 DialogAction::Reopen => Work::Load,
@@ -1656,6 +1726,7 @@ impl Host {
                 }
                 DialogAction::UseRecording => Work::VerifyRecording(self.verify_recording_use()?),
                 DialogAction::Run => Work::Run,
+                DialogAction::RunCurrentScene => Work::RunCurrentScene,
                 DialogAction::Save => Work::Save(
                     Box::new(self.draft.clone().ok_or("Create or reopen a check first")?),
                     self.baseline.clone(),
@@ -1672,7 +1743,7 @@ impl Host {
         })();
         if let Err(error) = result {
             self.message.clone_from(&error);
-            if action == DialogAction::Run {
+            if matches!(action, DialogAction::Run | DialogAction::RunCurrentScene) {
                 self.latest_run = Some(Err(error));
             } else {
                 self.edit_message = error;
@@ -1680,7 +1751,12 @@ impl Host {
         }
     }
 
-    fn show_results(&self, ui: &mut egui::Ui) {
+    fn show_results(
+        &self,
+        ui: &mut egui::Ui,
+        path: Option<&std::path::Path>,
+        busy: bool,
+    ) -> Option<DialogAction> {
         let id = match &self.latest_run {
             None => {
                 kit::section_card(ui).show(ui, |ui| {
@@ -1692,12 +1768,12 @@ impl Host {
                             .weak(),
                     );
                 });
-                return;
+                return None;
             }
             Some(Err(error)) => {
                 kit::status_error(ui, Text::PlayChecksRunFailed.plain());
                 ui.label(error);
-                return;
+                return None;
             }
             Some(Ok(id)) => *id,
         };
@@ -1708,13 +1784,15 @@ impl Host {
                     ui,
                     if job.cancel.load(Ordering::Acquire) {
                         Text::PlayChecksCancelling
+                    } else if job.trial {
+                        Text::PlayChecksRunningCurrentScene
                     } else {
                         Text::PlayChecksRunning
                     }
                     .plain(),
                 );
             });
-            return;
+            return None;
         }
         let Some(receipt) = self
             .receipts
@@ -1722,14 +1800,25 @@ impl Host {
             .find(|row| decimal(&row["operation_id"]) == Some(id))
         else {
             ui.label(Text::PlayChecksNoResults.plain());
-            return;
+            return None;
         };
+        let trial = trial::is_trial(receipt);
+        // A trial speaks for one scene only, so another scene never shows it.
+        if trial && self.latest_scene.as_deref() != path {
+            ui.label(Text::PlayChecksNoResults.plain());
+            return None;
+        }
         let Some(report) = receipt.get("report") else {
-            kit::status_error(ui, Text::PlayChecksRunFailed.plain());
+            let heading = if trial {
+                Text::PlayChecksCurrentSceneFailed
+            } else {
+                Text::PlayChecksRunFailed
+            };
+            kit::status_error(ui, heading.plain());
             if let Some(diagnostic) = receipt["diagnostic"].as_str() {
                 ui.label(diagnostic);
             }
-            return;
+            return None;
         };
         let name = report["name"]
             .as_str()
@@ -1737,6 +1826,7 @@ impl Host {
         let status = status_label(&report["status"]);
         let rows = report["results"].as_array();
         let scene_load = report.get("scene_load").and_then(Value::as_object);
+        let mut action = None;
         kit::section_card(ui)
             .fill(kit::colors(ui).background)
             .show(ui, |ui| {
@@ -1767,6 +1857,9 @@ impl Host {
                     }
                 });
                 kit::section_title(ui, name);
+                if trial {
+                    ui.label(Text::PlayChecksCurrentSceneOnly.plain());
+                }
                 let total = rows.map_or(0, Vec::len) + usize::from(scene_load.is_some());
                 if total > 0 {
                     let passed = rows
@@ -1805,8 +1898,18 @@ impl Host {
                 if let Some(text) = report["diagnostic"].as_str() {
                     ui.label(text);
                 }
-                if report["status"] == "stale" {
+                if report["status"] == "stale" || trial {
                     ui.label(Text::PlayChecksRefreshSaved.plain());
+                }
+                if trial::offered(receipt) && self.latest_scene.as_deref() == path {
+                    let run = ui.add_enabled_ui(!busy && !self.scene_dirty, |ui| {
+                        kit::button(ui, Text::PlayChecksRunCurrentScene.plain())
+                            .on_hover_text(Text::PlayChecksRunCurrentSceneTip.plain())
+                            .on_disabled_hover_text(Text::PlayChecksSaveSceneFirst.plain())
+                    });
+                    if run.inner.clicked() {
+                        action = Some(DialogAction::RunCurrentScene);
+                    }
                 }
                 if let Some(rows) = rows.filter(|rows| !rows.is_empty()) {
                     ui.add_space(SPACE_XS);
@@ -1818,6 +1921,7 @@ impl Host {
                     }
                 }
             });
+        action
     }
 }
 
@@ -2606,7 +2710,7 @@ mod tests {
         }}));
         host.latest_run = Some(Ok(1));
         let mut output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
-            host.show_results(ui);
+            host.show_results(ui, None, false);
         });
         output.textures_delta.clear();
         let labels: Vec<_> = output
@@ -2859,6 +2963,7 @@ mod tests {
             kind: "run",
             state: "running",
             dismissed: false,
+            trial: false,
             path: PathBuf::new(),
             cancel: Arc::new(AtomicBool::new(false)),
             receiver,
