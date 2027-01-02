@@ -3034,3 +3034,98 @@ fn stacked_floors_sample_walks_under_the_bridge_crosses_it_and_climbs_to_the_upp
         "{report:?}"
     );
 }
+
+/// The prefabs of a project and the Lua modules its scripts require.
+fn add_project_files(project: &Path, scene: &mut ComponentScene) {
+    use rot_scene::component_scene::{PrefabSource, RuntimePrefab};
+    let temp = tempfile::tempdir().unwrap();
+    copy_dir(&project.join("Assets"), &temp.path().join("Assets"));
+    let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let (prefabs, issues) = assets.read_project_prefabs();
+    assert!(issues.is_empty(), "{issues:?}");
+    for file in prefabs {
+        let source = PrefabSource::read_json(&file.bytes).unwrap();
+        let prefab = RuntimePrefab::new(&file.id, source.scene().clone()).unwrap();
+        scene.runtime_prefabs.insert(file.id, prefab);
+    }
+    let scripts = assets
+        .infos()
+        .filter(|info| info.kind == rot_assets::AssetKind::Script && info.source.ends_with(".lua"));
+    for info in scripts {
+        let (_, text) = assets.verify_script(&info.id).unwrap();
+        let file = ScriptFile {
+            asset_id: info.id.clone(),
+            path: info.source.clone(),
+            text: text.to_string(),
+        };
+        scene.script_modules.insert(info.source.clone(), file);
+    }
+}
+
+/// Collecting a coin spawns a burst and destroys the coin. A trigger round
+/// the player and the coins hears the player come in once all the same.
+#[test]
+fn platformer_trigger_hears_the_player_once_while_coins_are_collected() {
+    let folder = "../rot-platformer";
+    let project = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content")
+        .join(folder);
+    let edit = |scene: &mut ComponentScene| {
+        add_project_files(&project, scene);
+        let zone = serde_json::json!({
+            "id": "zone", "name": "zone", "enabled": true, "parent": null,
+            "transform": {"translation": [0.0, 1.0, 0.0], "rotation": [0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]},
+            "components": [
+                {"id": "zone-collider", "enabled": true, "type": "collider", "role": "sensor",
+                    "offset": [0.0, 0.0, 0.0],
+                    "shape": {"type": "box", "half_extents": [2.0, 2.0, 3.0]}},
+                {"id": "zone-script", "enabled": true, "type": "script",
+                    "binding": {"object_id": "zone", "source_id": "zone-lua", "enabled": true,
+                        "properties": {}}}
+            ]
+        });
+        scene.objects.push(serde_json::from_value(zone).unwrap());
+        let listener = ScriptFile {
+            asset_id: "zone-lua".into(),
+            path: "Assets/zone.lua".into(),
+            text: r#"return {
+  on_trigger_enter = function(_, _, other, h) h.log("zone in " .. other.id) end,
+  on_trigger_exit = function(_, _, other, h) h.log("zone out " .. other.id) end,
+}"#
+            .into(),
+        };
+        scene.script_files.insert("zone-lua".into(), listener);
+    };
+    let mut run = play_edited(folder, "level-1.scene.json", edit, |_| {});
+    let coins = |run: &Run| {
+        let scene = game(run).component_scene().unwrap();
+        let ids = scene.objects.iter().map(|object| object.id.as_str());
+        ids.filter(|id| ["coin-01", "coin-02"].contains(id)).count()
+    };
+    let mut heard = Vec::new();
+    let mut entered_with = None;
+    let mut hear = |run: &Run| {
+        let logs = game(run).script_logs().iter();
+        heard.extend(
+            logs.map(|log| log.message.clone())
+                .filter(|line| line.starts_with("zone ")),
+        );
+        if heard.len() == 1 && entered_with.is_none() {
+            entered_with = Some(coins(run));
+        }
+    };
+    while coins(&run) > 0 {
+        assert!(run.tick() < ticks(3.0), "two coins are on the way");
+        step_input(&mut run, axes(&[("move_z", -1.0)]));
+        hear(&run);
+    }
+    for _ in 0..5 {
+        step_input(&mut run, ActionFrame::default());
+        hear(&run);
+    }
+    assert!(at(&run, "player")[2] > -2.5, "still in the zone");
+    assert_eq!(entered_with, Some(2), "the player came in before any coin");
+    assert_eq!(heard, ["zone in player"]);
+}

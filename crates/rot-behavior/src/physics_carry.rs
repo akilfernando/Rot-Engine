@@ -63,6 +63,10 @@ impl PhysicsState {
 
     /// Remember what touched in the world this one was rebuilt from.
     pub(crate) fn carry_contacts(&mut self, previous: &Self) {
+        #[cfg(test)]
+        if tests::FORGET.get() {
+            return;
+        }
         // What a world without listeners found, nobody was told.
         if !self.collect_events || !previous.collect_events {
             return;
@@ -134,5 +138,84 @@ impl PhysicsState {
                 .iter()
                 .filter_map(|(pair, &trigger)| stop(pair, trigger)),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::collections::BTreeMap;
+    use std::time::Instant;
+
+    use rot_scene::RigidBodyType;
+
+    use crate::lua_component_tests::{attach_file_script, empty_component_scene, simple_object};
+    use crate::physics::tests::{box_object, rb_component};
+    use crate::{Engine, Limits};
+
+    thread_local! {
+        /// Rebuild as before contacts were carried over a spawn, to compare.
+        pub(super) static FORGET: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// A tick with a spawn among 1,000 resting bodies, each with a script
+    /// that hears contacts: as it was, with every contact told again, and as
+    /// it is. Prints; asserts nothing about time.
+    #[test]
+    #[ignore = "explicit measurement; a spawn among 1,000 resting bodies"]
+    fn bench_spawn_among_1k_resting_bodies() {
+        let run = |name: &str, forget: bool, spawn: bool| {
+            FORGET.set(forget);
+            let mut scene = empty_component_scene("resting");
+            scene.objects.extend([
+                simple_object("driver", None),
+                box_object("coin", [0.0, -50.0, 0.0], [0.5; 3], None),
+                box_object("floor", [0.0, -0.5, 0.0], [100.0, 0.5, 100.0], None),
+            ]);
+            let act = if spawn {
+                "h.spawn(h.find('coin'), {translation={0, 50 + n, 0}, rotation={0, 0, 0}, scale={1, 1, 1}})"
+            } else {
+                ""
+            };
+            let script = format!(
+                "local n = 0 return {{ on_update = function(_, _, _, h) n = n + 1 if n > 60 then {act} end end }}"
+            );
+            let none = BTreeMap::new;
+            let file = "Assets/Driver.lua";
+            attach_file_script(&mut scene, "driver", "d", "d", file, &script, none());
+            for index in 0..1_000 {
+                let id = format!("crate{index}");
+                let at = [(index % 32) as f32 * 2.0, 0.5, (index / 32) as f32 * 2.0];
+                let body = rb_component(&format!("{id}-rb"), RigidBodyType::Dynamic);
+                scene
+                    .objects
+                    .push(box_object(&id, at, [0.5; 3], Some(body)));
+                let listener =
+                    "local heard = 0 return { on_collision_enter = function() heard = heard + 1 end }";
+                let (part, file) = (format!("{id}-s"), "Assets/Crate.lua");
+                attach_file_script(&mut scene, &id, &part, "crate", file, listener, none());
+            }
+            let mut engine = Engine::new(Limits::default()).unwrap();
+            let mut runtime = engine.reset_component(&scene, 0).unwrap();
+            for _ in 0..65 {
+                engine.step(&mut runtime).unwrap();
+            }
+            let mut times: Vec<_> = (0..20)
+                .map(|_| {
+                    let before = Instant::now();
+                    engine.step(&mut runtime).unwrap();
+                    before.elapsed().as_secs_f64() * 1e3
+                })
+                .collect();
+            times.sort_by(f64::total_cmp);
+            println!(
+                "{name}: median {:.2} ms, worst {:.2} ms a tick",
+                times[10], times[19]
+            );
+            FORGET.set(false);
+        };
+        run("no spawn", false, false);
+        run("a spawn, before", true, true);
+        run("a spawn, after", false, true);
     }
 }
