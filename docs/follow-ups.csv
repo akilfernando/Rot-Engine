@@ -1585,4 +1585,5 @@ Build and platforms,flaw,"GitHub's Windows workspace check (tests) failed on P5B
 Build and platforms,flaw,"rot-editor --build says it found no scene but not which names count: scene.json, or a name that ends in .scene.json",P5B-323,small,open
 Build and platforms,not verified,"Development Build and Run was not exercised with the real player in a window, and nobody has checked such a game by hand",P5B-323,user,open
 Physics,flaw,"Painting a Tilemap during Play renumbers its boxes, so what rests on it can hear an exit and an enter for a box that only changed number (by reading, no test)",P5B-325,small,open
-Physics,not verified,"A Character Controller standing on a Kinematic platform may still lose a tick of its own move to rounding; the repair in physics_character_move.rs sees still floors",P5B-325,small,open
+Physics,flaw,"A Character Controller on a moving Kinematic platform loses its own walk in a few ticks (4 of 109 in a test) to Rapier's rounding; physics_character_move.rs repairs it only on what stands still",P5B-325,small,open
+Build and platforms,flaw,"GitHub's Windows workspace check (tests) failed on P5B-325 (9f9ca9435), as on P5B-321 to 323; which test and why was not visible to the lane",P5B-325,small,open

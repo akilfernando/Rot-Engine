@@ -18,3 +18,7 @@ sideways move. Rot puts both right around its own call, in
 `physics_character_move.rs`, and does not patch Rapier: the repair is small,
 and a patched copy would have to be kept up. When Rapier is updated, run that
 file's tests with the repair off. If they pass, delete it.
+
+The repair leaves a move alone once something moving has had a part in it.
+Rapier adds a platform's motion to what is left of the move and tells nobody,
+so a walk that a platform cancels out looks the same as one that was lost.
