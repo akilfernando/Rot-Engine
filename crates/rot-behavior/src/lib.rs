@@ -53,6 +53,7 @@ mod audio_motion_tests;
 #[cfg(test)]
 mod audio_tests;
 pub use audio::{AudioBatch, AudioCue, MAX_AUDIO_REQUESTS_PER_STEP};
+mod coroutine_hooks;
 pub mod debug;
 pub mod play_check;
 pub mod play_test;
@@ -75,6 +76,7 @@ mod animator_from_pose;
 pub use animator::{AnimatorRuntimeSnapshot, LiveAnimatorParamPatch, RuntimeParamValue};
 mod component_runtime;
 mod debug_draw;
+pub mod debug_scripts;
 mod scene_change;
 mod scene_flow;
 pub use scene_flow::{saved_window, SceneLoad, SceneRequest, SceneSession, SCENE_LOAD_STAGES};
@@ -278,7 +280,7 @@ impl Limits {
         Ok(())
     }
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
     Setup,
@@ -968,6 +970,9 @@ pub struct Engine {
     /// an error raised in a hook no place of its own.
     stopped_line: Rc<Cell<Option<u32>>>,
     debugger_armed: Rc<Cell<bool>>,
+    /// Hook events other than the instruction count's.
+    #[cfg(test)]
+    line_events: Rc<Cell<u64>>,
     debugger: Rc<RefCell<Option<debug::DebugSession>>>,
     batch_state: Rc<RefCell<Option<Table>>>,
     batch_active: Rc<Cell<bool>>,
@@ -1156,6 +1161,9 @@ impl Engine {
         lua.set_memory_limit(limits.memory_bytes).map_err(|e| {
             Diagnostic::plain(DiagnosticCode::MemoryLimit, Phase::Setup, &e.to_string())
         })?;
+        coroutine_hooks::install(&lua).map_err(|e| {
+            Diagnostic::plain(DiagnosticCode::Runtime, Phase::Setup, &e.to_string())
+        })?;
         let failure = Rc::new(Cell::new(None));
         let debugger = Rc::new(RefCell::new(None));
         // Weak: a step holds a Lua thread, so a strong link would keep the VM alive.
@@ -1190,6 +1198,8 @@ impl Engine {
             failure,
             stopped_line: Rc::default(),
             debugger_armed,
+            #[cfg(test)]
+            line_events: Rc::default(),
             debugger,
             batch_state,
             batch_active,
@@ -1213,9 +1223,14 @@ impl Engine {
         engine.install_hook(false)?;
         Ok(engine)
     }
-    /// Owner-thread idle boundary only; attaching arms line/call/return hooks.
-    /// Reset validation still executes with stops suppressed.
-    pub fn set_debugger(&mut self, session: Option<debug::DebugSession>) -> Result<(), Diagnostic> {
+    /// Owner-thread idle boundary only, before Reset or between two ticks;
+    /// attaching arms line/call/return hooks, in coroutines that wait too.
+    /// Reset validation still executes with stops suppressed. After an error
+    /// nothing runs until a call with `None` succeeds.
+    pub fn set_debugger(
+        &mut self,
+        mut session: Option<debug::DebugSession>,
+    ) -> Result<(), Diagnostic> {
         if session
             .as_ref()
             .is_some_and(|session| !session.uses_cancellation(&self.cancel))
@@ -1225,6 +1240,10 @@ impl Engine {
                 Phase::Setup,
                 "debugger and engine must share the same cancellation token",
             ));
+        }
+        if let Some(session) = &mut session {
+            // A scene that already runs loaded its modules before this.
+            session.load_modules(&self.project_modules.borrow().files);
         }
         self.install_hook(session.is_some())?;
         self.debugger_armed.set(session.is_some());
@@ -1269,54 +1288,63 @@ impl Engine {
         }
         let closing_play = self.closing_play.clone();
         let stopped_line = Rc::clone(&self.stopped_line);
+        #[cfg(test)]
+        let line_events = Rc::clone(&self.line_events);
+        let hook: coroutine_hooks::Hook = Rc::new(move |lua, event| {
+            #[cfg(test)]
+            if event.event() != DebugEvent::Count {
+                line_events.set(line_events.get() + 1);
+            }
+            if (c.load(Ordering::Relaxed) && !closing_play.get())
+                || (armed_flag.get()
+                    && !closing_play.get()
+                    && debugger
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(debug::DebugSession::cancelled))
+            {
+                f.set(Some(DiagnosticCode::Cancelled));
+                return Err(mlua::Error::runtime("behavior cancelled"));
+            }
+            // Line/call/return events must not consume instruction budget.
+            if event.event() == DebugEvent::Count {
+                if batch_active.get() {
+                    if let Some(tbl) = batch_state.borrow().as_ref() {
+                        if let Ok(cur) = tbl.raw_get::<usize>(1i64) {
+                            if cur != batch_last.get() {
+                                b.set(0);
+                                batch_last.set(cur);
+                            }
+                        }
+                    }
+                }
+                b.set(b.get().saturating_add(u64::from(interval)));
+                t.set(t.get().saturating_add(u64::from(interval)));
+                if b.get() > binding_limit || t.get() > tick_limit {
+                    f.set(Some(DiagnosticCode::InstructionLimit));
+                    stopped_line
+                        .set(lua_component::script_location_from(lua, 0).map(|(_, line)| line));
+                    return Err(mlua::Error::runtime(
+                        "behavior instruction budget exhausted",
+                    ));
+                }
+            }
+            if armed_flag.get() && !closing_play.get() {
+                if let Some(session) = debugger.borrow_mut().as_mut() {
+                    if let Err(error) = session.hook(lua, event) {
+                        if session.cancelled() {
+                            f.set(Some(DiagnosticCode::Cancelled));
+                        }
+                        return Err(error);
+                    }
+                }
+            }
+            Ok(VmState::Continue)
+        });
+        let global = Rc::clone(&hook);
         self.lua
-            .set_global_hook(triggers, move |lua, event| {
-                if (c.load(Ordering::Relaxed) && !closing_play.get())
-                    || (armed_flag.get()
-                        && !closing_play.get()
-                        && debugger
-                            .borrow()
-                            .as_ref()
-                            .is_some_and(debug::DebugSession::cancelled))
-                {
-                    f.set(Some(DiagnosticCode::Cancelled));
-                    return Err(mlua::Error::runtime("behavior cancelled"));
-                }
-                // Line/call/return events must not consume instruction budget.
-                if event.event() == DebugEvent::Count {
-                    if batch_active.get() {
-                        if let Some(tbl) = batch_state.borrow().as_ref() {
-                            if let Ok(cur) = tbl.raw_get::<usize>(1i64) {
-                                if cur != batch_last.get() {
-                                    b.set(0);
-                                    batch_last.set(cur);
-                                }
-                            }
-                        }
-                    }
-                    b.set(b.get().saturating_add(u64::from(interval)));
-                    t.set(t.get().saturating_add(u64::from(interval)));
-                    if b.get() > binding_limit || t.get() > tick_limit {
-                        f.set(Some(DiagnosticCode::InstructionLimit));
-                        stopped_line
-                            .set(lua_component::script_location_from(lua, 0).map(|(_, line)| line));
-                        return Err(mlua::Error::runtime(
-                            "behavior instruction budget exhausted",
-                        ));
-                    }
-                }
-                if armed_flag.get() && !closing_play.get() {
-                    if let Some(session) = debugger.borrow_mut().as_mut() {
-                        if let Err(error) = session.hook(lua, event) {
-                            if session.cancelled() {
-                                f.set(Some(DiagnosticCode::Cancelled));
-                            }
-                            return Err(error);
-                        }
-                    }
-                }
-                Ok(VmState::Continue)
-            })
+            .set_global_hook(triggers, move |lua, event| global(lua, event))
+            .and_then(|()| coroutine_hooks::rehook(&self.lua, triggers, &hook))
             .map_err(|e| {
                 Diagnostic::plain(DiagnosticCode::Runtime, Phase::Setup, &e.to_string())
             })?;
@@ -2897,6 +2925,8 @@ mod component_command_tests;
 mod component_edits_tests;
 #[cfg(test)]
 mod debug_action_tests;
+#[cfg(test)]
+mod debug_attach_tests;
 #[cfg(test)]
 mod debug_step_tests;
 #[cfg(test)]

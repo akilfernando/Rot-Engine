@@ -241,6 +241,7 @@ documentation when implementing; existing bindings that already match stay.
   in the Console, not the message.
 - **No instructions on screen.** Do not describe how the software works under
   a control. If people need teaching, that belongs in a tooltip or the docs.
+  Only the Tutorials panel is excepted.
 
 Real examples from the current editor and their replacements:
 
@@ -256,7 +257,9 @@ Real examples from the current editor and their replacements:
 
 All user-facing text goes through one string table with a key per string.
 New code must not contain inline user-facing literals. This is also what
-makes the Rot wording optional and translation possible later.
+makes the Rot wording optional and translation possible later. A tutorial's
+titles and sentences are excepted: they live in its file in
+`rot-editor/assets/tutorials/`, and name each label by its key in the table.
 
 ## 9. Rot and Plain
 

@@ -26,7 +26,7 @@ Shaders,not verified,Material Graph with a real AI client and in a built game,"P
 Shaders,flaw,A Sample Texture card does not show its slot or channel until selected,P5B-92,small,open
 Build and platforms,left out,Build profiles with several saved configurations,,package,done
 Build and platforms,left out,An installer,,package,open
-Build and platforms,flaw,`rot-editor --build` uses a debug binary and is Linux only,P5B-89,package,open
+Build and platforms,flaw,`rot-editor --build` uses a debug binary and is Linux only,P5B-89,package,done
 Build and platforms,flaw,The Build dialog does not refuse a destination inside `Assets`,P5B-89,small,done
 Build and platforms,not verified,Open Build Folder against a native file manager,,user,open
 Build and platforms,not verified,Stats showed dashes on Canopy's title menu in a development build; not checked on a gameplay scene,P5B-94,small,open
@@ -36,7 +36,7 @@ Build and platforms,left out,An in-game console for a built game (the log file l
 Build and platforms,not verified,Physical Windows export and editor (P5A-04),,hardware,open
 Game UI,left out,Dropdown,,package,done
 Game UI,flaw,Toggle `set_on` ignores the toggle group,,small,done
-Game UI,left out,"Input Field: a movable caret, selection, copy and paste, IME, multi-line, masking",P5B-36,package,open
+Game UI,left out,Input Field composition through an input method (IME),P5B-36,package,open
 Game UI,flaw,Gamepad buttons reach gameplay while an Input Field has focus,P5B-36,small,done
 Game UI,not verified,The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own,P5B-36,small,done
 Game UI,left out,"Drag to scroll, a draggable bar and scroll position from Lua",P5B-101,package,done
@@ -113,7 +113,8 @@ Networking,not verified,Servicing while paused in a real window; a long editor s
 AI workflow,flaw,"MCP refusals name wrong or missing keys only, not wrong values",P5B-42,small,open
 AI workflow,flaw,A real client did not find that `behavior_runtime_reset` must come before play; say so in the tool descriptions,P5B-60,small,done
 AI workflow,not verified,Live AI approval prompts need a hands-on review,,user,open
-Inspector,flaw,Shortcuts do nothing while an Inspector control has focus,,small,open
+Inspector,flaw,Build and Build and Run shortcuts are blocked by a focused non-text Inspector control,,small,open
+Inspector,flaw,New and Open shortcuts are blocked by a focused non-text Inspector control,,small,open
 Inspector,flaw,Compact Inspector rows can truncate longer labels such as Camera Mode (full label on hover),,small,open
 Editor shell,not verified,Dock pane requests: only the Profiler path is tested; no native run,R-DOCK,small,done
 Editor shell,not verified,"Recovery of unfinished Inspector typing, and recovery from a real crash",R-RECOVER,user,open
@@ -202,6 +203,7 @@ Assets and import,not verified,"FBX import through MCP asset_import by a real cl
 Prefabs,flaw,A prefab edit does not reach scenes opened later in the same editor session; the build shows the new version (traced to open_in_project),dry run 2026-12-04,small,done
 Prefabs,flaw,Save as Prefab is only in the Hierarchy right-click menu; the menus and Ctrl+K do not find it,dry run 2026-12-04,small,done
 Prefabs,flaw,"A prefab root is stored at scale 1, so copies placed later differ in size from a scaled original (by design; surprised the agent)",dry run 2026-12-04,small,open
+Scripting,left out,Lua prefab spawns require explicit scale and the prefab handle cannot read the prefab's authored scale,P5B-321,small,open
 Prefabs,left out,No way to list which scenes and objects use a prefab; asset_inspect usage covers textures only,dry run 2026-12-04,package,done
 Scenes and game flow,flaw,Named input actions belong to each scene; New Scene starts with none and Play stops with unknown input action,dry run 2026-12-04,small,done
 Scenes and game flow,left out,A project-level input action map shared by every scene,dry run 2026-12-04,package,done
@@ -1190,7 +1192,7 @@ Assets and import,flaw,"A bulk change imports one file at a time: 200 textures o
 Assets and import,left out,"An editor or computer that stops during a bulk change leaves some files new and some old with no Undo step; nothing at the next start says so",P5B-271,small,open
 Assets and import,left out,"Labels are compared after lower-casing only: two spellings of one accented letter in different Unicode forms count as two labels",P5B-271,small,open
 Assets and import,not verified,Labels and bulk changes were never run on Windows: hosted CI builds the editor code there but its new tests are for Linux only,P5B-271,hardware,open
-Assets and import,flaw,"With one asset selected, Delete and Ctrl+D act on the objects still selected in the Hierarchy, not on the asset, as they did before P5B-271",P5B-271,small,open
+Assets and import,flaw,"With one asset selected, Delete and Ctrl+D can act on the objects still selected in the Hierarchy. F2 can start a Hierarchy rename or be swallowed.",P5B-271,small,open
 Build and platforms,not verified,Nobody has made two build configurations or run an editor script from a terminal by hand; checks were tests and injected events,P5B-276,user,open
 Build and platforms,not verified,"Building configurations and running an editor script from a Windows terminal, with a drive-letter output folder, was only read, not run on a Windows machine",P5B-276,hardware,open
 Build and platforms,left out,"Player settings such as name, icon and window size are shared by every build configuration",P5B-276,package,open
@@ -1449,6 +1451,18 @@ Hierarchy,left out,"An asset dropped on a folder row does nothing; drop it in th
 Hierarchy,left out,"Editor scripts and script panels cannot read or change folders; MCP can, with scene_folder_edit",P5B-305,small,open
 Hierarchy,flaw,"An older editor refuses a scene with folders by naming the unknown field, not the version that is needed",P5B-305,small,open
 Networking,flaw,a_loopback_host_answers_only_loopback_and_at_most_20_a_second failed once in a loaded full run and passed 3 of 3 alone,P5B-305,small,done
+Documentation,not verified,authoring_guides_filter_and_open_the_reference_without_editing_the_scene stalled at asset worker shutdown after its wake failed with EPERM. Three reference render tests did not run.,P5B-309,small,open
+Game UI,not verified,"Left and Right use one visual order for the whole field in mixed-direction text. Row crossings in multiline fields are untested.",P5B-309,small,done
+Game UI,not verified,The full-workspace Inspector test remains open after the asset worker wake refusal. The lead verified the Input Field Inspector rows in a hidden editor window.,P5B-309,small,open
+Game UI,not verified,"4096 chars at d00cd0b68 in release on one Intel Core Ultra 9 275HX (24 threads, load 2–3). Latin medians 1.99/1.98 ms (10.6 once, otherwise ≤3.2). Arabic 2.81/2.93 ms (max 3.9).",P5B-309,small,done
+Game UI,not verified,"Hand typing and the system clipboard remain unverified. The lead checked the Notes and Password sample in a hidden editor window with injected input.",P5B-309,user,open
+Game UI,not verified,The lead checked multiline selection and password dots in a hidden editor window at d00cd0b68.,P5B-309,hardware,done
+Game UI,not verified,Standard single-line Input Field paint matched the pre-package shapes and CPU mesh data across 13 headless captures.,P5B-309,small,done
+Game UI,not verified,Input Field authoring was exercised through the in-process MCP dispatcher. Authoring through a connected client remains unverified.,P5B-309,user,open
+Build and platforms,not verified,GitHub tests passed for the reviewed multiline and password Input Field package.,P5B-309,hardware,done
+Game UI,flaw,A double click at the end of a line selects the line break or the next row's word.,P5B-309,small,open
+Game UI,flaw,Delete at the start of a wrapped row draws the caret on the row above.,P5B-309,small,open
+Game UI,flaw,Left and Right need one extra press at every soft wrap.,P5B-309,small,open
 Game view and Play,left out,"A Play Check does not follow the Start Button of Project Settings to its scene, as Play, a built game and a play test do",P5B-310,small,open
 Scripting,left out,"The completion files for a code editor do not know the t of a play test in Tests/",P5B-310,small,open
 Editor shell,left out,"On Windows, a Lua error in a game script names its file and line but does not open it in the code editor",P5B-310,small,open
@@ -1519,6 +1533,12 @@ Audio,not verified,"Nobody has looked at the Audio Mixer's Effects box, its FX m
 Audio,flaw,"Reverb and echo amounts mix by the square root, so a bus gets up to 3 dB louder halfway when an effect sounds much like the dry signal",P5B-308,small,open
 Audio,flaw,"Leaving a reverb zone with Blend Distance 0 while a snapshot moves that bus's reverb fades in 17 ms instead of 50 ms (BusTrack::configure)",P5B-308,small,open
 Audio,left out,"An AI app cannot read the values of one snapshot over 24 KB (about fifty buses with every effect); project_audio_inspect lists it by name as too_large",P5B-308,small,open
+Profiling and debugging,flaw,"Attached in mid-run, a Visual Script that only listens to events shows no variables at a stop: its Lua holds v outside the frame, and On Start ran before",P5B-313,small,open
+Profiling and debugging,flaw,"play-and-build.md said that only a Development Build has the Profiler's link; a release build started with --development has it and takes typed commands. The guide says so now",P5B-313,small,done
+Profiling and debugging,not verified,"The script debugger on a running build in a window, on Linux and Windows: stop, step, Detach, and closing the editor while stopped",P5B-313,hardware,open
+Profiling and debugging,not verified,"No test sets a breakpoint of an attached build in the script of a prefab spawned after the attach (a World Part has one)",P5B-313,small,open
+Profiling and debugging,left out,"A stop of an attached build in a Visual Script names the action in the pane but does not open the Visual Script window with its variables",P5B-313,small,open
+Profiling and debugging,flaw,"The Script Debugger says Running for an attached game that its player has paused, so a breakpoint that does not stop looks broken",P5B-313,small,open
 Editor shell,flaw,"Escape in the Run Hooks and other Version Control questions looks to be taken by the Inspector first (component_dock.rs checks surface_edit_pending, not version_control_asks); read in code, not run",P5B-312,small,open
 Extensibility,left out,"The asset_import tool's description does not mention import scripts or script_settings; only its reply and the rot-mcp README do",P5B-312,small,open
 Extensibility,flaw,"An asset_import call without texture_role is first checked as Base Color, before an import script can choose another role",P5B-312,small,open
@@ -1545,3 +1565,11 @@ Assets and import,flaw,"The thumbnail of a mesh over 12,288 triangles leaves out
 "Terrain, foliage, water",not verified,"Release timings since paint counts along both axes: run bench_largest_terrain_detail again; the recorded ones are from when hills drew 23.9% of their triangles, not 28.4%",P5B-314,small,open
 Build and platforms,not verified,"Windows, run 53151132609 at 151fe06ca: the Agent prefab smoke timed out waiting for Open Prefab; cause unknown, neither tied to terrain nor shown to be harmless",P5B-314,small,open
 "Terrain, foliage, water",flaw,"Add Neighbor names the new collider {id}-collider without looking if that ID is taken; if it is, no object is placed and the new terrain file stays unused in Assets",P5B-314,small,open
+Documentation,not verified,"Nobody has looked at the tutorial's outline and panel at UI scale 1.5",P5B-315,small,open
+Documentation,not verified,"The tutorial has not been followed with a real screen reader; its tests read the AccessKit tree",P5B-315,user,open
+Documentation,not verified,"Nobody new to Rot has followed the walk tutorial",P5B-315,user,open
+Editor shell,flaw,"The Window menu is taller than a short window: at 1024x560 its last row, Tutorials, is below the edge",P5B-315,small,open
+Documentation,flaw,"Save As pauses the tutorial on the old file: the copy offers Return to Scene, not to go on there",P5B-315,small,open
+Documentation,flaw,"The tutorial's Choose the forward keys text does not say where to go if Project Settings was closed",P5B-315,small,open
+Documentation,flaw,"In Prefab Mode the tutorial's note says to undo, rename or start a new project, not to go back to the scene",P5B-315,small,open
+Documentation,flaw,"Under 1100 px of width (UI Scale counts) the editor changes layout and hides Tutorials, so a running tutorial vanishes",P5B-315,small,open

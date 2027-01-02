@@ -39,6 +39,40 @@ impl ComponentWorkspace {
             && !self.music_composer.is_open()
     }
 
+    /// Whether the project has the scene `file`, open or on disk.
+    pub(super) fn has_scene_file(&self, file: &str) -> bool {
+        let path = self.path.with_file_name(file);
+        self.open_scenes.number_of(&path).is_some() || path.is_file()
+    }
+
+    /// Edit the scene `file` of this project: turn to it if it is open beside
+    /// this one, or open it as File → Open does, which asks about unsaved
+    /// changes. `false` says that it is gone.
+    pub(super) fn go_to_scene(&mut self, ctx: &egui::Context, file: &str) -> bool {
+        if !self.has_scene_file(file) {
+            return false;
+        }
+        let path = self.path.with_file_name(file);
+        if let Some(number) = self.open_scenes.number_of(&path) {
+            self.select_from_panel(ctx, DeferredSelection::OtherScene(number, None));
+            return true;
+        }
+        self.command(Action::Open);
+        if self.scene_picker.is_some() {
+            let opening = self.startup_project.clone().and_then(|project| {
+                super::super::project_scenes::Picker::open_named(ctx, project, &self.path, file)
+            });
+            match opening {
+                Ok(picker) => self.scene_picker = Some(picker),
+                Err(error) => {
+                    self.scene_picker = None;
+                    self.error = Some(error);
+                }
+            }
+        }
+        true
+    }
+
     /// Whether a file is being written or read whose Undo step or object
     /// goes to the scene that is active when it is done.
     fn asset_work_pending(&self) -> bool {

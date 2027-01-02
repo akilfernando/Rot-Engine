@@ -313,7 +313,8 @@ impl ComponentEngineCache {
         for name in ["status", "isyieldable", "running"] {
             co_tpl.raw_set(name, orig_co.raw_get::<Function>(name)?)?;
         }
-        let co_create = lua.create_function(|lua, func: Function| lua.create_thread(func))?;
+        let co_create =
+            lua.create_function(|lua, func: Function| crate::coroutine_hooks::create(lua, func))?;
         co_tpl.raw_set("create", &co_create)?;
         let co_wrap: Function = lua
             .load(
@@ -2616,7 +2617,7 @@ fn start_coroutine_lua(lua: &Lua, func: Function) -> mlua::Result<i64> {
             Some(&snapshot.lookup.scene),
         )
     });
-    let thread = lua.create_thread(func)?;
+    let thread = crate::coroutine_hooks::create(lua, func)?;
     if let Some(wait) = snapshot.profile_coroutine(module_index, profile_source.as_ref(), || {
         resume_coroutine_once(&thread, ())
     })? {
@@ -2665,7 +2666,7 @@ pub(super) fn wait_for_asset(
             Some(&snapshot.lookup.scene),
         )
     });
-    let thread = lua.create_thread(done)?;
+    let thread = crate::coroutine_hooks::create(lua, done)?;
     let mut scheduler = scheduler.borrow_mut();
     scheduler.next_id = scheduler
         .next_id
@@ -3548,6 +3549,21 @@ pub(super) struct CallbackSnapshot {
 }
 
 impl CallbackSnapshot {
+    fn write_input_text(&self, id: &str, text: &str, scripted: bool) {
+        let previous = self
+            .visual_overrides
+            .ui
+            .get(id)
+            .and_then(|entry| entry.input_text_change);
+        let revision = previous.map_or(1, |change| change.revision.saturating_add(1));
+        let mut writes = self.writes.borrow_mut();
+        let entry = writes.ui.entry(id.to_owned()).or_default();
+        entry.text = Some(Arc::from(text));
+        entry.input_text_change =
+            Some(rot_scene::game_ui::UiInputTextChange { revision, scripted });
+        self.writes_dirty.set(true);
+    }
+
     fn collision_layers(&self) -> CollisionLayers<'_> {
         CollisionLayers {
             settings: self.scene.physics_settings(),
@@ -3998,14 +4014,15 @@ impl CurrentCallback {
             .components
             .iter()
             .find_map(|component| match &component.kind {
-                Component::UiInputField(field) if field.accepts(text) => Some(component.id.clone()),
+                Component::UiInputField(field) if field.accepts(text) => {
+                    Some(component.id.as_str())
+                }
                 _ => None,
             })
         else {
             return false;
         };
-        snapshot.writes.borrow_mut().ui.entry(id).or_default().text = Some(Arc::from(text));
-        snapshot.writes_dirty.set(true);
+        snapshot.write_input_text(id, text, false);
         true
     }
 

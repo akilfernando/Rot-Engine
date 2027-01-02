@@ -243,6 +243,8 @@ mod scene_view;
 mod scene_view_move;
 #[path = "scene_views.rs"]
 mod scene_views;
+#[path = "tutorial.rs"]
+pub(super) mod tutorial;
 #[path = "version_control_pane.rs"]
 mod version_control_pane;
 use component_commands::{Handled, ObjectClipboard};
@@ -951,6 +953,8 @@ pub(super) struct ComponentWorkspace {
     start_target: Option<(super::project_startup::ScenePin, String)>,
     scene_picker: Option<ScenesPicker>,
     version_control: super::version_control::Tracker,
+    /// The tutorial the creator is following.
+    tutorial: Option<tutorial::Progress>,
     version_control_pane: version_control_pane::VersionControlPane,
     startup_project: Result<super::project_startup::ProjectDirectory, String>,
     #[cfg(any(unix, windows))]
@@ -1257,6 +1261,8 @@ impl ComponentWorkspace {
             .as_deref_mut()
             .and_then(|prior| prior.object_clip.take())
             .map(ObjectClipboard::inherit);
+        // A tutorial goes on in another scene of its project.
+        let tutorial = prior.as_deref_mut().and_then(|prior| prior.tutorial.take());
         let (assets, asset_error) = match prior.as_deref_mut() {
             Some(prior) => (prior.assets.take(), prior.asset_error.take()),
             None => {
@@ -1387,6 +1393,9 @@ impl ComponentWorkspace {
             .as_deref_mut()
             .map(|prior| std::mem::take(&mut prior.material_functions))
             .unwrap_or_default();
+        let debugger = component_debugger::Debugger::after(
+            prior.as_deref_mut().map(|prior| &mut prior.debugger),
+        );
         asset_browser.selected = None;
         let mut preview = preview;
         if let Ok(preview) = &mut preview {
@@ -1481,6 +1490,7 @@ impl ComponentWorkspace {
             start_target: None,
             scene_picker: None,
             version_control: Default::default(),
+            tutorial,
             version_control_pane: Default::default(),
             startup_project,
             #[cfg(any(unix, windows))]
@@ -1586,7 +1596,7 @@ impl ComponentWorkspace {
             #[cfg(all(any(target_os = "linux", windows), feature = "inspection"))]
             inspection_asset_drop: false,
             runtime,
-            debugger: component_debugger::Debugger::default(),
+            debugger,
             game_hud: None,
             hud_cache: Default::default(),
             hud_controls: Default::default(),
@@ -2681,6 +2691,7 @@ impl ComponentWorkspace {
             self.remember_open_scenes();
             self.refresh_view();
         }
+        self.start_tutorial_of_new_project();
     }
 
     /// The scene is closing: its Scene view camera is remembered first.
@@ -4908,6 +4919,10 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::VersionControl);
                 return Handled::Done;
             }
+            Action::Tutorials => {
+                self.show_pane(Pane::Tutorials, true);
+                return Handled::Done;
+            }
             Action::ToggleFrameDebugger => {
                 self.toggle_pane(Pane::FrameDebugger);
                 return Handled::Done;
@@ -5400,12 +5415,12 @@ fn action_menu_item(
     action: Action,
     enabled: bool,
 ) -> bool {
-    let clicked = ui
-        .add_enabled(
-            enabled,
-            egui::Button::new(action.label()).shortcut_text(workspace.shortcut_hint(action)),
-        )
-        .clicked();
+    let item = ui.add_enabled(
+        enabled,
+        egui::Button::new(action.label()).shortcut_text(workspace.shortcut_hint(action)),
+    );
+    tutorial::mark(ui, action.label(), &item);
+    let clicked = item.clicked();
     if clicked {
         ui.close();
     }
@@ -6619,6 +6634,8 @@ impl ComponentWorkspace {
         }
         let mut edit = None;
         let mut open = true;
+        let mut show_me = false;
+        let in_tutorial = self.tutorial_uses_settings();
         #[cfg(target_os = "linux")]
         let mut build = false;
         project_settings::settings_window(
@@ -6627,6 +6644,7 @@ impl ComponentWorkspace {
             &mut open,
             pending || self.physics_removal.is_some(),
             true,
+            in_tutorial.then_some(&mut show_me),
             |ui, page| match page {
                 ProjectPage::Project => self.show_startup_settings(ui),
                 ProjectPage::Player => {
@@ -6700,6 +6718,9 @@ impl ComponentWorkspace {
                 }
             },
         );
+        if show_me {
+            self.show_tutorial_step();
+        }
         if let Some(edit) = edit {
             use crate::input_ui::Edit;
             let result = match edit {
@@ -6807,6 +6828,20 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn show_workspace_with_ai(
+        &mut self,
+        ui: &mut egui::Ui,
+        draw_viewport: bool,
+        ai: Option<&super::ai_indicator::AiStatus>,
+        close_already_handled: bool,
+    ) -> Option<OpenedScene> {
+        self.begin_tutorial_marks(ui.ctx());
+        let opened = self.draw_workspace(ui, draw_viewport, ai, close_already_handled);
+        self.finish_tutorial_marks(ui);
+        self.follow_hidden_tutorial();
+        opened
+    }
+
+    fn draw_workspace(
         &mut self,
         ui: &mut egui::Ui,
         draw_viewport: bool,
@@ -7173,6 +7208,7 @@ impl ComponentWorkspace {
                             | Action::ToggleAnimator
                             | Action::ToggleBehaviorTree
                             | Action::ToggleVersionControl
+                            | Action::Tutorials
                             | Action::ToggleFrameDebugger
                             | Action::ToggleUndoHistory
                             | Action::Preferences

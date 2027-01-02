@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 188 open rows of size `user` in
-[follow-ups.csv](follow-ups.csv) on 2026-12-31. They are of three kinds:
+This covers all 192 open rows of size `user` in
+[follow-ups.csv](follow-ups.csv) on 2027-01-01. They are of three kinds:
 
-- **Hands-on checks** (170 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (174 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 715 minutes of checks plus
+  grouped so each project is opened once. About 755 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 188 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, AR1, AS1, AT1, AU1, AV1, AV2, AW1, AX1, AY1, AZ1, BA1, BB1, BC1, BC2, BD1, BE1, BF1, BG1, BH1, BI1, BJ1, BK1, BL1, BM1, BN1, BO1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16, and BP1 and BP2 on 2026-12-31) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, AR1, AS1, AT1, AU1, AV1, AV2, AW1, AX1, AY1, AZ1, BA1, BB1, BC1, BC2, BD1, BE1, BF1, BG1, BH1, BI1, BJ1, BK1, BL1, BM1, BN1, BO1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16, and BP1 and BP2 on 2026-12-31, and B4 and B5 on 2027-01-01) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -147,6 +147,19 @@ A1 and A2 happen while you create the project, so they come first.
 - Works: The Documentation window opens inside the editor, with no browser. The search lists results with snippets; the first is the Rigid Body reference, and clicking it shows that heading. The first Escape clears the search and the second closes the window. **Open Help** shows the component reference at the Character Controller heading, then at the Script heading. Each hover shows a short line that says what the control does, not only its name. **Open on GitHub** opens the same page in the browser.
 - Fault: A browser opens before step 4, the window keeps growing or will not close, a result or **Open Help** lands on the wrong heading, a tip is missing or only repeats the label, or the editor stalls. In step 4 a 404 can mean you are signed out of GitHub; sign in and try once more.
 - Also covers (P5B-208): "The Documentation window and the new tips were checked with injected events and screenshots at 1280x800, not by a person…". Steps 1, 3 and 4 are that check.
+
+### B4. Documentation — The tutorial has not been followed with a real screen reader (17 min)
+- Open: **Projects → New Project…**, then **Basic 3D**, named `Lesson`, in `~/rot-hands-on`, with **Start the Tutorial** on. Needs an editor installed from main after P5B-315, and a screen reader such as Orca running before the editor starts.
+- Do: 1. Listen to the first step in the **Tutorials** panel. 2. With the keyboard alone, press **Show Me**, then Enter, and go on like this to the step **Let the cube move**. 3. Press **Back**, then **Next**. 4. Press **Leave**, then **Resume**. 5. In **Edit → Preferences… → General**, set **UI Scale** to 1.5 and close the window. Follow three more steps, press **Back** and **Skip**, and set the scale back.
+- Works: Each new step is read once: its number, its name and what to do. Focus stays where you were when a step appears. **Show Me** moves it to the control the step means, and that control's name is read. **Back** also says that the step is done. At 1.5 the outline is still around the control the step means, all of it in view and on no neighbour, and the panel's text and buttons are not cut off.
+- Fault: A step is silent, is read twice or cuts off what you are doing, a button has no name, or focus jumps when a step appears. At 1.5 the outline is beside its control, too large or missing, or the panel is cut off.
+- Also covers (P5B-315): "Nobody has looked at the tutorial's outline and panel at UI scale 1.5". Step 5 is that check.
+
+### B5. Documentation — Nobody new to Rot has followed the walk tutorial (15 min)
+- Open: a new Basic 3D project made as in B4, named `First Walk`, with someone who has not used Rot before at the computer and no screen reader. Needs an editor installed from main after P5B-315.
+- Do: 1. Ask them to follow **Make a Cube Walk** to the end. 2. Watch without helping, and note each step where they stop, search or choose something else.
+- Works: They reach **Finished** without help, the cube walks with W, A, S and D, and the outline is on the control they look for.
+- Fault: They need your help, do a step in another place than the text means, or the tutorial goes on or waits when they do not expect it.
 
 ## C. Rot Yard copy (`~/rot-hands-on/rot-yard`, open `lift.scene.json`)
 
@@ -426,6 +439,18 @@ A1 and A2 happen while you create the project, so they come first.
 - Works: Each looks as a shop or a newspaper in that language writes it.
 - Fault: A wrong order, month form, sign, side or space. Write down the language, the style, what it shows and what is right.
 
+### G18. Game UI — Hand typing and the system clipboard in Notes and Password (P5B-309, 5 min)
+- Open: `ui-input/notes-and-password.scene.json`. Press **Play** and click **Game**.
+- Do: 1. Type a note by hand and press Shift+Enter. Paste two lines copied from a text editor. Select across the break, copy, and paste back into the text editor. 2. Press Tab, type a sample password, and try Ctrl+C and Ctrl+X with part of it selected. Paste into the text editor again. 3. Build the scene and repeat in the game window.
+- Works: The note preserves line breaks in both directions. The password shows dots, and copying or cutting it leaves the clipboard and password unchanged.
+- Fault: Keys reach the editor, pasted lines join, or any password text reaches the clipboard.
+
+### G19. Game UI — Edit an Input Field through a connected MCP client (P5B-309, 3 min)
+- Open: the Notes and Password scene from G18 with Play stopped. Connect an MCP client as in A7.
+- Do: 1. Ask the client to set the Note's **Text** to `first` and `second` on separate lines. Check the Inspector, then Undo and Redo once. Save and reopen. 2. Ask it to try setting **Content Type** to **Password** while keeping the note's **Line Type** and **Text**.
+- Works: Both lines appear, Undo and Redo move the edit as one step, and the lines survive reopening. The invalid type change is refused with a reason and the note stays as it was.
+- Fault: The client cannot edit the field, the break is lost, or the invalid change alters the scene.
+
 ## H. Built games (terminal, no editor needed)
 
 Run each folder's `application`. If input is ignored, click the window.
@@ -616,6 +641,7 @@ None is strictly impossible here, with these limits:
 
 - **D2 (Harbor Bell looks)** asks for *creators* (plural) to judge. Your judgement
   is one creator's. A wider read needs other people.
+- **B5 (the walk tutorial)** needs someone who has not used Rot before; you only watch.
 - **G4 (framings 3 and 6)** is likewise a creator-taste call. One person's view
   is a first data point.
 - **G7 (Networking)** can be done with the editor and a build on one machine.

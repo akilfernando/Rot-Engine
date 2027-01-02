@@ -23,7 +23,7 @@ impl ComponentWorkspace {
                 ui.disable();
             }
             egui::MenuBar::new().ui(ui, |ui| {
-                editor_theme::text_menu(ui, Text::ComponentFileMenu.plain(), |ui| {
+                let menu = editor_theme::text_menu(ui, Text::ComponentFileMenu.plain(), |ui| {
                     self.menu_action(ui, Action::New);
                     self.menu_action(ui, Action::Open);
                     self.menu_action(ui, Action::OpenBeside);
@@ -45,7 +45,8 @@ impl ComponentWorkspace {
                     ui.separator();
                     self.menu_action(ui, Action::Quit);
                 });
-                editor_theme::text_menu(ui, Text::ComponentEditMenu.plain(), |ui| {
+                tutorial::mark(ui, Text::ComponentFileMenu.plain(), &menu);
+                let menu = editor_theme::text_menu(ui, Text::ComponentEditMenu.plain(), |ui| {
                     self.menu_action(ui, Action::Undo);
                     self.menu_action(ui, Action::Redo);
                     ui.separator();
@@ -81,14 +82,18 @@ impl ComponentWorkspace {
                     self.apply_play_values_menu_item(ui, Action::ApplyPlayValues);
                     self.menu_action(ui, Action::MuteGameAudio);
                     ui.menu_button(Text::DebuggerMenu.plain(), |ui| {
-                        let stopped = self.runtime.debug_snapshot().is_some();
-                        ui.add_enabled_ui(!blocked && stopped, |ui| {
-                            self.menu_action(ui, Action::DebugContinue);
-                            self.menu_action(ui, Action::DebugStep);
-                            self.menu_action(ui, Action::DebugStepInto);
-                            self.menu_action(ui, Action::DebugStepOut);
-                            self.menu_action(ui, Action::DebugStop);
-                        });
+                        let (go_on, step, stop) = self.debugger_commands();
+                        for (enabled, action) in [
+                            (go_on, Action::DebugContinue),
+                            (step, Action::DebugStep),
+                            (step, Action::DebugStepInto),
+                            (step, Action::DebugStepOut),
+                            (stop, Action::DebugStop),
+                        ] {
+                            ui.add_enabled_ui(!blocked && enabled, |ui| {
+                                self.menu_action(ui, action);
+                            });
+                        }
                     });
                     ui.separator();
                     self.menu_action(ui, Action::ProjectSettings);
@@ -112,7 +117,8 @@ impl ComponentWorkspace {
                     }
                     self.menu_action(ui, Action::CommandPalette);
                 });
-                editor_theme::text_menu(ui, Text::ComponentAssetsMenu.plain(), |ui| {
+                tutorial::mark(ui, Text::ComponentEditMenu.plain(), &menu);
+                let menu = editor_theme::text_menu(ui, Text::ComponentAssetsMenu.plain(), |ui| {
                     #[cfg(any(target_os = "linux", windows))]
                     ui.add_enabled_ui(!blocked && self.can_pick_asset_files(), |ui| {
                         self.menu_action(ui, Action::ImportAsset);
@@ -137,7 +143,7 @@ impl ComponentWorkspace {
                                 self.asset_import.is_none() && self.ai_asset_write.is_none()
                             },
                         |ui| {
-                            ui.menu_button(Text::ComponentCreate.plain(), |ui| {
+                            let create = ui.menu_button(Text::ComponentCreate.plain(), |ui| {
                                 #[cfg(target_os = "linux")]
                                 if ui.button(Text::AssetNewFolderCommand.plain()).clicked() {
                                     self.asset_browser.open_new_folder();
@@ -255,6 +261,7 @@ impl ComponentWorkspace {
                                     ui.close();
                                 }
                             });
+                            tutorial::mark(ui, Text::ComponentCreate.plain(), &create.response);
                         },
                     );
                     #[cfg(any(target_os = "linux", windows))]
@@ -274,6 +281,7 @@ impl ComponentWorkspace {
                         },
                     );
                 });
+                tutorial::mark(ui, Text::ComponentAssetsMenu.plain(), &menu);
                 editor_theme::text_menu(ui, Text::ComponentObjectMenu.plain(), |ui| {
                     self.create_menu(ui);
                     if self.can_create_foliage() {
@@ -408,6 +416,7 @@ impl ComponentWorkspace {
                 let help_menu =
                     editor_theme::text_menu(ui, Text::ComponentHelpMenu.plain(), |ui| {
                         self.menu_action(ui, Action::Documentation);
+                        self.menu_action(ui, Action::Tutorials);
                         self.menu_action(ui, Action::AuthoringGuides);
                         self.menu_action(ui, Action::KeyboardShortcuts);
                         self.runtime.game_controls_menu_item(ui);

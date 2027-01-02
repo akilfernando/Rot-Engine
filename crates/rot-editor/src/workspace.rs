@@ -14,8 +14,10 @@ mod external_tools;
 mod open_scenes;
 mod project_scripts;
 mod script_shortcuts;
+mod tutorial_places;
 pub(crate) use open_scenes::MAX_OPEN_SCENES;
 pub use script_shortcuts::ScriptShortcutRow;
+pub(crate) use tutorial_places::TutorialPlace;
 
 const MAX_SETTINGS_BYTES: usize = 64 * 1024;
 const MAX_WORKSPACE_BYTES: usize = 1024 * 1024;
@@ -361,6 +363,7 @@ pub(super) enum Action {
     ToggleAnimator,
     ToggleBehaviorTree,
     ToggleVersionControl,
+    Tutorials,
     #[cfg(any(target_os = "linux", windows))]
     ToggleAgent,
     #[cfg(any(target_os = "linux", windows))]
@@ -557,6 +560,7 @@ impl Action {
         Self::ToggleAnimator,
         Self::ToggleBehaviorTree,
         Self::ToggleVersionControl,
+        Self::Tutorials,
         #[cfg(any(target_os = "linux", windows))]
         Self::ToggleAgent,
         #[cfg(any(target_os = "linux", windows))]
@@ -741,6 +745,7 @@ impl Action {
             Self::ToggleAnimator => Text::AnimatorPaneTitle.plain(),
             Self::ToggleBehaviorTree => Text::BehaviorTree.plain(),
             Self::ToggleVersionControl => Text::VersionControl.plain(),
+            Self::Tutorials => Text::TutorialsTitle.plain(),
             #[cfg(any(target_os = "linux", windows))]
             Self::ToggleAgent => Text::AgentPanelTitle.plain(),
             #[cfg(any(target_os = "linux", windows))]
@@ -927,6 +932,7 @@ impl Action {
             Self::ToggleAnimator => "Toggle Animator",
             Self::ToggleBehaviorTree => "Toggle Behavior Tree",
             Self::ToggleVersionControl => "Toggle Version Control",
+            Self::Tutorials => "Tutorials",
             #[cfg(any(target_os = "linux", windows))]
             Self::ToggleAgent => "Toggle Agent",
             #[cfg(any(target_os = "linux", windows))]
@@ -1256,6 +1262,8 @@ pub(super) struct Preferences {
     /// Whether a project's import and build scripts may run, for each
     /// project folder a person answered for, newest first.
     pub project_scripts: Vec<(PathBuf, bool)>,
+    /// The place in a tutorial for each project folder, newest first.
+    pub tutorials: Vec<(PathBuf, TutorialPlace)>,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -1344,6 +1352,7 @@ impl Default for Preferences {
             play_connections: Vec::new(),
             hierarchy_by_name: false,
             project_scripts: Vec::new(),
+            tutorials: Vec::new(),
             scale: 1.0,
             movement_speed: 4.0,
             recent: Vec::new(),
@@ -1460,6 +1469,7 @@ impl Default for Preferences {
                         Action::ToggleAnimator,
                         Action::ToggleBehaviorTree,
                         Action::ToggleVersionControl,
+                        Action::Tutorials,
                         #[cfg(any(target_os = "linux", windows))]
                         Action::ToggleAgent,
                         #[cfg(any(target_os = "linux", windows))]
@@ -1558,6 +1568,9 @@ impl Preferences {
         if let Some(answers) = project_scripts::json(&self.project_scripts) {
             value["project_scripts"] = answers;
         }
+        if let Some(places) = tutorial_places::json(&self.tutorials) {
+            value["tutorials"] = places;
+        }
         value
     }
     fn json_without_icon_kinds(&self) -> Value {
@@ -1573,13 +1586,7 @@ impl Preferences {
             .as_object_mut()
             .ok_or("Preferences must be an object.")?
             .remove("projects");
-        if bytes.len() > MAX_SETTINGS_BYTES
-            && (raw_projects.is_none()
-                || serde_json::to_vec_pretty(&v)
-                    .map_err(|e| e.to_string())?
-                    .len()
-                    > MAX_SETTINGS_BYTES)
-        {
+        if bytes.len() > MAX_SETTINGS_BYTES && (raw_projects.is_none() || !settings_fit(&v)?) {
             return Err(
                 "Editor settings exceed 64 KiB; reduce recent context before saving.".into(),
             );
@@ -1622,18 +1629,19 @@ impl Preferences {
             "play_connections",
             "hierarchy_sort",
             "project_scripts",
+            "tutorials",
         ];
         let map = v.as_object().ok_or("Preferences must be an object.")?;
         // content_visible, external_editor, theme, allow_ai_connections,
         // style, animate_rot_logo, Scene and Game view preferences and
         // show_version_control, reload_editor_scripts_on_save,
         // hidden_scene_icons, game_resolution, mute_game_audio, script_gizmos,
-        // play_players, mute_extra_players, play_connections, hierarchy_sort
-        // and project_scripts are optional later fields. themed_wording
+        // play_players, mute_extra_players, play_connections, hierarchy_sort,
+        // project_scripts and tutorials are optional later fields. themed_wording
         // is accepted and ignored: files saved before wording became the
         // same in every style still carry it. So is cameras: the Scene
         // view camera now lives in each scene's `scene-views` file.
-        if !(keys.len() - 25..=keys.len()).contains(&map.len())
+        if !(keys.len() - 26..=keys.len()).contains(&map.len())
             || map.keys().any(|k| !keys.contains(&k.as_str()))
             || v["format"] != "rot-editor-preferences"
             || v["version"] != 1
@@ -1881,6 +1889,9 @@ impl Preferences {
             project_scripts: v
                 .get("project_scripts")
                 .map_or(Ok(Vec::new()), project_scripts::parse)?,
+            tutorials: v
+                .get("tutorials")
+                .map_or(Ok(Vec::new()), tutorial_places::parse)?,
             scale: number("ui_scale", 0.75, 2.0)?,
             movement_speed: number("movement_speed", 0.05, 1000.0)?,
             recent,
@@ -1890,6 +1901,12 @@ impl Preferences {
         })
     }
 }
+/// Whether the preferences without the project history are within their limit.
+fn settings_fit(settings: &Value) -> Result<bool, String> {
+    let bytes = serde_json::to_vec_pretty(settings).map_err(|e| e.to_string())?;
+    Ok(bytes.len() <= MAX_SETTINGS_BYTES)
+}
+
 /// Players beside Play by project folder: `[{"project": PATH, "players":
 /// 2..4}]`, at most ten, each folder once.
 fn play_players(value: &Value) -> Result<Vec<(PathBuf, u8)>, String> {
@@ -2020,6 +2037,8 @@ pub(super) struct Workspace {
     pub settings_open: bool,
     /// No preferences file existed: offer the style chooser once.
     pub first_launch: bool,
+    /// The scene of a new project that begins with the tutorial.
+    pub tutorial_scene: Option<PathBuf>,
     pub layout_generation: u64,
     capture: Option<Action>,
     /// The style the first-launch chooser is previewing.
@@ -2119,6 +2138,7 @@ impl Workspace {
             error: String::new(),
             settings_open: false,
             first_launch: false,
+            tutorial_scene: None,
             layout_generation: 0,
             capture: None,
             settings_page: SettingsPage::General,
@@ -2323,7 +2343,7 @@ impl Workspace {
         if current != self.storage.baseline {
             return Err("Preferences changed outside the editor. Reopen it to save.".into());
         }
-        let bytes = serde_json::to_vec_pretty(&self.prefs.json()).map_err(|e| e.to_string())?;
+        let bytes = tutorial_places::fitted(self.prefs.json())?;
         Preferences::parse(&bytes)?;
         let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
         temp.write_all(&bytes)

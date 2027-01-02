@@ -1,6 +1,8 @@
 # Architecture and project decisions
 
 - [Terrain in chunks with steps of detail](2026-12-31-terrain-detail.md) records how P5B-314 decides how coarse far ground may be, and why paint and light count.
+- [Linux first, and proof before breadth](2027-01-01-linux-first.md) records the user's decision that Windows blocks nothing for now, and that new features wait.
+- [The script debugger on a running build](2026-12-31-debug-a-running-build.md) records how P5B-313 stops a Development Build from the editor, and when the game lets go.
 - [Import and build scripts](2026-12-31-import-and-build-scripts.md) records how P5B-312 asks a person before a project's import and build scripts run, and what the answer covers.
 - [Play tests in Lua](2026-12-30-play-tests.md) records how P5B-310 plays a game from a test, what a wait means and what a test cannot catch.
 - [Screen-space reflections](2026-12-30-screen-space-reflections.md) records how P5B-303 learns what each pixel mirrors, and what the other way would cost.

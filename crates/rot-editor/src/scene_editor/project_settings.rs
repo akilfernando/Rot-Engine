@@ -1,7 +1,10 @@
 //! Edit → Project Settings…: settings that belong to the project rather than
 //! to this computer (Project, Input Actions, Player, Build), in the same page
 //! layout as Preferences.
-use crate::strings::Text;
+use crate::{
+    strings::Text,
+    ui_kit::tokens::{CONTROL_HEIGHT, SPACE_S},
+};
 use eframe::egui;
 use std::path::Path;
 
@@ -71,9 +74,11 @@ pub(super) fn settings_window(
     open: &mut bool,
     locked: bool,
     player_available: bool,
+    show_me: Option<&mut bool>,
     mut body_ui: impl FnMut(&mut egui::Ui, ProjectPage),
 ) {
     let screen = ctx.content_rect();
+    let mut close = false;
     egui::Window::new(Text::ProjectSettings.plain())
         .open(open)
         .collapsible(false)
@@ -84,9 +89,11 @@ pub(super) fn settings_window(
             (screen.height() - 120.0).clamp(160.0, 560.0),
         ))
         .show(ctx, |ui| {
-            let body = (ui.available_height() - 8.0).max(48.0);
+            let footer = CONTROL_HEIGHT + SPACE_S;
+            let body = (ui.available_height() - 8.0 - footer).max(48.0);
             let previous = *page;
             ui.horizontal_top(|ui| {
+                ui.set_min_height(body);
                 ui.vertical(|ui| {
                     ui.set_width(120.0);
                     for candidate in ProjectPage::ALL
@@ -94,7 +101,8 @@ pub(super) fn settings_window(
                         .filter(|page| *page != ProjectPage::Player || player_available)
                     {
                         ui.add_enabled_ui(!locked, |ui| {
-                            ui.selectable_value(page, candidate, candidate.label());
+                            let item = ui.selectable_value(page, candidate, candidate.label());
+                            crate::scene_editor::mark_for_tutorial(ui, candidate.label(), &item);
                         });
                     }
                 });
@@ -128,6 +136,8 @@ pub(super) fn settings_window(
                             "project-settings-page"
                         })
                         .max_height(body)
+                        // Key capture ends if its button is not in view at once.
+                        .animated(false)
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
                             body_ui(ui, *page);
@@ -135,5 +145,25 @@ pub(super) fn settings_window(
                         });
                 });
             });
+            let row = egui::vec2(ui.available_width(), CONTROL_HEIGHT);
+            let left = egui::Layout::left_to_right(egui::Align::Center);
+            ui.allocate_ui_with_layout(row, left, |ui| {
+                if let Some(show_me) = show_me {
+                    *show_me = ui
+                        .button(Text::TutorialShowMe.plain())
+                        .on_hover_text(Text::TutorialShowMeSettingsTip.plain())
+                        .clicked();
+                }
+                let right = egui::Layout::right_to_left(egui::Align::Center);
+                ui.with_layout(right, |ui| {
+                    let label = Text::ProjectSettingsClose.plain();
+                    let button = ui
+                        .button(label)
+                        .on_hover_text(Text::ProjectSettingsCloseTip.plain());
+                    crate::scene_editor::mark_for_tutorial(ui, label, &button);
+                    close = button.clicked();
+                });
+            });
         });
+    *open &= !close;
 }

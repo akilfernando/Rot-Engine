@@ -4,11 +4,15 @@ use eframe::egui;
 use egui::text::LayoutJob;
 use egui::{pos2, vec2, Align, Color32, FontId, Painter, Pos2, Rect, TextureHandle};
 use rot_scene::game_ui::{
-    UiAlignY, UiElement, UiFillDirection, UiFrame, UiImage, UiImageDrawAs, UiRect, UiRow, UiText,
+    UiAlignY, UiElement, UiFillDirection, UiFrame, UiImage, UiImageDrawAs, UiInputContentType,
+    UiRect, UiRow, UiText,
 };
 use rot_scene::localization::direction::TextDirection;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
+
+#[path = "game_ui_password.rs"]
+pub(crate) mod password;
 
 /// A stopped Game pane's Rect Transform geometry, in Canvas and row paint order.
 /// The rows use scene indices from the same draw frame.
@@ -551,17 +555,90 @@ impl GameUiPainter {
                     (text, field.text_color)
                 };
                 let color = fade(color, *opacity);
-                let inner = rect.shrink2(vec2(6.0 * scale, 0.0));
+                let inner = field_inner(*rect, scale);
                 let family = self.font_family(painter.ctx(), &button.id, &field.font, &family);
                 let font = FontId::new(field.font_size * scale, family);
-                let job = LayoutJob::simple(shown.to_owned(), font, rgba(color), f32::INFINITY);
-                let laid = bidi_text::lay_out_line(painter.ctx(), job);
-                let size = laid.galley.size();
                 let caret = 2.0 * scale;
                 let room = inner.width() - caret;
-                let x_of = |at| laid.caret_x(at);
+                if field.allows_newlines() {
+                    let job = LayoutJob::simple(shown.to_owned(), font, rgba(color), room.max(1.0));
+                    let align_right = ui.direction.right_to_left;
+                    let laid = bidi_text::lay_out_field(painter.ctx(), job, align_right);
+                    let selection =
+                        typing.map_or_else(Default::default, |(_, (selection, _))| selection);
+                    let mark = laid.field_caret_rect(selection.field_place());
+                    let scroll = typing.filter(|_| !empty).map_or(0.0, |(navigation, _)| {
+                        let limit = (laid.galley.rect.bottom() - inner.height()).max(0.0);
+                        let previous = navigation.field_scroll(&button.owner);
+                        previous
+                            .max(mark.bottom() - inner.height())
+                            .min(mark.top())
+                            .clamp(0.0, limit)
+                    });
+                    let origin = inner.left_top() - vec2(0.0, scroll);
+                    let clipped = painter.with_clip_rect(inner.intersect(painter.clip_rect()));
+                    if !selection.is_empty() {
+                        for part in laid.field_selection(selection.range(), caret) {
+                            clipped.rect_filled(
+                                part.translate(origin.to_vec2()),
+                                0.0,
+                                rgba(fade(SELECTION, *opacity)),
+                            );
+                        }
+                    }
+                    clipped.galley(origin, Arc::clone(&laid.galley), rgba(color));
+                    if typing.is_some_and(|(_, (_, lit))| lit) {
+                        let x = if empty && (align_right || laid.is_right_to_left()) {
+                            room.floor()
+                        } else {
+                            mark.left()
+                        };
+                        let start = vec2(x.clamp(0.0, room.max(0.0)), mark.top());
+                        clipped.rect_filled(
+                            Rect::from_min_size(origin + start, vec2(caret, mark.height())),
+                            0.0,
+                            rgba(fade(field.text_color, *opacity)),
+                        );
+                    }
+                    if let Some(navigation) = navigation {
+                        navigation.place_field(
+                            &button.owner,
+                            crate::game_ui_navigation::FieldView {
+                                laid,
+                                origin,
+                                scroll,
+                                password_dot: None,
+                            },
+                        );
+                    }
+                    continue;
+                }
+                let password = field.content_type == UiInputContentType::Password;
+                let (font, mask) = if password && !empty {
+                    let (font, dot) = password::font_and_dot(painter.ctx(), font);
+                    (font, Some((password::Dots::new(text), dot)))
+                } else {
+                    (font, None)
+                };
+                let shown = mask
+                    .as_ref()
+                    .map_or_else(|| shown.to_owned(), |(dots, dot)| dots.shown(*dot));
+                let job = LayoutJob::simple(shown, font, rgba(color), f32::INFINITY);
+                let laid = bidi_text::lay_out_line(painter.ctx(), job);
+                let size = laid.galley.size();
+                let shown_byte = |at| {
+                    mask.as_ref()
+                        .map_or(at, |(dots, dot)| dots.shown_byte(at, *dot))
+                };
+                let x_of = |at: bidi_text::Caret| {
+                    laid.caret_x(bidi_text::Caret {
+                        at: shown_byte(at.at),
+                        before: mask.is_none() && at.before,
+                    })
+                };
                 // A right-to-left language, or text, starts at the right.
-                let slack = if ui.direction.right_to_left || laid.is_right_to_left() {
+                let slack = if !password && (ui.direction.right_to_left || laid.is_right_to_left())
+                {
                     (room - size.x).max(0.0)
                 } else {
                     0.0
@@ -578,7 +655,7 @@ impl GameUiPainter {
                     Some(_) => 0.0,
                     // Otherwise a text too long for the box shows its end,
                     // which is its left for one that starts at the right.
-                    None if laid.is_right_to_left() => 0.0,
+                    None if !password && laid.is_right_to_left() => 0.0,
                     None => (size.x - room).max(0.0),
                 };
                 let left = inner.left() + slack - scroll;
@@ -596,7 +673,7 @@ impl GameUiPainter {
                     let parts = if range.is_empty() {
                         Vec::new()
                     } else {
-                        laid.selected(range)
+                        laid.selected(shown_byte(range.start)..shown_byte(range.end))
                     };
                     for [from, to] in parts {
                         clipped.rect_filled(
@@ -631,6 +708,7 @@ impl GameUiPainter {
                             laid,
                             origin,
                             scroll,
+                            password_dot: mask.map(|(_, dot)| dot),
                         },
                     );
                 }
@@ -1111,6 +1189,10 @@ pub(crate) fn slider_handle(
 }
 
 const SLIDER_HANDLE: f32 = 12.0;
+
+pub(crate) fn field_inner(rect: Rect, scale: f32) -> Rect {
+    rect.shrink2(vec2(6.0 * scale, 0.0))
+}
 
 /// A color with its alpha times `opacity`; unchanged at 1.
 pub(crate) fn fade(color: [f32; 4], opacity: f32) -> [f32; 4] {

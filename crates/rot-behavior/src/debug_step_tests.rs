@@ -18,14 +18,14 @@ use crate::debug::{
 use crate::lua_component_tests::{attach_file_script, empty_component_scene, simple_object};
 use crate::{source_hash, DiagnosticCode, Engine, Limits};
 
-const UTIL: &str = "local util = {}
+pub(super) const UTIL: &str = "local util = {}
 function util.add(a, b)
     return a + b
 end
 return util
 ";
 
-fn scene(scripts: &[(&str, &str)]) -> ComponentScene {
+pub(super) fn scene(scripts: &[(&str, &str)]) -> ComponentScene {
     let mut scene = empty_component_scene("debug");
     for (id, code) in scripts {
         scene.objects.push(simple_object(id, None));
@@ -58,7 +58,7 @@ fn capitalised(id: &str) -> String {
 }
 
 /// A breakpoint on an attached script (`id`) or on the shared module.
-fn point(id: &str, code: &str, line: u32) -> Breakpoint {
+pub(super) fn point(id: &str, code: &str, line: u32) -> Breakpoint {
     Breakpoint {
         source_id: if id == "util" {
             "util".into()

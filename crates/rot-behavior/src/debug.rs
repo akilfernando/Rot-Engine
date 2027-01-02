@@ -15,6 +15,8 @@ use mlua::{Lua, Thread, Value};
 #[path = "debug_actions.rs"]
 mod actions;
 pub use actions::ActionSource;
+#[path = "debug_wire.rs"]
+pub mod wire;
 
 const MAX_BREAKPOINTS: usize = 256;
 const MAX_FRAMES: usize = 8;
@@ -74,7 +76,7 @@ impl std::fmt::Display for DebugError {
     }
 }
 impl std::error::Error for DebugError {}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StopReason {
     Breakpoint,
@@ -192,14 +194,14 @@ pub fn resolve_watch(stop: &StopSnapshot, frame: usize, path: &str) -> WatchValu
         Some(_) => WatchValue::Value(node),
     }
 }
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Frame {
     pub name: Option<String>,
     pub source: Option<String>,
     pub line: Option<u32>,
     pub locals: Vec<Local>,
 }
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Local {
     pub ordinal: u32,
     pub name: String,
@@ -232,6 +234,8 @@ struct State {
     stop: Option<Arc<StopSnapshot>>,
     resume: Option<Resume>,
     disconnected: bool,
+    /// The client let go: nothing stops any more and the script runs on.
+    detached: bool,
 }
 /// Where each generated script's actions start, by the hash of its text.
 type ActionStops = HashMap<String, Vec<u32>>;
@@ -248,7 +252,7 @@ impl Shared {
     }
 }
 /// The client may inspect/resume from another thread while Lua is paused in its hook.
-/// Dropping the sole handle disconnects and cancels, so an abandoned pause cannot strand Lua.
+/// Dropping the sole handle disconnects and, unless it detached first, cancels, so an abandoned pause cannot strand Lua.
 pub struct DebugHandle {
     shared: Arc<Shared>,
 }
@@ -258,7 +262,7 @@ impl DebugHandle {
     }
     pub fn resume(&self, stop: StopId, action: Resume) -> Result<(), DebugError> {
         let mut state = self.shared.lock();
-        if state.disconnected {
+        if state.disconnected || state.detached {
             return Err(DebugError::Disconnected);
         }
         if state.stop.as_ref().map(|s| s.stop) != Some(stop) {
@@ -272,7 +276,7 @@ impl DebugHandle {
     pub fn set_breakpoints(&self, points: Vec<Breakpoint>) -> Result<(), DebugError> {
         validate_breakpoints(&points)?;
         let mut state = self.shared.lock();
-        if state.disconnected {
+        if state.disconnected || state.detached {
             return Err(DebugError::Disconnected);
         }
         state.breakpoints = points;
@@ -287,6 +291,17 @@ impl DebugHandle {
             .into_iter()
             .map(|source| (source.source_hash, source.stops));
         Arc::make_mut(&mut self.shared.lock().actions).extend(sources);
+    }
+    /// Let the script go on for good, from a stop too. No breakpoint or step
+    /// stops it again, and dropping this handle no longer cancels it. The
+    /// owner still removes the session with `Engine::set_debugger(None)`.
+    pub fn detach(&self) {
+        let mut state = self.shared.lock();
+        state.detached = true;
+        state.breakpoints.clear();
+        state.stop = None;
+        state.resume = None;
+        self.shared.wake.notify_all();
     }
     pub fn cancel(&self) {
         self.shared.local_cancel.store(true, Ordering::SeqCst);
@@ -306,8 +321,10 @@ impl DebugHandle {
 }
 impl Drop for DebugHandle {
     fn drop(&mut self) {
-        self.shared.local_cancel.store(true, Ordering::SeqCst);
         let mut state = self.shared.lock();
+        if !state.detached {
+            self.shared.local_cancel.store(true, Ordering::SeqCst);
+        }
         state.disconnected = true;
         state.stop = None;
         self.shared.wake.notify_all();
@@ -524,6 +541,7 @@ impl DebugSession {
                 stop: None,
                 resume: None,
                 disconnected: false,
+                detached: false,
             }),
             wake: Condvar::new(),
             cancel,
@@ -660,7 +678,7 @@ impl DebugSession {
         self.shared.local_cancel.load(Ordering::SeqCst) || self.shared.cancel.load(Ordering::SeqCst)
     }
     pub(crate) fn take_pause_requested(&mut self) -> bool {
-        std::mem::take(&mut self.pause_requested)
+        std::mem::take(&mut self.pause_requested) && !self.shared.lock().detached
     }
     pub(crate) fn hook(&mut self, lua: &Lua, debug: &Debug) -> mlua::Result<()> {
         if self.context.is_none() && self.called.is_empty() {
@@ -881,8 +899,13 @@ impl DebugSession {
             repeats,
         });
         let mut state = self.shared.lock();
-        if state.disconnected || self.cancelled() {
+        if self.cancelled() || (state.disconnected && !state.detached) {
             return Err(mlua::Error::runtime("behavior cancelled while debugging"));
+        }
+        if state.detached {
+            drop(state);
+            self.step = None;
+            return Ok(());
         }
         state.stop = Some(snapshot);
         state.resume = None;
@@ -892,9 +915,14 @@ impl DebugSession {
         }
         let mut state = self.shared.lock();
         loop {
-            if state.disconnected || self.cancelled() {
+            if self.cancelled() || (state.disconnected && !state.detached) {
                 state.stop = None;
                 return Err(mlua::Error::runtime("behavior cancelled while debugging"));
+            }
+            if state.detached {
+                drop(state);
+                self.step = None;
+                return Ok(());
             }
             if let Some(action) = state.resume.take() {
                 drop(state);
@@ -1159,10 +1187,8 @@ mod tests {
         })
     }
 
-    // Scripts cannot set metatables, but host tables can carry them. A watch
-    // must read through neither __index nor __pairs.
-    #[test]
-    fn a_watch_never_runs_a_raising_index_or_pairs() {
+    /// The stop where `code` calls `capture()`.
+    pub(super) fn stop_in(code: &str) -> StopSnapshot {
         let lua = Lua::new();
         let taken = Rc::new(RefCell::new(None));
         let sink = taken.clone();
@@ -1173,17 +1199,23 @@ mod tests {
             })
             .unwrap();
         lua.globals().set("capture", capture).unwrap();
-        lua.load(
+        lua.load(code).exec().unwrap();
+        let stop = taken.borrow_mut().take();
+        stop.expect("the code calls capture()")
+    }
+
+    // Scripts cannot set metatables, but host tables can carry them. A watch
+    // must read through neither __index nor __pairs.
+    #[test]
+    fn a_watch_never_runs_a_raising_index_or_pairs() {
+        let stop = stop_in(
             r#"
             local raise = function() error("ran") end
             local guarded = setmetatable({ kept = 1 }, { __index = raise, __pairs = raise })
             local self = { guarded = guarded }
             capture()
             "#,
-        )
-        .exec()
-        .unwrap();
-        let stop = taken.borrow_mut().take().unwrap();
+        );
         let value = |path: &str| resolve_watch(&stop, 0, path);
         assert_eq!(value("guarded.missing"), WatchValue::NotFound);
         assert_eq!(value("self.guarded.missing"), WatchValue::NotFound);

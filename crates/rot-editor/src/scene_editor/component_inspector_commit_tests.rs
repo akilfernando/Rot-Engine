@@ -12,6 +12,7 @@ pub(super) struct Rig {
     time: f64,
     size: egui::Vec2,
     focused: bool,
+    draw: fn(&mut ComponentWorkspace, &mut egui::Ui),
 }
 
 impl Rig {
@@ -27,6 +28,17 @@ impl Rig {
         dir: tempfile::TempDir,
         size: egui::Vec2,
         build: impl FnOnce(&mut ComponentScene),
+    ) -> Self {
+        Self::with_view(dir, size, build, |editor, ui| {
+            editor.show_workspace(ui, false);
+        })
+    }
+
+    pub(super) fn with_view(
+        dir: tempfile::TempDir,
+        size: egui::Vec2,
+        build: impl FnOnce(&mut ComponentScene),
+        draw: fn(&mut ComponentWorkspace, &mut egui::Ui),
     ) -> Self {
         let path = dir.path().join("scene.json");
         let mut scene = ComponentScene::from_legacy(
@@ -46,6 +58,7 @@ impl Rig {
             time: 0.0,
             size,
             focused: true,
+            draw,
         };
         rig.frame(vec![]);
         rig.frame(vec![]);
@@ -66,9 +79,7 @@ impl Rig {
                 events,
                 ..Default::default()
             },
-            |ui| {
-                self.editor.show_workspace(ui, false);
-            },
+            |ui| (self.draw)(&mut self.editor, ui),
         );
         output.textures_delta.clear();
         output

@@ -171,8 +171,8 @@ fn top_level_canvases_build_the_same_plan_as_before() {
         include_bytes!("../../../examples/content/ui-slider/slider.scene.json"),
         include_bytes!("../../../examples/content/ui-toggle/options.scene.json"),
     ];
-    // Safe Area and Mirror for Right-to-Left came later; without them
-    // nothing else of a plan changed.
+    // Safe Area, Mirror for Right-to-Left and Input Field modes came later.
+    // Omit their defaults from the debug output before comparing plans.
     let text = |plan: &Option<std::sync::Arc<UiDrawPlan>>| {
         let text = format!("{plan:?}");
         for on in ["safe_area: true", "mirror: true", "mirrored: true"] {
@@ -181,6 +181,7 @@ fn top_level_canvases_build_the_same_plan_as_before() {
         text.replace("safe_area: false, ", "")
             .replace("mirror: false, ", "")
             .replace(", mirrored: false", "")
+            .replace(", line_type: SingleLine, content_type: Standard", "")
     };
     let mut digest = Sha256::new();
     let mut layer_count = 0;

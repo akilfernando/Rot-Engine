@@ -173,6 +173,27 @@ impl Picker {
         Ok(picker)
     }
 
+    /// As choosing `filename` in the list.
+    pub(super) fn open_named(
+        ctx: &egui::Context,
+        project: ProjectDirectory,
+        active: &Path,
+        filename: &str,
+    ) -> Result<Self, String> {
+        let mut picker = Self::new(Purpose::Open, Ok(project.clone()), active);
+        picker.requested = Some(filename.to_owned());
+        picker.initial_scan = false;
+        let filename = filename.to_owned();
+        picker.loading = Some(Job::start(ctx, move |cancelled| {
+            let rows = project.scene_rows(&filename, cancelled)?;
+            let row = rows.iter().find(|row| row.filename == filename);
+            let mut pin = project.pin_scene(row.ok_or(Text::OpenScenesMissing.plain())?);
+            let document = pin.load(false)?;
+            Ok((pin, Box::new(document)))
+        })?);
+        Ok(picker)
+    }
+
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn source_current(
         &self,

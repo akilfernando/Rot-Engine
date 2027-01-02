@@ -11,6 +11,8 @@ use std::sync::Arc;
 
 /// The room a row keeps for its Remove button.
 const REMOVE_WIDTH: f32 = 72.0;
+/// The room of "Changed since this build".
+const CHANGED_WIDTH: f32 = 168.0;
 
 /// One mark, kept beside the line breakpoints.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -289,7 +291,9 @@ impl ComponentWorkspace {
                     }
                     // Beside the call stack the list is narrow: leave room
                     // for Remove and shorten the place.
-                    let room = (ui.available_width() - REMOVE_WIDTH).max(0.0);
+                    let changed = mark.enabled && self.changed_since_build(&mark.source);
+                    let taken = REMOVE_WIDTH + if changed { CHANGED_WIDTH } else { 0.0 };
+                    let room = (ui.available_width() - taken).max(0.0);
                     let title = ui
                         .scope(|ui| {
                             ui.set_max_width(room);
@@ -307,6 +311,9 @@ impl ComponentWorkspace {
                         .clicked()
                     {
                         edit = Some((mark.clone(), None));
+                    }
+                    if changed {
+                        self.changed_mark(ui, &mark.source);
                     }
                 });
             });

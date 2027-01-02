@@ -1,4 +1,5 @@
 //! Recoverable action working copies. The caller owns Session/history authority.
+use crate::scene_editor::{mark_action, mark_for_tutorial, mark_form, wanted_axis, WantedAxis};
 use crate::strings::Text;
 use eframe::egui;
 use rot_scene::input::{
@@ -250,6 +251,56 @@ impl Draft {
         Ok(())
     }
 
+    /// What to do next for `want`. Apply comes last, when its keys are there.
+    fn next(&self, session: &impl ActionDocument, want: &WantedAxis) -> Next {
+        let mine = match &self.edited_id {
+            Some(id) => id == want.id,
+            None => !session.action_map().contains_key(want.id),
+        };
+        if self.intent == Intent::Remove || !mine {
+            return Next::Cancel;
+        }
+        if self.id != want.id {
+            return Next::Id;
+        }
+        let ActionKind::Axis1d {
+            negative, positive, ..
+        } = &self.kind
+        else {
+            return Next::Kind;
+        };
+        // A key that was saved is the creator's own; a new row is there to
+        // be set.
+        let saved = session.action(want.id);
+        let saved: Vec<_> = saved.iter().flat_map(|action| keys(&action.kind)).collect();
+        let sides = [
+            (Side::Negative, negative, want.negative),
+            (Side::Positive, positive, want.positive),
+        ];
+        for (at, (side, rows, key)) in sides.into_iter().enumerate() {
+            if rows.contains(&key) {
+                continue;
+            }
+            let (other, others, _) = sides[1 - at];
+            if let Some(index) = others.iter().position(|row| *row == key) {
+                return Next::Remove(other, index);
+            }
+            if let Some(index) = rows.iter().rposition(|row| !saved.contains(row)) {
+                return Next::Capture(side, index);
+            }
+            if rows.len() + others.len() < ACTION_KEYS {
+                return Next::Add(side);
+            }
+            for (side, rows, _) in sides {
+                let spare = |row: &InputKey| ![want.negative, want.positive].contains(row);
+                if let Some(index) = rows.iter().rposition(spare) {
+                    return Next::Remove(side, index);
+                }
+            }
+        }
+        Next::Apply
+    }
+
     fn edit(&self, session: &impl ActionDocument) -> Result<Edit, String> {
         self.validate_snapshot(session)?;
         rot_scene::validate_id(&self.id).map_err(|error| error.to_string())?;
@@ -299,8 +350,23 @@ pub(super) enum Edit {
     },
 }
 
+/// What is next in the form for the axis a tutorial asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Side {
+pub(crate) enum Next {
+    Id,
+    Kind,
+    Add(Side),
+    /// The key row that is to get its key.
+    Capture(Side, usize),
+    Remove(Side, usize),
+    /// Nothing is missing.
+    Apply,
+    /// The form is for something else.
+    Cancel,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Side {
     Button,
     Negative,
     Positive,
@@ -332,6 +398,9 @@ struct Capture {
     focus: egui::Id,
     owner: Option<egui::Id>,
     mouse_rect: Option<egui::Rect>,
+    /// The time by which the prompt must have scrolled into view. None once
+    /// it has been: from then on, scrolling it away ends the capture.
+    reveal_by: Option<f64>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -847,9 +916,9 @@ impl InputUi {
                                     false,
                                 );
                             }
-                            if ui.button(Text::AddAxis.plain()).clicked()
-                                && self.claim_frame(ui.ctx())
-                            {
+                            let add_axis = ui.button(Text::AddAxis.plain());
+                            mark_for_tutorial(ui, Text::AddAxis.plain(), &add_axis);
+                            if add_axis.clicked() && self.claim_frame(ui.ctx()) {
                                 self.begin(
                                     session,
                                     None,
@@ -903,6 +972,7 @@ impl InputUi {
                                 }
                                 ui.horizontal_wrapped(|ui| {
                                     let edit = ui.button(Text::ComponentEditMenu.plain());
+                                    mark_action(ui, id, &edit);
                                     if edit.clicked() && self.claim_frame(ui.ctx()) {
                                         self.begin(
                                             session,
@@ -977,6 +1047,8 @@ impl InputUi {
         candidate: CaptureInput,
     ) -> Option<Edit> {
         let mut draft = self.draft.take()?;
+        let wanted = wanted_axis(ui);
+        let next = wanted.as_ref().map(|want| draft.next(session, want));
         let mut changed = false;
         let popup_at_start = egui::Popup::is_any_open(ui.ctx());
         let mut text_owned = false;
@@ -1004,6 +1076,7 @@ impl InputUi {
                         .char_limit(1024)
                         .interactive(draft.edited_id.is_none() && draft.intent == Intent::Set),
                 );
+                mark_form(ui, next, Next::Id, &id);
                 ui.label(Text::LabelOptional.plain());
                 let label = ui.add(
                     egui::TextEdit::singleline(&mut draft.label)
@@ -1095,6 +1168,7 @@ impl InputUi {
                             }
                         });
                     restore_combo(ui, &response.response, selected || closing);
+                    mark_form(ui, next, Next::Kind, &response.response);
                     if response.response.gained_focus() {
                         response.response.scroll_to_me(None);
                     }
@@ -1141,7 +1215,7 @@ impl InputUi {
                         } => {
                             ui.strong(Text::ButtonKeys.plain());
                             let used = keys.clone();
-                            rows.push(key_rows(ui, Side::Button, keys, &used, admit));
+                            rows.push(key_rows(ui, Side::Button, keys, &used, (admit, next)));
                             if session.supports_mouse() {
                                 crate::ui_kit::property_row(ui, Text::MouseButtons.plain(), |ui| {
                                     ui.horizontal_wrapped(|ui| {
@@ -1237,11 +1311,11 @@ impl InputUi {
                             ui.strong(Text::NegativeKeys1.plain());
                             let used: Vec<_> =
                                 negative.iter().chain(positive.iter()).copied().collect();
-                            rows.push(key_rows(ui, Side::Negative, negative, &used, admit));
+                            rows.push(key_rows(ui, Side::Negative, negative, &used, (admit, next)));
                             ui.strong(Text::PositiveKeys1.plain());
                             let used: Vec<_> =
                                 negative.iter().chain(positive.iter()).copied().collect();
-                            rows.push(key_rows(ui, Side::Positive, positive, &used, admit));
+                            rows.push(key_rows(ui, Side::Positive, positive, &used, (admit, next)));
                         }
                         kind @ ActionKind::Axis2d { .. } => {
                             let (row_changed, row_ids) =
@@ -1262,7 +1336,7 @@ impl InputUi {
                                         side,
                                         values,
                                         &used,
-                                        admit,
+                                        (admit, next),
                                         AXIS2D_KEYS,
                                     ));
                                 }
@@ -1310,12 +1384,15 @@ impl InputUi {
                     });
                 }
                 ui.horizontal_wrapped(|ui| {
-                    let submit = ui.button(if draft.intent == Intent::Remove {
+                    let label = if draft.intent == Intent::Remove {
                         Text::DeleteAction.plain()
                     } else {
                         Text::ApplyAction.plain()
-                    });
+                    };
+                    let submit = ui.button(label);
+                    mark_form(ui, next, Next::Apply, &submit);
                     let revert = ui.button(Text::ComponentCancel.plain());
+                    mark_form(ui, next, Next::Cancel, &revert);
                     if self.focus_first && editable && !capturing && draft.intent == Intent::Remove
                     {
                         submit.request_focus();
@@ -1368,10 +1445,15 @@ impl InputUi {
                 } else if let Some(capture) = &mut self.capture {
                     capture.owner = Some(response.id);
                     capture.mouse_rect = mouse_rect;
+                    let in_view = ui.clip_rect().contains_rect(response.rect)
+                        && response.interact_rect.contains_rect(response.rect);
+                    if in_view {
+                        capture.reveal_by = None;
+                    }
+                    let now = ui.input(|input| input.time);
                     if !response.enabled()
                         || !response.has_focus()
-                        || !ui.clip_rect().contains_rect(response.rect)
-                        || !response.interact_rect.contains_rect(response.rect)
+                        || (!in_view && capture.reveal_by.is_none_or(|end| now > end))
                     {
                         self.capture = None;
                         self.claim_frame(ui.ctx());
@@ -1381,7 +1463,11 @@ impl InputUi {
                         if candidate.arrow_navigation {
                             ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
                         }
-                        if let Some(button) = candidate.mouse {
+                        if !in_view {
+                            // Still scrolling there; no key counts before the
+                            // creator can see that one is asked for.
+                            response.scroll_to_me(Some(egui::Align::Center));
+                        } else if let Some(button) = candidate.mouse {
                             self.accept_captured_mouse(ui, &mut draft, button);
                         } else if let Some(key) = candidate.modifier {
                             self.accept_captured_key(ui, &mut draft, key);
@@ -1424,6 +1510,10 @@ impl InputUi {
             self.draft = Some(draft);
             self.clear();
             return None;
+        }
+        if next != wanted.as_ref().map(|want| draft.next(session, want)) {
+            // The next control is marked where it is drawn again.
+            ui.ctx().request_repaint();
         }
         let result = apply.then(|| draft.edit(session));
         if apply {
@@ -1642,10 +1732,13 @@ fn key_rows(
     side: Side,
     values: &mut Vec<InputKey>,
     used: &[InputKey],
-    admit: bool,
+    admit: (bool, Option<Next>),
 ) -> KeyRows {
-    key_rows_up_to(ui, side, values, used, admit, 4)
+    key_rows_up_to(ui, side, values, used, admit, ACTION_KEYS)
 }
+
+/// Keys a Button or an Axis may hold in all.
+const ACTION_KEYS: usize = 4;
 
 /// Keys a 2D action may hold in all, so that WASD and the arrows fit.
 const AXIS2D_KEYS: usize = 8;
@@ -1704,7 +1797,7 @@ fn key_rows_up_to(
     side: Side,
     values: &mut Vec<InputKey>,
     used: &[InputKey],
-    admit: bool,
+    (admit, next): (bool, Option<Next>),
     limit: usize,
 ) -> KeyRows {
     let mut result = KeyRows::default();
@@ -1751,6 +1844,8 @@ fn key_rows_up_to(
                     result.selected |= selected;
                     let capture = ui.button(Text::Capture.plain());
                     let unbind = ui.button(Text::RemoveKey.plain());
+                    mark_form(ui, next, Next::Capture(side, index), &capture);
+                    mark_form(ui, next, Next::Remove(side, index), &unbind);
                     for response in [&response.response, &capture, &unbind] {
                         if response.gained_focus() {
                             response.scroll_to_me(None);
@@ -1767,6 +1862,8 @@ fn key_rows_up_to(
                             focus: capture.id,
                             owner: None,
                             mouse_rect: None,
+                            // Longer than any smooth scroll of a list takes.
+                            reveal_by: Some(ui.input(|input| input.time) + 1.0),
                         });
                     }
                     if unbind.clicked() && admit {
@@ -1778,10 +1875,16 @@ fn key_rows_up_to(
                 }
             });
         }
-        let add = ui.add_enabled(
-            occupied.len() < limit,
-            egui::Button::new(Text::AddKey.plain()),
-        );
+        // Its own ID, so focus stays on it when it adds a row above itself.
+        let add = egui::UiBuilder::new().scope_id(scope.with("add"));
+        let add = ui.scope_builder(add, |ui| {
+            ui.add_enabled(
+                occupied.len() < limit,
+                egui::Button::new(Text::AddKey.plain()),
+            )
+        });
+        let add = add.inner;
+        mark_form(ui, next, Next::Add(side), &add);
         result.ids.push(add.id);
         if add.gained_focus() {
             add.scroll_to_me(None);
@@ -1818,6 +1921,72 @@ fn control_set_field(ui: &mut egui::Ui, set: &mut String, interactive: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A form that cannot do the step leads out, and a full one makes room.
+    #[test]
+    fn the_next_part_for_a_tutorial_follows_the_draft() {
+        struct Project(ActionMap);
+        impl ActionDocument for Project {
+            fn action_scene_id(&self) -> &str {
+                "level"
+            }
+            fn action_revision(&self) -> u64 {
+                0
+            }
+            fn action_map(&self) -> &ActionMap {
+                &self.0
+            }
+            fn contains_action_id(&self, id: &str) -> bool {
+                self.0.contains_key(id)
+            }
+            fn allocate_action_ids(&self, _: usize) -> Result<Vec<String>, SceneError> {
+                Ok(vec!["action-1".into()])
+            }
+        }
+        let axis = |negative: &[InputKey], positive: &[InputKey]| ActionKind::Axis1d {
+            negative: negative.to_vec(),
+            positive: positive.to_vec(),
+            mouse: None,
+            gamepad: None,
+            sensitivity: 1.0,
+        };
+        let want = WantedAxis {
+            id: "move_x",
+            negative: InputKey::A,
+            positive: InputKey::D,
+        };
+        let arrows = [InputKey::ArrowLeft, InputKey::ArrowRight];
+        let more = [InputKey::J, InputKey::L];
+        let full = ActionDefinition {
+            kind: axis(&arrows, &more),
+            ..ActionDefinition::default()
+        };
+        let none = Project(ActionMap::new());
+        let new = Draft::new(&none, None, axis(&[], &[])).unwrap();
+        assert_eq!(new.next(&none, &want), Next::Id);
+
+        let project = Project(ActionMap::from([
+            ("jump".to_owned(), ActionDefinition::default()),
+            ("move_x".to_owned(), full.clone()),
+        ]));
+        let next = |id, kind: ActionKind| {
+            let mut draft = Draft::new(&project, id, kind.clone()).unwrap();
+            draft.kind = kind;
+            draft.next(&project, &want)
+        };
+        assert_eq!(next(None, axis(&[], &[])), Next::Cancel);
+        assert_eq!(next(Some("jump"), ActionKind::default()), Next::Cancel);
+        assert_eq!(next(Some("move_x"), ActionKind::default()), Next::Kind);
+        let last = Next::Remove(Side::Negative, 1);
+        assert_eq!(next(Some("move_x"), full.kind.clone()), last);
+        let room = axis(&arrows[..1], &more);
+        assert_eq!(next(Some("move_x"), room), Next::Add(Side::Negative));
+        let done = axis(&[InputKey::A], &[InputKey::L, InputKey::D]);
+        assert_eq!(next(Some("move_x"), done.clone()), Next::Apply);
+        let mut delete = Draft::new(&project, Some("move_x"), done).unwrap();
+        delete.intent = Intent::Remove;
+        assert_eq!(delete.next(&project, &want), Next::Cancel);
+    }
 
     #[test]
     fn action_window_retained_list_geometry_keeps_draft_and_capture_visible() {
@@ -2649,6 +2818,7 @@ mod tests {
             focus: egui::Id::unique("capture"),
             owner: None,
             mouse_rect: None,
+            reveal_by: None,
         });
         assert_eq!(ui.generation(), 0, "capture is not serialized draft state");
         ui.restore_drafts(Some(recovered), &session).unwrap();

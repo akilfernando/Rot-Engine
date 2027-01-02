@@ -12,7 +12,7 @@ mod request_lock;
 #[cfg(windows)]
 #[path = "project_picker/request_lock_windows.rs"]
 mod request_lock;
-mod templates;
+pub(super) mod templates;
 use templates::Template;
 pub(super) use templates::{add_game_camera, enable_sun_shadow};
 
@@ -34,6 +34,8 @@ pub(super) struct ProjectPicker {
     pub(super) connect_ai: bool,
     /// Set when the creator chose Remove from List on a project.
     pub(super) remove: Option<PathBuf>,
+    /// The scene of a project just created with Start the Tutorial.
+    tutorial: Option<PathBuf>,
 }
 
 const HUB_WIDTH: f32 = 880.0;
@@ -52,7 +54,28 @@ impl ProjectPicker {
         }
     }
 
-    pub(super) fn apply_remove(&mut self, workspace: &mut Workspace) {
+    /// New Project, set up for the tutorial. Cancel leads back to the hub.
+    pub(super) fn switching_to_tutorial() -> Self {
+        Self {
+            form: Some(ProjectForm {
+                tutorial: true,
+                ..ProjectForm::new_project()
+            }),
+            ..Self::switching()
+        }
+    }
+
+    /// The scene to start the tutorial in, for who decides whether it opens.
+    pub(super) fn take_tutorial(&mut self) -> Option<PathBuf> {
+        self.tutorial.take()
+    }
+
+    /// Keep what the creator chose here in `workspace`, which goes on to the
+    /// opened project.
+    pub(super) fn apply_choices(&mut self, workspace: &mut Workspace) {
+        if let Some(scene) = self.tutorial.take() {
+            workspace.tutorial_scene = Some(scene);
+        }
         if let Some(path) = self.remove.take() {
             workspace.prefs.projects.retain(|p| p != &path);
             workspace.prefs.recent.retain(|p| p != &path);
@@ -217,6 +240,7 @@ impl ProjectPicker {
             });
         if let Some(form) = &mut self.form {
             let (session, close) = form.show(ui.ctx());
+            self.tutorial = form.tutorial_scene(session.as_ref());
             if close {
                 self.form = None;
             }
@@ -340,7 +364,7 @@ impl SceneEditor {
         }
         #[cfg(not(unix))]
         let _ = ctx;
-        picker.apply_remove(&mut self.workspace);
+        picker.apply_choices(&mut self.workspace);
     }
 }
 
@@ -488,6 +512,8 @@ pub(super) struct ProjectForm {
     /// Some for New Project, None for Open Project.
     name: Option<String>,
     template: Template,
+    /// Start the Tutorial. Only Basic 3D has the objects it needs.
+    tutorial: bool,
     path: String,
     error: String,
     focus: bool,
@@ -510,10 +536,22 @@ impl ProjectForm {
         Self {
             name,
             template: Template::default(),
+            tutorial: false,
             path,
             error: String::new(),
             focus: true,
             browse: FileBrowser::default(),
+        }
+    }
+
+    /// The scene to start the tutorial in, once `opened` is created.
+    fn tutorial_scene(&self, opened: Option<&OpenedScene>) -> Option<PathBuf> {
+        match opened? {
+            OpenedScene::Components(path, _) => {
+                let start = self.tutorial && self.template == Template::Basic3d;
+                (self.name.is_some() && start).then(|| path.clone())
+            }
+            OpenedScene::Published(_) | OpenedScene::Picked(..) => None,
         }
     }
 
@@ -609,6 +647,21 @@ impl ProjectForm {
                         editing |= field.has_focus() || field.lost_focus();
                         if std::mem::take(&mut self.focus) {
                             field.request_focus();
+                        }
+                        if creating {
+                            let possible = self.template == Template::Basic3d;
+                            let mut start = self.tutorial && possible;
+                            ui.add_enabled_ui(possible, |ui| {
+                                let tick = ui
+                                    .checkbox(&mut start, Text::TutorialInNewProject.plain())
+                                    .on_hover_text(Text::TutorialInNewProjectTip.plain())
+                                    .on_disabled_hover_text(
+                                        Text::TutorialInNewProjectTemplate.plain(),
+                                    );
+                                if tick.changed() {
+                                    self.tutorial = start;
+                                }
+                            });
                         }
                         if !self.error.is_empty() {
                             ui.add_space(SPACE_XS);
