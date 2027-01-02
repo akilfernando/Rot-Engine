@@ -1583,7 +1583,8 @@ Assets and import,not verified,"GitHub's Windows workspace tests failed on P5B-3
 "Terrain, foliage, water",flaw,"Far from the origin, about 8,000 units and more, a terrain made by Add Neighbor can be refused by Match Edges: rounding its position can pass the limit of a millimetre",P5B-314,small,open
 Game view and Play,left out,"An assertion on an object a script spawns cannot be made in Edit Check: the picker lists saved objects only, and such an ID is written as JSON",P5B-324,small,open
 Game view and Play,not verified,"Run on Current Scene and the object picker in Edit Check were tested with drawn frames and keys only, also at 960×1080 and scale 1.5; nobody has looked at them in a running editor",P5B-324,small,open
-Game view and Play,not verified,"GitHub's Windows workspace tests failed on P5B-324 (9a4862ce6) as on P5B-321 and P5B-322; which test and why was not visible to the lane",P5B-324,small,open
+Game view and Play,not verified,"GitHub's Windows workspace tests failed on P5B-324 (9a4862ce6 and b0f74ec28) as on P5B-321 and P5B-322; which test and why was not visible to the lane",P5B-324,small,open
 Build and platforms,flaw,"GitHub's Windows workspace check (tests) failed on P5B-323 (13db27503 and d12382cf7) as on P5B-321 and 322; which test and why was not visible to the lane",P5B-323,small,open
 Build and platforms,flaw,"rot-editor --build says it found no scene but not which names count: scene.json, or a name that ends in .scene.json",P5B-323,small,open
 Build and platforms,not verified,"Development Build and Run was not exercised with the real player in a window, and nobody has checked such a game by hand",P5B-323,user,open
+Game view and Play,flaw,"Clicking an object's name in a Play Check assertion can do nothing, without saying so: when an unsaved edit has deleted the object from the open scene",P5B-324,small,open
