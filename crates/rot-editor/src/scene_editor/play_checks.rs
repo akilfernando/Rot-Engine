@@ -1118,15 +1118,7 @@ fn name_script_file(report: &mut Report, scene: &rot_scene::component_scene::Com
         return;
     };
     if let Some(diagnostic) = &mut report.diagnostic {
-        for (from, to) in [
-            (
-                format!("rot/{}:", script.source_id),
-                format!("{}:", file.path),
-            ),
-            (format!("{}:", script.source_id), format!("{}:", file.path)),
-        ] {
-            *diagnostic = diagnostic.replace(&from, &to);
-        }
+        *diagnostic = super::script_assets::with_script_path(diagnostic, &script.source_id, file);
     }
     script.source_id.clone_from(&file.asset_id);
 }

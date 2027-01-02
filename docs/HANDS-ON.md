@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 194 open rows of size `user` in
+This covers all 195 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2027-01-02. They are of three kinds:
 
-- **Hands-on checks** (176 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (177 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 763 minutes of checks plus
+  grouped so each project is opened once. About 768 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 194 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, AR1, AS1, AT1, AU1, AV1, AV2, AW1, AX1, AY1, AZ1, BA1, BB1, BC1, BC2, BD1, BE1, BF1, BG1, BH1, BI1, BJ1, BK1, BL1, BM1, BN1, BO1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16, and BP1 and BP2 on 2026-12-31, and B4 and B5 on 2027-01-01, and AT2 and Z3 on 2027-01-02) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, AR1, AS1, AT1, AU1, AV1, AV2, AW1, AX1, AY1, AZ1, BA1, BB1, BC1, BC2, BD1, BE1, BF1, BG1, BH1, BI1, BJ1, BK1, BL1, BM1, BN1, BO1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16, and BP1 and BP2 on 2026-12-31, and B4 and B5 on 2027-01-01, and AT2, Z3 and G20 on 2027-01-02) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -450,6 +450,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Ask the client to set the Note's **Text** to `first` and `second` on separate lines. Check the Inspector, then Undo and Redo once. Save and reopen. 2. Ask it to try setting **Content Type** to **Password** while keeping the note's **Line Type** and **Text**.
 - Works: Both lines appear, Undo and Redo move the edit as one step, and the lines survive reopening. The invalid type change is refused with a reason and the note stays as it was.
 - Fault: The client cannot edit the field, the break is lost, or the invalid change alters the scene.
+
+### G20. Build and platforms — Nobody has checked a Development Build and Run game by hand (5 min)
+- Open: `~/rot-hands-on/vehicle`, `buggy-course.scene.json`, as in G6. Needs an editor installed from main after P5B-323.
+- Do: **This starts the built game in a window of its own.** 1. Choose **File → Build and Run**, tick **Development Build** and build to `~/rot-hands-on/builds/buggy-dev`. 2. In the game, use **Pause**, **Step**, **Reset** and **Stats**, then drive. Close it. 3. In a terminal run `rot-editor --build ~/rot-hands-on/vehicle --out ~/rot-hands-on/builds/buggy-archive --format archive --development`. 4. Unpack the `.tar.gz` in another folder and start `application` there.
+- Works: The game opens by itself after the build, with the development toolbar and " (Development)" after the window title. The terminal build finds `buggy-course.scene.json` without being told. The unpacked game opens in the same way and drives the same.
+- Fault: The game does not open or opens without the toolbar, the terminal build asks for a scene or stops, or the unpacked game misses models, sounds or the toolbar.
 
 ## H. Built games (terminal, no editor needed)
 

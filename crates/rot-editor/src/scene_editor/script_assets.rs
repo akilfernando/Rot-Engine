@@ -14,6 +14,14 @@ pub(super) fn source(id: &str, path: &str, text: String) -> ScriptFile {
     }
 }
 
+/// An error's text with the project file in place of `source_id`, the name
+/// its baked source has (`file-lua-1`).
+pub(super) fn with_script_path(text: &str, source_id: &str, file: &ScriptFile) -> String {
+    let path = format!("{}:", file.path);
+    text.replace(&format!("rot/{source_id}:"), &path)
+        .replace(&format!("{source_id}:"), &path)
+}
+
 pub(super) fn module_ids(store: &AssetStore) -> impl Iterator<Item = &str> {
     store
         .infos()
