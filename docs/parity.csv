@@ -50,13 +50,13 @@ Inspector,Reset a component to its defaults,Reset,Reset to Default,common,done,
 Inspector,Copy one component's values and paste them onto another,Copy and Paste Component Values,Copy and Paste properties,common,done,
 Inspector,Reorder components,Move Up and Move Down,,common,done,
 Inspector,Fold and unfold component sections,Foldouts,Categories,common,done,
-Inspector,Drag across a number field to change it,Drag field label,Drag numeric field,common,done,
+Inspector,Drag across a number field to change it,Drag field label,Drag numeric field,common,done,P5B-326 planned
 Inspector,Type a maths expression into a number field,Math expressions in fields,Math in numeric fields,common,done,ui_kit evaluate
 Inspector,Choose a colour with a picker,Color Picker,Color Picker,common,done,
 Inspector,Assign an object or asset by dragging it or by a picker,Object field,Asset picker,common,done,component_declared_properties.rs
 Inspector,Edit a script's exposed variables,SerializeField,Instance Editable variables,common,done,guide scripting.md
 Inspector,"Edit lists, ranges, dropdowns and nested data in script fields","Lists, Range and enums","Arrays, ClampMin and enums",common,done,Lists; ranges as sliders; choices as dropdowns; groups of named fields (P5B-150 and 167 and 217)
-Inspector,Edit one field on several selected objects at once,Multi-object editing,Multi-select Details,common,done,Adds Camera and Sprite and Animator and controllers and shared script values (P5B-221); others Enabled only
+Inspector,Edit one field on several selected objects at once,Multi-object editing,Multi-select Details,common,done,Cameras Sprites Animators controllers and shared script values (P5B-221); others Enabled only; P5B-326 planned
 Inspector,Edit a curve value in the Inspector,AnimationCurve field,Curve Float editor,common,done,Script curve property with a key editor; no tangents or zoom or curve assets (P5B-186)
 Inspector,Lock the Inspector to one object or open a second one,Inspector lock,Details lock and Details 2,common,done,Padlock in the Inspector's first row (P5B-181); no second Inspector pane
 Inspector,Search the Inspector for a property by name,,Details search,advanced,done,Search Inspector filters rows and cards by label; some controls that are not rows stay shown (P5B-260)
@@ -68,7 +68,7 @@ Scene view,Switch between local and world axes and pivot or center,Tool handle s
 Scene view,Snap moves to a grid and rotations to angle steps,Grid and increment snapping,Grid and rotation snap,common,done,guide scene.md
 Scene view,Drop an object onto the surface under it,Surface snapping,Snap to floor (End),common,done,Snap Selection to Surface; Place on Ground
 Scene view,Snap one object's vertex to another's,Vertex snapping (V),Vertex snap,common,done,Tools → Snap Vertex to Vertex (Shift+V) arms it; the drag was run in tests only (P5B-187)
-Scene view,Select by clicking and by dragging a rectangle,Rect selection,Marquee selection,common,done,
+Scene view,Select by clicking and by dragging a rectangle,Rect selection,Marquee selection,common,done,P5B-326 planned
 Scene view,"Look from top, front or side, in perspective or orthographic",Scene gizmo,Viewport type,common,done,View Presets
 Scene view,"Switch draw modes such as wireframe, unlit and lighting buffers",Draw Mode,View Modes,common,done,11 shading modes
 Scene view,Set the camera move speed,Scene camera settings,Camera Speed,common,done,Fly Speed
@@ -123,8 +123,8 @@ Assets and import,Import a second UV set for lightmaps or detail,UV2 and Generat
 Assets and import,Apply one set of import settings to many files,Presets,Bulk Edit via Property Matrix,advanced,done,Select several textures or sounds and set shared import settings as one Undo; no named presets (P5B-271)
 Assets and import,Tag assets with labels to group and filter them,Asset Labels,Collections,advanced,done,Labels in the Inspector; search label:name or use the Label filter (P5B-271)
 Prefabs,Save an object tree as a reusable asset,Prefab asset,Blueprint class from selected actors,common,done,Save as Prefab in the Object and Hierarchy menus and the command palette; keeps the object's scale (P5B-321)
-Prefabs,Place linked instances that follow the asset,Prefab instance,Blueprint actor instance,common,done,Copies start at the prefab's scale; other scenes show new copies and a mark to Save them (P5B-118 and 321)
-Prefabs,Edit the asset in isolation,Prefab Mode,Blueprint Editor,common,done,P5B-75
+Prefabs,Place linked instances that follow the asset,Prefab instance,Blueprint actor instance,common,done,Copies start at the prefab's scale; other scenes show new copies to Save (P5B-118 and 321); P5B-328 planned
+Prefabs,Edit the asset in isolation,Prefab Mode,Blueprint Editor,common,done,P5B-75; P5B-328 planned
 Prefabs,"See, apply or revert a change made on one instance",Overrides dropdown,Reset to Default on a property,common,done,Overrides list with Apply and Revert per value and for all; other edits are refused (P5B-145)
 Prefabs,Put one prefab inside another,Nested Prefabs,Child Actor Component,common,done,P5B-104
 Prefabs,Make a variant that inherits from a base,Prefab Variant,Child Blueprint class,common,done,A variant changes any field and adds or removes components (P5B-178 and 231); child objects stay the base's
@@ -132,7 +132,7 @@ Prefabs,Break the link and keep the objects,Unpack,,common,done,
 Prefabs,Create instances from script at runtime,Instantiate,SpawnActor,common,done,Spawns a prefab subtree from Lua
 Prefabs,Tell instances and overridden objects apart in the Hierarchy,Blue icons and override marks,Outliner type column,common,done,"Italic names with Prefab, Nested Prefab, Missing Prefab and Changed text tags; no icon (P5B-145)"
 Prefabs,Find every scene and object that uses a prefab,Find References In Scene,Reference Viewer,common,done,"Find Uses names each instance by scene, prefab and Hierarchy path (P5B-145)"
-Prefabs,Add or remove a component or child on one instance as an override,Added and removed overrides,Instance components,advanced,done,Components (P5B-231) and child objects (P5B-281) with Apply and Revert; a prefab part cannot be moved
+Prefabs,Add or remove a component or child on one instance as an override,Added and removed overrides,Instance components,advanced,done,Components (P5B-231) and children (P5B-281) with Apply and Revert; parts cannot move; P5B-328 planned
 Prefabs,Swap the asset an instance comes from,Replace Prefab,Replace Selected Actors With,advanced,done,Prefab row on an instance; matching changes stay and anything lost is listed first (P5B-270)
 Prefabs,Apply an override to a chosen level of a nested chain,Apply to base or variant,,advanced,done,Apply offers each prefab in the chain; one Undo restores files and scene (P5B-270)
 Materials,Create a material and assign it to an object,Material asset,Material asset,common,done,Assets > Create > Material; guide/assets.md
@@ -250,12 +250,12 @@ Scripting,Add or remove components while the game runs,AddComponent,Add Componen
 Scripting,Write performance-critical code in a compiled language,C# with Burst,C++,advanced,none,Lua only
 Physics,"Dynamic, kinematic and static bodies with mass, damping and gravity",Rigidbody,Simulate Physics,common,done,
 Physics,"Box, sphere, capsule and mesh colliders",Collider components,Simple and complex collision,common,done,
-Physics,Triggers that report enter and exit,Is Trigger,Overlap events,common,done,Sensors
-Physics,Collision events with contact points and impulse,OnCollisionEnter,Hit events,common,done,
+Physics,Triggers that report enter and exit,Is Trigger,Overlap events,common,done,Sensors; P5B-325 planned
+Physics,Collision events with contact points and impulse,OnCollisionEnter,Hit events,common,done,P5B-325 planned
 Physics,Ray and shape casts with layer masks,Physics.Raycast and SphereCast,Line and Sweep Trace,common,done,
 Physics,List everything inside a volume,Physics.OverlapSphere,Overlap Multi,common,done,host.overlap_all lists objects in a sphere box or capsule; no mesh volumes or Visual Script node (P5B-212)
 Physics,Named layers and a collision matrix,Layer Collision Matrix,Collision channels and presets,common,done,
-Physics,A character that walks on slopes and steps,CharacterController,Character Movement Component,common,done,
+Physics,A character that walks on slopes and steps,CharacterController,Character Movement Component,common,done,P5B-325 planned
 Physics,"Joints: fixed, hinge, slider, ball and spring",Joint components,Physics Constraint,common,done,Five joint types
 Physics,Joint limits and motors,Hinge limits and motor,Constraint limits and drives,common,done,Hinge and slider motors; Ball limits
 Physics,"Forces, impulses and velocity from script",AddForce,AddImpulse,common,done,
@@ -357,10 +357,10 @@ Cameras,Use an orthographic camera,Orthographic projection,Orthographic projecti
 Cameras,Zoom by changing field of view from script,Camera.fieldOfView,Set Field Of View,common,done,Camera:set_fov
 Cameras,Choose which camera is active when there are several,Cinemachine Priority,Set View Target,common,done,Camera priority
 Cameras,Switch cameras from script with a cut or a blend,Cinemachine Brain blends,Set View Target with Blend,common,done,host.set_active_camera with blend
-Cameras,Follow a character from behind and avoid walls,Cinemachine Third Person Follow,Spring Arm Component,common,done,Third Person Follow; P5B-102
+Cameras,Follow a character from behind and avoid walls,Cinemachine Third Person Follow,Spring Arm Component,common,done,Third Person Follow; P5B-102; P5B-327 planned
 Cameras,Turn the follow camera with mouse or stick,Cinemachine Orbital Follow,Use Pawn Control Rotation,common,done,Look Yaw and Pitch actions; P5B-102
 Cameras,Make a first-person camera,Cinemachine Pan Tilt,Use Pawn Control Rotation,common,done,Parent a camera to the player and turn it in Lua; no ready rig
-Cameras,Follow a character smoothly in a 2D game,Cinemachine Position Composer,Spring Arm camera lag,common,done,"Orthographic follow with a dead zone, damping, look-ahead and level bounds (P5B-206)"
+Cameras,Follow a character smoothly in a 2D game,Cinemachine Position Composer,Spring Arm camera lag,common,done,Orthographic follow: dead zone and damping and look-ahead and level bounds (P5B-206); P5B-327 planned
 Cameras,Shake the camera on impacts,Cinemachine Impulse,Camera Shake,common,done,Camera:shake; host.set_shake_scale is the player's saved comfort setting (P5B-141)
 Cameras,Split the screen between cameras,Camera Viewport Rect,Split-screen,common,done,Viewport output rect; camera_output.rs
 Cameras,Render a camera into a texture for a monitor or minimap,Render Texture,Scene Capture 2D,common,done,Render Texture output; camera_output.rs
@@ -368,7 +368,7 @@ Cameras,Hide chosen objects from one camera,Culling Mask,Hidden Actors,common,do
 Cameras,Turn a mouse position into a world ray,Camera.ScreenPointToRay,Deproject Screen to World,common,done,"Camera:screen_ray(x, y) in host.mouse_position pixels (P5B-141)"
 Cameras,Find where a world point appears on screen,Camera.WorldToScreenPoint,Project World to Screen,common,done,Camera:world_to_screen; UiText and UiImage set_screen_position (P5B-141)
 Cameras,Switch cameras when the player enters an area,Cinemachine Trigger Action,,common,done,A Camera Area box shows its camera with a blend while a target is inside (P5B-206)
-Cameras,Keep the camera aimed at a target,Cinemachine Rotation Composer,Lookat Tracking,common,done,Look At with Look At Offset and Look At Damping on Transform cameras (P5B-141)
+Cameras,Keep the camera aimed at a target,Cinemachine Rotation Composer,Lookat Tracking,common,done,Look At with Look At Offset and Look At Damping on Transform cameras (P5B-141); P5B-327 planned
 Cameras,Move the camera along a rail or path,Cinemachine Spline Dolly,Camera Rig Rail,advanced,done,A Path of child points and a camera that rides it by target or keyed Position (P5B-255); cameras only
 Cameras,Frame a group of targets together,Cinemachine Target Group,,advanced,done,Target Group with Fit Group on a 2D follow or a perspective Look At; not chase or orbit views (P5B-262)
 Cameras,Keep the camera inside level bounds,Cinemachine Confiner,,advanced,done,Confine To holds any camera view inside a box; 2D follow keeps Level Bounds; boxes only (P5B-206 P5B-262)
@@ -395,7 +395,7 @@ Save data,Save the player's key bindings and volume settings,Rebinding overrides
 Save data,Keep saves in the user's data folder so the game can move,Application.persistentDataPath,Saved/SaveGames folder,common,done,play-and-build.md Save progress and settings
 Save data,Clear test saves while working in the editor,Clear All PlayerPrefs,,common,done,Edit > Clear Play Save Data; separate .rot-cache/play-saves
 Save data,Survive a crash or power loss during a save,,,common,done,lua_save.rs and save_data.rs open the last valid backup
-Save data,Save the state of objects in a level,,SaveGame property flag,common,done,host.save.objects and restore: poses switches velocities spawns and each script's on_save table (P5B-225)
+Save data,Save the state of objects in a level,,SaveGame property flag,common,done,Poses switches velocities spawns and each script's on_save table (P5B-225); P5B-327 planned
 Save data,Save without stalling the frame,,Async Save Game to Slot,advanced,partial,Files are written on a thread of their own (P5B-266); each set still copies the whole slot in the tick
 Save data,Upgrade old save files when the format changes,,Custom Version,advanced,done,Save Version and host.save.on_upgrade run once for each old slot (P5B-266)
 Save data,Protect saves from editing,,,advanced,done,Notice Edited Saves tells scripts about a changed file (P5B-266); it notices casual edits and is not security
