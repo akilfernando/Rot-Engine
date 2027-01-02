@@ -523,7 +523,8 @@ mod tests {
         editor.look_at_open_scenes(&egui::Context::default());
         let other = &editor.open_scenes.others[0];
         assert!(holds_roof(&other.document.session));
-        assert!(!other.is_dirty());
+        // Its file has the old roof until Save.
+        assert!(other.document.session.only_refreshed());
         assert_eq!(fs::read(&second).unwrap(), bytes);
 
         // From the other scene the same prefab opens and comes back there.

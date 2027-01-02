@@ -122,8 +122,8 @@ Assets and import,Load assets on demand at runtime by address,Addressables,Asset
 Assets and import,Import a second UV set for lightmaps or detail,UV2 and Generate Lightmap UVs,Lightmap UV channel,advanced,none,
 Assets and import,Apply one set of import settings to many files,Presets,Bulk Edit via Property Matrix,advanced,done,Select several textures or sounds and set shared import settings as one Undo; no named presets (P5B-271)
 Assets and import,Tag assets with labels to group and filter them,Asset Labels,Collections,advanced,done,Labels in the Inspector; search label:name or use the Label filter (P5B-271)
-Prefabs,Save an object tree as a reusable asset,Prefab asset,Blueprint class from selected actors,common,done,Save as Prefab from Object or the Hierarchy menu or via command palette. P5B-321 planned
-Prefabs,Place linked instances that follow the asset,Prefab instance,Blueprint actor instance,common,done,Refresh on scene switch is repaired in P5B-118; P5B-321 planned
+Prefabs,Save an object tree as a reusable asset,Prefab asset,Blueprint class from selected actors,common,done,Save as Prefab in the Object and Hierarchy menus and the command palette; keeps the object's scale (P5B-321)
+Prefabs,Place linked instances that follow the asset,Prefab instance,Blueprint actor instance,common,done,Copies start at the prefab's scale; other scenes show new copies and a mark to Save them (P5B-118 and 321)
 Prefabs,Edit the asset in isolation,Prefab Mode,Blueprint Editor,common,done,P5B-75
 Prefabs,"See, apply or revert a change made on one instance",Overrides dropdown,Reset to Default on a property,common,done,Overrides list with Apply and Revert per value and for all; other edits are refused (P5B-145)
 Prefabs,Put one prefab inside another,Nested Prefabs,Child Actor Component,common,done,P5B-104

@@ -202,7 +202,7 @@ Assets and import,flaw,"An FBX with a mirrored (negative scale) model, shear or 
 Assets and import,not verified,"FBX import through MCP asset_import by a real client, and import time and memory on a large file",P5B-117,small,open
 Prefabs,flaw,A prefab edit does not reach scenes opened later in the same editor session; the build shows the new version (traced to open_in_project),dry run 2026-12-04,small,done
 Prefabs,flaw,Save as Prefab is only in the Hierarchy right-click menu; the menus and Ctrl+K do not find it,dry run 2026-12-04,small,done
-Prefabs,flaw,"A prefab root is stored at scale 1, so copies placed later differ in size from a scaled original (by design; surprised the agent)",dry run 2026-12-04,small,open
+Prefabs,flaw,"A prefab root is stored at scale 1, so copies placed later differ in size from a scaled original (by design; surprised the agent)",dry run 2026-12-04,small,done
 Scripting,left out,Lua prefab spawns require explicit scale and the prefab handle cannot read the prefab's authored scale,P5B-321,small,open
 Prefabs,left out,No way to list which scenes and objects use a prefab; asset_inspect usage covers textures only,dry run 2026-12-04,package,done
 Scenes and game flow,flaw,Named input actions belong to each scene; New Scene starts with none and Play stops with unknown input action,dry run 2026-12-04,small,done
@@ -240,7 +240,7 @@ Cameras,not verified,Typing a custom arm and keyboard reach through the framing 
 AI workflow,flaw,"An MCP-only client cannot take a Game screenshot unless the Game tab is showing; the refusal now says so, but only a person can show the tab",P5B-CAMERA-PRESETS,small,open
 AI workflow,flaw,"ui_drive's default staging leaves out Lua files of a sample with no asset catalog, so Play fails until the project is copied whole",P5B-CAMERA-PRESETS,small,open
 Prefabs,not verified,A material file edited while another scene is open reaching a scene opened later; it shares the tested prefab path but has no test of its own,P5B-118,small,done
-Prefabs,flaw,"A scene refreshed on open stays unmodified, so its file keeps the old prefab copy until the next save; a watcher refresh marks it modified",P5B-118,small,open
+Prefabs,flaw,"A scene refreshed on open stays unmodified, so its file keeps the old prefab copy until the next save; a watcher refresh marks it modified",P5B-118,small,done
 Build and platforms,not verified,The left-out-scenes line on the Build result card and the New Scene dialog's input-actions line were never seen on screen,P5B-118,small,done
 Scenes and game flow,flaw,Scenes made before this change still lack another scene's input actions; nothing copies actions between two existing scenes,P5B-118,small,done
 Physics,not verified,Physical keyboard walkthrough of the Walk Controller in focused Play and the relocated build,P5B-GUIDANCE-WALK,user,open
@@ -1572,5 +1572,9 @@ Editor shell,flaw,"The Window menu is taller than a short window: at 1024x560 it
 Documentation,flaw,"Save As pauses the tutorial on the old file: the copy offers Return to Scene, not to go on there",P5B-315,small,open
 Documentation,flaw,"The tutorial's Choose the forward keys text does not say where to go if Project Settings was closed",P5B-315,small,open
 Documentation,flaw,"In Prefab Mode the tutorial's note says to undo, rename or start a new project, not to go back to the scene",P5B-315,small,open
+Prefabs,not verified,"The look of the mark, its hover line and the Console line for updated prefab copies, and a real drag of a scaled prefab, in a Linux window; tests read only the drawn text",P5B-321,small,open
+Prefabs,left out,"A prefab edited and then put back leaves the unsaved mark on scenes that took both versions, though Save would write the same file",P5B-321,small,done
+Prefabs,left out,"A new scale on a base prefab's root does not reach its variants; a variant takes the scale only when it is made",P5B-321,small,open
+Prefabs,not verified,"GitHub's Windows workspace tests failed on P5B-321 (dd40630ea and 59639b4ed); which test and why was not visible to the lane, nor whether main fails too",P5B-321,small,open
 Documentation,flaw,"Under 1100 px of width (UI Scale counts) the editor changes layout and hides Tutorials, so a running tutorial vanishes",P5B-315,small,open
 "Terrain, foliage, water",flaw,"Far from the origin, about 8,000 units and more, a terrain made by Add Neighbor can be refused by Match Edges: rounding its position can pass the limit of a millimetre",P5B-314,small,open

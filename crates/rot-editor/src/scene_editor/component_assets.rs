@@ -3240,7 +3240,7 @@ impl ComponentWorkspace {
             return;
         };
         if drag.prefab {
-            let result = self.place_prefab(&drag.id, None, Transform::default(), parent);
+            let result = self.place_prefab(&drag.id, None, None, parent);
             self.report_prefab_result(Text::PrefabPlace, result);
             return;
         }

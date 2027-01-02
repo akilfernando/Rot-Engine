@@ -1758,7 +1758,7 @@ impl ComponentWorkspace {
         if self.prefab_stage.is_some() {
             return None;
         }
-        super::agent_panel::SavedSceneKey::from_pin(&self.session.saved_pin()?)
+        super::agent_panel::SavedSceneKey::from_pin(&self.session.file_pin()?)
     }
 
     #[cfg(any(target_os = "linux", windows))]
@@ -2088,6 +2088,21 @@ impl ComponentWorkspace {
         self.agent_panel.goal.update_revision(revision, owned);
     }
 
+    /// The file the goal is kept with, while it can be read or written. It is
+    /// read first also when the scene only has newer prefab copies: Save then
+    /// gives the file another digest, and the goal goes with it.
+    #[cfg(any(target_os = "linux", windows))]
+    fn goal_pin(&self) -> Option<rot_scene::component_scene::SavedComponentPin> {
+        if self.prefab_stage.is_some() {
+            return None;
+        }
+        if self.agent_panel.goal.observed {
+            self.session.saved_pin()
+        } else {
+            self.session.file_pin()
+        }
+    }
+
     #[cfg(any(target_os = "linux", windows))]
     pub(in crate::scene_editor) fn sync_goal(&mut self) {
         self.track_goal_revision(false);
@@ -2098,14 +2113,10 @@ impl ComponentWorkspace {
             tracker.dirty = true;
         }
         tracker.unsaved = unsaved;
-        if unsaved
-            || tracker.storage_error
-            || (tracker.observed && !tracker.dirty)
-            || self.assets_loading()
-        {
+        if tracker.storage_error || (tracker.observed && !tracker.dirty) || self.assets_loading() {
             return;
         }
-        let Some(saved) = self.session.saved_pin() else {
+        let Some(saved) = self.goal_pin() else {
             return;
         };
         let Some(key) = super::agent_panel::SavedSceneKey::from_pin(&saved) else {

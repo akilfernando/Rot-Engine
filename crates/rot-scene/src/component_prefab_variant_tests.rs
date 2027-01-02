@@ -1,6 +1,6 @@
 use super::*;
 use crate::component_scene::{Component, ObjectNode, PrefabFields, PrefabLibrary, PrefabProperty};
-use crate::{Scene, Session};
+use crate::{Scene, Session, Transform};
 use std::collections::BTreeSet;
 
 const RED: [f32; 4] = [0.9, 0.1, 0.1, 1.];

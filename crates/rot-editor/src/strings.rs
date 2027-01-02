@@ -1336,6 +1336,8 @@ editor_text! {
     PrefabApply => "Couldn't apply the prefab override.",
     PrefabRevert => "Couldn't revert the prefab override.",
     PrefabRefresh => "Couldn't update linked prefabs.",
+    PrefabRefreshSave => "{file} has updated prefab copies. Save to keep them.",
+    PrefabRefreshTip => "Prefab copies were updated. Save writes them to the file.",
     PrefabApplyInStage => "Apply isn't available in Prefab Mode. Open {name} to change it.",
     PrefabUnavailable => "Prefab source unavailable",
     PrefabSelectRoot => "Select Prefab Root",

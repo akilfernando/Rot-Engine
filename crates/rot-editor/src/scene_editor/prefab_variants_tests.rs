@@ -248,7 +248,7 @@ fn a_placed_variant_follows_a_base_edit_as_one_undo_step() {
     let (_folder, mut editor) = sample_editor();
     let variant = red_lantern(&mut editor);
     editor
-        .place_prefab(&variant, Some("red-lantern"), Default::default(), None)
+        .place_prefab(&variant, Some("red-lantern"), None, None)
         .unwrap();
     let flame = child_named(&editor, "red-lantern", "Flame");
     assert_eq!(tint(&object_at(&editor, flame)), RED);
@@ -284,7 +284,7 @@ fn a_placed_variant_keeps_overrides_reverts_unpacks_and_refuses_apply_by_name() 
     let (_folder, mut editor) = sample_editor();
     let variant = red_lantern(&mut editor);
     editor
-        .place_prefab(&variant, Some("red-lantern"), Default::default(), None)
+        .place_prefab(&variant, Some("red-lantern"), None, None)
         .unwrap();
     let flame_index = child_named(&editor, "red-lantern", "Flame");
     let mut flame = object_at(&editor, flame_index);

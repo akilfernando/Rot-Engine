@@ -233,7 +233,8 @@ impl ComponentWorkspace {
     /// Bring a scene opened in the same project up to date with the prefab
     /// and material files it inherits. The previous scene's watcher already
     /// reported their changes, so no snapshot would arrive for this one.
-    /// The refresh keeps the scene clean and adds no Undo step.
+    /// The refresh adds no Undo step. New prefab copies mark the scene
+    /// unsaved until Save writes them; materials alone do not.
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn reconcile_opened(&mut self) {
         let Some(pin) = self.session.pin_opened() else {
@@ -328,6 +329,10 @@ impl ComponentWorkspace {
         if revision != self.session.revision() {
             if !failed {
                 self.report_prefab_result(Text::PrefabRefresh, Ok::<_, &str>(()));
+            }
+            if self.session.is_dirty() {
+                let file = self.active_file().to_owned();
+                self.suggest_saving_copies(&file);
             }
             self.refresh();
         }
@@ -806,11 +811,13 @@ impl ComponentWorkspace {
         Ok(())
     }
 
+    /// Without a `transform` the copy goes to its parent's origin at the
+    /// scale the prefab was saved with.
     pub(super) fn place_prefab(
         &mut self,
         asset: &str,
         id: Option<&str>,
-        transform: Transform,
+        transform: impl Into<Option<Transform>>,
         parent: Option<String>,
     ) -> Result<String, SceneError> {
         if !self.prefab_files.contains_key(asset) {
@@ -830,7 +837,9 @@ impl ComponentWorkspace {
             resolved.hash,
             &resolved.source,
             &id,
-            transform,
+            transform
+                .into()
+                .unwrap_or_else(|| resolved.source.default_placement()),
             parent,
         )?;
         self.warn_prefabs(&resolved.warnings);
@@ -1210,6 +1219,10 @@ impl ComponentWorkspace {
 #[cfg(all(test, any(target_os = "linux", windows)))]
 #[path = "prefab_open_tests.rs"]
 mod open_tests;
+
+#[cfg(all(test, any(target_os = "linux", windows)))]
+#[path = "prefab_size_tests.rs"]
+mod size_tests;
 
 #[cfg(test)]
 mod tests {
