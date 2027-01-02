@@ -366,7 +366,7 @@ fn a_play_check_asks_to_save_new_copies_and_then_compares_as_usual() {
         if result["state"] != "running" {
             break result;
         }
-        std::thread::yield_now();
+        std::thread::sleep(std::time::Duration::from_millis(2));
     };
     // The saved check was made for the scene with the old coins.
     assert!(result.to_string().contains("stale"), "{result}");
@@ -487,4 +487,205 @@ fn prefab_mode_and_opening_a_scene_unlock_the_inspector() {
     assert!(editor.set_inspector_lock(true));
     let opened = open(root.join("level-2.scene.json"), &mut editor);
     assert!(!opened.inspector_locked(), "another scene opens unlocked");
+}
+
+#[test]
+fn a_prefab_edit_put_back_takes_the_mark_away_again() {
+    let folder = temporary("prefab-put-back-");
+    let mut editor = two_levels(folder.path());
+    let before = beside(&editor).shared_scene();
+    edit_in_prefab_mode(&mut editor, COIN, "coin-visual", GOLD);
+    editor.settle_open_scenes();
+    assert!(heading(&mut editor, "level-2.scene.json*"));
+    assert_eq!(suggestions(&editor, "level-2.scene.json"), 1);
+
+    editor.command(Action::Undo);
+    editor.settle_open_scenes();
+    assert_eq!(beside(&editor).scene(), &*before);
+    assert!(!beside(&editor).is_dirty());
+    assert!(heading(&mut editor, "level-2.scene.json"));
+    assert_eq!(suggestions(&editor, "level-2.scene.json"), 1);
+
+    editor.command(Action::Redo);
+    editor.settle_open_scenes();
+    assert!(beside(&editor).only_refreshed());
+}
+
+#[test]
+fn a_material_after_a_prefab_is_no_edit_in_the_active_scene() {
+    let folder = temporary("prefab-material-");
+    let root = folder.path();
+    platformer(root);
+    let level_1 = root.join("level-1.scene.json");
+    let mut first =
+        ComponentWorkspace::new(level_1.clone(), ComponentSession::open(&level_1).unwrap());
+    load_prefabs(&mut first);
+    let paint = |editor: &mut ComponentWorkspace, tint: [f32; 3], hash: &str| {
+        let resolved = rot_scene::ResolvedMaterial {
+            material: rot_scene::OpaqueMaterial {
+                tint,
+                ..editor.session.scene().materials["grass"].clone()
+            },
+            hash: hash.into(),
+            instance: None,
+            ancestors: Vec::new(),
+        };
+        editor.material_resolved.insert("grass".into(), resolved);
+        editor.material_refresh_pending = true;
+        editor.reconcile_materials();
+        assert_eq!(editor.session.scene().materials["grass"].tint, tint);
+    };
+    edit_in_prefab_mode(&mut first, COIN, "coin-visual", GOLD);
+    let mut editor = open(root.join("level-2.scene.json"), &mut first);
+    assert!(editor.session.only_refreshed());
+    paint(&mut editor, [0.1, 0.9, 0.1], "first");
+    assert!(editor.session.only_refreshed());
+    assert!(editor.session.pin_opened().is_some(), "no Undo step");
+
+    // Without a prefab's change it stays the Undo step it was.
+    assert!(editor.save());
+    paint(&mut editor, [0.9, 0.9, 0.1], "second");
+    assert!(editor.session.is_dirty() && !editor.session.only_refreshed());
+    assert_eq!(editor.session.history_position(), (1, 1));
+}
+
+/// All the text drawn with the pointer resting on the text `over`.
+fn hovered(
+    editor: &mut ComponentWorkspace,
+    over: &str,
+    mut draw: impl FnMut(&mut ComponentWorkspace, &mut egui::Ui),
+) -> Vec<String> {
+    fn texts(shape: &egui::Shape, found: &mut Vec<(String, egui::Rect)>) {
+        match shape {
+            egui::Shape::Text(text) => {
+                let rect = text.galley.rect.translate(text.pos.to_vec2());
+                found.push((text.galley.text().to_owned(), rect));
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| texts(shape, found)),
+            _ => {}
+        }
+    }
+    let ctx = egui::Context::default();
+    editor_theme::configure(&ctx);
+    ctx.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
+    let mut at = None;
+    let mut found = Vec::new();
+    for frame in 0..8 {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                time: Some(f64::from(frame) / 2.0),
+                events: at.map(egui::Event::PointerMoved).into_iter().collect(),
+                ..Default::default()
+            },
+            |ui| draw(editor, ui),
+        );
+        output.textures_delta.clear();
+        found.clear();
+        for clipped in &output.shapes {
+            texts(&clipped.shape, &mut found);
+        }
+        if at.is_none() {
+            let label = found.iter().find(|(text, _)| text.ends_with(over));
+            at = label.map(|(_, rect)| rect.center());
+        }
+    }
+    assert!(at.is_some(), "{over} is not drawn: {found:?}");
+    found.into_iter().map(|(text, _)| text).collect()
+}
+
+#[test]
+fn the_mark_says_why_when_the_pointer_rests_on_it() {
+    let tip = Text::PrefabRefreshTip.plain();
+    let says = |drawn: &[String]| drawn.iter().any(|text| text.contains(tip));
+    let menu = |editor: &mut ComponentWorkspace, ui: &mut egui::Ui| {
+        editor.menu_bar(ui, false, false);
+    };
+    let panel = |editor: &mut ComponentWorkspace, ui: &mut egui::Ui| {
+        editor.hierarchy_panel(
+            ui,
+            super::super::component_dock::PaneEnv {
+                blocked: false,
+                transform_active: false,
+                popup_was_open: false,
+                build_open: false,
+                asset_dialog: false,
+                escape_pressed: false,
+            },
+        );
+    };
+    let folder = temporary("prefab-hover-");
+    let mut editor = two_levels(folder.path());
+    assert!(!says(&hovered(&mut editor, "level-2.scene.json", panel)));
+    edit_in_prefab_mode(&mut editor, COIN, "coin-visual", GOLD);
+    editor.settle_open_scenes();
+    assert!(says(&hovered(&mut editor, "level-2.scene.json*", panel)));
+    // The active scene has the creator's own edit: the mark without the line.
+    assert!(!says(&hovered(&mut editor, "level-1*", menu)));
+    assert!(editor.save());
+
+    let number = editor.open_scenes.others[0].number();
+    editor.activate_scene(number, None).unwrap();
+    assert!(says(&hovered(&mut editor, "level-2*", menu)));
+    assert!(editor.save());
+    assert!(!says(&hovered(&mut editor, "level-2", menu)));
+}
+
+/// A sample whose copies are older than its prefabs would ask for a save as
+/// soon as it is opened.
+#[test]
+fn no_sample_scene_opens_with_outdated_prefab_copies() {
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut folders = vec![examples];
+    let mut checked = 0;
+    let mut outdated = Vec::new();
+    while let Some(folder) = folders.pop() {
+        let mut scenes = Vec::new();
+        for entry in fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.to_string_lossy().ends_with(".scene.json") {
+                scenes.push(path);
+            }
+        }
+        scenes.retain(|path| {
+            ComponentSession::open(path).is_ok_and(|scene| !scene.scene().prefabs.is_empty())
+        });
+        if scenes.is_empty() {
+            continue;
+        }
+        let copy = temporary("prefab-samples-");
+        copy_prefabs(&folder.join("Assets"), &copy.path().join("Assets"));
+        for scene in scenes {
+            let path = copy.path().join(scene.file_name().unwrap());
+            fs::copy(&scene, &path).unwrap();
+            let session = ComponentSession::open(&path).unwrap();
+            let mut prior = ComponentWorkspace::new(path.clone(), session);
+            load_prefabs(&mut prior);
+            assert!(!prior.prefab_files.is_empty(), "{}", scene.display());
+            if open(path, &mut prior).session.is_dirty() {
+                outdated.push(scene);
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 0);
+    assert!(outdated.is_empty(), "of {checked}: {outdated:?}");
+}
+
+fn copy_prefabs(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if path.is_dir() {
+            copy_prefabs(&path, &to.join(name));
+        } else if name.ends_with(".prefab") || name.ends_with(".prefab.rotmeta") {
+            fs::copy(&path, to.join(name)).unwrap();
+        }
+    }
 }

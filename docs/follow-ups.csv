@@ -1555,6 +1555,7 @@ Editor shell,flaw,"The Window menu is taller than a short window: at 1024x560 it
 Documentation,flaw,"Save As pauses the tutorial on the old file: the copy offers Return to Scene, not to go on there",P5B-315,small,open
 Documentation,flaw,"The tutorial's Choose the forward keys text does not say where to go if Project Settings was closed",P5B-315,small,open
 Documentation,flaw,"In Prefab Mode the tutorial's note says to undo, rename or start a new project, not to go back to the scene",P5B-315,small,open
-Prefabs,not verified,"The mark, its hover line and the Console line for updated prefab copies, and a Scene view drop of a scaled prefab, in a real Linux window",P5B-321,small,open
-Prefabs,left out,"A prefab edited and then put back leaves the unsaved mark on scenes that took both versions, though Save would write the same file",P5B-321,small,open
+Prefabs,not verified,"The look of the mark, its hover line and the Console line for updated prefab copies, and a real drag of a scaled prefab, in a Linux window; tests read only the drawn text",P5B-321,small,open
+Prefabs,left out,"A prefab edited and then put back leaves the unsaved mark on scenes that took both versions, though Save would write the same file",P5B-321,small,done
 Prefabs,left out,"A new scale on a base prefab's root does not reach its variants; a variant takes the scale only when it is made",P5B-321,small,open
+Prefabs,not verified,"GitHub's Windows tests failed on P5B-321 (dd40630ea); which test and why was not visible to the lane, nor whether main fails too",P5B-321,small,open

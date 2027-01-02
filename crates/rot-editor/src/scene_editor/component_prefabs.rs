@@ -330,8 +330,10 @@ impl ComponentWorkspace {
             if !failed {
                 self.report_prefab_result(Text::PrefabRefresh, Ok::<_, &str>(()));
             }
-            let file = self.active_file().to_owned();
-            self.suggest_saving_copies(&file);
+            if self.session.is_dirty() {
+                let file = self.active_file().to_owned();
+                self.suggest_saving_copies(&file);
+            }
             self.refresh();
         }
     }

@@ -136,3 +136,23 @@ fn materials_alone_leave_an_opened_scene_clean() {
     assert!(session.only_refreshed());
     assert_eq!(session.history_position(), (0, 0));
 }
+
+#[test]
+fn a_prefab_put_back_leaves_nothing_to_save() {
+    let (_folder, _path, mut session) = opened();
+    let first = session.shared_scene();
+    for y in [2.0, 3.0, 1.0] {
+        let pin = session.pin_opened().unwrap();
+        refresh(&mut session, y);
+        session.keep_opened(pin);
+        assert_eq!(session.is_dirty(), y != 1.0);
+    }
+    assert_eq!(session.scene(), &*first);
+    assert!(session.saved_pin().is_some());
+
+    // Over an edit it stays the creator's to save.
+    rename(&mut session, "Mine");
+    refresh(&mut session, 2.0);
+    refresh(&mut session, 1.0);
+    assert!(session.is_dirty() && !session.only_refreshed());
+}

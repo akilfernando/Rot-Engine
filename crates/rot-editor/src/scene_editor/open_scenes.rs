@@ -736,7 +736,7 @@ impl ComponentWorkspace {
         let mut drops = Vec::new();
         let settled = self.settle_linked_files(&mut scene.document, &mut drops);
         let file = scene.file();
-        if settled.prefabs {
+        if settled.prefabs && scene.is_dirty() {
             self.suggest_saving_copies(file);
         }
         let drops: Vec<_> = drops
