@@ -1,17 +1,11 @@
 # Hands-on checklist
 
-This covers all 190 open rows of size `user` in
+This covers all 192 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2027-01-01. They are of three kinds:
 
-- **Hands-on checks** (172 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (174 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-<<<<<<< HEAD
-  grouped so each project is opened once. About 747 minutes of checks plus
-||||||| c99c14153
-  grouped so each project is opened once. About 715 minutes of checks plus
-=======
-  grouped so each project is opened once. About 723 minutes of checks plus
->>>>>>> cf145e6b71acd73e8315f1e10b0bbeb9e68fd725
+  grouped so each project is opened once. About 755 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
