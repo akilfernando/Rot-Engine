@@ -5,8 +5,6 @@ use super::*;
 use rot_scene::component_scene::{Component, ComponentInstance, ComponentScene, ScriptSourceKind};
 use rot_scene::{BehaviorBinding, BindingTarget, Scene, Session};
 
-const STARTED: &str = "Started with 3 lives";
-
 /// A start script that insists on the project's default for `lives`.
 fn start_script(variable: &str) -> String {
     format!(
@@ -171,18 +169,20 @@ fn the_dialog_and_the_command_line_build_a_renamed_scene_alike() {
 
 /// Build and Run with Development Build on starts the new game's own player
 /// in its own folder, beside a manifest that says so. The player here is a
-/// stand-in that copies that manifest; no window opens.
+/// stand-in that writes its folder and that manifest to a fixed place, so a
+/// start in the wrong folder is reported too; no window opens.
 #[cfg(target_os = "linux")]
 #[test]
 fn development_build_and_run_starts_the_built_game() {
     let scratch = tempfile::tempdir().unwrap();
     let project = lives_project(scratch.path(), "level.scene.json", &start_script("lives"));
     let player = player_fixture(scratch.path());
-    fs::write(
-        &player,
-        "#!/bin/sh\ncp app.json started.tmp && mv started.tmp started.json\n",
-    )
-    .unwrap();
+    let started = scratch.path().join("started");
+    let report = started.display();
+    let script = format!(
+        "#!/bin/sh\n{{ pwd -P; cat app.json; }} >'{report}.tmp' 2>&1\nmv '{report}.tmp' '{report}'\n"
+    );
+    fs::write(&player, script).unwrap();
     let path = project.join("level.scene.json");
     let session = ComponentSession::open(&path).unwrap();
     let (assets, _) = AssetStore::open_project(&project).unwrap();
@@ -210,17 +210,27 @@ fn development_build_and_run_starts_the_built_game() {
     }
     // A process another test starts at that moment can hold the copied file
     // open for an instant, and Linux then refuses to run it.
+    let mut tries = 0;
     while let Some(BuildOutcome::LaunchFailed(failure)) = &ui.outcome {
-        assert!(failure.diagnostic.contains("os error 26"), "{failure:?}");
+        let busy = failure.diagnostic.contains("os error 26");
+        assert!(busy && tries < 1000, "after {tries} tries: {failure:?}");
+        tries += 1;
+        std::thread::sleep(Duration::from_millis(1));
         let folder = &ui.folder.as_ref().unwrap().directory;
         ui.outcome = Some(BuildUi::launch(folder, &game.join(APPLICATION)));
     }
     assert!(matches!(ui.outcome, Some(BuildOutcome::Launched)));
-    let started = game.join("started.json");
     while !started.exists() {
         std::thread::sleep(Duration::from_millis(1));
     }
-    let manifest: serde_json::Value = serde_json::from_slice(&fs::read(started).unwrap()).unwrap();
+    let report = fs::read_to_string(started).unwrap();
+    let (folder, manifest) = report.split_once('\n').unwrap();
+    assert_eq!(
+        Path::new(folder),
+        game.canonicalize().unwrap(),
+        "the built game did not start in its own folder"
+    );
+    let manifest: serde_json::Value = serde_json::from_str(manifest).unwrap();
     assert_eq!(manifest["development"], true);
     assert_eq!(manifest["game_variables"][0]["name"], "lives");
 }
@@ -386,7 +396,7 @@ fn moved_linux_builds_start_with_their_game_variables() {
             .unwrap();
         let stderr = String::from_utf8_lossy(&run.stderr);
         assert!(run.status.success(), "{}: {stderr}", run.status);
-        assert!(stderr.contains(STARTED), "{stderr}");
+        assert!(stderr.contains("Started with 3 lives"), "{stderr}");
         let report: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
         assert_eq!(report["scene_id"], "level");
     }
