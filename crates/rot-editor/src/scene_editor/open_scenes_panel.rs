@@ -185,9 +185,13 @@ impl ComponentWorkspace {
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         let mark = if scene.is_dirty() { "*" } else { "" };
                         let text = egui::RichText::new(format!("{file}{mark}")).strong();
+                        let mut tip = Text::OpenScenesActivate.plain().to_owned();
+                        if scene.document.session.only_refreshed() {
+                            tip = format!("{}\n{tip}", Text::PrefabRefreshTip.plain());
+                        }
                         if ui
                             .add(egui::Button::new(text).frame(false).truncate())
-                            .on_hover_text(Text::OpenScenesActivate.plain())
+                            .on_hover_text(tip)
                             .clicked()
                         {
                             clicked = Some(Clicked::Activate(scene.number(), None));

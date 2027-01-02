@@ -372,6 +372,13 @@ impl ComponentWorkspace {
             return;
         }
         self.material_refresh_pending = false;
+        // After a prefab's change these join what Save writes anew. Alone
+        // they are an Undo step.
+        let pin = self
+            .session
+            .only_refreshed()
+            .then(|| self.session.pin_opened())
+            .flatten();
         let pending: Vec<_> = self
             .material_resolved
             .iter()
@@ -396,6 +403,9 @@ impl ComponentWorkspace {
             self.refresh();
         }
         self.reconcile_material_functions();
+        if let Some(pin) = pin {
+            self.session.keep_opened(pin);
+        }
     }
 
     fn resolve_material(&self, id: &str) -> Result<OpaqueMaterial, SceneError> {

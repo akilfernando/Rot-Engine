@@ -1,5 +1,6 @@
 # Architecture and project decisions
 
+- [Prefab size and updated copies](2027-01-01-updated-prefab-copies.md) records how P5B-321 tells a prefab's new copies from the creator's edits, and what Save and a changed file do with them.
 - [Linux first, and proof before breadth](2027-01-01-linux-first.md) records the user's decision that Windows blocks nothing for now, and that new features wait.
 - [The script debugger on a running build](2026-12-31-debug-a-running-build.md) records how P5B-313 stops a Development Build from the editor, and when the game lets go.
 - [Import and build scripts](2026-12-31-import-and-build-scripts.md) records how P5B-312 asks a person before a project's import and build scripts run, and what the answer covers.

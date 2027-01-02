@@ -1220,11 +1220,7 @@ impl ComponentWorkspace {
                         Some(Value::String(id)) => Some(id.clone()),
                         _ => return Err(invalid()),
                     };
-                    let transform = args
-                        .get("transform")
-                        .map(transform_argument)
-                        .transpose()?
-                        .unwrap_or_default();
+                    let transform = args.get("transform").map(transform_argument).transpose()?;
                     self.place_prefab(asset, Some(object), transform, parent)
                         .map(|id| json!({"asset_id":asset,"object_id":id}))
                 }

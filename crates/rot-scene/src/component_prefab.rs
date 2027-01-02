@@ -1488,8 +1488,9 @@ impl PrefabSource {
         Ok(())
     }
 
-    /// Extract a selected subtree, keeping its source-local IDs. Placement
-    /// belongs to the scene instance, including the original selection.
+    /// Extract a selected subtree, keeping its source-local IDs and its own
+    /// scale. Position, rotation and parent belong to the scene instance,
+    /// including the original selection.
     pub fn from_selection(scene: &ComponentScene, root: &str) -> Result<Self, SceneError> {
         let hierarchy = ObjectHierarchy::build(&scene.objects)?;
         let root_index = scene
@@ -1524,7 +1525,10 @@ impl PrefabSource {
             .find(|object| object.id == root)
             .expect("selected root retained");
         selected.parent = None;
-        selected.transform = Transform::default();
+        selected.transform = Transform {
+            scale: selected.transform.scale,
+            ..Transform::default()
+        };
 
         let mut materials = BTreeMap::new();
         let mut sources = BTreeMap::new();
@@ -1658,13 +1662,15 @@ impl PrefabSource {
             .filter(|object| object.parent.is_none());
         let root = roots
             .next()
-            .filter(|object| object.transform == Transform::default())
+            .filter(|object| {
+                object.transform.translation == [0.0; 3] && object.transform.rotation == [0.0; 3]
+            })
             .filter(|_| roots.next().is_none())
             .ok_or_else(|| {
                 SceneError::Invalid("A prefab needs one root at its local origin.".into())
-            })?
-            .id
-            .as_str();
+            })?;
+        root.transform.validate()?;
+        let root = root.id.as_str();
         // A root that is itself a link makes this prefab a Prefab Variant of
         // the linked prefab; see `component_prefab_variant.rs`.
         let ids: HashSet<_> = scene
@@ -1887,6 +1893,17 @@ impl PrefabSource {
 
     pub fn root(&self) -> &str {
         &self.root
+    }
+
+    /// Where a copy goes when nothing says otherwise: its parent's origin,
+    /// at the scale the prefab was saved with.
+    pub fn default_placement(&self) -> Transform {
+        self.scene
+            .objects
+            .iter()
+            .find(|object| object.id == self.root)
+            .map(|object| object.transform.clone())
+            .unwrap_or_default()
     }
 }
 
@@ -2158,7 +2175,10 @@ mod tests {
         let source = PrefabSource::from_selection(&scene, "left").unwrap();
         assert_eq!(source.root(), "left");
         assert_eq!(source.scene().objects.len(), 2);
-        assert_eq!(source.scene().objects[0].transform, Transform::default());
+        assert_eq!(
+            source.scene().objects[0].transform.scale,
+            selected_pose.scale
+        );
         assert_eq!(source.scene().objects[1], scene.objects[1]);
         assert_eq!(scene.objects[0].transform, selected_pose);
         let root = tempfile::tempdir().unwrap();

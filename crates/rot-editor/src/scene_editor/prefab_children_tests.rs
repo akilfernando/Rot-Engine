@@ -90,7 +90,7 @@ fn the_hierarchys_commands_work_under_an_instance_and_a_part_stays_put() {
     let fire = id_of(&editor, BRAZIER, "Fire");
     // A prefab dropped on a part, a duplicate of a part, and a paste.
     editor
-        .place_prefab(LANTERN, Some("hung"), Default::default(), Some(bowl))
+        .place_prefab(LANTERN, Some("hung"), None, Some(bowl))
         .unwrap();
     editor.duplicate_from_ui(Some(&fire));
     assert!(editor.error.is_none(), "{:?}", editor.error);

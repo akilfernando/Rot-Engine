@@ -19,7 +19,8 @@ fn changed_prefab_invalidates_each_scene_cook_and_preserves_saved_scene_files() 
     fs::create_dir(&origin).unwrap();
     super::tests::keep_previous_saves(&origin, "Project");
     let runtime = Session::new(Scene::demo()).unwrap();
-    let scene = ComponentScene::from_legacy(&runtime).unwrap();
+    let mut scene = ComponentScene::from_legacy(&runtime).unwrap();
+    scene.objects[0].transform.scale = [2.0, 0.5, 3.0];
     let source_root = &scene.objects[0].id;
     let prefab = PrefabSource::from_selection(&scene, source_root).unwrap();
     let initial = prefab.bytes().unwrap();
@@ -36,13 +37,16 @@ fn changed_prefab_invalidates_each_scene_cook_and_preserves_saved_scene_files() 
                 prefab.content_hash().unwrap(),
                 &prefab,
                 "cottage",
-                Transform::default(),
+                prefab.default_placement(),
                 None,
             )
             .unwrap();
-        let mut placed = session.scene().objects[0].clone();
-        placed.transform.scale[0] = if id == "first" { 1.25 } else { 1.5 };
-        session.put_object(1, placed).unwrap();
+        // The first copy keeps the prefab's own size.
+        if id == "second" {
+            let mut placed = session.scene().objects[0].clone();
+            placed.transform.scale[0] = 1.5;
+            session.put_object(1, placed).unwrap();
+        }
         session
             .save(origin.join(format!("{id}.scene.json")))
             .unwrap();
@@ -141,7 +145,7 @@ fn changed_prefab_invalidates_each_scene_cook_and_preserves_saved_scene_files() 
     .unwrap();
     let updated = build("Warm Cook");
     let repeated = build("Cached Cook");
-    for (relative, scale) in [("", 1.25), ("scenes/1", 1.5)] {
+    for (relative, scale) in [("", [2.0, 0.5, 3.0]), ("scenes/1", [1.5, 0.5, 3.0])] {
         let previous = fs::read(before.join(relative).join(COOKED_SCENE_NAME)).unwrap();
         let cooked = fs::read(updated.join(relative).join(COOKED_SCENE_NAME)).unwrap();
         assert_ne!(previous, cooked);
@@ -154,7 +158,7 @@ fn changed_prefab_invalidates_each_scene_cook_and_preserves_saved_scene_files() 
         let built = manifest.load_runtime_scene(&resources).unwrap();
         assert!(built.scene().prefabs.is_empty());
         assert_eq!(built.scene().objects.len(), 2);
-        assert_eq!(built.scene().objects[0].transform.scale[0], scale);
+        assert_eq!(built.scene().objects[0].transform.scale, scale);
         assert_eq!(built.scene().objects[1].name, "Prefab Marker");
         assert_eq!(built.scene().objects[1].parent.as_deref(), Some("cottage"));
         let Component::Script {

@@ -544,7 +544,7 @@ The editor steps for actions, bindings and rebinding are on the
 | `host.log_path()` | The built game's log file as a string, or `nil` in editor Play and in runs without a log. See [Find the log of a built game](guide/play-and-build.md#find-the-log-of-a-built-game). |
 | `host.dt()` | The tick length in seconds multiplied by time scale. |
 | `host.randomize()` | Seeds the shared Lua random sequence from the operating system. |
-| `host.spawn(template_or_prefab, pose [, parent])` | Queues a prefab asset instance or a clone of an authored object at the given local pose. Returns the pending root handle. The optional parent can be a live or pending object. |
+| `host.spawn(template_or_prefab, pose [, parent])` | Queues a prefab asset instance or a clone of an authored object at the given local pose. `pose` needs `translation`, `rotation` and `scale`: the scale is the copy's full local scale, and the scale a prefab was saved with is not applied. Returns the pending root handle. The optional parent can be a live or pending object. |
 | `host.destroy(object)` | Queues removal of a live or pending object and its descendants. Authored objects return on the next Play session. |
 | `host.play_sound(cue_name)` | Queues an assigned Sound Cue by its property name. Available to scripts with sound cues. Names are at most 128 UTF-8 bytes and the queue accepts up to 64 requests per step. Positional cues use an enabled Audio Listener or an active Transform Game Camera. |
 | `host.play_sound_at(cue_name, position, volume?)` | Stages the cue's clip at a fixed world position `{x, y, z}`. Volume multiplies the Sound Cue gain and defaults to 1. The current listener hears logarithmic falloff between 1 and 50 scene units. |
