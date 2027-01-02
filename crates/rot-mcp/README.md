@@ -767,6 +767,10 @@ session token, scene revision and asset revision. Poll the returned
 and actual values. `play_check_cancel` takes that ID and the session token.
 If a run reports `stale`, use **Capture Current Identity** and **Save Check**
 in the editor to repin it. Capture keeps the input frames and expectations.
+When the receipt also has `can_run_current_scene`, only the scene changed.
+Pass `current_scene: true` to `play_check_start` to try the same input and
+expectations on the scene as saved now. Its receipts have `current_scene` and
+the saved check does not change.
 
 
 Use `behavior_action_set` with the current scene session and revision. A Button

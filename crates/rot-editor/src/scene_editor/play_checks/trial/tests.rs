@@ -436,3 +436,121 @@ fn run_all_still_fails_a_scene_whose_trial_passed() {
     .unwrap();
     assert_eq!(suite.scenes[0].status, suite::Outcome::Stale);
 }
+
+/// The guards an app read from the open scene, with these changes.
+fn app_arguments(bench: &Bench, changes: Value) -> Value {
+    let (session, store) = bench.editor.play_check_workspace();
+    let mut arguments = json!({
+        "expected_session_token": "token",
+        "expected_revision": session.revision().to_string(),
+        "expected_asset_revision": asset_revision(store).to_string(),
+    });
+    for (name, value) in changes.as_object().unwrap() {
+        arguments[name] = value.clone();
+    }
+    arguments
+}
+
+fn app_start(bench: &mut Bench, changes: Value) -> Value {
+    let arguments = app_arguments(bench, changes);
+    bench
+        .editor
+        .ai_command("token", "play_check_start", &arguments)
+}
+
+/// The app's answer to its start, and what inspect says at the end.
+fn app_run(bench: &mut Bench, changes: Value) -> (Value, Value) {
+    let started = app_start(bench, changes);
+    assert_eq!(started["ok"], true, "{started}");
+    bench.finish();
+    let inspected = bench.editor.ai_command(
+        "token",
+        "play_check_inspect",
+        &json!({"operation_id": started["result"]["operation_id"], "details": true}),
+    );
+    assert_eq!(inspected["ok"], true, "{inspected}");
+    (started["result"].clone(), inspected["result"].clone())
+}
+
+#[test]
+fn an_app_tries_a_check_on_the_current_scene_only_when_it_asks() {
+    let (project, mut bench) = room(None);
+    let saved = bench.sidecar();
+    let id = first_object(&bench);
+    bench.save_edit(&id, rename);
+
+    for changes in [json!({}), json!({"current_scene": false})] {
+        let (started, strict) = app_run(&mut bench, changes);
+        assert_eq!(started.get("current_scene"), None, "{started}");
+        assert_eq!(strict["report"]["status"], "stale", "{strict}");
+        assert_eq!(strict["can_run_current_scene"], true);
+    }
+    let (started, trial) = app_run(&mut bench, json!({"current_scene": true}));
+    for receipt in [&started, &trial] {
+        assert_eq!(receipt["current_scene"], true, "{receipt}");
+        assert_eq!(receipt["scene_file"], "room.scene.json");
+    }
+    assert_eq!(trial["report"]["status"], "passed", "{trial}");
+    assert_eq!(trial["report"]["results"][0]["passed"], true);
+    assert!(bench.shows(Text::PlayChecksCurrentSceneOnly.plain()));
+
+    // A check that fails names what it expected and found.
+    let mut case = PlayCheck::decode(&saved).unwrap();
+    case.expectations[0].comparison = Comparison::Equals {
+        expected: StateValue::Number(11.),
+        tolerance: None,
+    };
+    let failing = case.encode().unwrap();
+    fs::write(check::sidecar_path(&bench.path), &failing).unwrap();
+    let (_, failed) = app_run(&mut bench, json!({"current_scene": true}));
+    assert_eq!(failed["report"]["status"], "assertion_failed", "{failed}");
+    let row = &failed["report"]["results"][0];
+    assert_eq!(row["expectation"]["comparison"]["expected"]["value"], 11.);
+    assert_eq!(row["actual"]["value"], 12.);
+
+    // More than the scene changed.
+    let actions: rot_scene::input::ActionMap = serde_json::from_value(json!({
+        "jump": {"kind": {"type": "button", "keys": ["space"]}}
+    }))
+    .unwrap();
+    rot_scene::input::write_project_actions(&project.root, &actions).unwrap();
+    let (_, refused) = app_run(&mut bench, json!({"current_scene": true}));
+    assert_eq!(refused["report"]["status"], "stale", "{refused}");
+    assert_eq!(refused["current_scene"], true);
+    assert_eq!(bench.sidecar(), failing);
+}
+
+#[test]
+fn an_app_with_old_guards_starts_no_run_on_the_current_scene() {
+    let (_project, mut bench) = room(None);
+    let saved = bench.sidecar();
+    let id = first_object(&bench);
+    bench.save_edit(&id, rename);
+    for (changes, code) in [
+        (json!({"expected_session_token": "old"}), "stale_session"),
+        (json!({"expected_revision": "99"}), "stale_revision"),
+        (
+            json!({"expected_asset_revision": "99"}),
+            "stale_asset_revision",
+        ),
+        (json!({"current_scene": "true"}), "invalid_arguments"),
+        (json!({"current_scene": null}), "invalid_arguments"),
+    ] {
+        let mut arguments = json!({"current_scene": true});
+        for (name, value) in changes.as_object().unwrap() {
+            arguments[name] = value.clone();
+        }
+        let refused = app_start(&mut bench, arguments);
+        assert_eq!(refused["error"]["code"], code, "{refused}");
+    }
+    let unsaved = bench.edited(&id, rename);
+    bench.show(bench.path.clone(), unsaved);
+    let refused = app_start(&mut bench, json!({"current_scene": true}));
+    assert_eq!(
+        refused["error"]["code"], "play_check_unavailable",
+        "{refused}"
+    );
+    assert!(bench.editor.play_checks.active.is_none());
+    assert!(bench.editor.play_checks.receipts.is_empty());
+    assert_eq!(bench.sidecar(), saved);
+}

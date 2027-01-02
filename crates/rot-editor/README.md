@@ -811,6 +811,8 @@ case, script error, cancellation and timeout remain distinct. Results identify
 expected/actual values and the completed tick. Preparation/file errors remain
 visible separately. A check does not automatically retarget after source edits:
 repair, save the scene, explicitly capture its identity and review/save the check.
+**Run on Current Scene**, and `current_scene: true` from an app, tries a check
+whose scene alone changed on a run-local copy and never writes the sidecar.
 
 Expand a frame to edit its inputs. Each frame header can add an action or remove
 the frame. Tab traverses the form and buttons, Enter activates a focused button

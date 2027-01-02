@@ -1167,6 +1167,7 @@ impl Host {
                     "expected_session_token",
                     "expected_revision",
                     "expected_asset_revision",
+                    "current_scene",
                 ],
                 &[
                     "expected_session_token",
@@ -1252,6 +1253,11 @@ impl Host {
         if assets != current_asset_revision {
             return Err(fail("stale_asset_revision", "Inspect asset catalog again"));
         }
+        let work = match map.get("current_scene").map(Value::as_bool) {
+            None | Some(Some(false)) => Work::Run,
+            Some(Some(true)) => Work::RunCurrentScene,
+            Some(None) => return Err(fail("invalid_arguments", "current_scene requires boolean")),
+        };
         let snapshot = snapshot().map_err(|error| {
             if self.active.is_none() {
                 self.latest_run = Some(Err(error.clone()));
@@ -1259,9 +1265,13 @@ impl Host {
             fail("play_check_unavailable", error)
         })?;
         let id = self
-            .start(snapshot, Work::Run, ctx)
+            .start(snapshot, work, ctx)
             .map_err(|e| fail("play_check_busy", e))?;
-        Ok(json!({"operation_id":id.to_string(),"state":"running"}))
+        let mut receipt = json!({"operation_id":id.to_string(),"state":"running"});
+        if let Some(job) = self.active.as_ref().filter(|job| job.trial) {
+            trial::label(&mut receipt, &job.path);
+        }
+        Ok(receipt)
     }
 }
 
