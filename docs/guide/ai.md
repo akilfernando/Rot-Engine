@@ -442,6 +442,13 @@ actual values for any failed assertion. It can call `play_check_start`
 with the current scene and asset guards, then use `play_check_inspect`
 with the returned operation ID and details enabled.
 
+While you tune a scene, the saved check goes out of date with each saved
+edit. Ask the app to try it on the current scene. When the scene is all that
+changed, `play_check_start` with `current_scene: true` runs the same input and
+assertions on the scene as saved now. The answer and the result have
+`current_scene: true`, and **Play Checks** shows the same result. The saved
+check does not change, so it stays out of date until you refresh it.
+
 On Linux and Windows, ask an approved app to refresh an out-of-date
 single-scene check with `play_check_refresh_request`. Choose **Review Play
 Check Refresh** in **Agent**, or find an external request in **AI Connection**.

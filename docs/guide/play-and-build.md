@@ -147,6 +147,25 @@ summary line; double-click a script error to open the script at that line.
 An **Out of date** result shows its reason. If Assets is still importing,
 wait for it to finish before running the open scene's saved check.
 
+While you tune a scene, you can try the saved check before you capture the
+scene again. Save the scene and choose **Run Saved Check**. When the scene is
+all that changed, the **Out of date** result has **Run on Current Scene**. It
+runs the same input and assertions on the scene as saved now, and the result
+says that it ran on the current scene. Edit, save and run again as often as
+you need. The saved check does not change and stays **Out of date** in **Run
+All**, the terminal and builds until you capture the scene and save the check.
+Changed input actions, scripts, assets or project settings, and a check that
+loads another scene, still need a new capture.
+
+For an assertion on **Object Enabled** or **Object Local Translation**, choose
+the object by name under **Object**. The list has the objects of the scene as
+last saved. Objects that share a name also show their parents, and their ID
+if that is not enough. An object that is no longer in the scene shows as
+**Missing** with its ID until you choose another. So does an object that a
+script spawns, as it is not in the saved scene: the check still finds it by its
+ID, which you can set in the saved check's JSON file. A check that loads another
+scene takes the object's ID as text, since it reads the destination.
+
 To make a replay from Play, open **Edit Check** on a saved scene and
 **Capture Saved Scene** if the draft needs its current identity. Choose
 **Record Input**, then start Play. Each committed game input tick becomes

@@ -277,6 +277,7 @@ mod tests {
                 kind: "verify recording",
                 state: "running",
                 dismissed: false,
+                trial: false,
                 path: pin.path.clone(),
                 cancel: cancel.clone(),
                 receiver,

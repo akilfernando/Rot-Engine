@@ -1047,6 +1047,27 @@ pub(in crate::scene_editor) fn required_reference_field(
     (chosen.flatten(), reveal)
 }
 
+/// The object a Play Check looks at. It starts unset and has no empty choice;
+/// an ID that is not in `references` shows as Missing and stays until another
+/// object is chosen.
+pub(in crate::scene_editor) fn checked_object_field(
+    ui: &mut egui::Ui,
+    (name, label): (&str, egui::Id),
+    current: Option<&str>,
+    references: &References<'_>,
+) -> (Option<String>, Option<Reveal>) {
+    let (chosen, reveal, _) = reference_field_with(
+        ui,
+        (name, label),
+        ReferenceKind::Object,
+        current,
+        references,
+        false,
+        (true, false, false),
+    );
+    (chosen.flatten(), reveal)
+}
+
 /// A reference field; a list row leaves out the kind icon, which its
 /// heading row already implies, to leave room for the target's name
 /// beside the row's buttons.

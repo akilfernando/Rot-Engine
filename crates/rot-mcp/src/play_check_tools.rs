@@ -19,14 +19,16 @@ pub fn list() -> Vec<Value> {
         "required":["expected_session_token","expected_revision","expected_asset_revision"],
         "additionalProperties":false
     });
+    let mut start = saved_scene.clone();
+    start["properties"]["current_scene"] = json!({"type":"boolean","description":"Try the saved check on the current saved scene when the scene is all that changed. Default false."});
     vec![
         json!({"name":"play_check_inspect",
             "description":"Inspect bounded saved play-check metadata and active or retained operation receipts (up to eight). Optional operation_id selects a known receipt; details true includes bounded expected/actual assertion values. Inspect after an uncertain start response before retrying. Read-only; does not run or author a case.",
             "inputSchema":{"type":"object","properties":{"operation_id":decimal,"details":{"type":"boolean"}},"required":[],"additionalProperties":false},
             "annotations":{"readOnlyHint":true,"openWorldHint":false}}),
         json!({"name":"play_check_start",
-            "description":"Start the current saved scene's sidecar Play Check in an isolated runtime, including its optional captured scene load. Returns operation_id and running state for inspection. Requires current session, saved scene revision and asset revision (0 for an absent catalog), with no save/open/publication in flight. Preserves human drafts, live preview/input and shared history. The creator authors and captures the case in Play Checks. A scene-load receipt reports expected and actual rooms and crossing frame. A passing check validates its declared assertions.",
-            "inputSchema":saved_scene,
+            "description":"Start the current saved scene's sidecar Play Check in an isolated runtime, including its optional captured scene load. Returns operation_id and running state for inspection. Requires current session, saved scene revision and asset revision (0 for an absent catalog), with no save/open/publication in flight. Preserves human drafts, live preview/input and shared history. The creator authors and captures the case in Play Checks. A scene-load receipt reports expected and actual rooms and crossing frame. A passing check validates its declared assertions. After a saved scene edit the check is stale. When that receipt has can_run_current_scene, pass current_scene true to try the same inputs and assertions on the scene as saved now. Its receipts have current_scene true. The saved check does not change and stays stale until it is refreshed. Changed inputs or resources and a scene-load check are refused.",
+            "inputSchema":start,
             "annotations":{"readOnlyHint":false,"openWorldHint":false}}),
         json!({"name":REFRESH_REQUEST,
             "description":"Ask the creator to review refreshing the active saved single-scene Play Check. Requires current session, saved scene revision and asset revision (0 for an absent catalog). Publication requires native confirmation and preserves the check's name, recorded input frames and expectations. Returns operation_id. Poll play_check_inspect for the outcome.",
@@ -57,7 +59,12 @@ pub fn valid(name: &str, args: &Value) -> bool {
         "play_check_cancel" => &["expected_session_token", "operation_id"],
         _ => return false,
     };
-    super::exact_keys(map, fields, &[])
+    let optional: &[&str] = match name {
+        "play_check_start" => &["current_scene"],
+        _ => &[],
+    };
+    super::exact_keys(map, fields, optional)
+        && map.get("current_scene").is_none_or(Value::is_boolean)
         && map["expected_session_token"]
             .as_str()
             .is_some_and(|s| !s.is_empty() && s.len() <= 256)
@@ -158,6 +165,66 @@ mod tests {
                 "{refused}"
             );
         }
+    }
+
+    #[test]
+    fn a_run_on_the_current_scene_is_described_and_forwarded() {
+        let mut server = ready();
+        let mut call = |arguments: Value, forward: &mut dyn FnMut(&str, &Value) -> Value| {
+            let wire = json!({
+                "jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"rot_tools","arguments":arguments}
+            });
+            server
+                .handle(wire.to_string().as_bytes(), |name, arguments| {
+                    forward(name, arguments)
+                })
+                .unwrap()["result"]["structuredContent"]
+                .clone()
+        };
+        let described = call(
+            json!({"action":"describe","name":"play_check_start"}),
+            &mut |_, _| panic!("the adapter describes tools itself"),
+        );
+        let definition = &described["result"];
+        let schema = &definition["inputSchema"];
+        assert_eq!(schema["properties"]["current_scene"]["type"], "boolean");
+        assert!(!schema["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("current_scene")));
+        assert!(definition["description"]
+            .as_str()
+            .unwrap()
+            .contains("current_scene"));
+
+        let guards = json!({
+            "expected_session_token":"session",
+            "expected_revision":"4",
+            "expected_asset_revision":"2",
+        });
+        for value in [json!(true), json!(false)] {
+            let mut arguments = guards.clone();
+            arguments["current_scene"] = value;
+            let receipt = json!({"ok":true,"result":{"operation_id":"7","current_scene":true}});
+            let answer = call(
+                json!({"action":"call","name":"play_check_start","arguments":arguments}),
+                &mut |name, forwarded| {
+                    assert_eq!(name, "play_check_start");
+                    assert_eq!(forwarded, &arguments);
+                    receipt.clone()
+                },
+            );
+            assert_eq!(answer, receipt);
+        }
+        for value in [Value::Null, json!("true"), json!(1)] {
+            let mut arguments = guards.clone();
+            arguments["current_scene"] = value;
+            assert!(!valid("play_check_start", &arguments));
+        }
+        let mut refresh = guards.clone();
+        refresh["current_scene"] = json!(true);
+        assert!(!valid(REFRESH_REQUEST, &refresh));
     }
 
     // Unique wire risk: an isolated saved-case operation must not accept caller

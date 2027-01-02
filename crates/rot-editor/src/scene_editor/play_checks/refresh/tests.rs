@@ -224,6 +224,7 @@ fn play_check_refresh_dismisses_preparation_and_refuses_an_externally_changed_sc
         kind: "refresh",
         state: "preparing",
         dismissed: false,
+        trial: false,
         path,
         cancel: cancel.clone(),
         receiver,
