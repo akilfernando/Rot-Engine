@@ -1131,9 +1131,9 @@ fn ribbon_loop_picture_gpu_probe() {
     let image = harness.draw_from(&around(&square), &textures, true, lit, camera);
     for (x, y, [full, none]) in [
         (-0.15, -0.47, [2, 0]),
-        (0.05, -0.25, [0, 2]),
+        (0.02, -0.26, [0, 2]),
         (0.15, 0.47, [2, 0]),
-        (-0.05, 0.25, [0, 2]),
+        (-0.02, 0.26, [0, 2]),
     ] {
         let pixel = harness.pixel(&image, x, y);
         eprintln!("from the side at {x} {y}: {pixel:?}");
@@ -1203,6 +1203,118 @@ fn ribbon_loop_picture_gpu_probe() {
         assert!((inner[0][2] - inner[1][2]).abs() <= 30, "{inner:?}");
         for pixel in outer {
             assert!(pixel[2] > 200 && pixel[0] < 40, "{outer:?}");
+        }
+    }
+}
+
+/// The height of the texture halfway along a long side, through a perspective
+/// camera, from five units away and from one. A straight ribbon, which has no
+/// corners to get it wrong, shows what each height looks like.
+#[test]
+#[ignore = "offscreen Vulkan readback of a textured loop through a near camera"]
+fn ribbon_loop_perspective_gpu_probe() {
+    use rot_scene::ribbon::{push_ribbon_system, LineRenderer};
+    let harness = Harness::new([256, 192], 1);
+    // From red at the top of the texture to blue at the bottom.
+    let mips = [16_u8, 8, 4, 2, 1].map(|rows| {
+        let share = |row: u8| ((f32::from(row) + 0.5) / f32::from(rows) * 255.0) as u8;
+        (0..rows)
+            .flat_map(|row| [255 - share(row), 0, share(row), 255])
+            .collect()
+    });
+    let textures = BTreeMap::from([("ramp".to_owned(), base_color(1, 16, mips.to_vec()))]);
+    let draw = |line: LineRenderer, camera: TransformCameraPose| {
+        let line = LineRenderer {
+            texture: Some("ramp".into()),
+            ..line
+        };
+        let mut points = Vec::new();
+        line.ribbon(&line.points, glam::Mat4::IDENTITY, &[], &mut points);
+        let picture = line.picture().unwrap();
+        let mut frame = ParticleFrame::default();
+        assert!(push_ribbon_system(
+            &mut frame,
+            None,
+            ParticleBlend::Alpha,
+            Some((&picture, 0.0)),
+            &points
+        ));
+        let mut scene = SceneDrawFrame::new(plain_scene(), None);
+        scene.set_particles(Some(Arc::new(frame)));
+        harness.draw_from(&scene, &textures, true, ShadingMode::Lit, camera)
+    };
+    let straight = LineRenderer {
+        points: vec![[-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
+        start_width: 2.0,
+        end_width: 2.0,
+        ..Default::default()
+    };
+    let straight = draw(straight, looking_from(glam::Vec3::Z));
+    let perspective = |distance: f32| TransformCameraPose {
+        eye: [0.0, 0.0, distance],
+        projection: TransformProjection::Perspective {
+            vertical_fov_degrees: 2.0 * (1.5 / distance).atan().to_degrees(),
+        },
+        ..looking_from(glam::Vec3::Z)
+    };
+    // The size of the loop, its two widths, and for each distance places up
+    // from the middle with the height there, from -1 at the outer edge to 1.
+    // The side looked at is the upper one, drawn last.
+    type View = (f32, [(f32, f32); 3]);
+    let cases: [([f32; 2], [f32; 2], [View; 2]); 3] = [
+        // Narrow, so that no edge is cut short.
+        (
+            [2.0, 1.0],
+            [0.5, 0.5],
+            [
+                (5.0, [(0.62, -0.65), (0.38, 0.66), (0.66, -0.91)]),
+                (1.0, [(0.62, -0.47), (0.38, 0.57), (0.72, -0.85)]),
+            ],
+        ),
+        // Wide, so that the inner edges end in a point.
+        (
+            [0.6, 0.5],
+            [1.2, 1.2],
+            [
+                (5.0, [(0.57, -0.75), (0.66, -0.96), (0.10, 0.35)]),
+                (1.0, [(0.57, -0.61), (0.66, -0.76), (0.10, 0.35)]),
+            ],
+        ),
+        // The same with a width that changes.
+        (
+            [0.6, 0.5],
+            [0.4, 1.6],
+            [
+                (5.0, [(0.66, -0.81), (0.72, -0.93), (0.10, 0.30)]),
+                (1.0, [(0.66, -0.64), (0.76, -0.76), (0.10, 0.30)]),
+            ],
+        ),
+    ];
+    for ([long, short], [start_width, end_width], views) in cases {
+        let (x, y) = (long * 0.5, short * 0.5);
+        for (distance, places) in views {
+            let line = LineRenderer {
+                points: vec![[-x, y, 0.0], [-x, -y, 0.0], [x, -y, 0.0], [x, y, 0.0]],
+                looped: true,
+                start_width,
+                end_width,
+                ..Default::default()
+            };
+            let image = draw(line, perspective(distance));
+            for (up, height) in places {
+                let pixel = harness.pixel(&image, 0.0, up);
+                let wanted = harness.pixel(&straight, 0.0, height);
+                eprintln!(
+                    "{start_width} to {end_width} wide from {distance} at {up}: \
+                     {pixel:?}, height {height} is {wanted:?}"
+                );
+                for channel in [0, 2] {
+                    assert!(
+                        (pixel[channel] - wanted[channel]).abs() <= 8,
+                        "{pixel:?} {wanted:?}"
+                    );
+                }
+            }
         }
     }
 }

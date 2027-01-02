@@ -67,8 +67,11 @@ Chosen by the agent for P5B-311 on 2026-12-31; the user can change any of it.
   longer match the next stretch. The shader works them out at each pixel from
   the distances to the lines across both ends. Ending the edge 0.1 to 20
   percent short of the point was tried in the model and did not match. The
-  place across the texture is worked out the same way, as the two ends of a
-  stretch reach that point at different heights where their widths differ.
+  two ends of a stretch also reach that point at different heights of the
+  texture, and through a near camera at different depths. So where an edge is
+  cut short, the shader measures the place across from the whole edge opposite,
+  which keeps the texture's edge on the ribbon's. Other stretches keep the place
+  their corners carry.
 - **Loop on a line that stays open.** It changes nothing of how it is drawn, and
   End Cap can be set. The Inspector judges by the saved points.
 - **Copies in a loop.** A tiled texture shows a whole number of copies, the
@@ -118,6 +121,6 @@ The code after `38f3cb9d0` was not timed. What keeps the edges of tight loops
 apart runs in the shader and not in this tick.
 
 **Timing still open.** These figures do not stand for the code as it is now. The
-revision to time is the repair after `de60fb8d4`, "P5B-311 Match uneven loops
-and keep a staged alpha". Its figures, taken in quiet hours, go here; until then
+revision to time is the repair after `1e60608a7`, "P5B-311 Keep a loop's texture
+to its edges up close". Its figures, taken in quiet hours, go here; until then
 the row in [follow-ups.csv](../follow-ups.csv) stays open.

@@ -174,12 +174,15 @@ struct LoopCorner {
 struct LoopPlace {
     // How far it is from the line across a, and across b.
     gone: vec2<f32>,
-    // How far it is from the ribbon's middle, left of a path.
-    off: f32,
-    // Its depth as a share of a's and of b's. Both 1 without perspective.
-    depths: vec2<f32>,
-    // `off` at the ribbon's left edge at a and at b.
-    halves: vec2<f32>,
+    // The same for all corners of a stretch. First the side whose edge is cut
+    // short, -1 or 1, or 0 where none is. That side and the whole edge across
+    // from it make a triangle, whose tip is where the lines across a and b
+    // meet as seen. Then what turns `rise` into a height on either line.
+    cut: vec3<f32>,
+    // How far it is from the whole edge, 0, to the tip, 1, and what to divide
+    // that by on the line across a and across b. Both lines pass the tip, each
+    // at a depth of its own, so without perspective the two are 1.
+    rise: vec3<f32>,
 };
 
 // A corner of one stretch of a loop: [`trail_corner`], with two differences.
@@ -199,7 +202,7 @@ fn loop_corner(
 ) -> LoopCorner {
     var corner = trail_corner(vertex, a_point, a_tangent, a_color, b_point, b_tangent, b_color);
     if b_point.w < 0.0 {
-        let nowhere = LoopPlace(vec2<f32>(0.0), 0.0, vec2<f32>(1.0), vec2<f32>(0.0));
+        let nowhere = LoopPlace(vec2<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0));
         return LoopCorner(corner, nowhere);
     }
     let at_b = vertex == 2u || vertex >= 4u;
@@ -214,18 +217,22 @@ fn loop_corner(
     // without width has too.
     let a_plane = cross(a_view, a_across);
     let b_plane = cross(b_view, b_across);
-    // Where this end's line meets the other end's plane, as a share of the
-    // half width.
     let point = select(a_point.xyz, b_point.xyz, at_b);
     let a_half = a_across * abs(a_point.w);
     let b_half = b_across * abs(b_point.w);
     let across = select(a_half, b_half, at_b);
-    let other = select(b_plane, a_plane, at_b);
-    let turn = dot(other, across);
-    let meets = dot(other, select(to_b, -to_b, at_b)) / select(turn, 1.0, turn == 0.0);
+    // Where each end's line meets the other end's plane, as a share of its half
+    // width, or 0 where it never does.
+    let turn = vec2<f32>(dot(b_plane, a_half), dot(a_plane, b_half));
+    let meets = select(
+        vec2<f32>(dot(b_plane, to_b), -dot(a_plane, to_b)) / turn,
+        vec2<f32>(0.0),
+        turn == vec2<f32>(0.0),
+    );
+    let meet = select(meets.x, meets.y, at_b);
     var reach = 1.0;
-    if turn != 0.0 && meets * side > 0.0 {
-        reach = min(abs(meets), 1.0);
+    if meet * side > 0.0 {
+        reach = min(abs(meet), 1.0);
     }
     corner.across = side * reach;
     corner.world = point + across * corner.across;
@@ -234,20 +241,27 @@ fn loop_corner(
     // the longer edge where the widths differ.
     let length_seen = vec2<f32>(dot(a_plane, to_b), -dot(b_plane, to_b));
     let whole = select(length_seen, vec2<f32>(1.0), length_seen == vec2<f32>(0.0));
-    let lean = abs(vec2<f32>(dot(b_plane, a_half), dot(a_plane, b_half)) / whole.yx);
+    let lean = abs(turn / whole.yx);
     let gone = vec2<f32>(
         dot(a_plane, corner.world - a_point.xyz),
         dot(b_plane, corner.world - b_point.xyz),
     ) / whole * (1.0 + lean);
-    let left = cross(way, a_view);
-    let eye = toward_camera(corner.world);
-    let place = LoopPlace(
-        gone,
-        dot(left, corner.world - a_point.xyz),
-        vec2<f32>(dot(a_view, eye) / dot(a_view, a_view), dot(b_view, eye) / dot(b_view, b_view)),
-        vec2<f32>(dot(left, a_half), dot(left, b_half)),
-    );
-    return LoopCorner(corner, place);
+    // How much deeper the tip lies on b's line than on a's.
+    let b_tip = toward_camera(b_point.xyz + b_half * meets.y);
+    let deeper = dot(a_view, b_tip) / dot(a_view, a_view);
+    let full = abs(meets) + 1.0;
+    if meets.x * meets.y <= 0.0 || min(full.x, full.y) >= 2.0 || deeper <= 0.0 {
+        return LoopCorner(corner, LoopPlace(gone, vec3<f32>(0.0), vec3<f32>(0.0)));
+    }
+    let cut = vec3<f32>(sign(meets.x), 1.0 / full.x, deeper / full.y);
+    var rise = vec3<f32>(0.0, 1.0, 1.0);
+    if side == cut.x {
+        let share = (reach + 1.0) / select(full.x, full.y, at_b);
+        let on_a = vec3<f32>(share, 1.0, 1.0 - share + share / deeper);
+        let on_b = vec3<f32>(share * deeper, 1.0 - share + share * deeper, 1.0);
+        rise = select(on_a, on_b, at_b);
+    }
+    return LoopCorner(corner, LoopPlace(gone, cut, rise));
 }
 
 // Across a corner of a loop, one long or nothing. `way` is the stretch's own
@@ -303,18 +317,18 @@ fn vs_loop(
 // A stretch of a loop that shows a picture. Where its edge ends in one point,
 // one of its two triangles is gone, and a place in the picture carried by the
 // corners would slant across the other. So it is worked out at each pixel from
-// the lines across both ends, which the next stretches share. The places are
-// those of [`LoopPlace`].
+// the lines across both ends, which the next stretches share. Where no edge is
+// cut short, the corners still carry the place across. See [`LoopPlace`].
 struct LoopPictureVertex {
     @builtin(position) position: vec4<f32>,
-    @location(0) off: f32,
+    @location(0) across: f32,
     @location(1) world: vec3<f32>,
     @location(2) color: vec4<f32>,
     @location(3) gone: vec2<f32>,
     // Where the picture is at a and at b.
     @location(4) @interpolate(flat) alongs: vec2<f32>,
-    @location(5) depths: vec2<f32>,
-    @location(6) @interpolate(flat) halves: vec2<f32>,
+    @location(5) rise: vec3<f32>,
+    @location(6) @interpolate(flat) cut: vec3<f32>,
 };
 
 @vertex
@@ -332,13 +346,13 @@ fn vs_loop_picture(
     let corner = loop_corner(vertex, a_point, a_tangent, a_color, b_point, b_tangent, b_color);
     return LoopPictureVertex(
         corner.vertex.position,
-        corner.place.off,
+        corner.vertex.across,
         corner.vertex.world,
         corner.vertex.color,
         corner.place.gone,
         vec2<f32>(a_along, b_along),
-        corner.place.depths,
-        corner.place.halves,
+        corner.place.rise,
+        corner.place.cut,
     );
 }
 
@@ -479,9 +493,11 @@ fn fs_trail_tiled(in: PictureVertex) -> @location(0) vec4<f32> {
 fn fs_loop_picture(in: LoopPictureVertex) -> @location(0) vec4<f32> {
     let share = clamp(in.gone.x / max(in.gone.x + in.gone.y, 1e-12), 0.0, 1.0);
     let along = mix(in.alongs.x, in.alongs.y, share);
-    // The same as `off` over the half width on the line across either end,
-    // and 1 along an edge between them.
-    let across = in.off * dot(in.gone.yx, 1.0 / in.depths) / max(dot(in.gone.yx, in.halves), 1e-12);
+    // From the whole edge: 1 in the ribbon's middle and 2 at its other edge. On
+    // the line across either end it is the height there.
+    let divide = mix(in.rise.y * in.cut.y, in.rise.z * in.cut.z, share);
+    let height = in.rise.x / max(divide, 1e-12);
+    let across = select(in.across, in.cut.x * (height - 1.0), in.cut.x != 0.0);
     return picture(
         PictureVertex(in.position, across, in.world, in.color, along),
         fract(along),
