@@ -1555,3 +1555,4 @@ Editor shell,flaw,"The Window menu is taller than a short window: at 1024x560 it
 Documentation,flaw,"Save As pauses the tutorial on the old file: the copy offers Return to Scene, not to go on there",P5B-315,small,open
 Documentation,flaw,"The tutorial's Choose the forward keys text does not say where to go if Project Settings was closed",P5B-315,small,open
 Documentation,flaw,"In Prefab Mode the tutorial's note says to undo, rename or start a new project, not to go back to the scene",P5B-315,small,open
+Documentation,flaw,"Under 1100 px of width (UI Scale counts) the editor changes layout and hides Tutorials, so a running tutorial vanishes",P5B-315,small,open
