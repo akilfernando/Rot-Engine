@@ -107,7 +107,7 @@ fn foliage_draw_and_capture_keep_one_selectable_owner_and_stable_rows() {
             .all(|source| source.object.as_ref() == "bayberry"
                 && source.material.as_deref() == Some("bayberry-leaves"))
     );
-    let hit = crate::surface_pick::capture_pick(editor, &meshes, vp, [0., 0.]).unwrap();
+    let hit = crate::surface_pick::capture_pick(editor, &meshes, None, vp, [0., 0.]).unwrap();
     assert_eq!(hit.0, "bayberry");
     assert!(hit.1.is_some());
     let fits = preview

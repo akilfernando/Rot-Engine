@@ -1,7 +1,7 @@
 # Architecture and project decisions
 
 - [The scene a build starts](2027-01-02-the-scene-a-build-starts.md) records how P5B-323 picks a scene for a project that names none, and what stops it.
-- [Numbers that show while dragged](2027-01-02-numbers-that-show-while-dragged.md) records how P5B-326 draws an unfinished value without writing it, and what ends the picture.
+- [Numbers that show while dragged](2027-01-02-numbers-that-show-while-dragged.md) records how P5B-326 draws an unfinished value without writing it, what ends the picture, and which decal a click selects.
 - [Edit keys for the pane in use](2027-01-02-keys-for-the-pane-in-use.md) records how P5B-322 decides whether Rename, Duplicate and Delete mean an asset or an object.
 - [Terrain in chunks with steps of detail](2026-12-31-terrain-detail.md) records how P5B-314 decides how coarse far ground may be, and why paint and light count.
 - [Trying a Play Check on the current scene](2027-01-02-trial-run-on-the-current-scene.md) records when P5B-324 offers a temporary run, which scene it belongs to and how a receipt says so.

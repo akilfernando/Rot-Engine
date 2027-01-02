@@ -1,10 +1,12 @@
 //! Shared clipped ray queries for object picking, capture grounding and surface placement.
 use super::{mesh_lod, DrawScene};
-use glam::{DMat3, DMat4, DVec3, Mat4, Vec3};
-use rot_assets::Mesh;
+use glam::{DMat3, DMat4, DVec3, DVec4, Mat4, Vec3};
+use rot_assets::{Mesh, Texture};
+use rot_scene::decal::Decal;
 use std::{collections::BTreeMap, sync::Arc};
 
 type MeshMap = BTreeMap<String, Arc<Mesh>>;
+type TextureMap = BTreeMap<String, Arc<Texture>>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SurfacePoint {
@@ -18,6 +20,7 @@ pub struct SurfaceHit {
     pub surface: SurfacePoint,
 }
 
+/// `pick_seen` without textures: a decal shows over its whole box.
 pub(super) fn pick<'a>(
     draw: impl Into<DrawScene<'a>>,
     meshes: &MeshMap,
@@ -25,53 +28,175 @@ pub(super) fn pick<'a>(
     x: f32,
     y: f32,
 ) -> Option<String> {
-    let draw = draw.into();
-    let ray = Ray::from_view(view_projection, [x, y])?;
+    pick_seen(draw.into(), meshes, None, view_projection, [x, y])
+}
+
+/// The object a click selects.
+pub(super) fn pick_seen(
+    draw: DrawScene<'_>,
+    meshes: &MeshMap,
+    textures: Option<&TextureMap>,
+    view_projection: Mat4,
+    ndc: [f32; 2],
+) -> Option<String> {
+    let ray = Ray::from_view(view_projection, ndc)?;
+    let (surface, decal) = surface_and_decal(draw, meshes, textures, view_projection, ray);
+    let canvas = super::world_ui::picked(&draw, view_projection, ray.origin, ray.direction)
+        .filter(|(_, distance)| *distance <= surface.map_or(ray.length, |(_, hit)| hit.distance));
+    canvas
+        .map(|(object, _)| object)
+        .or(decal)
+        .or(surface.map(|(object, _)| object))
+        .map(str::to_owned)
+}
+
+/// The object at a point of a captured picture, and the surface there: for a
+/// decal, the surface it shows on.
+pub(super) fn capture_pick(
+    draw: DrawScene<'_>,
+    meshes: &MeshMap,
+    textures: Option<&TextureMap>,
+    view_projection: Mat4,
+    ndc: [f32; 2],
+) -> Option<(String, Option<SurfacePoint>)> {
+    let ray = Ray::from_view(view_projection, ndc)?;
+    let (surface, decal) = surface_and_decal(draw, meshes, textures, view_projection, ray);
+    let (object, hit) = surface?;
+    Some((decal.unwrap_or(object).to_owned(), ray.point(hit)))
+}
+
+/// The nearest surface a ray meets, and the decal seen on it. A decal's box
+/// is not what it draws: it shows only where that surface lies inside the
+/// box, so the boxes themselves stop no ray.
+fn surface_and_decal<'a>(
+    draw: DrawScene<'a>,
+    meshes: &MeshMap,
+    textures: Option<&TextureMap>,
+    view_projection: Mat4,
+    ray: Ray,
+) -> (Option<(&'a str, Hit)>, Option<&'a str>) {
     let is_decal = |row: usize| {
         draw.scene.objects[row]
             .material
             .as_deref()
-            .is_some_and(rot_scene::decal::Decal::is_material_id)
+            .is_some_and(Decal::is_material_id)
     };
     let decals = (0..draw.scene.objects.len()).any(is_decal);
-    let surface = nearest::<false, false>(draw, meshes, view_projection, ray, |row| {
+    let surface = nearest::<false>(draw, meshes, view_projection, ray, |row| {
         decals && is_decal(row)
     });
-    let canvas = super::world_ui::picked(&draw, view_projection, ray.origin, ray.direction)
-        .filter(|(_, distance)| *distance <= surface.map_or(ray.length, |(_, hit)| hit.distance));
-    if let Some((object, _)) = canvas {
-        return Some(object.to_owned());
-    }
-    // A decal's box is not what it draws: it shows only where the surface
-    // behind the pointer lies inside the box. Find that surface first.
-    let point = surface
-        .filter(|_| decals)
-        .map(|(_, hit)| ray.origin + hit.distance * ray.direction);
-    if let Some(point) = point {
-        let decal = draw
-            .instanced_objects_where(|row, object| {
-                is_decal(row) && draw.unpickable.is_none_or(|ids| !ids.contains(&object.id))
-            })
-            .find(|(_, (_, matrix))| {
-                inverse(matrix.as_dmat4()).is_some_and(|inverse| {
-                    let local = inverse.transform_point3(point);
-                    local.is_finite() && local.abs().max_element() <= 0.5
-                })
-            });
-        if let Some((_, (object, _))) = decal {
-            return Some(object.id.clone());
-        }
-    }
-    surface.map(|(object, _)| object.to_owned())
+    let Some((_, hit)) = surface.filter(|_| decals) else {
+        return (surface, None);
+    };
+    let point = ray.origin + hit.distance * ray.direction;
+    let normal = ray.facing(hit);
+    let depth = draw_depth(view_projection);
+    let top = draw
+        .instanced_objects_where(|row, object| {
+            is_decal(row) && draw.unpickable.is_none_or(|ids| !ids.contains(&object.id))
+        })
+        .filter(|(_, (object, matrix))| {
+            let material = (object.material.as_deref()).and_then(|id| draw.scene.materials.get(id));
+            shows_at(material, textures, matrix.as_dmat4(), point, normal)
+        })
+        .map(|(row, (object, matrix))| {
+            let order = (draw.sprites.zip(object.material.as_deref()))
+                .and_then(|(table, material)| table.get(material))
+                .map_or(0, |draw| draw.sorting_order);
+            (object, order, depth(matrix.w_axis.truncate()), row)
+        })
+        // As blended draws are sorted: the higher order on top, then the
+        // nearer, then the later row.
+        .max_by(|a, b| {
+            (a.1.cmp(&b.1))
+                .then_with(|| b.2.total_cmp(&a.2))
+                .then_with(|| a.3.cmp(&b.3))
+        });
+    (surface, top.map(|(object, ..)| object.id.as_str()))
 }
 
-pub(super) fn capture_pick(
-    draw: DrawScene<'_>,
-    meshes: &MeshMap,
-    view_projection: Mat4,
-    ndc: [f32; 2],
-) -> Option<(String, Option<SurfacePoint>)> {
-    query::<true, false>(draw, meshes, view_projection, ndc, |_| false)
+/// How far from the view's eye blended draws are sorted: by the distance, or
+/// along the view direction without perspective.
+fn draw_depth(view_projection: Mat4) -> impl Fn(Vec3) -> f64 {
+    let matrix = view_projection.as_dmat4();
+    let perspective = view_projection.row(3).truncate() != Vec3::ZERO;
+    // Every ray of a perspective view meets at the eye, where W is 0.
+    let eye = matrix.inverse() * DVec4::Z;
+    let eye = eye.truncate() / eye.w;
+    move |at| {
+        let at = at.as_dvec3();
+        if perspective {
+            at.distance_squared(eye)
+        } else {
+            matrix.transform_point3(at).z
+        }
+    }
+}
+
+/// The least opacity of a decal that a click takes as seen.
+const SEEN: f64 = 0.02;
+
+/// Whether a decal in the box `matrix` shows at a surface point, by what its
+/// shader does there. What is not known counts as opaque.
+fn shows_at(
+    material: Option<&rot_scene::OpaqueMaterial>,
+    textures: Option<&TextureMap>,
+    matrix: DMat4,
+    point: DVec3,
+    normal: Option<DVec3>,
+) -> bool {
+    let Some(inverse) = inverse(matrix) else {
+        return false;
+    };
+    let local = inverse.transform_point3(point);
+    if !local.is_finite() || local.abs().max_element() > 0.5 {
+        return false;
+    }
+    let Some(material) = material else {
+        return true;
+    };
+    let [fade, alpha, ..] = (material.shader_parameters.get("decal"))
+        .copied()
+        .unwrap_or([0.0, 1.0, 0.0, 0.0])
+        .map(f64::from);
+    let soft = fade.max(0.0001);
+    let far = ((local.y + 0.5) / soft).clamp(0.0, 1.0);
+    // The shader takes the normal in the box's own space.
+    let facing = normal
+        .and_then(|normal| (DMat3::from_mat4(matrix).transpose() * normal).try_normalize())
+        .map_or(1.0, |normal| normal.y * matrix.determinant().signum());
+    let turn = (facing / soft).clamp(0.0, 1.0);
+    let texel = (material.shader_textures.first())
+        .and_then(|slot| textures?.get(slot.texture.as_deref()?))
+        .and_then(|texture| alpha_at(texture, [local.x + 0.5, local.z + 0.5]))
+        .unwrap_or(1.0);
+    alpha * far * turn * texel >= SEEN
+}
+
+/// The alpha of a texture at `uv`, held at its edges and blended between
+/// texels. None for a format without plain 8-bit alpha, as the editor's
+/// imported Base Color textures have.
+fn alpha_at(texture: &Texture, uv: [f64; 2]) -> Option<f64> {
+    use rot_assets::TextureFormat::{Rgba8Srgb, Rgba8Unorm};
+    if !matches!(texture.format, Rgba8Srgb | Rgba8Unorm) {
+        return None;
+    }
+    let mip = texture.mips.first()?;
+    let at = |x: f64, y: f64| {
+        let x = x.clamp(0.0, f64::from(mip.width) - 1.0) as usize;
+        let y = y.clamp(0.0, f64::from(mip.height) - 1.0) as usize;
+        let alpha = mip.bytes.get((y * mip.width as usize + x) * 4 + 3)?;
+        Some(f64::from(*alpha) / 255.0)
+    };
+    let x = uv[0] * f64::from(mip.width) - 0.5;
+    let y = uv[1] * f64::from(mip.height) - 0.5;
+    let (left, top) = (x.floor(), y.floor());
+    let row = |y| {
+        let (a, b) = (at(left, y)?, at(left + 1.0, y)?);
+        Some(a + (b - a) * (x - left))
+    };
+    let (a, b) = (row(top)?, row(top + 1.0)?);
+    Some(a + (b - a) * (y - top))
 }
 
 pub(super) fn surface_pick(
@@ -81,10 +206,11 @@ pub(super) fn surface_pick(
     ndc: [f32; 2],
     exclude: impl Fn(usize) -> bool,
 ) -> Option<SurfaceHit> {
-    let (object_id, point) = query::<true, true>(draw, meshes, view_projection, ndc, exclude)?;
+    let ray = Ray::from_view(view_projection, ndc)?;
+    let (object, hit) = nearest::<true>(draw, meshes, view_projection, ray, exclude)?;
     Some(SurfaceHit {
-        object_id,
-        surface: point?,
+        object_id: object.to_owned(),
+        surface: ray.point(hit)?,
     })
 }
 
@@ -107,6 +233,23 @@ impl Ray {
             origin: near,
             direction: (far - near) / length,
             length,
+        })
+    }
+
+    /// The unit normal of `hit`, on the side the ray comes from.
+    fn facing(self, hit: Hit) -> Option<DVec3> {
+        let normal = hit.normal?.try_normalize()?;
+        Some(if normal.dot(self.direction) > 0.0 {
+            -normal
+        } else {
+            normal
+        })
+    }
+
+    fn point(self, hit: Hit) -> Option<SurfacePoint> {
+        Some(SurfacePoint {
+            position: (self.origin + hit.distance * self.direction).to_array(),
+            normal: self.facing(hit)?.to_array(),
         })
     }
 
@@ -167,29 +310,8 @@ struct Hit {
     normal: Option<DVec3>,
 }
 
-fn query<const DETAIL: bool, const STRICT: bool>(
-    draw: DrawScene<'_>,
-    meshes: &MeshMap,
-    view_projection: Mat4,
-    ndc: [f32; 2],
-    exclude: impl Fn(usize) -> bool,
-) -> Option<(String, Option<SurfacePoint>)> {
-    let ray = Ray::from_view(view_projection, ndc)?;
-    let (object, hit) = nearest::<DETAIL, STRICT>(draw, meshes, view_projection, ray, exclude)?;
-    let point = hit.normal.and_then(DVec3::try_normalize).map(|mut normal| {
-        if normal.dot(ray.direction) > 0.0 {
-            normal = -normal;
-        }
-        SurfacePoint {
-            position: (ray.origin + hit.distance * ray.direction).to_array(),
-            normal: normal.to_array(),
-        }
-    });
-    Some((object.to_owned(), point))
-}
-
 /// The nearest pickable row the ray reaches, skipping `exclude`d rows.
-fn nearest<'a, const DETAIL: bool, const STRICT: bool>(
+fn nearest<'a, const STRICT: bool>(
     draw: DrawScene<'a>,
     meshes: &MeshMap,
     view_projection: Mat4,
@@ -217,7 +339,7 @@ fn nearest<'a, const DETAIL: bool, const STRICT: bool>(
             if let Some(skin) = skin_palette(draw, row, mesh) {
                 let posed = draw.posed(row, mesh);
                 let vertices = posed.as_ref().unwrap_or(&mesh.vertices);
-                triangles::<DETAIL>(mesh, limited, double_sided, |index| {
+                triangles(mesh, limited, double_sided, |index| {
                     posed_vertex(mesh, vertices, skin, index)
                 })
             } else {
@@ -235,9 +357,8 @@ fn nearest<'a, const DETAIL: bool, const STRICT: bool>(
                     }
                     let posed = draw.posed(row, mesh);
                     let vertices = posed.as_ref().unwrap_or(&mesh.vertices);
-                    let mut hit = triangles::<DETAIL>(mesh, local, double_sided, |index| {
-                        vertex(vertices, index)
-                    })?;
+                    let mut hit =
+                        triangles(mesh, local, double_sided, |index| vertex(vertices, index))?;
                     hit.normal = hit
                         .normal
                         .map(|n| DMat3::from_mat4(inverse).transpose() * n);
@@ -260,7 +381,7 @@ fn nearest<'a, const DETAIL: bool, const STRICT: bool>(
                         normal: None,
                     });
                 };
-                let normal = DETAIL.then(|| DMat3::from_mat4(inverse).transpose() * face);
+                let normal = Some(DMat3::from_mat4(inverse).transpose() * face);
                 Some(Hit { distance, normal })
             })
         };
@@ -321,7 +442,7 @@ fn posed_vertex(
     Some(matrix.transform_point3(p).as_dvec3())
 }
 
-fn triangles<const DETAIL: bool>(
+fn triangles(
     mesh: &Mesh,
     ray: Ray,
     double_sided: bool,
@@ -341,7 +462,7 @@ fn triangles<const DETAIL: bool>(
         .min_by(|a, b| a.0.total_cmp(&b.0))?;
     Some(Hit {
         distance,
-        normal: DETAIL.then(|| (b - a).cross(c - a)),
+        normal: Some((b - a).cross(c - a)),
     })
 }
 
@@ -563,6 +684,163 @@ mod tests {
         assert_eq!(pick(&scene, &meshes, vp, 0.5, 0.), None);
     }
 
+    /// A wall facing the view across its whole picture, and boxes on it that
+    /// project along the view direction.
+    fn wall_with(decals: &[(&str, f32, Decal)]) -> Scene {
+        let mut scene = Scene::empty("decals");
+        let mut wall = Object::cube("wall", None);
+        wall.transform.translation = [0., 0., 0.8];
+        wall.transform.scale = [4., 4., 0.1];
+        scene.objects.push(wall);
+        for (id, z, decal) in decals {
+            let mut object = Object::cube(*id, None);
+            object.transform.translation = [0., 0., *z];
+            // Turns the box's -Y to the view's +Z, into the wall.
+            object.transform.rotation = [-std::f32::consts::FRAC_PI_2, 0., 0.];
+            object.transform.scale = decal.size;
+            let material = Decal::material_id(id);
+            scene.materials.insert(material.clone(), decal.material());
+            object.material = Some(material);
+            scene.objects.push(object);
+        }
+        scene
+    }
+
+    fn both(
+        draw: DrawScene<'_>,
+        textures: Option<&TextureMap>,
+        vp: Mat4,
+        at: [f32; 2],
+    ) -> Option<String> {
+        let meshes = BTreeMap::new();
+        let clicked = pick_seen(draw, &meshes, textures, vp, at);
+        let captured = capture_pick(draw, &meshes, textures, vp, at);
+        assert_eq!(clicked, captured.as_ref().map(|(id, _)| id.clone()));
+        if let Some((_, surface)) = captured {
+            // The wall's own surface, whichever decal shows on it.
+            let surface = surface.expect("a surface");
+            assert!((surface.position[2] - 0.75).abs() < 1e-5, "{surface:?}");
+            assert_eq!(surface.normal, [0., 0., -1.]);
+        }
+        clicked
+    }
+
+    #[test]
+    fn of_overlapping_decals_the_one_drawn_on_top_is_picked() {
+        let vp = Mat4::IDENTITY;
+        let decal = Decal {
+            size: [0.5, 0.4, 0.5],
+            ..Default::default()
+        };
+        let orders = |list: &[(&str, i32)]| {
+            let list = list.iter();
+            rot_scene::sprite::SpriteFrame::with_material_orders(
+                None,
+                list.map(|(id, order)| (Decal::material_id(id), *order))
+                    .collect(),
+            )
+        };
+        let picked = |scene: &Scene, list: &[(&str, i32)]| {
+            let table = orders(list);
+            let draw = DrawScene {
+                sprites: table.as_deref(),
+                ..scene.into()
+            };
+            both(draw, None, vp, [0.1, 0.1]).unwrap()
+        };
+        for ids in [["low", "high"], ["high", "low"]] {
+            // The lower one is nearer, which its order outweighs.
+            let scene = wall_with(&ids.map(|id| {
+                let z = if id == "low" { 0.65 } else { 0.7 };
+                (id, z, decal.clone())
+            }));
+            assert_eq!(picked(&scene, &[("high", 2), ("low", 1)]), "high");
+            assert_eq!(picked(&scene, &[("high", 1)]), "high", "over order 0");
+            assert_eq!(picked(&scene, &[("low", -1)]), "high", "below order 0");
+            // With equal orders the nearer one draws last.
+            assert_eq!(picked(&scene, &[]), "low");
+        }
+        // At one distance too, the later row does.
+        let scene = wall_with(&[("a", 0.7, decal.clone()), ("b", 0.7, decal.clone())]);
+        assert_eq!(picked(&scene, &[]), "b");
+        // A locked decal passes the click to the one under it.
+        let locked = BTreeSet::from(["b".to_owned()]);
+        let draw = DrawScene {
+            unpickable: Some(&locked),
+            ..(&scene).into()
+        };
+        assert_eq!(both(draw, None, vp, [0.1, 0.1]).as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn nearer_decals_win_by_distance_from_a_perspective_eye() {
+        let decal = Decal {
+            size: [3.0, 0.9, 3.0],
+            ..Default::default()
+        };
+        // Both boxes reach the wall; `aside` is nearer along the view but
+        // farther from the eye.
+        let mut scene = wall_with(&[("middle", 0.7, decal.clone()), ("aside", 0.65, decal)]);
+        scene.objects[2].transform.translation[0] = 1.2;
+        let view = Mat4::look_at_rh(Vec3::new(0., 0., -1.), Vec3::Z, Vec3::Y);
+        let vp = Mat4::perspective_rh(1.2, 1.0, 0.1, 10.0) * view;
+        let at = |vp: Mat4| {
+            let ndc = vp.project_point3(Vec3::new(0.2, 0., 0.75));
+            both((&scene).into(), None, vp, [ndc.x, ndc.y])
+        };
+        assert_eq!(at(vp).as_deref(), Some("middle"));
+        let flat = Mat4::orthographic_rh(-2., 2., -2., 2., 0.1, 10.0) * view;
+        assert_eq!(at(flat).as_deref(), Some("aside"));
+    }
+
+    #[test]
+    fn a_decal_that_is_clear_at_the_point_is_passed_over() {
+        let vp = Mat4::IDENTITY;
+        // Opaque on the left half, clear on the right.
+        let texture = Texture {
+            role: rot_assets::TextureRole::BaseColor,
+            format: rot_assets::TextureFormat::Rgba8Srgb,
+            width: 4,
+            height: 1,
+            mips: vec![rot_assets::TextureMip {
+                width: 4,
+                height: 1,
+                bytes: [255, 255, 0, 0].map(|alpha| [200, 20, 20, alpha]).concat(),
+            }],
+            sampling: Default::default(),
+        };
+        let textures = BTreeMap::from([("half".to_owned(), Arc::new(texture))]);
+        let half = Decal {
+            texture: Some("half".into()),
+            size: [0.8, 0.4, 0.8],
+            ..Default::default()
+        };
+        let under = Decal {
+            size: [0.4, 0.4, 0.4],
+            ..Default::default()
+        };
+        // The half one is nearer, so it is on top where it shows.
+        let scene = wall_with(&[("half", 0.65, half.clone()), ("under", 0.7, under)]);
+        let at = |x| both((&scene).into(), Some(&textures), vp, [x, 0.]).unwrap();
+        assert_eq!(at(-0.1), "half");
+        assert_eq!(at(0.1), "under");
+        assert_eq!(at(0.3), "wall");
+        // Without the texture at hand the whole box counts.
+        let unread = both((&scene).into(), None, vp, [0.3, 0.]);
+        assert_eq!(unread.as_deref(), Some("half"));
+
+        // A Color without alpha shows nothing, and neither does the back.
+        let clear = Decal {
+            color: [1., 1., 1., 0.],
+            texture: None,
+            ..half.clone()
+        };
+        let mut scene = wall_with(&[("clear", 0.7, clear), ("back", 0.7, half)]);
+        scene.objects[2].transform.rotation = [std::f32::consts::FRAC_PI_2, 0., 0.];
+        let seen = both((&scene).into(), Some(&textures), vp, [-0.1, 0.]);
+        assert_eq!(seen.as_deref(), Some("wall"));
+    }
+
     #[test]
     fn surface_pick_honors_legacy_inside_cube_and_skips_locked_or_moved_rows() {
         let meshes = BTreeMap::new();
@@ -583,7 +861,7 @@ mod tests {
         };
         assert_eq!(pick(draw, &meshes, vp, 0., 0.).as_deref(), Some("inside"));
         assert_eq!(
-            capture_pick(draw, &meshes, vp, [0., 0.]),
+            capture_pick(draw, &meshes, None, vp, [0., 0.]),
             Some(("inside".into(), None))
         );
         let hit = surface_pick(draw, &meshes, vp, [0., 0.], |_| false).unwrap();

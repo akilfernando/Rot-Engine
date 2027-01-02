@@ -282,7 +282,7 @@ Localization,flaw,A language added only by host.locale.add is not kept across Re
 Game UI,flaw,Shrinking a list under its scroll position sends ui_scrolled once; scripts that treat it as a player action will react,P5B-126,small,open
 Game view and Play,not verified,The first Run after Save Check showing the old result (dry run 2026-12-04) did not reproduce in P5B-127 through the host or the drawn dialog; a test pins it,P5B-127,small,open
 Prefabs,flaw,"The refused inner-prefab save reads 'invalid scene: Not saved: <outer> would break…': a noise prefix, and it does not say the open prefab's edit caused it",P5B-127,small,open
-Materials,flaw,Decal picking: a decal over empty space cannot be clicked; transparent texels inside its box still select it; of two overlapping decals the first wins; MCP pick is unchanged,P5B-127,small,open
+Materials,flaw,Decal picking: a decal over empty space cannot be clicked; transparent texels inside its box still select it; of two overlapping decals the first wins; MCP pick is unchanged,P5B-127,small,done
 Materials,flaw,"After a broken material instance is repaired, the status bar's 'Some asset imports need attention' stays until the next asset refresh",P5B-127,small,open
 AI workflow,flaw,The Agent transcript shows raw inline Markdown markers around tool names and emphasized values in a completed Codex reply,P5B-AI-SHARED-PLAYER,small,done
 Game view and Play,flaw,Running a stock Play Check during first asset import reports Out of date even though the same saved case passes once import settles,P5B-AI-PLAY-CHECK,small,done
@@ -833,7 +833,7 @@ Audio,flaw,"On the Audio page a Master compressor's line wraps Release back to t
 Audio,not verified,"Every bus effect on four buses: 58 ms to render 1 s of 48 kHz audio vs 53 ms with none; scaled from an 8 kHz render in release at load 8",P5B-223,small,open
 Inspector,left out,"Multi-selection still shows only Enabled for Directional Light, Tilemap, Water, Decal, Line and Trail Renderers, probes, Joints, Vehicle and the other remaining kinds",P5B-221,package,open
 Inspector,left out,"Multi-selection leaves out the Animator controller, Start Playback, Sprite size, Text font and localization key, and Camera output and layers",P5B-221,small,open
-Inspector,flaw,"Scrubbing a component number on several objects updates the field live but the Scene view only on release",P5B-221,small,open
+Inspector,flaw,"Scrubbing a component number on several objects updates the field live but the Scene view only on release",P5B-221,small,done
 Inspector,left out,"Perspective clip planes stay read-only with several cameras selected, as with one",P5B-221,small,open
 Inspector,flaw,"Shared script properties drop their layout headings and show as one flat list",P5B-221,small,open
 Inspector,not verified,"Shared script and Camera fields were checked with tests and ui_drive.py screenshots, not by a person in the editor",P5B-221,user,open
@@ -1588,4 +1588,4 @@ Build and platforms,flaw,"GitHub's Windows workspace check (tests) failed on P5B
 Build and platforms,flaw,"rot-editor --build says it found no scene but not which names count: scene.json, or a name that ends in .scene.json",P5B-323,small,open
 Build and platforms,not verified,"Development Build and Run was not exercised with the real player in a window, and nobody has checked such a game by hand",P5B-323,user,open
 Game view and Play,flaw,"Clicking an object's name in a Play Check assertion can do nothing, without saying so: when an unsaved edit has deleted the object from the open scene",P5B-324,small,open
-Inspector,missing,"A number dragged on a Particle System, a Sprite Animator or a Navigation Area shows in its Scene view preview only on release; those previews read the saved scene",P5B-326,small,open
+Inspector,left out,"A number dragged on a Particle System, a Sprite Animator or a Navigation Area shows in its Scene view preview only on release; those previews read the saved scene",P5B-326,small,open

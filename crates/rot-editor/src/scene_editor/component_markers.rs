@@ -29,6 +29,7 @@ enum Kind {
     /// A Lens Flare on an object without a light, whose icon it would share.
     Flare,
     Light2d,
+    Decal,
 }
 
 impl Kind {
@@ -45,6 +46,7 @@ impl Kind {
             Self::Directional => SceneIcon::DirectionalLight,
             Self::Flare => SceneIcon::LensFlare,
             Self::Light2d => SceneIcon::Light2d,
+            Self::Decal => SceneIcon::Decal,
             Self::Audio => SceneIcon::AudioSource,
         }
     }
@@ -306,6 +308,7 @@ pub(super) fn guides(
                     }
                     Kind::Light2d
                 }
+                Component::Decal(_) => Kind::Decal,
                 Component::LookAt(look) => {
                     guides.outlines.push((owner, Outline::look_at(look)));
                     continue;
@@ -651,6 +654,13 @@ fn icon(
             for y in [-3., 0., 3.] {
                 line(p(1., y * 0.5), p(4., y));
             }
+        }
+        // A mark thrown down onto a slab.
+        Kind::Decal => {
+            path(&[(0., -1.), (7., 2.5), (0., 6.), (-7., 2.5)], true);
+            path(&[(0., 1.), (3., 2.5), (0., 4.), (-3., 2.5)], true);
+            line(p(0., -7.), p(0., -2.5));
+            path(&[(-1.5, -4.5), (0., -2.5), (1.5, -4.5)], false);
         }
         Kind::Audio => {
             path(
@@ -1184,6 +1194,9 @@ mod tests {
             Kind::Area,
             Kind::Directional,
             Kind::Audio,
+            Kind::Flare,
+            Kind::Light2d,
+            Kind::Decal,
         ] {
             assert!(SceneIcon::ALL.contains(&kind.icon()));
         }

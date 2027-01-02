@@ -257,8 +257,11 @@ impl ComponentWorkspace {
 
 #[cfg(test)]
 mod tests {
+    use super::super::component_inspector::AddComponent;
+    use super::super::component_inspector_commit_tests::Rig;
     use super::super::ComponentWorkspace;
-    use crate::workspace::{Action, Workspace};
+    use crate::workspace::{Action, SceneIcon, Workspace};
+    use eframe::egui;
     use rot_scene::component_scene::{Component, ComponentScene, ComponentSession};
     use rot_scene::decal::Decal;
     use rot_scene::{Scene, Session};
@@ -299,6 +302,59 @@ mod tests {
         assert_eq!(stored(&editor), Some(Decal::default()));
         editor.command(Action::Undo);
         assert_eq!(editor.session.scene(), &before, "one Undo step");
+    }
+
+    /// A decal over empty space draws on nothing, so its icon selects it.
+    #[test]
+    fn the_icon_of_a_decal_over_empty_space_selects_it_until_hidden() {
+        let mut rig = Rig::with_view(
+            tempfile::tempdir().unwrap(),
+            egui::vec2(1920.0, 1080.0),
+            |scene| {
+                scene.objects.truncate(1);
+                let object = &mut scene.objects[0];
+                object.parent = None;
+                object.components = vec![AddComponent::Decal.instance("mark".into())];
+            },
+            |editor, ui| {
+                editor.show_workspace(ui, true);
+            },
+        );
+        let id = rig.editor.session.scene().objects[0].id.clone();
+        let icon = |rig: &mut Rig| {
+            let shapes = rig.frame(vec![]);
+            let mut discs = shapes.iter().filter_map(|shape| match &shape.shape {
+                egui::Shape::Circle(disc) if disc.radius == 11.0 => Some(disc.center),
+                _ => None,
+            });
+            let center = discs.next();
+            assert!(discs.next().is_none(), "one icon");
+            center
+        };
+        let click = |rig: &mut Rig, pos| {
+            rig.editor.select(None);
+            rig.frame(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                rig.frame(vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+            rig.frame(vec![]);
+            rig.editor.selection.contains(&id)
+        };
+        let at = icon(&mut rig).expect("the decal's icon");
+        assert!(click(&mut rig, at));
+        rig.editor
+            .workspace
+            .prefs
+            .scene_icons
+            .set(SceneIcon::Decal, false);
+        rig.frame(vec![egui::Event::PointerMoved(egui::pos2(1.0, 1.0))]);
+        assert_eq!(icon(&mut rig), None);
+        assert!(!click(&mut rig, at));
     }
 
     #[test]

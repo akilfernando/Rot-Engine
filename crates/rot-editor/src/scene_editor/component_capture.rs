@@ -765,6 +765,7 @@ impl ComponentWorkspace {
                                 .ok_or_else(|| fail("invalid_geometry"))?;
                             let picked = preview.capture_pick_at(
                                 &self.meshes,
+                                &self.textures,
                                 view.matrices,
                                 view.viewport_rect,
                                 position,

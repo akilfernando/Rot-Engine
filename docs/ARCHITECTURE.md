@@ -333,6 +333,12 @@ The editor's Play and the shipped player run the same runtime.
   resolves Button hit targets and focus before the native gameplay latch.
   Button, menu and binding events use the behavior transaction in
   `rot-behavior/src/component_ui.rs` without advancing the simulation clock.
+- **Dragged Inspector numbers:** `component_field::number` writes its
+  unfinished value into a draft that the editor puts back after each frame.
+  `component_value_preview.rs` draws from a copy of the scene with that
+  value. An overlay that should follow a drag reads `shown_scene()` and
+  `shown_stamp()` rather than `session`. A field that keeps its own state
+  while dragged is wrapped in `component_field::on_release`.
 - **Input Actions** belong to the project: `.rot-project.json` `actions`,
   read with `Observation::input_actions` (`scene_editor/project_startup.rs`)
   or `rot_scene::input::read_project_actions` in tests and tools. A saved

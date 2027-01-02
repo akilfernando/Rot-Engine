@@ -1491,8 +1491,11 @@ it. It needs no geometry of its own.
    object. The texture is projected down the object's −Y onto its XZ
    plane: rotate the object to project another way. A selected decal
    shows its box and an arrow along the projection in the Scene view.
-   Click where the decal shows on a surface to select it; a click inside
-   its box where it shows nothing selects what is under the pointer.
+   Click where the decal shows on a surface to select it; where decals
+   overlap, the click takes the one on top. A click where its texture is
+   clear, or where its box shows nothing, selects what is under the
+   pointer. Its icon in the Scene view selects it too, also over empty
+   space.
 3. **Color** tints the texture; its alpha fades the whole decal. **Fade**
    is the share of the box depth over which the decal fades out at its
    far side, and how gently it fades on surfaces turned away from the

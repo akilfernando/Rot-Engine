@@ -192,14 +192,35 @@ Buttons and other controls that are not property rows stay in any component
 that is shown. **Add Component** still works; a component added during a
 search shows if it matches.
 
+## Drag a number and watch the scene
+
+Drag a number in the Inspector, such as a light's **Intensity** or a
+collider's size, and the Scene view follows the pointer: the picture, the
+wires, the ranges and the boxes. A camera's **Vertical FOV** shows in the
+Inspector's Camera Preview. Letting go saves the value as one Undo step.
+Press **Escape** before that to put it back.
+
+Some things change only when you let go:
+
+- The **Game** view and a running game.
+- Any number, when the editor needs more than 16 ms for each movement, as
+  it can in a scene with a large terrain or thousands of objects.
+- Numbers in a clip, a Timeline or a curve, and every number while a clip or
+  Timeline preview is open.
+- The previews of a Particle System and a Sprite Animator, and the outlines
+  of Navigation Areas.
+- Numbers in windows outside the Inspector, such as Project Settings.
+
+A value the scene cannot use is not drawn: the last good picture stays.
+
 ## Edit several objects at once
 
 Select several objects and the Inspector shows the components they share.
 A field whose values differ reads **Mixed**. Type a value to set it on
 every object, or type `+=1` to add to each one's own value. Each edit is
 one Undo step, and fields you leave alone keep each object's own value.
-Drag a number's label to scrub it on every object; the change is saved
-when you let go. A number out of range is refused, and the field names
+Drag a number's label to scrub it on every object; the Scene view follows
+and the change is saved when you let go. A number out of range is refused, and the field names
 the range, such as "Enter 0 to 16."
 
 A multi-selection can edit these components:
@@ -345,13 +366,14 @@ return to the state before the first edit. A new edit after Undo replaces
 the redo actions. History belongs to the open editing session and starts
 fresh when you open another scene.
 
-## Select cameras, lights and sound sources
+## Select cameras, lights, decals and sound sources
 
 Click an icon to select its owning object. Hover over it to see the object
 name and component type. **View Presets → Scene Icons** lists each kind
-of icon: **Camera**, **Point Light**, **Spot Light**, **Area
-Light**, **Directional Light** and **Audio Source**. Clear a kind to hide its icons, or use
-**Show All** and **Hide All**. A hidden kind cannot be hovered or clicked.
+of icon: **Camera**, **Point Light**, **Spot Light**, **Area Light**,
+**Directional Light**, **Light 2D**, **Lens Flare**, **Decal** and **Audio
+Source**. Clear a kind to hide its icons, or use **Show All** and
+**Hide All**. A hidden kind cannot be hovered or clicked.
 The setting applies to the Scene view across projects.
 
 ## Compare Scene, Game and a camera

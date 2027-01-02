@@ -25,3 +25,19 @@ value on release, and that a movement over 16 ms draws on release.
 - **Numbers shared by several objects are dragged by their label.** Light,
   collider, audio and game UI numbers could only be typed for several
   objects. They now have the label drag that shared Transform fields have.
+
+## Which decal a click selects
+
+- **The order is the one the decals are drawn in**: Sorting Layer and Order,
+  then the nearer to the eye, then the later in the scene. The Scene view and
+  `viewport_capture_pick` share one function.
+- **A decal counts where it can be seen.** The pick works out the opacity as
+  the decal's shader does, from the Color, the Fade, the turn of the surface
+  and the texture. Below 2 percent the click goes to the decal or surface
+  underneath.
+- **The texture is read at full size from memory.** The editor keeps imported
+  Base Color textures uncompressed, so this costs four texels for each decal
+  under the pointer. A texture that cannot be read counts as opaque.
+- **The icon is for every enabled decal**, as for lights, and has its own
+  entry in Scene Icons. It sits at the middle of the box, and takes a click
+  before the surface behind it, as the other icons do.

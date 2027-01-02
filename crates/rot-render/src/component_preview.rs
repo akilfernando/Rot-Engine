@@ -1016,16 +1016,24 @@ fn framed_camera_in<'a>(
 }
 
 impl ComponentPreview {
-    /// Object pick with optional world-space surface detail on the winning row.
+    /// Object pick with optional world-space surface detail on the winning
+    /// row. A decal wins where its texture shows, with the surface under it.
     pub fn capture_pick_at(
         &self,
         meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+        textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
         matrices: CameraMatrices,
         rect: egui::Rect,
         position: egui::Pos2,
     ) -> Option<(String, Option<super::SurfacePoint>)> {
         let (view_projection, coordinates) = sample(matrices, rect, position)?;
-        super::surface_pick::capture_pick(self.draw_scene(), meshes, view_projection, coordinates)
+        super::surface_pick::capture_pick(
+            self.draw_scene(),
+            meshes,
+            Some(textures),
+            view_projection,
+            coordinates,
+        )
     }
 
     /// Nearest visible geometric surface, ignoring disabled/hidden/locked

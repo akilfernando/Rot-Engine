@@ -154,9 +154,9 @@ mod terrain_draw;
 mod terrain_draw_probe;
 mod terrain_layers;
 mod terrain_normals;
-use surface_pick::pick;
 #[cfg(test)]
 use surface_pick::ray_triangle;
+use surface_pick::{pick, pick_seen};
 pub use surface_pick::{SurfaceHit, SurfacePoint};
 mod vertex_pick;
 pub use vertex_pick::{VertexCache, VertexHit};
@@ -3955,12 +3955,15 @@ fn render_draw_scene_to(
     let view_projection = projection * view;
     let picked = if !navigation.player_view && !input_owned && response.clicked() {
         response.interact_pointer_pos().and_then(|p| {
-            pick(
+            pick_seen(
                 draw,
                 meshes,
+                Some(textures),
                 view_projection,
-                (p.x - rect.left()) / rect.width() * 2.0 - 1.0,
-                1.0 - (p.y - rect.top()) / rect.height() * 2.0,
+                [
+                    (p.x - rect.left()) / rect.width() * 2.0 - 1.0,
+                    1.0 - (p.y - rect.top()) / rect.height() * 2.0,
+                ],
             )
         })
     } else {

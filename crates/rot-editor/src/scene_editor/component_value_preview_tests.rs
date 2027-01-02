@@ -542,6 +542,35 @@ fn play_does_not_start_over_an_unfinished_value() {
 }
 
 #[test]
+fn a_dragged_decal_size_moves_its_box() {
+    let mut rig = rig(1, |index| {
+        vec![AddComponent::Decal.instance(format!("decal-{index}"))]
+    });
+    let before = rig.editor.session.scene().clone();
+    // The box and its arrow are the only lines this wide.
+    let drawn = |shapes: &[egui::epaint::ClippedShape]| -> Vec<[egui::Pos2; 2]> {
+        (shapes.iter())
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::LineSegment { points, stroke } if stroke.width == 1.75 => {
+                    Some(*points)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let start = drawn(&rig.frame(vec![]));
+    assert!(!start.is_empty());
+    let at = field(&rig, Text::DecalSizeY);
+    press(&mut rig, at);
+    let moved = drawn(&drag_to(&mut rig, right(at, 60.0)));
+    assert_ne!(moved, start);
+    assert_untouched(&rig, &before);
+    release(&mut rig, right(at, 60.0));
+    assert_eq!(drawn(&rig.frame(vec![])), moved);
+    assert_eq!(rig.editor.session.history_position(), (1, 1));
+}
+
+#[test]
 #[ignore = "timing; run with --ignored --nocapture"]
 fn bench_one_movement_in_a_scene_of_5000_objects() {
     let mut rig = Rig::with_view(

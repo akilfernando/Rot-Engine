@@ -1163,9 +1163,10 @@ pub(super) enum SceneIcon {
     AreaLight,
     LensFlare,
     Light2d,
+    Decal,
 }
 impl SceneIcon {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Camera,
         Self::PointLight,
         Self::SpotLight,
@@ -1173,6 +1174,7 @@ impl SceneIcon {
         Self::DirectionalLight,
         Self::Light2d,
         Self::LensFlare,
+        Self::Decal,
         Self::AudioSource,
     ];
     /// Stored in `hidden_scene_icons`.
@@ -1186,6 +1188,7 @@ impl SceneIcon {
             Self::AudioSource => "audio_source",
             Self::LensFlare => "lens_flare",
             Self::Light2d => "light_2d",
+            Self::Decal => "decal",
         }
     }
     pub fn label(self) -> Text {
@@ -1198,23 +1201,24 @@ impl SceneIcon {
             Self::AudioSource => Text::AudioSource,
             Self::LensFlare => Text::LensFlare,
             Self::Light2d => Text::Light2d,
+            Self::Decal => Text::Decal,
         }
     }
-    fn bit(self) -> u8 {
-        1 << self as u8
+    fn bit(self) -> u16 {
+        1 << self as u16
     }
 }
 
 /// Which kinds of Scene view icon are shown (View Presets → Scene Icons).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct SceneIcons(u8);
+pub(super) struct SceneIcons(u16);
 impl Default for SceneIcons {
     fn default() -> Self {
         Self::ALL
     }
 }
 impl SceneIcons {
-    pub const ALL: Self = Self(0b1111_1111);
+    pub const ALL: Self = Self((1 << SceneIcon::ALL.len()) - 1);
     pub const NONE: Self = Self(0);
     pub fn shows(self, kind: SceneIcon) -> bool {
         self.0 & kind.bit() != 0
@@ -3259,6 +3263,16 @@ mod tests {
         assert_eq!(disabled.scene_icons, SceneIcons::NONE);
         assert_eq!(disabled.json()["show_scene_icons"], json!(false));
         assert!(disabled.json().get("hidden_scene_icons").is_none());
+        // Each kind is kept by itself, and none shares another's switch.
+        for hidden in SceneIcon::ALL {
+            let mut prefs = Preferences::default();
+            prefs.scene_icons.set(hidden, false);
+            let saved = serde_json::to_vec(&prefs.json()).unwrap();
+            let icons = Preferences::parse(&saved).unwrap().scene_icons;
+            for kind in SceneIcon::ALL {
+                assert_eq!(icons.shows(kind), kind != hidden);
+            }
+        }
     }
 
     #[test]
