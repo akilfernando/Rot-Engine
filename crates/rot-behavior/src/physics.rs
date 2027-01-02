@@ -1727,14 +1727,13 @@ impl PhysicsState {
             filter.predicate(&platforms)
         };
         let queries = self.queries(filter);
-        let mut collisions = Vec::new();
-        let effective = slot.controller.move_shape(
+        let (effective, collisions) = character_move::sure_footed(
+            &slot.controller,
             dt,
             &queries,
             &capsule,
-            &capsule_pose,
+            capsule_pose,
             Vector::from_array(desired_delta),
-            |collision| collisions.push(collision),
         );
         let mut hit_owners = Vec::new();
         for col in &collisions {
@@ -2745,6 +2744,8 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
 pub(crate) mod breakable;
 #[path = "physics_carry.rs"]
 mod carry;
+#[path = "physics_character_move.rs"]
+mod character_move;
 #[path = "physics_force_volume.rs"]
 pub(crate) mod force_volume;
 #[path = "physics_ground.rs"]

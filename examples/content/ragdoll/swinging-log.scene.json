@@ -3526,6 +3526,18 @@
                 0.5
               ]
             }
+          },
+          {
+            "id": "log-bar-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "log-bar",
+              "source_id": "log-hit",
+              "enabled": true,
+              "properties": {}
+            }
           }
         ]
       },

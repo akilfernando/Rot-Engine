@@ -185,7 +185,7 @@ Game view and Play,not verified,Run All on a large project (copy time); Windows;
 Game view and Play,flaw,Comment in rot_yard_saved_gate_check_passes_on_current_content still says the checked-in case is stale after its re-pin,P5B-114,small,done
 Game view and Play,left out,Only Canopy level 1 and Rot Yard lift have a Play Check; other sample scenes report No check,P5B-114,small,open
 Physics,flaw,A fast Kinematic body passes halfway into a ragdoll for a few frames before pushing it (seen in the swinging-log sample),P5B-111,small,open
-Physics,flaw,The ragdoll sample goes limp at a fixed position because Kinematic against Kinematic contacts are not reported to scripts,P5B-111,package,open
+Physics,flaw,The ragdoll sample goes limp at a fixed position because Kinematic against Kinematic contacts are not reported to scripts,P5B-111,package,done
 Physics,flaw,"Hinge limits are measured from aligned frames, so knees and elbows may snap slightly when the pose is off-axis at the switch",P5B-111,small,open
 Physics,not verified,Ragdoll skin at hips and shoulders up close; rigs other than Runner and Walker; a ragdoll under a Character Controller; many ragdolls,P5B-111,small,open
 Physics,left out,"Self-collision control on a ragdoll and an MCP Create Ragdoll operation; getting up is done in P5B-282",P5B-111,package,open
@@ -1503,7 +1503,7 @@ Scenes and game flow,left out,"An open part is drawn at its own coordinates, not
 Scenes and game flow,not verified,"The streamed walk's ticks are measured in an optimised build; its drawn frames are not, nor anything on NVIDIA or Windows",P5B-297,small,open
 Networking,left out,"World Parts follow one camera in each game: a host or server brings no ground where only a client is, and split screen counts one camera; measure from every player",P5B-297,package,open
 Rendering at scale,left out,"Levels of detail for a whole World Part, so that far parts are seen before they come",P5B-297,package,open
-Physics,flaw,"A Character Controller pushed down hard (4 m/s) sinks 0.05 at the seam of two floor boxes and stops for up to 18 ticks; seen in the large-world sample, with and without parts",P5B-297,small,open
+Physics,flaw,"A Character Controller pushed down hard (4 m/s) sinks 0.05 at the seam of two floor boxes and stops for up to 18 ticks; seen in the large-world sample, with and without parts",P5B-297,small,done
 Particles and effects,left out,"Simulate on GPU leaves out Collision, Trails, Sub Emitters and Render As Mesh; no collision with the scene's depth and no sorting inside a system",P5B-306,package,open
 Particles and effects,flaw,"A Simulate on GPU particle counts toward Max Particles for the longest Start Lifetime, so a wide range holds births back sooner than on the CPU",P5B-306,small,open
 Particles and effects,flaw,"After a lost graphics device, or 4,096 ticks in which no view drew the system, Simulate on GPU particles born before those ticks do not come back; the count still includes them",P5B-306,small,open
@@ -1585,3 +1585,4 @@ Build and platforms,flaw,"GitHub's Windows workspace check (tests) failed on P5B
 Build and platforms,flaw,"rot-editor --build says it found no scene but not which names count: scene.json, or a name that ends in .scene.json",P5B-323,small,open
 Build and platforms,not verified,"Development Build and Run was not exercised with the real player in a window, and nobody has checked such a game by hand",P5B-323,user,open
 Physics,flaw,"Painting a Tilemap during Play renumbers its boxes, so what rests on it can hear an exit and an enter for a box that only changed number (by reading, no test)",P5B-325,small,open
+Physics,not verified,"A Character Controller standing on a Kinematic platform may still lose a tick of its own move to rounding; the repair in physics_character_move.rs sees still floors",P5B-325,small,open

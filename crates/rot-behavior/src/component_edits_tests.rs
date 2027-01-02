@@ -1314,10 +1314,14 @@ STEPS = { [30] = function(h)
 end, [31] = function(h)
   h.find("crate"):set_enabled(true)
   h.find("player"):set_enabled(true)
+end, [70] = function(h)
+  h.destroy(h.find("zone"))
 end }"#,
     ));
     assert_eq!(sorted(game.step(30)), MET);
     assert_eq!(sorted(game.step(30)), MET);
+    // One that is destroyed gives no exit either.
+    assert!(game.step(30).is_empty());
 }
 
 fn edit(game: &mut Game, patch: crate::component_runtime::LiveComponentPatch) {
@@ -1400,6 +1404,28 @@ end }"#,
     ));
     assert!(game.step(3).is_empty());
     assert_eq!(sorted(game.step(40)), MET);
+}
+
+/// Two Kinematic bodies, as a swinging log and an animated bone, meet and
+/// part: each hears it once.
+#[test]
+fn two_kinematic_bodies_that_meet_tell_each_other_once() {
+    let moving = |id: &str, x: f32| {
+        let body = rb_component(&format!("{id}-rb"), RigidBodyType::Kinematic);
+        box_object(id, [x, 0.0, 0.0], [0.5; 3], Some(body))
+    };
+    let mut scene = stage(
+        r#"
+each = function(h, step)
+  h.find("log"):set_transform(pose(-3 + step * 0.1, 0, 0))
+end"#,
+        vec![moving("log", -3.0), moving("bone", 0.0)],
+    );
+    listen(&mut scene, "log");
+    listen(&mut scene, "bone");
+    let mut game = start(&scene);
+    assert_eq!(sorted(game.step(30)), ["bone enter log", "log enter bone"]);
+    assert_eq!(sorted(game.step(30)), ["bone exit log", "log exit bone"]);
 }
 
 // What depended on a removed component

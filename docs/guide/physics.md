@@ -419,6 +419,11 @@ anti-roll bars or tyre models yet.
    [Lua API](../LUA-API.md#script-lifecycle) lists collision and trigger
    callbacks and the [Controller API](../LUA-API.md#charactercontroller) shows movement calls.
 
+Each callback runs once when two things meet and once when they part.
+Collecting a coin, spawning a bullet, switching an object off or editing a
+value in the Inspector during Play leaves every other contact alone. See
+[When a contact begins again](../LUA-API.md#when-a-contact-begins-again).
+
 To find everything inside an area from a script, call
 `host.overlap_all` with a sphere, box or capsule. It returns each object
 inside once, in Hierarchy order, and takes the same `layers`,

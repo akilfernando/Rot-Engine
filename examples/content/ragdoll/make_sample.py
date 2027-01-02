@@ -219,6 +219,9 @@ def write_scene():
     objects = {thing["id"]: thing for thing in scene["scene"]["objects"]}
     # Back far enough to keep the whole run in view.
     objects["camera"]["transform"]["translation"] = [-8.0, 1.7, 0.0]
+    # This runner looks for the log itself.
+    bar = objects["log-bar"]
+    bar["components"] = [part for part in bar["components"] if part["type"] != "script"]
     for part in objects["runner-rig"]["components"]:
         if part["type"] == "animator":
             part["state_machine"] = {

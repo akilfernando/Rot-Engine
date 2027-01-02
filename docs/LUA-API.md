@@ -80,10 +80,10 @@ Return a table with at least one callback or a `functions` table of functions ot
 | `on_update(transform, properties, dt, host)` | Runs each tick with a positive time scale. `dt` is the fixed step in seconds multiplied by time scale. |
 | `on_predict(state, input, dt, host)` | Runs each tick with a positive time scale, after every script's `on_update` and the tick's coroutines and before `on_late_update`. One tick's movement of the object as a step that can run again. See [Steps that can run again](#steps-that-can-run-again). |
 | `on_late_update(transform, properties, dt, host)` | Runs each tick with a positive time scale, after every script's `on_update` and the tick's coroutines, in the same script order. Object reads in it see the poses staged earlier in the tick, so a camera can follow what moved this tick. |
-| `on_collision_enter(transform, properties, other, host, contact)` | Runs when solid collider contact with `other` begins. |
-| `on_collision_exit(transform, properties, other, host)` | Runs when solid collider contact with `other` ends. |
-| `on_trigger_enter(transform, properties, other, host)` | Runs when a sensor overlap with `other` begins. |
-| `on_trigger_exit(transform, properties, other, host)` | Runs when a sensor overlap with `other` ends. |
+| `on_collision_enter(transform, properties, other, host, contact)` | Runs once when solid collider contact with `other` begins. See [When a contact begins again](#when-a-contact-begins-again). |
+| `on_collision_exit(transform, properties, other, host)` | Runs once when solid collider contact with `other` ends. |
+| `on_trigger_enter(transform, properties, other, host)` | Runs once when a sensor overlap with `other` begins. |
+| `on_trigger_exit(transform, properties, other, host)` | Runs once when a sensor overlap with `other` ends. |
 | `on_input_device_changed(transform, properties, device, host)` | Runs once on each active script when the player picks up another device; `device` is `"keyboard"`, `"gamepad"` or `"touch"`, as `host.input_device()` returns. Runs after `host.on` input events, before `on_update`, and also while the game is paused by its menu. See [Device in use](#device-in-use). |
 | `on_particle_hit(transform, properties, hit, host)` | Runs on scripts on a Particle System's object for each hit of one of its particles on a solid collider. `hit` is `{position, normal, object, object_id}`. See [Particle System](#particle-system). |
 | `on_joint_break(transform, properties, info, host)` | Runs once on scripts on both objects a Joint held, in the tick after it breaks. `info` is `{force, torque, joint, object, object_id}`. See [Joint](#joint). |
@@ -216,6 +216,22 @@ contact. `contact.normal` points from the other collider toward this one.
 Both are 1-based three-number sequences. `contact.impulse` is the total
 normal collision impulse for the collider pair during the step. Lua
 callbacks that declare four parameters can continue to use the same signature.
+
+### When a contact begins again
+
+Two objects that keep touching enter once. Spawning or destroying something
+else, switching it on or off, adding or removing a component and an edit in
+the Inspector during Play do not make them enter again. This holds for
+Colliders and Character Controllers, solid or trigger.
+
+- An object that is switched off and on again enters again: its Collider was
+  away.
+- When an object is destroyed or switched off, or loses its Collider, what it
+  touched gets no `on_collision_exit` or `on_trigger_exit`.
+- A Collider that turns from solid into a trigger, or back, exits as what it
+  was and enters as what it is.
+- Two Kinematic bodies pass through each other and hear each other too.
+- Painting a Tilemap during Play can make what rests on it exit and enter.
 
 Edit `transform` in place to stage a local pose. It has `translation`, `rotation`, and `scale`, each a 1-based sequence of three finite numbers. Translation and rotation axes must be in `[-10000, 10000]`, and scale axes in `[0.001, 1000]`. Rotations are fixed-axis X, then Y, then Z in radians. The runtime can reuse the callback's Transform table, so copy the values you need after the callback. Physics and animation may own parts of an object's pose. Stop restores the authored scene.
 
@@ -1631,7 +1647,7 @@ no `on_collision_exit` or `on_trigger_exit`.
 
 **What other objects keep.** Bodies keep their velocities, sounds, particle
 systems, trails and Animators carry on, and a pair that is touching does not
-enter again.
+[enter again](#when-a-contact-begins-again).
 
 **Lighting.** A scene with no light and no ambient light is lit evenly. Its
 first Light, added or not, ends that.

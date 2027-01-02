@@ -1590,6 +1590,37 @@ fn ragdoll_sample_runner_goes_limp_and_comes_to_rest_on_the_track() {
     assert!(!animator.enabled, "the Animator is off");
 }
 
+/// The log's hit is what fells the runner, not a place on the track.
+#[test]
+fn ragdoll_sample_runner_runs_on_past_a_log_that_cannot_hit() {
+    use rot_scene::component_scene::Component;
+    let falls = |hits: bool| {
+        let edit = |scene: &mut ComponentScene| {
+            let bar = scene.objects.iter_mut().find(|o| o.id == "log-bar");
+            for part in &mut bar.unwrap().components {
+                if matches!(part.kind, Component::Collider { .. }) {
+                    part.enabled = hits;
+                }
+            }
+        };
+        let mut run = play_edited("ragdoll", "swinging-log.scene.json", edit, |_| {});
+        while run.tick() < ticks(3.0) {
+            run.step().unwrap();
+            let scene = game(&run).component_scene().unwrap();
+            let rig = scene.objects.iter().find(|o| o.id == "runner-rig").unwrap();
+            let mut parts = rig.components.iter();
+            if parts.any(|part| part.id == "runner-rig-animator" && !part.enabled) {
+                return Some((run.tick(), at(&run, "runner-rig")[2]));
+            }
+        }
+        None
+    };
+    assert_eq!(falls(false), None);
+    let (tick, z) = falls(true).expect("the log hits the runner");
+    // Under the log's pivot, at z 0.42, or within its swing before it.
+    assert!((-1.2..0.6).contains(&z), "hit at z {z}, tick {tick}");
+}
+
 #[test]
 fn ragdoll_get_up_sample_runner_falls_gets_up_and_runs_on() {
     use rot_scene::component_scene::Component;
