@@ -1586,4 +1586,5 @@ Build and platforms,flaw,"rot-editor --build says it found no scene but not whic
 Build and platforms,not verified,"Development Build and Run was not exercised with the real player in a window, and nobody has checked such a game by hand",P5B-323,user,open
 Physics,flaw,"Painting a Tilemap during Play renumbers its boxes, so what rests on it can hear an exit and an enter for a box that only changed number (by reading, no test)",P5B-325,small,open
 Physics,flaw,"A Character Controller on a moving Kinematic platform loses its own walk in a few ticks (4 of 109 in a test) to Rapier's rounding; physics_character_move.rs repairs it only on what stands still",P5B-325,small,open
-Build and platforms,flaw,"GitHub's Windows workspace check (tests) failed on P5B-325 (9f9ca9435), as on P5B-321 to 323; which test and why was not visible to the lane",P5B-325,small,open
+Build and platforms,flaw,"Windows checkouts change line endings of sample prefabs, whose hashes scenes hold: samples open unsaved, rows_open_the_scene_or_prefab_and_select_the_instance fails; needs eol=lf in .gitattributes",P5B-325,small,open
+Editor shell,flaw,"Stop during a commit can leave .git/HEAD.lock, so the next one fails: an interrupted Git 2.98 left it in 84 of 15,000 tries; fails a_stop_at_any_moment_leaves_nothing_half_done now and then",P5B-325,small,open

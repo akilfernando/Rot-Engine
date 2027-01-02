@@ -31,8 +31,13 @@ impl Window {
         let root = self.editor.startup_project.as_ref().unwrap().root();
         std::fs::create_dir_all(root.join("Assets")).unwrap();
         std::fs::write(root.join("Assets/Walk.lua"), starter).unwrap();
-        let assets = self.editor.assets.as_mut().unwrap();
-        assets.import("walk", "Assets/Walk.lua").unwrap();
+        // The editor's own scan brings it. A script put into the open catalog
+        // here would go again with a scan that began before the file was there.
+        self.until("the script", |window| {
+            let assets = window.editor.assets.as_ref().unwrap();
+            let mut scripts = assets.infos();
+            scripts.any(|info| info.source == "Assets/Walk.lua")
+        });
         self.show_step("create-script");
     }
 
