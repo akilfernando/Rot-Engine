@@ -772,6 +772,17 @@ fixed camera in its back room.
 4. Use **File → Save** to keep your scene changes. Keep the prefab's
    `.prefab` file and its `.rotmeta` file together.
 
+A prefab keeps the scale its object had when you saved it. **Place in
+Scene**, a drop on the Hierarchy or in the Scene view, and a new variant all
+start at that scale, and a parent's scale applies on top. To change it for
+later copies, set the root's Scale in Prefab Mode; copies already placed
+keep their own. A script gives the whole scale itself: see
+[`host.spawn`](../LUA-API.md).
+
+An AI app that places a prefab with `scene_prefab` gets the same scale when
+it leaves out `transform`. A `transform` is used as given, all three
+vectors, so `[1, 1, 1]` places the copy at unit scale.
+
 ### Add and remove objects on one instance
 
 Hang a lantern on one house and take the door off another. Both houses stay
@@ -851,8 +862,8 @@ or drag the asset into the scene when you want another instance.
 
 **Prefab Mode** shows only the reusable assembly in the Hierarchy, Inspector
 and Scene view. Add children or edit their components with the usual controls.
-The prefab keeps the same root at its local origin. Undo and Redo work on
-the open draft. Choose **Back to Scene** and then **Save Prefab**, **Discard**
+The prefab keeps the same root at its local origin; the root's Scale can
+change. Undo and Redo work on the open draft. Choose **Back to Scene** and then **Save Prefab**, **Discard**
 or **Cancel** if the draft has changes. Ctrl+S saves the asset and keeps the
 draft open.
 

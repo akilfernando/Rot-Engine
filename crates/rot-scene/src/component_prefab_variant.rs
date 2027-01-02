@@ -4,7 +4,7 @@
 //! of its own, so the cycle, depth and missing-base rules of inner prefabs
 //! (`component_prefab_nesting.rs`) apply to it unchanged.
 use super::{ComponentScene, ComponentSession, PrefabSource, ResolvedPrefab};
-use crate::{SceneError, Transform};
+use crate::SceneError;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -36,7 +36,7 @@ impl PrefabSource {
             base.hash.clone(),
             &base.source,
             root,
-            Transform::default(),
+            base.source.default_placement(),
             None,
         )?;
         let mut scene = draft.into_scene();

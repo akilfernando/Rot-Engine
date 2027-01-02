@@ -806,11 +806,13 @@ impl ComponentWorkspace {
         Ok(())
     }
 
+    /// Without a `transform` the copy goes to its parent's origin at the
+    /// scale the prefab was saved with.
     pub(super) fn place_prefab(
         &mut self,
         asset: &str,
         id: Option<&str>,
-        transform: Transform,
+        transform: impl Into<Option<Transform>>,
         parent: Option<String>,
     ) -> Result<String, SceneError> {
         if !self.prefab_files.contains_key(asset) {
@@ -830,7 +832,9 @@ impl ComponentWorkspace {
             resolved.hash,
             &resolved.source,
             &id,
-            transform,
+            transform
+                .into()
+                .unwrap_or_else(|| resolved.source.default_placement()),
             parent,
         )?;
         self.warn_prefabs(&resolved.warnings);
@@ -1210,6 +1214,10 @@ impl ComponentWorkspace {
 #[cfg(all(test, any(target_os = "linux", windows)))]
 #[path = "prefab_open_tests.rs"]
 mod open_tests;
+
+#[cfg(all(test, any(target_os = "linux", windows)))]
+#[path = "prefab_size_tests.rs"]
+mod size_tests;
 
 #[cfg(test)]
 mod tests {

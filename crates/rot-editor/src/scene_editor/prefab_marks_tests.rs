@@ -188,12 +188,7 @@ fn added_children_are_marked_and_the_root_counts_removed_objects() {
         editor.session.put_object(revision, child).unwrap();
     }
     editor
-        .place_prefab(
-            LANTERN,
-            Some("extra"),
-            Default::default(),
-            Some(counter.clone()),
-        )
+        .place_prefab(LANTERN, Some("extra"), None, Some(counter.clone()))
         .unwrap();
     editor.refresh();
     let jar = index_of(&editor, "jar");
