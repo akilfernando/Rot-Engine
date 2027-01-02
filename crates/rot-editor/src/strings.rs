@@ -4398,6 +4398,7 @@ editor_text! {
     PlayChecksRemoveAssertion => "Remove Assertion",
     PlayChecksIsolatedPreview => "Checks run in an isolated preview.",
     PlayChecksRefreshSaved => "Reopen the check in Edit Check, then capture the saved scene and save the check.",
+    PlayChecksObject => "Object",
     PlayChecksRunCurrentScene => "Run on Current Scene",
     PlayChecksRunCurrentSceneTip => "Try the saved input and assertions here. The saved check does not change.",
     PlayChecksRunningCurrentScene => "Running on Current Scene…",

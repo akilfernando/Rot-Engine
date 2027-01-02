@@ -215,7 +215,7 @@ Build and platforms,flaw,--hud-activations cannot press canvas buttons in a head
 Game view and Play,flaw,"A Play Check goes Out of date after any scene edit, even a light or tint, and will not run until re-pinned in the editor",dry run 2026-12-04,package,open
 Game view and Play,flaw,"A failed Play Check assertion gives no position or tick, so it cannot be used to tune a jump",dry run 2026-12-04,small,done
 Game view and Play,left out,Recording a Play Check's input from Play; frames are authored one by one or as JSON,dry run 2026-12-04,package,done
-Game view and Play,flaw,A Play Check's Object ID is free text with no picker,dry run 2026-12-04,small,open
+Game view and Play,flaw,A Play Check's Object ID is free text with no picker,dry run 2026-12-04,small,done
 AI workflow,left out,MCP cannot switch the editor to the Scene tab for viewport_frame,dry run 2026-12-04,package,open
 AI workflow,flaw,"Several MCP refusals do not name the missing argument (scene_prefab place and close, component replace and remove, scene_material_set)",dry run 2026-12-04,small,done
 AI workflow,flaw,tools/list advertises property_name for set_script_number but the editor takes name,dry run 2026-12-04,small,done
@@ -1581,3 +1581,4 @@ Assets and import,left out,"Assets has no Rename, Duplicate or Delete on Windows
 Assets and import,not verified,"Nobody has used the asset keys, the dialogs or the Build chords with a real keyboard in a window; tests inject the keys",P5B-322,user,open
 Assets and import,not verified,"GitHub's Windows workspace tests failed on P5B-322 (0def483c5 and 62a5ed504) as on P5B-321; which test and why was not visible to the lane",P5B-322,small,open
 "Terrain, foliage, water",flaw,"Far from the origin, about 8,000 units and more, a terrain made by Add Neighbor can be refused by Match Edges: rounding its position can pass the limit of a millimetre",P5B-314,small,open
+Game view and Play,left out,"An assertion on an object a script spawns cannot be made in Edit Check: the picker lists saved objects only, and such an ID is written as JSON",P5B-324,small,open

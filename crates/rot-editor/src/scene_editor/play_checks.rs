@@ -1,6 +1,8 @@
 //! One isolated play-check job shared by the ordinary editor and native bridge.
 use super::{
-    component_workspace::ComponentWorkspace, project_startup::ProjectDirectory, toolbar_icons::Icon,
+    component_workspace::{component_declared_properties, ComponentWorkspace},
+    project_startup::ProjectDirectory,
+    toolbar_icons::Icon,
 };
 use crate::strings::Text;
 use crate::ui_kit::{self as kit, tokens::*};
@@ -27,6 +29,7 @@ use std::{
     thread,
 };
 
+mod objects;
 mod recording;
 mod refresh;
 mod scene_load;
@@ -86,6 +89,10 @@ pub(super) struct Host {
     /// A place in a result that was clicked, for the workspace to open.
     open_source: Option<crate::console::Location>,
     recording: recording::Recording,
+    /// What an assertion can look at in the scene as last saved.
+    saved_objects: objects::SavedObjects,
+    /// An assertion's object that was clicked, for the workspace to select.
+    reveal: Option<component_declared_properties::Reveal>,
 }
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Page {
@@ -1318,6 +1325,8 @@ impl ComponentWorkspace {
         let (session, _) = self.play_check_workspace();
         host.scene_dirty = session.is_dirty();
         host.recording.revision = session.revision();
+        host.saved_objects
+            .refresh(session.path(), session.saved_pin());
         let (can_arm, can_cancel) = self.play_recording_controls();
         host.recording.can_arm = can_arm && !session.is_dirty();
         host.recording.can_cancel_arm = can_cancel;
@@ -1333,9 +1342,13 @@ impl ComponentWorkspace {
             self.check_snapshot(needs_assets)
         });
         let clicked = host.open_source.take();
+        let reveal = host.reveal.take();
         self.play_checks = host;
         if let Some(location) = clicked {
             self.open_console_source(location);
+        }
+        if let Some(reveal) = reveal {
+            self.reveal_script_reference(reveal);
         }
     }
 }
@@ -1590,12 +1603,19 @@ impl Host {
                                     edit_frames(ui, &mut case.frames, actions, &mut self.frame_page)
                                 });
                                 ui.add_space(SPACE_M);
-                                edit_expectations(
+                                // After a scene load the assertions read the
+                                // destination, whose objects are not listed.
+                                let routed =
+                                    !self.destination_file.is_empty() || case.scene_load.is_some();
+                                let objects = self.saved_objects.choices().filter(|_| !routed);
+                                let reveal = edit_expectations(
                                     ui,
                                     &mut case.expectations,
                                     check::MAX_EXPECTATIONS
                                         - usize::from(!self.destination_file.is_empty()),
+                                    objects,
                                 );
+                                self.reveal = reveal.or(self.reveal.take());
                             } else {
                                 ui.label(Text::PlayChecksNoDraft.plain());
                             }
@@ -2180,7 +2200,13 @@ fn edit_frame_action(
     })
 }
 
-fn edit_expectations(ui: &mut egui::Ui, expectations: &mut Vec<Expectation>, limit: usize) {
+fn edit_expectations(
+    ui: &mut egui::Ui,
+    expectations: &mut Vec<Expectation>,
+    limit: usize,
+    objects: Option<&[rot_scene::component_scene::ObjectNode]>,
+) -> Option<component_declared_properties::Reveal> {
+    let mut reveal = None;
     kit::section_title(ui, Text::FinalExpectations.plain());
     let mut remove = None;
     for (index, expectation) in expectations.iter_mut().enumerate() {
@@ -2279,9 +2305,7 @@ fn edit_expectations(ui: &mut egui::Ui, expectations: &mut Vec<Expectation>, lim
                     Selection::Tick => {}
                     Selection::Translation { object_id }
                     | Selection::ObjectEnabled { object_id } => {
-                        let label = ui.label(Text::ObjectId.plain());
-                        ui.add(egui::TextEdit::singleline(object_id).char_limit(128))
-                            .labelled_by(label.id);
+                        reveal = objects::edit(ui, object_id, objects).or(reveal.take());
                     }
                     Selection::State { binding_id, field } => {
                         ui.label(Text::ScriptAttachmentId.plain());
@@ -2431,6 +2455,7 @@ fn edit_expectations(ui: &mut egui::Ui, expectations: &mut Vec<Expectation>, lim
             },
         });
     }
+    reveal
 }
 
 fn state_label(value: &StateValue) -> String {
@@ -2776,6 +2801,9 @@ mod tests {
                 })
                 .unwrap_or_else(|| panic!("missing {prefix}"))
         }
+        fn edit_expectations(ui: &mut egui::Ui, expectations: &mut Vec<Expectation>) {
+            super::edit_expectations(ui, expectations, check::MAX_EXPECTATIONS, None);
+        }
         let ctx = egui::Context::default();
         let mut expectations = vec![Expectation {
             select: Selection::Tick,
@@ -2790,9 +2818,7 @@ mod tests {
             pressed,
             modifiers: egui::Modifiers::NONE,
         };
-        let mut shapes = frame(&ctx, vec![], |ui| {
-            edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS)
-        });
+        let mut shapes = frame(&ctx, vec![], |ui| edit_expectations(ui, &mut expectations));
         for (current, choice) in [
             ("Completed Tick", "Creator State"),
             ("Equals", "Numeric Range"),
@@ -2803,27 +2829,23 @@ mod tests {
             frame(
                 &ctx,
                 vec![egui::Event::PointerMoved(point), click(point, true)],
-                |ui| edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS),
+                |ui| edit_expectations(ui, &mut expectations),
             );
             frame(&ctx, vec![click(point, false)], |ui| {
-                edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS)
+                edit_expectations(ui, &mut expectations)
             });
-            shapes = frame(&ctx, vec![], |ui| {
-                edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS)
-            });
+            shapes = frame(&ctx, vec![], |ui| edit_expectations(ui, &mut expectations));
             assert!(egui::Popup::is_any_open(&ctx));
             let point = text_rect(&shapes, choice).center();
             frame(
                 &ctx,
                 vec![egui::Event::PointerMoved(point), click(point, true)],
-                |ui| edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS),
+                |ui| edit_expectations(ui, &mut expectations),
             );
             frame(&ctx, vec![click(point, false)], |ui| {
-                edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS)
+                edit_expectations(ui, &mut expectations)
             });
-            shapes = frame(&ctx, vec![], |ui| {
-                edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS)
-            });
+            shapes = frame(&ctx, vec![], |ui| edit_expectations(ui, &mut expectations));
             assert!(
                 !egui::Popup::is_any_open(&ctx),
                 "selection {choice} must close its popup"
@@ -2840,22 +2862,20 @@ mod tests {
         frame(
             &ctx,
             vec![egui::Event::PointerMoved(selector), click(selector, true)],
-            |ui| edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS),
+            |ui| edit_expectations(ui, &mut expectations),
         );
         frame(&ctx, vec![click(selector, false)], |ui| {
-            edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS)
+            edit_expectations(ui, &mut expectations)
         });
-        let shapes = frame(&ctx, vec![], |ui| {
-            edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS)
-        });
+        let shapes = frame(&ctx, vec![], |ui| edit_expectations(ui, &mut expectations));
         let choice = text_rect(&shapes, "Object Enabled").center();
         frame(
             &ctx,
             vec![egui::Event::PointerMoved(choice), click(choice, true)],
-            |ui| edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS),
+            |ui| edit_expectations(ui, &mut expectations),
         );
         frame(&ctx, vec![click(choice, false)], |ui| {
-            edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS)
+            edit_expectations(ui, &mut expectations)
         });
         assert!(matches!(
             expectations[0].select,

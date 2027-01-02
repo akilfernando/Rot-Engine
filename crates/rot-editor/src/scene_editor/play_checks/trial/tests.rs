@@ -8,14 +8,14 @@ const RUN: &str = "Run on Current Scene";
 
 /// An open project whose scene is edited and saved between runs. The Play
 /// Checks dialog, with its results, stays the same throughout.
-struct Bench {
-    editor: ComponentWorkspace,
+pub(in crate::scene_editor::play_checks) struct Bench {
+    pub(in crate::scene_editor::play_checks) editor: ComponentWorkspace,
     ctx: egui::Context,
-    path: PathBuf,
+    pub(in crate::scene_editor::play_checks) path: PathBuf,
 }
 
 impl Bench {
-    fn open(path: PathBuf) -> Self {
+    pub(in crate::scene_editor::play_checks) fn open(path: PathBuf) -> Self {
         let session = ComponentSession::open(&path).unwrap();
         let mut bench = Self {
             editor: ComponentWorkspace::new(path.clone(), session),
@@ -56,13 +56,17 @@ impl Bench {
         session
     }
 
-    fn save_edit(&mut self, id: &str, edit: impl FnOnce(&mut ObjectNode)) {
+    pub(in crate::scene_editor::play_checks) fn save_edit(
+        &mut self,
+        id: &str,
+        edit: impl FnOnce(&mut ObjectNode),
+    ) {
         let mut session = self.edited(id, edit);
         session.save(&self.path).unwrap();
         self.show(self.path.clone(), session);
     }
 
-    fn sidecar(&self) -> Vec<u8> {
+    pub(in crate::scene_editor::play_checks) fn sidecar(&self) -> Vec<u8> {
         fs::read(check::sidecar_path(&self.path)).unwrap()
     }
 
@@ -82,7 +86,7 @@ impl Bench {
         self.editor.play_checks.receipts.back().cloned().unwrap()
     }
 
-    fn run(&mut self, action: DialogAction) -> Value {
+    pub(in crate::scene_editor::play_checks) fn run(&mut self, action: DialogAction) -> Value {
         self.start(action);
         assert!(
             self.editor.play_checks.active.is_some(),
@@ -110,7 +114,7 @@ impl Bench {
     }
 
     /// What the open dialog shows once it has laid itself out.
-    fn labels(&mut self) -> Vec<String> {
+    pub(in crate::scene_editor::play_checks) fn labels(&mut self) -> Vec<String> {
         self.editor.play_checks.open = true;
         for _ in 0..3 {
             self.frame(Vec::new());
@@ -125,12 +129,12 @@ impl Bench {
             .collect()
     }
 
-    fn shows(&mut self, text: &str) -> bool {
+    pub(in crate::scene_editor::play_checks) fn shows(&mut self, text: &str) -> bool {
         self.labels().iter().any(|label| label == text)
     }
 
     /// Tab to the named button and press Enter. False if Tab never gets there.
-    fn press_by_keyboard(&mut self, name: &str) -> bool {
+    pub(in crate::scene_editor::play_checks) fn press_by_keyboard(&mut self, name: &str) -> bool {
         let key = |key, pressed| egui::Event::Key {
             key,
             physical_key: None,

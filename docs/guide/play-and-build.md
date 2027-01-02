@@ -157,6 +157,13 @@ All**, the terminal and builds until you capture the scene and save the check.
 Changed input actions, scripts, assets or project settings, and a check that
 loads another scene, still need a new capture.
 
+For an assertion on **Object Enabled** or **Object Local Translation**, choose
+the object by name under **Object**. The list has the objects of the scene as
+last saved. Objects that share a name also show their parents, and their ID
+if that is not enough. An object that is no longer in the scene shows as
+**Missing** with its ID until you choose another. A check that loads another
+scene takes the object's ID as text, since it reads the destination.
+
 To make a replay from Play, open **Edit Check** on a saved scene and
 **Capture Saved Scene** if the draft needs its current identity. Choose
 **Record Input**, then start Play. Each committed game input tick becomes

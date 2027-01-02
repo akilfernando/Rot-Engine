@@ -8,7 +8,7 @@ use super::*;
 use std::path::Path;
 
 #[cfg(all(test, any(target_os = "linux", windows)))]
-mod tests;
+pub(super) mod tests;
 
 const TRIAL: &str = "current_scene";
 const OFFERED: &str = "can_run_current_scene";
