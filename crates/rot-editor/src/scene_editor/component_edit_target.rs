@@ -33,23 +33,26 @@ impl ComponentWorkspace {
     /// Notice which pane a press or the keyboard focus is in. Call at the
     /// start of a window's frame, before its shortcuts; `window` is the pane
     /// a popped-out window shows. Menus, toolbars and dialogs belong to no
-    /// pane and change nothing, so the Edit menu finds the pane left for it.
+    /// pane and change nothing, so the Edit menu finds the pane, and the
+    /// outlined asset, left for it.
     pub(super) fn note_edit_target(&mut self, ctx: &egui::Context, window: Option<Pane>) {
-        let (focused, pressed) = ctx.input(|input| {
+        let (active, pressed, pointer) = ctx.input(|input| {
             let pressed = input.events.iter().rev().find_map(|event| match event {
                 egui::Event::PointerButton {
                     pos, pressed: true, ..
                 } => Some(*pos),
                 _ => None,
             });
-            (input.focused, pressed)
+            let pointer = input.pointer.any_down() || input.pointer.any_released();
+            (input.focused, pressed, pointer)
         });
-        if !focused || ctx.memory(egui::Memory::top_modal_layer).is_some() {
+        if !active || ctx.memory(egui::Memory::top_modal_layer).is_some() {
             return;
         }
+        let focused = ctx.memory(egui::Memory::focused);
         let place = match pressed {
             Some(pos) => Some((ctx.layer_id_at(pos), pos)),
-            None => ctx.memory(egui::Memory::focused).and_then(|id| {
+            None => focused.and_then(|id| {
                 // `read_response` would register the widget again.
                 ctx.viewport(|viewport| {
                     let widget = viewport.prev_pass.widgets.get(id)?;
@@ -57,14 +60,27 @@ impl ComponentWorkspace {
                 })
             }),
         };
-        let Some((layer, pos)) = place else {
-            return;
-        };
-        if layer.is_some_and(|layer| layer.order != egui::Order::Background) {
-            return;
-        }
-        if let Some(pane) = window.or_else(|| self.pane_at(pos)) {
+        let pane = place
+            .filter(|(layer, _)| layer.is_none_or(|layer| layer.order == egui::Order::Background))
+            .and_then(|(_, pos)| window.or_else(|| self.pane_at(pos)));
+        if let Some(pane) = pane {
             self.edit_target = EditTarget::of(pane);
+        }
+        // Only the window that draws Assets knows where its focus went.
+        let draws_assets = match window {
+            Some(window) => window == Pane::Assets,
+            None => !self.popped.contains(Pane::Assets),
+        };
+        // A press on a menu takes the focus before the menu opens.
+        let borrowed = pointer || egui::Popup::is_any_open(ctx) || self.palette.is_some();
+        // A tile that keeps its focus through a press is noted again when drawn.
+        let left = if pane.is_some() {
+            pressed.is_some() || !self.asset_browser.focused_tile_is(ctx)
+        } else {
+            !borrowed && !self.asset_browser.focused_tile_is(ctx)
+        };
+        if draws_assets && left {
+            self.asset_browser.forget_focused_tile();
         }
     }
 
@@ -147,7 +163,7 @@ impl ComponentWorkspace {
         let enabled = asset.map_or(objects, |result| result.is_ok());
         let item = ui.add_enabled_ui(enabled, |ui| self.menu_action(ui, action));
         if let Some(Err(why)) = asset {
-            item.response.on_hover_text(why.plain());
+            item.response.on_disabled_hover_text(why.plain());
         }
     }
 }

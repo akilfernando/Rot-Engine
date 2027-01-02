@@ -398,7 +398,8 @@ pub(in crate::scene_editor) struct Browser {
     clicked: Option<Selection>,
     /// The pane was drawn in the last frame.
     shown: bool,
-    /// The tile that held keyboard focus in the last frame.
+    /// The tile with the keyboard, kept while a menu, the palette or a
+    /// dialog opened from there has it.
     focused_tile: Option<FocusedTile>,
     /// The tile that gets the keyboard back when its file dialog closes.
     #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
@@ -1365,7 +1366,12 @@ impl Browser {
         }
     }
 
-    /// The tile focused in the last frame still has the keyboard.
+    /// The keyboard went elsewhere: the selected asset is meant again.
+    pub(super) fn forget_focused_tile(&mut self) {
+        self.focused_tile = None;
+    }
+
+    /// The tile still has the keyboard.
     pub(super) fn focused_tile_is(&self, ctx: &egui::Context) -> bool {
         self.focused_tile
             .as_ref()
@@ -1871,7 +1877,6 @@ impl Browser {
             scroll = scroll.vertical_scroll_offset(0.0);
         }
         let mut clicked = None;
-        let mut focused_tile = None;
         let has_several = self.has_several();
         let mut thumbnails = self.thumbnails.begin(self.size, ui.ctx());
         scroll.show_rows(
@@ -1909,7 +1914,7 @@ impl Browser {
                                     response.request_focus();
                                 }
                                 if response.has_focus() {
-                                    focused_tile = Some(FocusedTile {
+                                    self.focused_tile = Some(FocusedTile {
                                         widget: response.id,
                                         id: row.id.clone(),
                                         source: row.source.clone(),
@@ -2083,7 +2088,6 @@ impl Browser {
             .as_deref()
             .zip(clicked)
             .map(|(id, modifiers)| self.selection_after(id, modifiers));
-        self.focused_tile = focused_tile;
         (selected, place)
     }
 

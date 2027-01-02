@@ -9,7 +9,8 @@ falls through to an object.
   command palette act on the pane left for them.
 - **A focused tile counts before the selected asset.** Tab outlines a tile
   without selecting it, and a right-click there would mean that tile too.
-  When its dialog closes, the tile gets the keyboard back.
+  The Edit menu and the command palette still mean that tile while they have
+  the keyboard. When its dialog closes, the tile gets the keyboard back.
 - **Another pane takes neither.** With an asset selected and the Inspector in
   use, Rename, Duplicate and Delete refuse. The Inspector shows the asset, so
   deleting an object that is selected out of sight would be a surprise. With

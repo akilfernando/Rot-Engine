@@ -764,7 +764,7 @@ impl BuildUi {
         self.prefer_run = run;
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) fn prefers_run(&self) -> bool {
         self.prefer_run
     }

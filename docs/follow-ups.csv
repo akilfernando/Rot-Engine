@@ -1562,3 +1562,4 @@ Prefabs,not verified,"GitHub's Windows workspace tests failed on P5B-321 (dd4063
 Documentation,flaw,"Under 1100 px of width (UI Scale counts) the editor changes layout and hides Tutorials, so a running tutorial vanishes",P5B-315,small,open
 Assets and import,left out,"Assets has no Rename, Duplicate or Delete on Windows, in its menus or from the keyboard; the keys say the file can't be changed",P5B-322,package,open
 Assets and import,not verified,"Nobody has used the asset keys, the dialogs or the Build chords with a real keyboard in a window; tests inject the keys",P5B-322,user,open
+Assets and import,not verified,"GitHub's Windows workspace tests failed on P5B-322 (0def483c5); which test and why was not visible to the lane. They also failed on P5B-321",P5B-322,small,open

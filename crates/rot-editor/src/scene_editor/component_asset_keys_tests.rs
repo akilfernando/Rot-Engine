@@ -324,42 +324,124 @@ fn closing_assets_gives_up_the_keys() {
     assert!(rig.editor.session.scene().objects.is_empty());
 }
 
+/// The file the open Delete dialog is about.
+fn deleting(rig: &Rig) -> Option<String> {
+    let browser = &rig.editor.asset_browser;
+    let uses = browser.project_uses.as_ref()?;
+    browser.file_dialog_open().then(|| uses.source.clone())
+}
+
+/// Choose an item of the Edit menu with the pointer.
+fn edit_menu(rig: &mut Rig, label: &str) {
+    click(rig, "Edit");
+    rig.frame(Pane::Window, Vec::new());
+    let name = rig
+        .nodes
+        .iter()
+        .filter_map(|(_, node)| node.label().or(node.value()))
+        .find(|name| name.starts_with(label))
+        .unwrap()
+        .to_owned();
+    click(rig, &name);
+    rig.frame(Pane::Window, Vec::new());
+}
+
+/// Run a command from the command palette by its name.
+fn palette(rig: &mut Rig, name: &str) {
+    key(rig, Key::K, Modifiers::CTRL);
+    rig.frame(Pane::Window, vec![egui::Event::Text(name.into())]);
+    key(rig, Key::Enter, Modifiers::NONE);
+}
+
 #[test]
 fn the_edit_menu_acts_on_the_asset_in_use() {
     let mut rig = window();
     let before = scene(&rig);
-    let item = |rig: &mut Rig, label: &str| {
-        click(rig, "Edit");
-        rig.frame(Pane::Window, Vec::new());
-        let name = rig
-            .nodes
-            .iter()
-            .filter_map(|(_, node)| node.label().or(node.value()))
-            .find(|name| name.starts_with(label))
-            .unwrap()
-            .to_owned();
-        click(rig, &name);
-        rig.frame(Pane::Window, Vec::new());
-    };
     click(&mut rig, "a.png");
-    item(&mut rig, "Rename");
+    edit_menu(&mut rig, "Rename");
     assert!(shows(&mut rig, "Rename Asset"));
     key(&mut rig, Key::Escape, Modifiers::NONE);
-    item(&mut rig, "Delete");
+    edit_menu(&mut rig, "Delete");
     assert!(shows(&mut rig, "Delete Asset"));
     assert!(shows(&mut rig, A));
     key(&mut rig, Key::Escape, Modifiers::NONE);
     // So does the command palette.
-    key(&mut rig, Key::K, Modifiers::CTRL);
-    rig.frame(Pane::Window, vec![egui::Event::Text("Rename".into())]);
-    key(&mut rig, Key::Enter, Modifiers::NONE);
+    palette(&mut rig, "Rename");
     assert!(shows(&mut rig, "Rename Asset"));
     key(&mut rig, Key::Escape, Modifiers::NONE);
-    item(&mut rig, "Duplicate");
+    edit_menu(&mut rig, "Duplicate");
     rig.until("the copy", |editor| {
         !editor.asset_worker_busy() && editor.asset_browser.visible_sources().len() == 3
     });
     assert_eq!(scene(&rig), before);
+}
+
+#[test]
+fn the_edit_menu_and_palette_act_on_the_outlined_tile() {
+    for run in [edit_menu, palette] {
+        let mut rig = window();
+        let before = scene(&rig);
+        // One asset is selected and another has the outline.
+        click(&mut rig, "a.png");
+        tab_to(&mut rig, named("b.png"));
+        run(&mut rig, "Delete");
+        assert!(shows(&mut rig, "Delete Asset"));
+        assert_eq!(deleting(&rig).as_deref(), Some(B));
+        // The outline comes back, so the next command means it too.
+        key(&mut rig, Key::Escape, Modifiers::NONE);
+        assert!(focused(&rig).is_some_and(named("b.png")));
+        run(&mut rig, "Duplicate");
+        rig.until("the copy", |editor| {
+            !editor.asset_worker_busy() && editor.asset_browser.visible_sources().len() == 3
+        });
+        let copies = files(&rig);
+        assert_eq!(
+            copies.iter().filter(|name| name.starts_with('b')).count(),
+            2
+        );
+        assert_eq!(scene(&rig), before);
+
+        // With the outline gone the selected asset is meant again.
+        tab_to(&mut rig, named("b.png"));
+        key(&mut rig, Key::Escape, Modifiers::NONE);
+        assert!(focused(&rig).is_none());
+        key(&mut rig, Key::Delete, Modifiers::NONE);
+        assert_eq!(deleting(&rig).as_deref(), Some(A));
+        key(&mut rig, Key::Escape, Modifiers::NONE);
+
+        // Also after a menu that was closed without a choice.
+        tab_to(&mut rig, named("b.png"));
+        click(&mut rig, "Edit");
+        key(&mut rig, Key::Escape, Modifiers::NONE);
+        key(&mut rig, Key::Delete, Modifiers::NONE);
+        assert_eq!(deleting(&rig).as_deref(), Some(A));
+    }
+}
+
+#[test]
+fn a_disabled_edit_menu_item_says_why() {
+    let mut rig = window();
+    click(&mut rig, "a.png");
+    rig.click(Pane::Window, "b.png", CTRL);
+    click(&mut rig, "Edit");
+    rig.frame(Pane::Window, Vec::new());
+    let (name, pos) = rig
+        .nodes
+        .iter()
+        .filter_map(|(_, node)| Some((node.label()?, node.bounds()?)))
+        .find(|(name, _)| name.starts_with("Duplicate"))
+        .map(|(name, at)| {
+            let middle = egui::pos2(
+                ((at.x0 + at.x1) / 2.0) as f32,
+                ((at.y0 + at.y1) / 2.0) as f32,
+            );
+            (name.to_owned(), middle)
+        })
+        .unwrap();
+    rig.frame(Pane::Window, vec![egui::Event::PointerMoved(pos)]);
+    // Longer than the delay before a tip.
+    let shown = (0..120).any(|_| shows(&mut rig, Text::AssetsSelectedNoCommand.plain()));
+    assert!(shown, "no reason on {name}");
 }
 
 #[test]
