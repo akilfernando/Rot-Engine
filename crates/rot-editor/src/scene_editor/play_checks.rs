@@ -1328,6 +1328,12 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn component_play_checks_ui(&mut self, ctx: &egui::Context) {
+        // Also while the dialog is closed, or it would miss a save made then.
+        let mut host = std::mem::take(&mut self.play_checks);
+        let (session, _) = self.play_check_workspace();
+        host.saved_objects
+            .refresh(session.path(), session.file_pin());
+        self.play_checks = host;
         if !self.play_checks.open {
             return;
         }
@@ -1335,8 +1341,6 @@ impl ComponentWorkspace {
         let (session, _) = self.play_check_workspace();
         host.scene_dirty = session.is_dirty();
         host.recording.revision = session.revision();
-        host.saved_objects
-            .refresh(session.path(), session.saved_pin());
         let (can_arm, can_cancel) = self.play_recording_controls();
         host.recording.can_arm = can_arm && !session.is_dirty();
         host.recording.can_cancel_arm = can_cancel;
@@ -1617,7 +1621,13 @@ impl Host {
                                 // destination, whose objects are not listed.
                                 let routed =
                                     !self.destination_file.is_empty() || case.scene_load.is_some();
-                                let objects = self.saved_objects.choices().filter(|_| !routed);
+                                let objects = if routed {
+                                    Err(Text::PlayChecksTypeObjectOther)
+                                } else {
+                                    self.saved_objects
+                                        .choices(path)
+                                        .ok_or(Text::PlayChecksTypeObjectSave)
+                                };
                                 let reveal = edit_expectations(
                                     ui,
                                     &mut case.expectations,
@@ -1888,7 +1898,13 @@ impl Host {
                 });
                 kit::section_title(ui, name);
                 if trial {
-                    ui.label(Text::PlayChecksCurrentSceneOnly.plain());
+                    // A refusal has no completed tick, as nothing ran.
+                    let line = if report["completed_tick"].is_u64() {
+                        Text::PlayChecksCurrentSceneOnly
+                    } else {
+                        Text::PlayChecksCurrentSceneFailed
+                    };
+                    ui.label(line.plain());
                 }
                 let total = rows.map_or(0, Vec::len) + usize::from(scene_load.is_some());
                 if total > 0 {
@@ -2214,7 +2230,7 @@ fn edit_expectations(
     ui: &mut egui::Ui,
     expectations: &mut Vec<Expectation>,
     limit: usize,
-    objects: Option<&[rot_scene::component_scene::ObjectNode]>,
+    objects: Result<&[rot_scene::component_scene::ObjectNode], Text>,
 ) -> Option<component_declared_properties::Reveal> {
     let mut reveal = None;
     kit::section_title(ui, Text::FinalExpectations.plain());
@@ -2812,7 +2828,12 @@ mod tests {
                 .unwrap_or_else(|| panic!("missing {prefix}"))
         }
         fn edit_expectations(ui: &mut egui::Ui, expectations: &mut Vec<Expectation>) {
-            super::edit_expectations(ui, expectations, check::MAX_EXPECTATIONS, None);
+            super::edit_expectations(
+                ui,
+                expectations,
+                check::MAX_EXPECTATIONS,
+                Err(Text::PlayChecksTypeObjectSave),
+            );
         }
         let ctx = egui::Context::default();
         let mut expectations = vec![Expectation {

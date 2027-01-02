@@ -4399,6 +4399,8 @@ editor_text! {
     PlayChecksIsolatedPreview => "Checks run in an isolated preview.",
     PlayChecksRefreshSaved => "Reopen the check in Edit Check, then capture the saved scene and save the check.",
     PlayChecksObject => "Object",
+    PlayChecksTypeObjectSave => "Save the scene to choose an object by name.",
+    PlayChecksTypeObjectOther => "The ID of an object in the scene the check loads.",
     PlayChecksRunCurrentScene => "Run on Current Scene",
     PlayChecksRunCurrentSceneTip => "Try the saved input and assertions here. The saved check does not change.",
     PlayChecksRunningCurrentScene => "Running on Current Scene…",

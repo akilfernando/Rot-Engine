@@ -1,5 +1,8 @@
 use super::*;
-use crate::scene_editor::play_checks::{suite::tests::Project, trial::tests::Bench};
+use crate::scene_editor::play_checks::{
+    suite::tests::Project,
+    trial::tests::{Bench, SMALL},
+};
 
 const PICK: &str = "Choose Object";
 
@@ -136,10 +139,10 @@ fn unsaved_edits_do_not_change_the_list_and_siblings_show_their_ids() {
     let (session, _) = bench.editor.play_check_workspace();
     let mut list = SavedObjects::default();
     list.refresh(session.path(), None);
-    assert!(list.choices().is_none());
+    assert!(list.choices(session.path()).is_none());
     list.refresh(session.path(), session.saved_pin());
     let names = |list: &SavedObjects| -> Vec<String> {
-        let objects = list.choices().unwrap();
+        let objects = list.choices(session.path()).unwrap();
         objects.iter().map(|object| object.name.clone()).collect()
     };
     let saved = names(&list);
@@ -151,6 +154,71 @@ fn unsaved_edits_do_not_change_the_list_and_siblings_show_their_ids() {
     }
     list.refresh(session.path(), None);
     assert_eq!(names(&list), saved);
-    list.refresh(Some(std::path::Path::new("other.scene.json")), None);
-    assert!(list.choices().is_none());
+    let other = Some(std::path::Path::new("other.scene.json"));
+    list.refresh(other, None);
+    assert!(list.choices(other).is_none());
+}
+
+#[test]
+fn saves_made_while_the_dialog_is_closed_reach_the_list() {
+    let (_project, mut bench, on_shelf, root) = two_crates();
+    expect(&mut bench, enabled(&root));
+    assert!(bench.shows("Crate"));
+    bench.editor.play_checks.open = false;
+    bench.save_edit(&root, |object| object.name = "Goal".into());
+    bench.frame(Vec::new());
+    let unsaved = bench.edited(&on_shelf, |object| object.name = "Not saved".into());
+    bench.show(bench.path.clone(), unsaved);
+    bench.frame(Vec::new());
+    assert!(bench.shows("Goal"), "{:?}", bench.labels());
+    assert!(bench.press_by_keyboard(PICK));
+    let labels = bench.labels();
+    assert!(labels.iter().any(|row| row == "Crate"), "{labels:?}");
+    assert!(!labels.iter().any(|row| row == "Not saved"), "{labels:?}");
+}
+
+#[test]
+fn a_scene_edited_before_the_dialog_first_opens_still_has_its_list() {
+    let (project, bench, on_shelf, root) = two_crates();
+    let mut bench = Bench::open(bench.path.clone());
+    bench.run(DialogAction::Reopen);
+    bench.editor.play_checks.page = Page::Edit;
+    expect(&mut bench, enabled(&root));
+    bench.frame(Vec::new());
+    let unsaved = bench.edited(&on_shelf, |object| object.name = "Not saved".into());
+    bench.show(bench.path.clone(), unsaved.clone());
+    assert!(bench.shows("Crate"), "{:?}", bench.labels());
+    assert!(!bench.shows(Text::ObjectId.plain()));
+
+    // Another scene beside it, and back while this one is still unsaved.
+    project.scene("hall", None);
+    let (room, hall) = (bench.path.clone(), project.root.join("hall.scene.json"));
+    let other = rot_scene::component_scene::ComponentSession::open(&hall).unwrap();
+    bench.show(hall, other);
+    bench.labels();
+    bench.show(room, unsaved);
+    assert!(bench.shows("Crate"), "{:?}", bench.labels());
+}
+
+#[test]
+fn a_long_list_of_parents_stays_inside_a_small_window() {
+    let (_project, mut bench, on_shelf, _) = two_crates();
+    let shelf = bench.editor.play_check_workspace().0.scene().objects[2]
+        .id
+        .clone();
+    bench.save_edit(&shelf, |object| {
+        object.name = "Long Shelf ".repeat(11).trim().into()
+    });
+    expect(&mut bench, enabled(""));
+    for size in SMALL {
+        bench.size = size;
+        assert!(bench.fits(Text::PlayChecksObject.plain()), "{size}");
+        assert!(bench.fits(Text::ScriptNoneObject.plain()), "{size}");
+        assert!(bench.press_by_keyboard(PICK));
+        assert!(bench.fits("Crate"), "{size}");
+        assert!(bench.press_by_keyboard("Crate"));
+        expect(&mut bench, enabled(&on_shelf));
+        bench.labels();
+        expect(&mut bench, enabled(""));
+    }
 }

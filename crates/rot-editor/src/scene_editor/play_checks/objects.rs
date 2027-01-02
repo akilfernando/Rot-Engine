@@ -10,36 +10,45 @@ use std::collections::{HashMap, HashSet};
 #[cfg(all(test, any(target_os = "linux", windows)))]
 mod tests;
 
-/// The objects of the scene as last saved, named so that no two read alike.
+/// The objects of each scene as last saved, named so that no two read alike.
+/// A scene opened beside another keeps its list while the other is in use.
 #[derive(Default)]
 pub(super) struct SavedObjects {
-    source: Option<(PathBuf, [u8; 32])>,
+    scenes: BTreeMap<PathBuf, Saved>,
+}
+
+struct Saved {
+    digest: [u8; 32],
     /// IDs and labels only; the picker reads nothing else of an object.
     objects: Vec<ObjectNode>,
 }
 
 impl SavedObjects {
-    /// Follow the saved scene. With unsaved edits the list stays as it was
-    /// saved, and is dropped when it belongs to another scene.
+    /// Follow the saved scene, also while the dialog is closed. `saved` is
+    /// `None` with unsaved edits, and the list then stays as it was saved.
     pub(super) fn refresh(
         &mut self,
         path: Option<&std::path::Path>,
         saved: Option<SavedComponentPin>,
     ) {
-        if let Some((path, saved)) = path.zip(saved) {
-            let source = (path.to_owned(), saved.digest());
-            if self.source.as_ref() != Some(&source) {
-                self.objects = labelled(saved.scene());
-                self.source = Some(source);
-            }
-        } else if self.source.as_ref().map(|(from, _)| from.as_path()) != path {
-            *self = Self::default();
+        let Some((path, saved)) = path.zip(saved) else {
+            return;
+        };
+        let digest = saved.digest();
+        if self
+            .scenes
+            .get(path)
+            .is_none_or(|known| known.digest != digest)
+        {
+            let objects = labelled(saved.scene());
+            self.scenes
+                .insert(path.to_owned(), Saved { digest, objects });
         }
     }
 
-    /// `None` until a saved version of the scene has been seen.
-    pub(super) fn choices(&self) -> Option<&[ObjectNode]> {
-        self.source.is_some().then_some(self.objects.as_slice())
+    /// `None` when no saved version of the scene has been seen.
+    pub(super) fn choices(&self, path: Option<&std::path::Path>) -> Option<&[ObjectNode]> {
+        Some(self.scenes.get(path?)?.objects.as_slice())
     }
 }
 
@@ -99,18 +108,23 @@ fn labelled(scene: &ComponentScene) -> Vec<ObjectNode> {
         .collect()
 }
 
-/// The object row of an assertion. Without `objects` the ID is typed: for a
-/// check that ends in another scene, and before the scene has been saved.
+/// The object row of an assertion. Without `objects` the ID is typed and the
+/// field's tip says why: a check that ends in another scene, or a scene whose
+/// saved version has not been seen.
 pub(super) fn edit(
     ui: &mut egui::Ui,
     object_id: &mut String,
-    objects: Option<&[ObjectNode]>,
+    objects: Result<&[ObjectNode], Text>,
 ) -> Option<Reveal> {
-    let Some(objects) = objects else {
-        let label = ui.label(Text::ObjectId.plain());
-        ui.add(egui::TextEdit::singleline(object_id).char_limit(128))
-            .labelled_by(label.id);
-        return None;
+    let objects = match objects {
+        Ok(objects) => objects,
+        Err(tip) => {
+            let label = ui.label(Text::ObjectId.plain());
+            ui.add(egui::TextEdit::singleline(object_id).char_limit(128))
+                .labelled_by(label.id)
+                .on_hover_text(tip.plain());
+            return None;
+        }
     };
     let references = References {
         revision: 0,

@@ -11,6 +11,7 @@ const RUN: &str = "Run on Current Scene";
 pub(in crate::scene_editor::play_checks) struct Bench {
     pub(in crate::scene_editor::play_checks) editor: ComponentWorkspace,
     ctx: egui::Context,
+    pub(in crate::scene_editor::play_checks) size: egui::Vec2,
     pub(in crate::scene_editor::play_checks) path: PathBuf,
 }
 
@@ -20,6 +21,7 @@ impl Bench {
         let mut bench = Self {
             editor: ComponentWorkspace::new(path.clone(), session),
             ctx: egui::Context::default(),
+            size: egui::vec2(1280., 800.),
             path,
         };
         bench.load_assets();
@@ -34,7 +36,11 @@ impl Bench {
     }
 
     /// Show `session` in place of the open scene.
-    fn show(&mut self, path: PathBuf, session: ComponentSession) {
+    pub(in crate::scene_editor::play_checks) fn show(
+        &mut self,
+        path: PathBuf,
+        session: ComponentSession,
+    ) {
         let host = std::mem::take(&mut self.editor.play_checks);
         self.editor = ComponentWorkspace::new(path.clone(), session);
         self.editor.play_checks = host;
@@ -42,7 +48,11 @@ impl Bench {
         self.load_assets();
     }
 
-    fn edited(&self, id: &str, edit: impl FnOnce(&mut ObjectNode)) -> ComponentSession {
+    pub(in crate::scene_editor::play_checks) fn edited(
+        &self,
+        id: &str,
+        edit: impl FnOnce(&mut ObjectNode),
+    ) -> ComponentSession {
         let mut session = ComponentSession::open(&self.path).unwrap();
         let mut object = session
             .scene()
@@ -96,12 +106,12 @@ impl Bench {
         self.finish()
     }
 
-    fn frame(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+    pub(in crate::scene_editor::play_checks) fn frame(
+        &mut self,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1280., 800.),
-            )),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
             focused: true,
             events,
             ..Default::default()
@@ -131,6 +141,20 @@ impl Bench {
 
     pub(in crate::scene_editor::play_checks) fn shows(&mut self, text: &str) -> bool {
         self.labels().iter().any(|label| label == text)
+    }
+
+    /// Whether this text is drawn whole, inside the window and its own area.
+    pub(in crate::scene_editor::play_checks) fn fits(&mut self, text: &str) -> bool {
+        self.labels();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, self.size);
+        let shapes = self.frame(Vec::new()).shapes;
+        shapes.iter().any(|shape| match &shape.shape {
+            egui::Shape::Text(drawn) if drawn.galley.job.text == text => {
+                let rect = egui::Rect::from_min_size(drawn.pos, drawn.galley.size());
+                !drawn.galley.elided && shape.clip_rect.intersect(screen).contains_rect(rect)
+            }
+            _ => false,
+        })
     }
 
     /// Tab to the named button and press Enter. False if Tab never gets there.
@@ -315,6 +339,8 @@ fn changed_inputs_and_resources_are_recounted_when_the_run_starts() {
         .as_str()
         .unwrap()
         .contains("scene/source, input map"));
+    assert!(!bench.shows(Text::PlayChecksCurrentSceneOnly.plain()));
+    assert!(bench.shows(Text::PlayChecksCurrentSceneFailed.plain()));
     assert!(!bench.shows(RUN));
     let strict = bench.run(DialogAction::Run);
     assert_eq!(strict["report"]["status"], "stale");
@@ -553,4 +579,27 @@ fn an_app_with_old_guards_starts_no_run_on_the_current_scene() {
     assert!(bench.editor.play_checks.active.is_none());
     assert!(bench.editor.play_checks.receipts.is_empty());
     assert_eq!(bench.sidecar(), saved);
+}
+
+/// The sizes of a half-width editor, also at UI scale 1.5.
+pub(in crate::scene_editor::play_checks) const SMALL: [egui::Vec2; 2] =
+    [egui::vec2(960., 1080.), egui::vec2(640., 720.)];
+
+#[test]
+fn the_offer_and_the_result_fit_a_small_window() {
+    let (_project, mut bench) = room(None);
+    let id = first_object(&bench);
+    bench.save_edit(&id, rename);
+    bench.run(DialogAction::Run);
+    for size in SMALL {
+        bench.size = size;
+        assert!(bench.fits(RUN), "{size}");
+    }
+    bench.run(DialogAction::RunCurrentScene);
+    for size in SMALL {
+        bench.size = size;
+        for text in [RUN, Text::PlayChecksCurrentSceneOnly.plain()] {
+            assert!(bench.fits(text), "{text} at {size}");
+        }
+    }
 }

@@ -161,7 +161,9 @@ For an assertion on **Object Enabled** or **Object Local Translation**, choose
 the object by name under **Object**. The list has the objects of the scene as
 last saved. Objects that share a name also show their parents, and their ID
 if that is not enough. An object that is no longer in the scene shows as
-**Missing** with its ID until you choose another. A check that loads another
+**Missing** with its ID until you choose another. So does an object that a
+script spawns, as it is not in the saved scene: the check still finds it by its
+ID, which you can set in the saved check's JSON file. A check that loads another
 scene takes the object's ID as text, since it reads the destination.
 
 To make a replay from Play, open **Edit Check** on a saved scene and
