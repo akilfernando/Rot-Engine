@@ -863,9 +863,9 @@ or drag the asset into the scene when you want another instance.
 **Prefab Mode** shows only the reusable assembly in the Hierarchy, Inspector
 and Scene view. Add children or edit their components with the usual controls.
 The prefab keeps the same root at its local origin; the root's Scale can
-change. Undo and Redo work on the open draft. Choose **Back to Scene** and then **Save Prefab**, **Discard**
-or **Cancel** if the draft has changes. Ctrl+S saves the asset and keeps the
-draft open.
+change. Undo and Redo work on the open draft. Choose **Back to Scene** and
+then **Save Prefab**, **Discard** or **Cancel** if the draft has changes.
+Ctrl+S saves the asset and keeps the draft open.
 
 Saving updates open instances while keeping their local overrides. Return to
 the scene and choose **Undo Save Prefab** to restore the asset and instances
@@ -873,8 +873,16 @@ together. Your scene's previous edits and Undo history are still available.
 If the asset changed on disk or a removed part still has instance overrides,
 Save keeps the draft open and reports the conflict. Build resolves the
 latest prefab assets for every included saved scene without changing the
-scene files. Other scenes show the saved prefab when you open them; the
-update does not mark them modified or add an Undo step.
+scene files.
+
+Other scenes take the saved prefab when you open them, or at once when they
+are open beside this one. That is no Undo step, but the scene's file still
+holds the old copies. So the scene gets the `*` of unsaved changes, and the
+Console names it and suggests Save. **Save** or **Save All Scenes** writes
+the new copies. Save before you run Play Checks: they compare the scene with
+its file, and ask for it. If another program changes the file of a scene
+open beside this one, the scene is read again and takes the prefab again, as
+long as you have not edited it yourself.
 
 ### Put a prefab inside a prefab
 

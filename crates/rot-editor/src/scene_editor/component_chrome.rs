@@ -467,8 +467,11 @@ impl ComponentWorkspace {
                         text.append(" / ", 0.0, project_format);
                         text.append(name, 0.0, scene_format.clone());
                         text.append(marker, 0.0, scene_format);
-                        ui.add(egui::Label::new(text).truncate())
-                            .on_hover_text(format!("{context}{branch} / {name}{marker}"));
+                        let mut tip = format!("{context}{branch} / {name}{marker}");
+                        if self.session.only_refreshed() {
+                            tip = format!("{tip}\n{}", Text::PrefabRefreshTip.plain());
+                        }
+                        ui.add(egui::Label::new(text).truncate()).on_hover_text(tip);
                         back
                     })
                     .inner;

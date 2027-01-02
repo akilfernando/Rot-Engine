@@ -2,6 +2,7 @@
 //! editor session (P5B-118).
 
 use super::*;
+use crate::scene_editor::component_workspace::open_scenes::OnDisk;
 use crate::workspace::Action;
 use rot_scene::component_scene::{Component, ComponentScene, ComponentSession};
 use std::{fs, path::Path};
@@ -29,7 +30,7 @@ fn platformer(root: &Path) {
             fs::copy(&path, root.join("Assets").join(&name)).unwrap();
         }
     }
-    for level in ["level-1", "level-2", "level-3"] {
+    for level in ["title", "level-1", "level-2", "level-3"] {
         let name = format!("{level}.scene.json");
         fs::copy(sample.join(&name), root.join(&name)).unwrap();
     }
@@ -140,12 +141,235 @@ fn a_coin_edited_in_level_1_shows_in_level_2_on_open() {
     for coin in &coins_2 {
         assert_eq!(coin, &(current.clone(), GOLD), "every coin is current");
     }
-    assert!(
-        !opened.session.is_dirty(),
-        "opening does not modify the scene"
-    );
+    assert!(opened.session.is_dirty(), "the new copies are to be saved");
+    assert!(opened.session.only_refreshed(), "no edit of the creator's");
+    assert_eq!(suggestions(&opened, "level-2.scene.json"), 1);
     assert_eq!(opened.session.history_position(), (0, 0), "no Undo step");
     assert_eq!(fs::read(&level_2).unwrap(), before, "the file is untouched");
+
+    // A goal kept with the file is looked up before Save changes the file.
+    let mut opened = opened;
+    assert!(opened.goal_pin().is_some());
+    opened.agent_panel.goal.observed = true;
+    assert!(opened.goal_pin().is_none(), "and is written after Save");
+
+    // Save writes them, and the file then opens clean.
+    assert!(opened.save());
+    assert!(!opened.session.is_dirty());
+    assert_ne!(fs::read(&level_2).unwrap(), before);
+    assert_eq!(
+        coins(ComponentSession::open(&level_2).unwrap().scene()),
+        coins_2
+    );
+    let again = open(level_2, &mut opened);
+    assert!(!again.session.is_dirty());
+
+    let title = open(root.join("title.scene.json"), &mut editor);
+    assert!(!title.session.is_dirty(), "a scene without the prefab");
+    assert_eq!(suggestions(&title, "title.scene.json"), 0);
+}
+
+/// How often the Console suggests saving `file`'s new copies.
+fn suggestions(editor: &ComponentWorkspace, file: &str) -> u32 {
+    let line = Text::PrefabRefreshSave.plain().replace("{file}", file);
+    let entries = editor.console.entries();
+    entries
+        .filter(|entry| entry.text == line)
+        .map(|entry| entry.repeats.max(1))
+        .sum()
+}
+
+/// Level 1 with Level 2 open beside it.
+fn two_levels(root: &Path) -> ComponentWorkspace {
+    platformer(root);
+    let level_1 = root.join("level-1.scene.json");
+    let mut editor =
+        ComponentWorkspace::new(level_1.clone(), ComponentSession::open(&level_1).unwrap());
+    load_prefabs(&mut editor);
+    let level_2 = root.join("level-2.scene.json");
+    editor
+        .open_beside(level_2.clone(), ComponentSession::open(&level_2).unwrap())
+        .unwrap();
+    editor
+}
+
+fn beside(editor: &ComponentWorkspace) -> &ComponentSession {
+    &editor.open_scenes.others[0].document.session
+}
+
+fn heading(editor: &mut ComponentWorkspace, label: &str) -> bool {
+    use crate::scene_editor::component_workspace::open_scenes::tests::hierarchy;
+    hierarchy(editor).iter().any(|said| said == label)
+}
+
+const BLUE: [f32; 4] = [0.1, 0.2, 0.9, 1.0];
+
+#[test]
+fn two_prefab_edits_and_a_material_reach_a_scene_open_beside() {
+    let folder = temporary("prefab-beside-");
+    let root = folder.path();
+    let mut editor = two_levels(root);
+    let file = root.join("level-2.scene.json");
+    let before = fs::read(&file).unwrap();
+    assert!(!beside(&editor).is_dirty());
+    assert!(heading(&mut editor, "level-2.scene.json"));
+
+    // A material alone leaves no mark.
+    let paint = |editor: &mut ComponentWorkspace, tint: [f32; 3], hash: &str| {
+        let material = rot_scene::OpaqueMaterial {
+            tint,
+            ..beside(editor).scene().materials["grass"].clone()
+        };
+        let resolved = rot_scene::ResolvedMaterial {
+            material,
+            hash: hash.into(),
+            instance: None,
+            ancestors: Vec::new(),
+        };
+        editor.material_resolved.insert("grass".into(), resolved);
+        editor.settle_open_scenes();
+        assert_eq!(beside(editor).scene().materials["grass"].tint, tint);
+    };
+    paint(&mut editor, [0.1, 0.9, 0.1], "first");
+    assert!(!beside(&editor).is_dirty());
+    assert_eq!(suggestions(&editor, "level-2.scene.json"), 0);
+
+    for (edits, color) in [(1, GOLD), (2, BLUE)] {
+        edit_in_prefab_mode(&mut editor, COIN, "coin-visual", color);
+        editor.settle_open_scenes();
+        assert!(coins(beside(&editor).scene())
+            .iter()
+            .all(|(_, tint)| *tint == color));
+        assert!(beside(&editor).only_refreshed());
+        assert_eq!(beside(&editor).history_position(), (0, 0));
+        assert_eq!(suggestions(&editor, "level-2.scene.json"), edits);
+        assert!(heading(&mut editor, "level-2.scene.json*"));
+    }
+    paint(&mut editor, [0.9, 0.9, 0.1], "second");
+    assert!(beside(&editor).only_refreshed());
+    assert_eq!(fs::read(&file).unwrap(), before, "nothing is written early");
+
+    // Save All writes it with the active scene.
+    assert!(editor.save_open_scenes());
+    assert!(!beside(&editor).is_dirty() && !editor.session.is_dirty());
+    assert!(heading(&mut editor, "level-2.scene.json"));
+    let saved = ComponentSession::open(&file).unwrap();
+    assert_eq!(saved.scene(), beside(&editor).scene());
+    // Settling again finds nothing new.
+    editor.settle_open_scenes();
+    assert!(!beside(&editor).is_dirty());
+}
+
+#[test]
+fn an_outside_write_reloads_new_copies_but_not_an_edit() {
+    let folder = temporary("prefab-outside-");
+    let root = folder.path();
+    let mut editor = two_levels(root);
+    let file = root.join("level-2.scene.json");
+    let text = fs::read_to_string(&file).unwrap();
+    let outside = |name: &str| {
+        let written = text.replacen("Fern Ledge", name, 1);
+        assert_ne!(written, text);
+        fs::write(&file, written).unwrap();
+    };
+    let named = |editor: &ComponentWorkspace, name: &str| {
+        let objects = &beside(editor).scene().objects;
+        objects.iter().any(|object| object.name == name)
+    };
+    edit_in_prefab_mode(&mut editor, COIN, "coin-visual", GOLD);
+    editor.settle_open_scenes();
+    assert!(heading(&mut editor, "level-2.scene.json*"));
+
+    // The file's old links come with the other program's change.
+    outside("Moss Ledge, Outside");
+    editor.look_at_open_files();
+    assert_eq!(editor.open_scenes.others[0].on_disk, OnDisk::Same);
+    assert!(named(&editor, "Moss Ledge, Outside"));
+    assert!(coins(beside(&editor).scene())
+        .iter()
+        .all(|(_, tint)| *tint == GOLD));
+    assert!(beside(&editor).only_refreshed());
+    assert!(heading(&mut editor, "level-2.scene.json*"));
+
+    // With an edit of the creator's the file is not taken.
+    let session = &mut editor.open_scenes.others[0].document.session;
+    let mut mine = session.scene().objects[0].clone();
+    mine.name = "Mine".into();
+    session.put_object(session.revision(), mine).unwrap();
+    outside("Peat Ledge, Later Outside");
+    editor.look_at_open_files();
+    assert_eq!(editor.open_scenes.others[0].on_disk, OnDisk::Changed(None));
+    assert!(named(&editor, "Mine"));
+    assert!(!named(&editor, "Peat Ledge, Later Outside"));
+    // Nor is it written over, and the scene stays unsaved.
+    let on_disk = fs::read(&file).unwrap();
+    assert!(!editor.save_open_scenes());
+    assert!(beside(&editor).is_dirty());
+    assert_eq!(fs::read(&file).unwrap(), on_disk);
+}
+
+#[test]
+fn a_scene_with_new_copies_keeps_its_mark_when_it_becomes_active() {
+    let folder = temporary("prefab-switch-");
+    let mut editor = two_levels(folder.path());
+    edit_in_prefab_mode(&mut editor, COIN, "coin-visual", GOLD);
+    editor.settle_open_scenes();
+    assert!(editor.save());
+    let level_1 = editor.path.clone();
+    let number = editor.open_scenes.others[0].number();
+    editor.activate_scene(number, None).unwrap();
+    assert_eq!(editor.active_file(), "level-2.scene.json");
+    assert!(editor.session.only_refreshed());
+    assert!(editor.session.pin_opened().is_some());
+    // What the Agent pane keeps for the file is still found.
+    let kept = editor.agent_scene_key().unwrap();
+    let on_disk = ComponentSession::open(&editor.path).unwrap();
+    assert_eq!(kept.saved_digest, on_disk.saved_pin().unwrap().digest());
+    let number = editor.open_scenes.number_of(&level_1).unwrap();
+    editor.activate_scene(number, None).unwrap();
+    assert!(beside(&editor).only_refreshed());
+    assert!(heading(&mut editor, "level-2.scene.json*"));
+}
+
+#[test]
+fn a_play_check_asks_to_save_new_copies_and_then_compares_as_usual() {
+    let folder = temporary("prefab-check-");
+    let root = folder.path();
+    let mut editor = two_levels(root);
+    let check = "level-1.scene.play-check.json";
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/rot-platformer");
+    fs::copy(sample.join(check), root.join(check)).unwrap();
+    let mut editor = open(root.join("level-3.scene.json"), &mut editor);
+    edit_in_prefab_mode(&mut editor, COIN, "coin-visual", GOLD);
+    let mut editor = open(root.join("level-1.scene.json"), &mut editor);
+    assert!(editor.session.only_refreshed());
+    editor.assets = Some(rot_assets::AssetStore::open_project(root).unwrap().0);
+    let start = |editor: &mut ComponentWorkspace| {
+        let args = serde_json::json!({
+            "expected_session_token":"scene",
+            "expected_revision":editor.session.revision().to_string(),
+            "expected_asset_revision":
+                editor.assets.as_ref().unwrap().revision().to_string(),
+        });
+        editor.component_play_check_command("scene", "play_check_start", &args)
+    };
+    let (_, why) = start(&mut editor).unwrap_err();
+    assert!(why.starts_with("Save the scene"), "{why}");
+
+    assert!(editor.save());
+    let started = start(&mut editor).unwrap();
+    let args = serde_json::json!({"operation_id":started["operation_id"]});
+    let result = loop {
+        let result = editor
+            .component_play_check_command("scene", "play_check_inspect", &args)
+            .unwrap();
+        if result["state"] != "running" {
+            break result;
+        }
+        std::thread::yield_now();
+    };
+    // The saved check was made for the scene with the old coins.
+    assert!(result.to_string().contains("stale"), "{result}");
 }
 
 #[test]
@@ -203,7 +427,7 @@ fn a_saved_prefab_edited_in_another_scene_updates_the_original() {
     let scene = back.session.scene();
     assert_eq!(scene.prefabs[&original].source_hash, current);
     assert_eq!(tint(scene, &original, &renderer), GOLD);
-    assert!(!back.session.is_dirty());
+    assert!(back.session.only_refreshed());
     assert_eq!(back.session.history_position(), (0, 0));
 }
 

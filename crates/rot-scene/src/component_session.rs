@@ -19,6 +19,9 @@ mod prefab_children;
 mod prefab_children_apply;
 #[path = "component_prefab_swap.rs"]
 mod prefab_swap;
+#[cfg(test)]
+#[path = "component_session_refresh_tests.rs"]
+mod refresh_tests;
 pub use prefab_swap::{PrefabChange, PrefabDrop, PrefabDropChange};
 #[path = "component_scene_move.rs"]
 mod scene_move;
@@ -56,6 +59,9 @@ pub struct ComponentSession {
     state: u64,
     save_generation: u64,
     saved_state: Option<u64>,
+    /// The state a prefab refresh left a document without edits of its own
+    /// in; see [`Self::only_refreshed`].
+    refreshed_state: Option<u64>,
     undo: Vec<HistoryEntry>,
     redo: Vec<HistoryEntry>,
     /// Redo set aside while a guarded command runs; see `hold_redo`.
@@ -76,9 +82,12 @@ struct SavedDocument {
     bytes: u64,
 }
 
-/// A just-opened document's revision; see [`ComponentSession::pin_opened`].
+/// A just-opened document; see [`ComponentSession::pin_opened`].
 #[must_use]
-pub struct OpenedPin(u64);
+pub struct OpenedPin {
+    revision: u64,
+    refreshed: bool,
+}
 
 /// Cheap snapshot of a clean saved scene for a background reader.
 #[derive(Clone)]
@@ -649,6 +658,7 @@ impl ComponentSession {
             state: 0,
             save_generation: 0,
             saved_state: None,
+            refreshed_state: None,
             undo: Vec::new(),
             redo: Vec::new(),
             held_redo: None,
@@ -669,6 +679,7 @@ impl ComponentSession {
             state: 0,
             save_generation: 0,
             saved_state: Some(0),
+            refreshed_state: None,
             undo: Vec::new(),
             redo: Vec::new(),
             held_redo: None,
@@ -707,6 +718,7 @@ impl ComponentSession {
             state: 0,
             save_generation: 0,
             saved_state: None,
+            refreshed_state: None,
             undo: Vec::new(),
             redo: Vec::new(),
             held_redo: None,
@@ -788,6 +800,7 @@ impl ComponentSession {
             state: 0,
             save_generation: 0,
             saved_state: Some(0),
+            refreshed_state: None,
             undo: Vec::new(),
             redo: Vec::new(),
             held_redo: None,
@@ -898,32 +911,63 @@ impl ComponentSession {
         self.saved_state != Some(self.state)
     }
 
-    /// Pin a document as it was opened: clean, with no Undo or Redo. Pass
-    /// the pin to [`Self::keep_opened`] after resolving linked assets.
+    /// Whether all that Save would write anew came from prefab files: the
+    /// document has linked copies newer than its file's and no edit of the
+    /// creator's. What the file says can be read again and refreshed again,
+    /// so nothing is lost without this document.
+    pub fn only_refreshed(&self) -> bool {
+        self.is_dirty() && self.refreshed_state == Some(self.state)
+    }
+
+    /// Pin a document as it was opened: with no edits, and no Undo or Redo.
+    /// Pass the pin to [`Self::keep_opened`] after resolving linked assets.
     pub fn pin_opened(&self) -> Option<OpenedPin> {
-        (!self.is_dirty()
+        let refreshed = self.only_refreshed();
+        ((!self.is_dirty() || refreshed)
             && self.undo.is_empty()
             && self.redo.is_empty()
             && self.held_redo.is_none())
-        .then_some(OpenedPin(self.revision))
+        .then_some(OpenedPin {
+            revision: self.revision,
+            refreshed,
+        })
     }
 
-    /// Keep the refreshes of linked prefabs and materials made since `pin`
-    /// as the opened document: it stays clean and they add no Undo step.
-    /// The file is unchanged; a build or a fresh launch resolves the same
-    /// assets, and the next Save writes them.
+    /// Keep the refreshes of linked prefabs, and of materials after them,
+    /// made since `pin` as the opened document: they add no Undo step. A
+    /// refreshed prefab leaves it [`Self::only_refreshed`] until Save writes
+    /// the new copies. Materials alone leave a clean document clean: a build
+    /// or a fresh launch resolves the same files.
     pub fn keep_opened(&mut self, pin: OpenedPin) {
-        if self.revision == pin.0 {
+        if self.revision == pin.revision {
             return;
         }
         self.undo.clear();
         self.redo.clear();
         self.held_redo = None;
-        self.saved_state = Some(self.state);
+        let refreshed = pin.refreshed
+            || self
+                .refreshed_state
+                .is_some_and(|state| state > pin.revision);
+        if refreshed {
+            self.refreshed_state = Some(self.state);
+        } else {
+            self.saved_state = Some(self.state);
+        }
     }
 
     pub fn saved_pin(&self) -> Option<SavedComponentPin> {
-        let saved = self.saved.as_ref().filter(|_| !self.is_dirty())?;
+        self.file_pin().filter(|_| !self.is_dirty())
+    }
+
+    /// The file of a document without edits, for what is kept beside that
+    /// file. Unlike [`Self::saved_pin`] its scene may have newer prefab
+    /// copies than the file it names; see [`Self::only_refreshed`].
+    pub fn file_pin(&self) -> Option<SavedComponentPin> {
+        let saved = self
+            .saved
+            .as_ref()
+            .filter(|_| !self.is_dirty() || self.only_refreshed())?;
         Some(SavedComponentPin {
             saved: saved.clone(),
             scene: Arc::clone(&self.scene),
@@ -2297,7 +2341,11 @@ impl ComponentSession {
         if changes.is_empty() {
             return Ok(self.revision);
         }
+        let unedited = !self.is_dirty() || self.only_refreshed();
         let revision = self.commit_with_file(changes, None, no_prefab_publisher)?;
+        if unedited {
+            self.refreshed_state = Some(self.state);
+        }
         self.prefab_drops.extend(dropped);
         // An externally changed source is the new baseline. Historical
         // indexed object snapshots predate that source and may refer to
@@ -3317,6 +3365,8 @@ impl ComponentSession {
             bytes,
         });
         self.saved_state = Some(self.state);
+        // Undo of a saved edit back to that state is a change of its own.
+        self.refreshed_state = None;
         self.save_generation = self.save_generation.wrapping_add(1);
         SavedComponentScene {
             sha256: format!("{:x}", sha2::digest::Output::<Sha256>::from(digest)),

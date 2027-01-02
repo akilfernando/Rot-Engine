@@ -233,7 +233,8 @@ impl ComponentWorkspace {
     /// Bring a scene opened in the same project up to date with the prefab
     /// and material files it inherits. The previous scene's watcher already
     /// reported their changes, so no snapshot would arrive for this one.
-    /// The refresh keeps the scene clean and adds no Undo step.
+    /// The refresh adds no Undo step. New prefab copies mark the scene
+    /// unsaved until Save writes them; materials alone do not.
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn reconcile_opened(&mut self) {
         let Some(pin) = self.session.pin_opened() else {
@@ -329,6 +330,8 @@ impl ComponentWorkspace {
             if !failed {
                 self.report_prefab_result(Text::PrefabRefresh, Ok::<_, &str>(()));
             }
+            let file = self.active_file().to_owned();
+            self.suggest_saving_copies(&file);
             self.refresh();
         }
     }

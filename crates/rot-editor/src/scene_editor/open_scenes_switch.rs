@@ -112,7 +112,7 @@ impl ComponentWorkspace {
                 if let Some(key) = scene
                     .document
                     .session
-                    .saved_pin()
+                    .file_pin()
                     .and_then(|pin| super::super::agent_panel::SavedSceneKey::from_pin(&pin))
                 {
                     scene.document.agent = self.agent_panel.for_sibling_scene(None, key);

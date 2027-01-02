@@ -20,7 +20,7 @@ const LOOK_AGAIN: Duration = Duration::from_secs(1);
 pub(super) enum OnDisk {
     Same,
     /// Something else wrote the file since it was opened or saved, and the
-    /// scene has unsaved changes or the new file does not open.
+    /// scene has edits that are not saved or the new file does not open.
     Changed(Option<String>),
     Missing,
 }
@@ -289,8 +289,9 @@ impl OpenScene {
         Ok(())
     }
 
-    /// Compare the file with the document. A scene without unsaved changes
-    /// takes what the file says now; its Undo steps end there.
+    /// Compare the file with the document. A scene without unsaved edits
+    /// takes what the file says now; its Undo steps end there. Newer prefab
+    /// copies are no edit: they are made again from the prefab files.
     fn look_at_file(&mut self, ended: &mut Vec<ComponentSession>) -> bool {
         let stamp = std::fs::metadata(&self.path)
             .ok()
@@ -317,7 +318,7 @@ impl OpenScene {
             self.on_disk = OnDisk::Same;
             return before != self.on_disk;
         }
-        if self.is_dirty() {
+        if self.is_dirty() && !self.document.session.only_refreshed() {
             self.on_disk = OnDisk::Changed(None);
             return before != self.on_disk;
         }
@@ -331,6 +332,14 @@ impl OpenScene {
             }
         }
     }
+}
+
+/// What the project's files changed in a scene.
+#[derive(Default)]
+struct Settled {
+    changed: bool,
+    /// Copies of a prefab among it.
+    prefabs: bool,
 }
 
 #[derive(Default)]
@@ -652,15 +661,19 @@ impl ComponentWorkspace {
     }
 
     /// Bring a scene no one has edited yet up to date with the project's
-    /// prefabs and materials, as opening it does. It stays unchanged in its
-    /// Undo steps and its unsaved mark; a scene with Undo steps is brought
+    /// prefabs and materials, as opening it does. It gets no Undo step, and
+    /// the unsaved mark only for a prefab; a scene with Undo steps is brought
     /// up to date when it is the active one.
     /// Changed prefab fields that the prefab no longer has are added to
     /// `drops`.
-    fn settle_linked_files(&self, document: &mut ParkedDocument, drops: &mut Vec<String>) -> bool {
+    fn settle_linked_files(
+        &self,
+        document: &mut ParkedDocument,
+        drops: &mut Vec<String>,
+    ) -> Settled {
         let session = &mut document.session;
         let Some(pin) = session.pin_opened() else {
-            return false;
+            return Settled::default();
         };
         let before = session.revision();
         let library = self.prefab_library();
@@ -690,6 +703,7 @@ impl ComponentWorkspace {
                 drops.extend(dropped.map(|field| format!("{prefab}: {field}")));
             }
         }
+        let prefabs = session.revision() != before;
         for (id, resolved) in &self.material_resolved {
             if session.scene().materials.contains_key(id)
                 && document.material_hashes.get(id) != Some(&resolved.hash)
@@ -704,20 +718,33 @@ impl ComponentWorkspace {
         }
         let changed = session.revision() != before;
         session.keep_opened(pin);
-        changed
+        Settled { changed, prefabs }
     }
 
-    /// [`Self::settle_linked_files`], saying in the Console what it dropped.
+    /// Say in the Console that `file` has newer prefab copies than it holds.
+    pub(super) fn suggest_saving_copies(&mut self, file: &str) {
+        self.console.push(
+            crate::console::Level::Info,
+            Text::Prefab.plain(),
+            Text::PrefabRefreshSave.plain().replace("{file}", file),
+        );
+    }
+
+    /// [`Self::settle_linked_files`], saying in the Console what it updated
+    /// and dropped.
     fn settle_scene(&mut self, scene: &mut OpenScene) -> bool {
         let mut drops = Vec::new();
-        let changed = self.settle_linked_files(&mut scene.document, &mut drops);
+        let settled = self.settle_linked_files(&mut scene.document, &mut drops);
         let file = scene.file();
+        if settled.prefabs {
+            self.suggest_saving_copies(file);
+        }
         let drops: Vec<_> = drops
             .iter()
             .map(|field| format!("{file}: {field}"))
             .collect();
         self.warn_prefabs(&drops);
-        changed
+        settled.changed
     }
 
     /// The project's prefabs or materials changed: show them in the others.
