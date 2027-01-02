@@ -159,7 +159,7 @@ fn pane_at(tree: &Tree<Pane>, point: egui::Pos2) -> Option<Pane> {
 }
 
 impl ComponentWorkspace {
-    pub(super) fn maximize_pane(&mut self, pane: Pane) {
+    pub(in super::super) fn maximize_pane(&mut self, pane: Pane) {
         if self.defer_dock(DockRequest::Maximize(pane)) {
             return;
         }
@@ -173,7 +173,7 @@ impl ComponentWorkspace {
         }
     }
 
-    pub(super) fn restore_pane(&mut self) {
+    pub(in super::super) fn restore_pane(&mut self) {
         if self.defer_dock(DockRequest::Restore) {
             return;
         }
@@ -223,6 +223,20 @@ impl ComponentWorkspace {
                 self.game_should_maximize(tree),
                 pane,
             )
+        })
+    }
+
+    /// Not drawn only because the docked Game view is maximized over it.
+    pub(in super::super) fn covered_by_game(&self, pane: Pane) -> bool {
+        if self.popped.contains(Pane::Game) || self.popped.contains(pane) {
+            return false;
+        }
+        self.dock.as_ref().is_some_and(|tree| {
+            let game = match self.dock_layouts.maximized(tree) {
+                Some(maximized) => maximized == Pane::Game,
+                None => self.game_should_maximize(tree),
+            };
+            game && shown_pane(tree, None, false, pane)
         })
     }
 

@@ -37,6 +37,7 @@ pub(super) enum Pane {
     Animator,
     BehaviorTree,
     VersionControl,
+    Tutorials,
     #[cfg(any(target_os = "linux", windows))]
     Agent,
     /// The second to fourth Scene views, in the dock only while open. The
@@ -48,7 +49,7 @@ pub(super) enum Pane {
 
 impl Pane {
     /// The panes every layout has.
-    pub(super) const ALL: [Self; 16 + cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub(super) const ALL: [Self; 17 + cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::Hierarchy,
         Self::Scene,
         Self::Game,
@@ -65,6 +66,7 @@ impl Pane {
         Self::Animator,
         Self::BehaviorTree,
         Self::VersionControl,
+        Self::Tutorials,
         #[cfg(any(target_os = "linux", windows))]
         Self::Agent,
     ];
@@ -89,6 +91,7 @@ impl Pane {
             Self::Animator => Text::AnimatorPaneTitle.plain(),
             Self::BehaviorTree => Text::BehaviorTree.plain(),
             Self::VersionControl => Text::VersionControl.plain(),
+            Self::Tutorials => Text::TutorialsTitle.plain(),
             #[cfg(any(target_os = "linux", windows))]
             Self::Agent => Text::AgentPanelTitle.plain(),
             Self::UndoHistory => Action::ToggleUndoHistory.label(),
@@ -99,6 +102,9 @@ impl Pane {
 /// Unity's default arrangement: Hierarchy | Scene, Game | Inspector over
 /// Assets, Console (UX-STANDARDS section 3).
 fn insert_hidden_pane(tree: &mut Tree<Pane>, pane: Pane) {
+    if pane == Pane::Tutorials && insert_below_hierarchy(tree, pane) {
+        return;
+    }
     let parent = [Pane::Console, Pane::Assets, Pane::Scene]
         .into_iter()
         .filter_map(|pane| tree.tiles.parent_of(tile_of(tree, pane)?))
@@ -115,6 +121,39 @@ fn insert_hidden_pane(tree: &mut Tree<Pane>, pane: Pane) {
         }
         tree.set_visible(tile, false);
     }
+}
+
+/// A hidden panel in a dock of its own under the Hierarchy's. A tutorial's
+/// steps use the Hierarchy, the Inspector, Assets and Game, so it may not
+/// share a dock with any of them.
+fn insert_below_hierarchy(tree: &mut Tree<Pane>, pane: Pane) -> bool {
+    let Some(tabs) =
+        tile_of(tree, Pane::Hierarchy).and_then(|hierarchy| tree.tiles.parent_of(hierarchy))
+    else {
+        return false;
+    };
+    let is_tabs = matches!(
+        tree.tiles.get(tabs),
+        Some(Tile::Container(Container::Tabs(_)))
+    );
+    let parent = tree.tiles.parent_of(tabs);
+    if !is_tabs || parent.is_none() && tree.root != Some(tabs) {
+        return false;
+    }
+    let tile = tree.tiles.insert_pane(pane);
+    let below = tree.tiles.insert_tab_tile(vec![tile]);
+    let split = Linear::new_binary(LinearDir::Vertical, [tabs, below], 0.6);
+    let split = tree
+        .tiles
+        .insert_new(Tile::Container(Container::Linear(split)));
+    match parent.and_then(|parent| tree.tiles.get_mut(parent)) {
+        Some(Tile::Container(container)) => {
+            let _ = container.replace_child(tabs, split);
+        }
+        _ => tree.root = Some(split),
+    }
+    tree.set_visible(tile, false);
+    true
 }
 
 pub(super) fn default_tree() -> Tree<Pane> {
@@ -149,6 +188,7 @@ pub(super) fn default_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::Animator);
     insert_hidden_pane(&mut tree, Pane::BehaviorTree);
     insert_hidden_pane(&mut tree, Pane::VersionControl);
+    insert_hidden_pane(&mut tree, Pane::Tutorials);
     #[cfg(any(target_os = "linux", windows))]
     insert_hidden_pane(&mut tree, Pane::Agent);
     tree
@@ -235,6 +275,7 @@ pub(super) fn side_by_side_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::Animator);
     insert_hidden_pane(&mut tree, Pane::BehaviorTree);
     insert_hidden_pane(&mut tree, Pane::VersionControl);
+    insert_hidden_pane(&mut tree, Pane::Tutorials);
     #[cfg(any(target_os = "linux", windows))]
     insert_hidden_pane(&mut tree, Pane::Agent);
     tree
@@ -377,6 +418,7 @@ fn repair_tree(value: &serde_json::Value) -> Option<Tree<Pane>> {
                 Pane::Animator,
                 Pane::BehaviorTree,
                 Pane::VersionControl,
+                Pane::Tutorials,
                 #[cfg(any(target_os = "linux", windows))]
                 Pane::Agent,
             ] {
@@ -575,6 +617,7 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
         }
         if let Some(Tile::Pane(pane)) = tiles.get(tile_id) {
             let pane = *pane;
+            tutorial::mark_tab(pane, &response);
             let editor = &mut *self.editor;
             // A chosen tab is the pane in use, also when chosen by keyboard
             // or a screen reader.
@@ -723,6 +766,7 @@ impl ComponentWorkspace {
     pub(super) fn draw_pane(&mut self, ui: &mut egui::Ui, pane: Pane, draw: PaneDraw<'_>) {
         ui.painter()
             .rect_filled(ui.max_rect(), 0.0, draw.palette.surface);
+        tutorial::mark_pane(ui, pane);
         let env = draw.env;
         let margin = crate::ui_kit::tokens::SPACE_S as i8;
         // Window, Find and F6 focus a pane's first control: an anchor takes
@@ -859,6 +903,11 @@ impl ComponentWorkspace {
             Pane::VersionControl => {
                 egui::Frame::new().inner_margin(margin).show(ui, |ui| {
                     self.version_control_pane(ui, env.blocked || env.transform_active);
+                });
+            }
+            Pane::Tutorials => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.tutorials_pane(ui, env.blocked || env.transform_active);
                 });
             }
             #[cfg(any(target_os = "linux", windows))]
@@ -1620,6 +1669,7 @@ impl ComponentWorkspace {
             (Action::ToggleVersionControl, Pane::VersionControl),
             #[cfg(any(target_os = "linux", windows))]
             (Action::ToggleAgent, Pane::Agent),
+            (Action::Tutorials, Pane::Tutorials),
         ] {
             let mut shown = self.pane_visible(pane);
             let before = shown;
@@ -2023,6 +2073,9 @@ impl ComponentWorkspace {
                             {
                                 view_change = Some((flag, !set, object.id.clone()));
                             }
+                        }
+                        if self.tutorial.is_some() {
+                            tutorial::mark_row(&object.id, &response);
                         }
                         if focus.is_some_and(|(target, _)| index == target) {
                             response.request_focus();
@@ -4087,6 +4140,38 @@ mod tests {
         assert!(editor.agent_panel_visible());
         editor.command(Action::ToggleAgent);
         assert!(!editor.agent_panel_visible());
+    }
+
+    /// A layout saved before the Tutorials panel existed gets it hidden, in a
+    /// dock that holds nothing else, and keeps its own arrangement.
+    #[test]
+    fn an_older_layout_gets_tutorials_in_a_dock_of_its_own() {
+        for kind in [LayoutKind::Default, LayoutKind::SideBySide] {
+            let mut old = kind.tree();
+            let tile = tile_of(&old, Pane::Tutorials).unwrap();
+            old.remove_recursively(tile);
+            old.simplify(&SimplificationOptions {
+                all_panes_must_have_tabs: true,
+                ..Default::default()
+            });
+            assert!(!complete(&old));
+            let saved = serde_json::to_value(&old).unwrap();
+            let tree = repair_tree(&saved).expect("the old layout still loads");
+            let tile = tile_of(&tree, Pane::Tutorials).unwrap();
+            assert!(!tree.is_visible(tile));
+            let dock = tree.tiles.parent_of(tile).unwrap();
+            assert!(!tree.tiles.is_visible_in_layout(dock), "it takes no space");
+            let Some(Tile::Container(container)) = tree.tiles.get(dock) else {
+                panic!("the panel is in a dock");
+            };
+            assert_eq!(container.num_children(), 1);
+            for pane in [Pane::Hierarchy, Pane::Inspector, Pane::Assets, Pane::Scene] {
+                let before = tile_of(&old, pane).unwrap();
+                let after = tile_of(&tree, pane).unwrap();
+                assert_eq!(before, after, "{pane:?}");
+                assert_eq!(old.tiles.parent_of(before), tree.tiles.parent_of(after));
+            }
+        }
     }
 
     /// F6 visits each visible dock once in reading order and wraps; Shift+F6

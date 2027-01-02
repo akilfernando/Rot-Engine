@@ -438,6 +438,7 @@ fn transform_vector(
             None => response,
         };
         component_field::remember_input(&response);
+        crate::scene_editor::mark_field(ui, label.plain(), Some(axis), &response);
         let drag_end = scrub.released || response.drag_stopped();
         if drag_end || (values[axis] != original && !response.dragged()) {
             component_field::note(ui, label);
@@ -3621,7 +3622,7 @@ fn axis_lock_row(ui: &mut egui::Ui, label: Text, flags: &mut [bool; 3]) {
 
 #[path = "component_inspector/picker.rs"]
 mod picker;
-pub(super) use picker::ComponentPicker;
+pub(super) use picker::{script_choices, ComponentPicker};
 
 fn script_filename(source: &str) -> &str {
     source.rsplit('/').next().unwrap_or(source)

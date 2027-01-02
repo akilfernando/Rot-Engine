@@ -364,7 +364,7 @@ impl Search {
         !self.query.trim().is_empty()
     }
 
-    fn clear(&mut self) {
+    pub(super) fn clear(&mut self) {
         self.query.clear();
         self.results.clear();
         self.folder_results.clear();

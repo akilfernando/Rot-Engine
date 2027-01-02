@@ -100,7 +100,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Build and platforms | 1 | 14 of 17 done, 1 partial | Physical Windows proof of export and editor, an installer | 5A |
 | Profiling and debugging | 2 | 17 of 17 done, 0 partial | Memory by scene object, watches on globals, attaching to a game on another machine and physical Windows verification | 5A |
 | AI workflow | 3 | 6 of 11 done, 3 partial | ChatGPT first-run trial, new gameplay assets and levels, MCP build initiation, physical Windows transport proof | 5A, 5B |
-| Documentation | 2 | 10 of 10 done, 0 partial | A docs website, tooltips audited beyond the core panes, an in-editor tutorial | Ongoing |
+| Documentation | 2 | 10 of 10 done, 0 partial | A docs website, tooltips audited beyond the core panes | Ongoing |
 | Extensibility | 2 | 11 of 13 done, 1 partial | Clicks and images in script drawings, binary assets from scripts, Undo for script file changes, a package registry, MCP access to scripts | 5B |
 | Networking | 1 | 13 of 15 done, 0 partial | UDP gameplay traffic, encryption, prediction | 5B, 6 |
 | 2D | 2 | 16 of 16 done, 0 partial | Animated tiles, edge colliders, shared sprite sheets, sprite clips in Animators, 2D lights | 5B, 6 |

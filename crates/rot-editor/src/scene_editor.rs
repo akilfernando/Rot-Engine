@@ -106,6 +106,10 @@ mod version_control;
 mod view_commands;
 
 use crate::workspace::Workspace;
+pub(crate) use component_workspace::tutorial::{
+    mark as mark_for_tutorial, mark_action, mark_choice, mark_field, mark_form, mark_script,
+    wanted_axis, WantedAxis,
+};
 use eframe::{
     egui,
     egui_wgpu::{WgpuSetup, WgpuSetupCreateNew},

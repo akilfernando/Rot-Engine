@@ -1548,3 +1548,10 @@ Extensibility,not verified,"Nobody has used the Project Scripts question, Apply 
 Extensibility,flaw,"--scripts run does not keep new files out when the unreadable script is the only one in the project: they get default settings, with a warning",P5B-312,small,open
 Extensibility,not verified,"No real AI app has imported a file or asked for a build in a project with import and build scripts",P5B-312,user,open
 Build and platforms,not verified,"Nobody has started a real Windows game from a build with files added by build.after; the hosted test uses a stand-in player",P5B-312,small,open
+Documentation,not verified,"Nobody has looked at the tutorial's outline and panel at UI scale 1.5",P5B-315,small,open
+Documentation,not verified,"The tutorial has not been followed with a real screen reader; its tests read the AccessKit tree",P5B-315,user,open
+Documentation,not verified,"Nobody new to Rot has followed the walk tutorial",P5B-315,user,open
+Editor shell,flaw,"The Window menu is taller than a short window: at 1024x560 its last row, Tutorials, is below the edge",P5B-315,small,open
+Documentation,flaw,"Save As pauses the tutorial on the old file: the copy offers Return to Scene, not to go on there",P5B-315,small,open
+Documentation,flaw,"The tutorial's Choose the forward keys text does not say where to go if Project Settings was closed",P5B-315,small,open
+Documentation,flaw,"In Prefab Mode the tutorial's note says to undo, rename or start a new project, not to go back to the scene",P5B-315,small,open

@@ -3,7 +3,7 @@
 //!
 //! Commands resolve their labels here alongside the rest of the editor wording.
 
-// Keep each key and its Plain wording together. Tests use the same list.
+// Keep each key and its Plain wording together.
 macro_rules! editor_text {
     ($($key:ident => $plain:literal,)+) => {
         #[cfg_attr(not(test), allow(dead_code))]
@@ -13,7 +13,6 @@ macro_rules! editor_text {
         }
 
         impl Text {
-            #[cfg(test)]
             pub const ALL: &'static [Self] = &[$(Self::$key,)+];
 
             pub const fn plain(self) -> &'static str {
@@ -4449,6 +4448,8 @@ editor_text! {
     LinuxX8664 => "Linux (x86_64)",
     NotSet => "Not set",
     ProjectSettings => "Project Settings",
+    ProjectSettingsClose => "Close Settings",
+    ProjectSettingsCloseTip => "Close Project Settings",
     BuildConfiguration => "Configuration",
     BuildConfigurationDialogTip => "Choose another in Project Settings → Build.",
     BuildConfigurations => "Build Configurations",
@@ -4568,6 +4569,44 @@ editor_text! {
     ShowVersionControl => "Show Version Control Status",
     ShowVersionControlHint => "Show the Git branch and mark changed files. Rot commits only when you ask.",
     VersionControl => "Version Control",
+    TutorialsTitle => "Tutorials",
+    TutorialLength => "{count} steps",
+    TutorialStep => "Step {step} of {count}",
+    TutorialDone => "Done. Choose Next to go on.",
+    TutorialMissing => "This step has no object. Undo, or choose Back to select one.",
+    TutorialMissingScript => "The walk script is gone. Choose Back to create one.",
+    TutorialScript => "the walk script",
+    TutorialAbsent => "No object here is named {name}. Rename one, or start in a new project.",
+    TutorialElsewhere => "This tutorial goes on in {scene}.",
+    TutorialToScene => "Return to Scene",
+    TutorialToSceneTip => "Open the scene this tutorial was started in",
+    TutorialSceneGone => "{scene} is gone. Start again in the scene that is open.",
+    TutorialNoScene => "The scene of this tutorial is not known. Start again in the open one.",
+    TutorialNewProjectTip => "Create a Basic 3D project and start the tutorial there",
+    TutorialInNewProject => "Start the Tutorial",
+    TutorialInNewProjectTip => "Learn to make a cube walk in the new project",
+    TutorialInNewProjectTemplate => "The tutorial needs the Basic 3D template",
+    TutorialLinkTip => "Read on in the documentation",
+    TutorialFinished => "Finished",
+    TutorialStart => "Start",
+    TutorialStartTip => "Begin this tutorial in the open project",
+    TutorialResume => "Resume",
+    TutorialResumeTip => "Go on with the step you left",
+    TutorialStartAgain => "Start Again",
+    TutorialStartAgainTip => "Begin again at the first step",
+    TutorialBack => "Back",
+    TutorialBackTip => "Show the step before this one",
+    TutorialNext => "Next",
+    TutorialNextTip => "Show the next step",
+    TutorialSkip => "Skip",
+    TutorialSkipTip => "Go on without doing this step",
+    TutorialShowMe => "Show Me",
+    TutorialShowMeTip => "Open the panel this step uses and focus the control",
+    TutorialShowMeSettingsTip => "Focus the control the tutorial's step uses",
+    TutorialGuide => "Open Guide",
+    TutorialGuideTip => "Read about this step in the documentation",
+    TutorialLeave => "Leave",
+    TutorialLeaveTip => "Stop here and keep your place",
     VersionControlModified => "Modified",
     VersionControlNew => "New",
     VersionControlDeleted => "Deleted",

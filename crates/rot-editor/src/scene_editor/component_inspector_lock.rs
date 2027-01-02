@@ -84,6 +84,7 @@ pub(super) fn lock_button(ui: &mut egui::Ui, locked: bool, enabled: bool) -> boo
         egui::WidgetInfo::selected(egui::Role::Button, response.enabled(), locked, name.plain())
     });
     crate::editor_theme::paint_focus_ring(ui, &response);
+    super::tutorial::mark_lock(&response);
     #[cfg(test)]
     ui.data_mut(|data| data.insert_temp(egui::Id::unique(LOCK_BUTTON), response.rect));
     response

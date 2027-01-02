@@ -111,6 +111,8 @@ impl ProjectPicker {
                 _ if connections_disabled => Event::ConnectionsDisabled,
                 _ => Event::Cancelled,
             };
+            let tutorial = form.tutorial_scene(document.as_ref());
+            self.tutorial = tutorial;
             self.finish_request(event);
             ui.ctx().request_repaint();
         }

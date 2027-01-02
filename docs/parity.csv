@@ -544,7 +544,7 @@ Documentation,Hover a control to see what it does,Tooltips,Tooltips,common,done,
 Documentation,Open and run sample projects,Package Manager samples,Content Examples,common,done,43 samples in examples/content plus rot-platformer and rot-yard
 Documentation,Search the documentation,Manual search,Documentation search,common,done,The Documentation window searches the guide and references; topic:docs for AI apps (P5B-208)
 Documentation,Read release notes and upgrade steps between versions,Release notes and Upgrade Guides,Release Notes,common,done,guide/upgrading.md lists what each version opens and upgrades; a test checks it (P5B-208)
-Documentation,Follow an interactive tutorial inside the editor,In-Editor Tutorials,,advanced,none,P5B-315 planned
+Documentation,Follow an interactive tutorial inside the editor,In-Editor Tutorials,,advanced,done,Help → Tutorials leads through Make a Cube Walk step by step and outlines each control (P5B-315)
 Extensibility,Add a menu command that runs an editor script,MenuItem attribute,Editor Utility Blueprint,common,done,editor-scripts.md; Tools menu and command palette
 Extensibility,Make one run of an editor script a single Undo step,Undo.RecordObject,Scoped Transaction,common,done,editor-scripts.md: What a run can do
 Extensibility,Ask for values in a dialog before a command runs,ScriptableWizard,Editor Utility Widget,common,done,editor-scripts.md: Ask for values
