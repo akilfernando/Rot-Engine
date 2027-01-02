@@ -35,6 +35,8 @@ pub(super) struct SavedSceneReadPin {
 const SETTINGS: &str = ".rot-project.json";
 const LIMIT: u64 = rot_app::creation::MAX_DESCRIPTOR_BYTES as u64;
 const MAX_BUILD_SCENES: usize = 4096;
+/// Entries read from a project folder to list its scenes.
+const MAX_ENTRIES: usize = 32_768;
 pub(crate) const CHANGED: &str = "Project Startup changed. Close and reopen this panel.";
 pub(super) const STRINGS_CHANGED: &str = "strings.csv changed. Refresh Localization and try again.";
 pub(super) const PLAYER_HISTORY_CHANGED: &str =
@@ -639,7 +641,6 @@ impl ProjectDirectory {
     ) -> Result<Vec<SceneRow>, String> {
         #[cfg(any(unix, windows))]
         use std::collections::HashMap;
-        const MAX_ENTRIES: usize = 32_768;
         const MAX_SCENES: usize = 4_096;
         use std::sync::atomic::Ordering::Relaxed;
         // Windows enumerates and opens children by pathname. Keep every
@@ -1653,21 +1654,50 @@ impl Observation {
                     .map(|route| route.target_scene.file),
             );
         }
-        let Ok(entries) = std::fs::read_dir(&self.root) else {
-            return Vec::new();
-        };
-        let mut left_out: Vec<String> = entries
-            .filter_map(Result::ok)
-            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
-            .filter_map(|entry| entry.file_name().into_string().ok())
-            .filter(|name| {
-                let folded = name.to_ascii_lowercase();
-                (folded == "scene.json" || folded.ends_with(".scene.json"))
-                    && !included.contains(name)
-            })
-            .collect();
-        left_out.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
+        let mut left_out = self.scene_files(usize::MAX).unwrap_or_default();
+        left_out.retain(|name| !included.contains(name));
         left_out
+    }
+
+    /// The scene a build starts when the project names none: `scene.json`
+    /// when there is one, or the project's only scene. Several are an error
+    /// naming them, as the creator chooses which one ships.
+    pub(super) fn only_scene(&self) -> Result<String, String> {
+        const DEFAULT: &str = "scene.json";
+        match self.root.join(DEFAULT).symlink_metadata() {
+            Err(missing) if missing.kind() == io::ErrorKind::NotFound => {}
+            _ => return Ok(DEFAULT.into()),
+        }
+        let mut scenes = self.scene_files(MAX_ENTRIES)?;
+        self.verify_root()?;
+        match scenes.len() {
+            0 => Err(crate::strings::Text::BuildSceneNone.plain().into()),
+            1 => Ok(scenes.remove(0)),
+            _ => Err(super::component_build::several_scenes(&scenes)),
+        }
+    }
+
+    /// The regular files in the project folder named like a scene, sorted by
+    /// name, or an error when the folder holds more than `limit` entries.
+    fn scene_files(&self, limit: usize) -> Result<Vec<String>, String> {
+        let mut files = Vec::new();
+        for (index, entry) in std::fs::read_dir(&self.root).map_err(error)?.enumerate() {
+            if index == limit {
+                return Err(crate::strings::Text::BuildSceneEntries.plain().into());
+            }
+            let entry = entry.map_err(error)?;
+            if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                continue;
+            }
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if regular_scene_name(&name) && validate_filename(&name).is_ok() {
+                files.push(name);
+            }
+        }
+        files.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
+        Ok(files)
     }
 
     pub(super) fn verify_transition_target(&self) -> Result<(), String> {
@@ -3381,4 +3411,25 @@ mod tests {
         assert!(!root.join(SETTINGS).exists());
         assert_eq!(fs::read(archived.join(SETTINGS)).unwrap(), bytes);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_folder_with_more_entries_than_the_limit_is_an_error_not_a_short_list() {
+    let folder = tempfile::tempdir().unwrap();
+    for name in [
+        "b.scene.json",
+        "A.scene.json",
+        "notes.txt",
+        "._b.scene.json",
+    ] {
+        std::fs::write(folder.path().join(name), b"{}").unwrap();
+    }
+    let observed = Observation::read(folder.path()).unwrap();
+    assert_eq!(
+        observed.scene_files(4).unwrap(),
+        ["A.scene.json", "b.scene.json"]
+    );
+    let failure = observed.scene_files(3).unwrap_err();
+    assert_eq!(failure, crate::strings::Text::BuildSceneEntries.plain());
 }

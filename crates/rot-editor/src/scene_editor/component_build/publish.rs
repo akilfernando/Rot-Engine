@@ -630,6 +630,7 @@ impl BuildRequest {
             let mut session = rot_behavior::SceneSession::new(Vec::new(), scene.scene().id.clone())
                 .with_audio_settings(manifest.audio.clone())
                 .with_physics_settings(manifest.physics.clone())
+                .with_game_variables(&manifest.game_variables)
                 .with_shader_values(&manifest.shader_values)
                 .with_gamepad_labels(manifest.input.gamepad_labels);
             if let Some((_, table)) = &self.strings {
@@ -641,7 +642,16 @@ impl BuildRequest {
             }
             engine
                 .reset_component_with_session(scene.scene(), 0, false, session)
-                .map_err(|diagnostic| asset_error(diagnostic.message))?
+                .map_err(|diagnostic| {
+                    let text = diagnostic.to_string();
+                    let id = diagnostic.source_id.as_deref().unwrap_or_default();
+                    asset_error(match scene.scene().script_files.get(id) {
+                        Some(file) => {
+                            super::super::script_assets::with_script_path(&text, id, file)
+                        }
+                        None => text,
+                    })
+                })?
                 .draw_frame()
                 .clone()
         } else {
