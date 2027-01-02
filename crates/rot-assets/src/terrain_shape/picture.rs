@@ -3,7 +3,7 @@
 use super::{check, sin_cos, smooth, Ground, TerrainBrush};
 use crate::{error, AssetError, Texture, TextureFormat};
 
-/// Longest side kept of a picture. A terrain has at most 257 samples a side.
+/// Longest side kept of a picture. A terrain has at most 513 samples a side.
 const MAX_SIDE: usize = 512;
 
 /// The grey of a picture from 0 to 1, with smaller copies for stamps whose

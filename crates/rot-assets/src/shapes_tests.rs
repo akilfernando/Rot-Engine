@@ -356,6 +356,7 @@ fn a_level_of_detail_carries_the_shapes_of_the_vertices_it_keeps() {
                 positions: vec![[0.0; 3], [spread, 0.0, 0.0]],
                 normals: vec![[0.0, 0.1, 0.0]; 2],
             }],
+            terrain: false,
         }
     };
     assert_eq!(simplify::simplify(&quad(0.0), 8).vertices.len(), 4);

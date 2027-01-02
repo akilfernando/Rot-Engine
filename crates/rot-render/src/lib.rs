@@ -147,6 +147,11 @@ mod shared_value_bench;
 mod shared_value_probe;
 mod surface_layers;
 mod surface_pick;
+mod terrain_chunks;
+mod terrain_detail;
+mod terrain_draw;
+#[cfg(test)]
+mod terrain_draw_probe;
 mod terrain_layers;
 mod terrain_normals;
 use surface_pick::pick;
@@ -630,6 +635,8 @@ pub struct Metrics {
     /// read the opaque scene's depth, otherwise 1.
     pub scene_passes: u32,
     pub instance_capacity_bytes: u64,
+    /// Index buffers this view draws its terrains from.
+    pub terrain_index_bytes: u64,
     pub culled_objects: usize,
     /// Projectable instances tested against current-frame occluders.
     pub occlusion_candidates: usize,
@@ -2072,6 +2079,10 @@ struct DrawScene<'a> {
     shader_values: Option<&'a rot_scene::shader_values::ShaderValues>,
     /// Multiplies a mesh's height on screen before its LOD level is chosen.
     lod_bias: f32,
+    /// The size in pixels of the picture this view shows, by which a terrain
+    /// is drawn coarser far away. Zero draws every terrain as one mesh, and
+    /// without an end to them it is drawn in full.
+    pixels: [f32; 2],
     /// Which of its view's cameras this draws, for the memory of levels.
     lod_place: lod_memory::Place,
     /// The levels this camera showed; none takes each from its height.
@@ -2146,6 +2157,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             shader_time: 0.0,
             shader_values: None,
             lod_bias: 1.0,
+            pixels: [0.0; 2],
             lod_place: Default::default(),
             lod_memory: None,
             wind: scene.wind.unwrap_or_default(),
@@ -2211,6 +2223,7 @@ impl<'a> DrawScene<'a> {
             shader_time: frame.shader_time(),
             shader_values: frame.shader_values().map(Arc::as_ref),
             lod_bias: 1.0,
+            pixels: [0.0; 2],
             wind: frame.wind(),
             wind_zones: prepared.map_or(&[], rot_scene::HierarchyDraw::wind_zones),
             post_process: frame.post_process(),
@@ -4011,6 +4024,19 @@ fn render_draw_scene_to(
         atlases: atlases.as_deref(),
         ..draw
     };
+    let draw_rect = player_content.unwrap_or(rect);
+    let draw = DrawScene {
+        // Never fewer than are drawn: a fixed size may be larger than what
+        // shows it, and a capture larger than both.
+        pixels: {
+            let shown = draw_rect.size() * ui.ctx().pixels_per_point();
+            let fixed = navigation
+                .fixed_resolution
+                .map_or([0, 0], |size| fixed_draw_size(size, rect, draw_rect));
+            [shown.x.max(fixed[0] as f32), shown.y.max(fixed[1] as f32)]
+        },
+        ..draw
+    };
     let lod_memory = lod_memory::begin(
         ui.ctx(),
         navigation,
@@ -4060,7 +4086,6 @@ fn render_draw_scene_to(
     if let Some(memory) = lod_memory {
         memory.finish();
     }
-    let draw_rect = player_content.unwrap_or(rect);
     if paint_bars {
         ui.painter().rect_filled(rect, 0., egui::Color32::BLACK);
     }
@@ -4507,6 +4532,14 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     };
     let mut shape_rows = std::mem::take(&mut zones.rows);
     let first_foliage = draw.first_foliage();
+    let terrain_view = (draw.pixels[0] > 0.0 && draw.pixels[1] > 0.0).then(|| {
+        terrain_detail::DetailView::new(
+            view_projection,
+            camera_eye_mode,
+            draw.pixels,
+            draw.lod_bias,
+        )
+    });
     // Baked lighting draws only with its texture loaded.
     let baked_texels = draw.static_rows.and_then(|rows| {
         let texture = textures.get(rows.texture()?)?;
@@ -4540,6 +4573,8 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     // Both sides of the cross-fades, after every other opaque group so
     // those keep their order.
     let mut fading = BTreeMap::new();
+    // Terrains drawn in chunks, each a group of its own.
+    let mut terrains = BTreeMap::new();
     let mut source_groups = track.then(BTreeMap::new);
     let mut source_order = track.then(Vec::new);
     let mut blended = Vec::new();
@@ -4724,6 +4759,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         lod_bounds: None,
         occluder_hint: Default::default(),
         fade: Default::default(),
+        terrain: None,
         instances: Vec::new(),
         range: 0..0,
         visible_range: 0..0,
@@ -4934,6 +4970,27 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             base_geometry: geometry.is_base_of(object),
             fade: Some((arriving.other(), true)),
         });
+        // A terrain, unless its own LOD list, a Foliage group, baked light,
+        // blending or a material that moves its vertices says how it is drawn.
+        let mut terrain = match (&terrain_view, mesh) {
+            (Some(view), Some(mesh))
+                if imported
+                    && order_idx < first_foliage
+                    && draw.lod_levels(order_idx).is_none()
+                    && !(baked_texels.is_some()
+                        && (draw.static_rows.and_then(|rows| rows.row(order_idx)))
+                            .is_some_and(|row| row.baked.is_some()))
+                    && skin_range.1 == 0
+                    && alpha_mode != rot_scene::AlphaMode::Blend
+                    && vertex_pad == 0.0
+                    && !material.is_some_and(|material| {
+                        matches!(material.response, rot_scene::MaterialResponse::Lit2d)
+                    }) =>
+            {
+                terrain_draw::TerrainDraw::new(mesh, matrix, view, frustum.as_ref(), visible)
+            }
+            _ => None,
+        };
         for drawn in std::iter::once(drawn).chain(left) {
             let Drawn {
                 mesh,
@@ -4944,7 +5001,10 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 fade,
             } = drawn;
             if visible {
-                triangles += mesh.map_or(12, |mesh| mesh.indices.len() as u64 / 3);
+                triangles += match &terrain {
+                    Some(terrain) => terrain.triangles_in_view(),
+                    None => mesh.map_or(12, |mesh| mesh.indices.len() as u64 / 3),
+                };
             }
             let baked = match (baked_texels, draw.static_rows) {
                 (Some(texels), Some(rows)) if visible => baked_start(
@@ -5045,7 +5105,11 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                         source_groups
                             .as_mut()
                             .expect("armed draw sources")
-                            .entry((fade.map(|_| is_leaving), group_key))
+                            .entry((
+                                fade.map(|_| is_leaving),
+                                terrain.is_some().then_some(order_idx),
+                                group_key,
+                            ))
                             .or_default();
                     if visible {
                         visible_sources.push(order_idx);
@@ -5075,6 +5139,12 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                     } else {
                         lod_fade::GroupFade::Arriving(memory.refusal.clone())
                     };
+                    entry
+                } else if let Some(terrain) = terrain.take() {
+                    let entry = terrains
+                        .entry((order_idx, group_key))
+                        .or_insert_with(create);
+                    entry.0.terrain = Some(terrain);
                     entry
                 } else if no_materials {
                     unbound_groups
@@ -5212,7 +5282,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             let (visible, hidden) = source_groups
                 .as_mut()
                 .expect("armed draw sources")
-                .entry((None, group_key))
+                .entry((None, None, group_key))
                 .or_default();
             visible.append(&mut batch.visible_rows);
             hidden.append(&mut batch.hidden_rows);
@@ -5270,11 +5340,16 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         let order = source_order.as_mut().expect("armed draw order");
         grouped
             .into_iter()
-            .map(|(key, group)| ((None, key), group))
+            .map(|(key, group)| ((None, None, key), group))
             .chain(
                 fading
                     .into_iter()
-                    .map(|((leaving, key), group)| ((Some(leaving), key), group)),
+                    .map(|((leaving, key), group)| ((Some(leaving), None, key), group)),
+            )
+            .chain(
+                terrains
+                    .into_iter()
+                    .map(|((row, key), group)| ((None, Some(row), key), group)),
             )
             .map(|(key, group)| {
                 let (visible, shadow) = sources.remove(&key).expect("sources for each group");
@@ -5287,12 +5362,14 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         unbound_groups
             .into_values()
             .chain(fading.into_values())
+            .chain(terrains.into_values())
             .map(finish_group)
             .collect()
     } else {
         grouped
             .into_values()
             .chain(fading.into_values())
+            .chain(terrains.into_values())
             .map(finish_group)
             .collect()
     };
@@ -7039,6 +7116,8 @@ struct DrawGroup {
     casts_shadows: bool,
     /// One side of a cross-fade between levels of detail.
     fade: lod_fade::GroupFade,
+    /// The chunks of a terrain. Such a group has one instance.
+    terrain: Option<terrain_draw::TerrainDraw>,
 }
 impl DrawGroup {
     fn qualify_assets(&mut self) {
@@ -7704,6 +7783,12 @@ impl SceneCallback {
         );
         view.bind_shapes(r, device);
         view.ensure_instance_capacity(r, device, total_instances);
+        view.terrains.prepare(device, queue, &self.groups, |group| {
+            group
+                .key
+                .as_ref()
+                .is_some_and(|id| r.meshes.contains_key(id))
+        });
         if !self.skin_matrices.is_empty() {
             view.ensure_skin_capacity(r, device, self.skin_matrices.len());
             let mut raw: Vec<[f32; 16]> =
@@ -8276,7 +8361,7 @@ impl SceneCallback {
                     return;
                 }
                 let instances = range.len();
-                let indices = if let Some(lights) = view.lights_for(group) {
+                let drawn = if let Some(lights) = view.lights_for(group) {
                     lit_bound.set(true);
                     lights.draw(pass, r, group, range)
                 } else {
@@ -8285,9 +8370,9 @@ impl SceneCallback {
                     }
                     draw_mesh_range(pass, r, pipelines, group, range)
                 };
-                indexed_draws += 1;
+                indexed_draws += drawn.calls;
                 color_instances += instances;
-                color_indices += u64::from(indices) * instances as u64;
+                color_indices += u64::from(drawn.indices) * instances as u64;
                 if let Some(ops) = color_ops {
                     ops.push(ColorOp::Mesh(idx));
                 }
@@ -8517,7 +8602,7 @@ impl SceneCallback {
                             .unwrap_or(visible.len() - start);
                     let range = group.visible_range.start + start as u32
                         ..group.visible_range.start + end as u32;
-                    pass.draw_indexed(0..mesh.count, 0, range.clone());
+                    group.draw_in_view(&mut pass, mesh, range.clone());
                     if let Some(draws) = &mut selection_ops {
                         draws.push(frame_debugger::replay::SelectionOp {
                             group: group_index,
@@ -8800,6 +8885,7 @@ impl SceneCallback {
             + r.default_tangent.size()
             + r.default_skin.size()
             + r.meshes.values().map(|mesh| mesh.bytes).sum::<u64>();
+        metrics.terrain_index_bytes = view.terrains.bytes();
         metrics.instance_capacity_bytes = (view.capacity * size_of::<Instance>()) as u64;
         metrics.target_bytes = format_target_bytes(size, samples, format);
         metrics.sample_count = samples;
@@ -10589,6 +10675,7 @@ mod tests {
                     })
                     .to_vec(),
                 shapes: Vec::new(),
+                terrain: false,
             };
             rot_assets::validate_mesh(&mesh).unwrap();
             let meshes = BTreeMap::from([("fit-source".into(), Arc::new(mesh))]);
@@ -10835,6 +10922,7 @@ mod tests {
                     .to_vec(),
                 indices: vec![0, 1, 2],
                 shapes: Vec::new(),
+                terrain: false,
             })
         };
         let mut front = scene.objects[0].clone();
@@ -11051,6 +11139,7 @@ mod tests {
                 .collect(),
             indices: vec![0, 1, 2],
             shapes: Vec::new(),
+            terrain: false,
         });
         let meshes = BTreeMap::from([("triangle".into(), mesh)]);
         let camera = Camera::fit(&scene, &meshes, 1.0).unwrap();
@@ -11111,6 +11200,7 @@ mod tests {
                     .to_vec(),
                 indices: vec![0, 1, 2],
                 shapes: Vec::new(),
+                terrain: false,
             };
             rot_assets::validate_mesh(&mesh).unwrap();
             let meshes = BTreeMap::from([("triangle".into(), Arc::new(mesh))]);

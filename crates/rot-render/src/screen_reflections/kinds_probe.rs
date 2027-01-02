@@ -71,6 +71,7 @@ fn patch(up: bool) -> rot_assets::Mesh {
         skin_weights: None,
         colors: None,
         shapes: Vec::new(),
+        terrain: false,
     };
     for z in 0..SIDE {
         for x in 0..SIDE {

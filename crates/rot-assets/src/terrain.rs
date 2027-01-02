@@ -8,8 +8,9 @@ use crate::{
     compute_mesh_tangents, error, AssetError, AssetStore, Mesh, Texture, TextureFormat, Vertex,
 };
 
-/// Most samples along one side. 257 by 257 is 131,072 triangles.
-pub const MAX_TERRAIN_SAMPLES: usize = 257;
+/// Most samples along one side. 513 by 513 is 524,288 triangles, as many as a
+/// mesh may have.
+pub const MAX_TERRAIN_SAMPLES: usize = 513;
 /// Largest footprint side and height, and the smallest of each.
 pub const TERRAIN_EXTENT: std::ops::RangeInclusive<f32> = 0.01..=10_000.0;
 /// Most stamps one brush stroke holds.
@@ -30,6 +31,14 @@ pub use shape::{
 
 #[path = "terrain_holes.rs"]
 mod holes;
+#[path = "terrain_join.rs"]
+mod join;
+#[path = "terrain_remesh.rs"]
+mod remesh;
+#[path = "terrain_resample.rs"]
+mod resample;
+pub use join::{TerrainNeighbor, TerrainSide};
+pub use resample::terrain_sample_counts;
 
 /// A grid of heights over a rectangle centred on the origin.
 #[derive(Clone, Debug, PartialEq)]
@@ -219,36 +228,57 @@ impl Terrain {
     pub fn to_mesh(&self) -> Result<Mesh, AssetError> {
         self.validate()?;
         let (columns, rows) = (self.columns, self.rows);
-        let step = [
-            self.size[0] / (columns - 1) as f32,
-            self.size[1] / (rows - 1) as f32,
-        ];
         let mut vertices = Vec::with_capacity(columns * rows);
         let mut texcoords = Vec::with_capacity(columns * rows);
         for row in 0..rows {
             for column in 0..columns {
-                // Central differences, one-sided at the edges.
-                let (west, east) = (column.saturating_sub(1), (column + 1).min(columns - 1));
-                let (north, south) = (row.saturating_sub(1), (row + 1).min(rows - 1));
-                let slope_x = (self.height_at(east, row) - self.height_at(west, row))
-                    / ((east - west) as f32 * step[0]);
-                let slope_z = (self.height_at(column, south) - self.height_at(column, north))
-                    / ((south - north) as f32 * step[1]);
-                let length = (slope_x * slope_x + 1.0 + slope_z * slope_z).sqrt();
-                vertices.push(Vertex {
-                    position: [
-                        column as f32 * step[0] - self.size[0] / 2.0,
-                        self.height_at(column, row),
-                        row as f32 * step[1] - self.size[1] / 2.0,
-                    ],
-                    normal: [-slope_x / length, 1.0 / length, -slope_z / length],
-                });
+                vertices.push(self.vertex(column, row));
                 texcoords.push([
                     column as f32 / (columns - 1) as f32,
                     1.0 - row as f32 / (rows - 1) as f32,
                 ]);
             }
         }
+        let tangents = compute_mesh_tangents(&vertices, &self.grid_indices(rows), &texcoords);
+        Ok(Mesh {
+            vertices,
+            indices: self.indices(),
+            texcoords: Some(texcoords),
+            tangents: Some(tangents),
+            skin_joints: None,
+            skin_weights: None,
+            colors: self.colors(),
+            shapes: Vec::new(),
+            terrain: true,
+        })
+    }
+
+    /// One sample of the mesh: central differences for the normal, one-sided
+    /// at the edges.
+    fn vertex(&self, column: usize, row: usize) -> Vertex {
+        let (columns, rows) = (self.columns, self.rows);
+        let step = self.step();
+        let (west, east) = (column.saturating_sub(1), (column + 1).min(columns - 1));
+        let (north, south) = (row.saturating_sub(1), (row + 1).min(rows - 1));
+        let slope_x = (self.height_at(east, row) - self.height_at(west, row))
+            / ((east - west) as f32 * step[0]);
+        let slope_z = (self.height_at(column, south) - self.height_at(column, north))
+            / ((south - north) as f32 * step[1]);
+        let length = (slope_x * slope_x + 1.0 + slope_z * slope_z).sqrt();
+        Vertex {
+            position: [
+                column as f32 * step[0] - self.size[0] / 2.0,
+                self.height_at(column, row),
+                row as f32 * step[1] - self.size[1] / 2.0,
+            ],
+            normal: [-slope_x / length, 1.0 / length, -slope_z / length],
+        }
+    }
+
+    /// Two triangles for every square of the first `rows` rows of samples,
+    /// holes included.
+    fn grid_indices(&self, rows: usize) -> Vec<u32> {
+        let columns = self.columns;
         let mut indices = Vec::with_capacity((columns - 1) * (rows - 1) * 6);
         for row in 0..rows - 1 {
             for column in 0..columns - 1 {
@@ -257,36 +287,34 @@ impl Terrain {
                 indices.extend([here, south, east, east, south, south + 1]);
             }
         }
-        let tangents = compute_mesh_tangents(&vertices, &indices, &texcoords);
-        if let Some(holes) = &self.holes {
-            let (squares, _) = indices.as_chunks::<6>();
-            indices = squares
-                .iter()
-                .zip(holes)
-                .filter(|&(_, &hole)| !hole)
-                .flat_map(|(square, _)| *square)
-                .collect();
-        }
-        // Layer weights ride in the vertex colour: RGB are layers 1 to 3.
-        let colors = self.weights.as_ref().map(|weights| {
-            weights
-                .iter()
+        indices
+    }
+
+    /// The triangles of the ground, without those of its holes.
+    fn indices(&self) -> Vec<u32> {
+        let indices = self.grid_indices(self.rows);
+        let Some(holes) = &self.holes else {
+            return indices;
+        };
+        let (squares, _) = indices.as_chunks::<6>();
+        squares
+            .iter()
+            .zip(holes)
+            .filter(|&(_, &hole)| !hole)
+            .flat_map(|(square, _)| *square)
+            .collect()
+    }
+
+    /// Layer weights ride in the vertex colour: RGB are layers 1 to 3.
+    fn colors(&self) -> Option<Vec<[u16; 4]>> {
+        Some(
+            (self.weights.as_ref()?.iter())
                 .map(|share| {
                     let [r, g, b] = share.map(|w| u16::from(w) * 257);
                     [r, g, b, u16::MAX]
                 })
-                .collect()
-        });
-        Ok(Mesh {
-            vertices,
-            indices,
-            texcoords: Some(texcoords),
-            tangents: Some(tangents),
-            skin_joints: None,
-            skin_weights: None,
-            colors,
-            shapes: Vec::new(),
-        })
+                .collect(),
+        )
     }
 
     /// The stored value every sample of a flat terrain starts at: a quarter
@@ -1005,7 +1033,7 @@ fn decode_base64(text: &str) -> Result<Vec<u8>, AssetError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{TextureMip, TextureRole, MAX_TRIANGLES};
+    use crate::{TextureMip, TextureRole};
 
     fn ramp() -> Terrain {
         // Rises along +X from 0 to the full height; flat along Z.
@@ -1367,7 +1395,7 @@ mod tests {
 
     #[test]
     fn distant_and_fine_terrain_rays_terminate_for_both_hits_and_misses() {
-        // On a 257x257, 1x1 terrain, half-cell stride is 1/512 (~1.95e-3). At
+        // On a 513x513, 1x1 terrain, half-cell stride is 1/1024 (~9.8e-4). At
         // ray distances around 90,000, f32 half-ULP exceeds the stride so
         // `t + stride == t` previously looped forever.
         let side = MAX_TERRAIN_SAMPLES;
@@ -1566,7 +1594,7 @@ mod tests {
             ("\"version\": 1", "\"version\": 2"),
             ("\"columns\": 3", "\"columns\": 4"),
             ("\"columns\": 3", "\"columns\": 1"),
-            ("\"rows\": 3", "\"rows\": 258"),
+            ("\"rows\": 3", "\"rows\": 514"),
             ("\"height\": 2.0", "\"height\": 0.0"),
             ("\"height\": 2.0", "\"height\": 10001.0"),
             ("\"height\": 2.0", "\"height\": 2.0, \"holes\": []"),
@@ -1606,8 +1634,8 @@ mod tests {
             holes: None,
         };
         let mesh = terrain.to_mesh().unwrap();
-        assert_eq!(mesh.indices.len() / 3, 131_072);
-        assert!(mesh.indices.len() / 3 <= MAX_TRIANGLES);
+        assert_eq!(mesh.indices.len() / 3, 524_288);
+        assert!(mesh.indices.len() / 3 <= crate::MAX_MESH_TRIANGLES);
         assert!(mesh.vertices.iter().all(|v| v.normal == [0.0, 1.0, 0.0]));
     }
 
@@ -1636,7 +1664,7 @@ mod tests {
         }
         samples.sort_by(f64::total_cmp);
         println!(
-            "terrain import: {} KiB file, 257 by 257, parse and mesh median {:.2} ms, worst {:.2} ms",
+            "terrain import: {} KiB file, {side} by {side}, parse and mesh median {:.2} ms, worst {:.2} ms",
             bytes.len() / 1024,
             samples[10],
             samples[19]
@@ -1676,7 +1704,9 @@ mod tests {
         let red = Terrain::from_texture(&colour, [8.0, 8.0], 4.0, 2, 2).unwrap();
         assert_eq!(red.heights, [65535, 0, 0, 13107]);
         assert!(Terrain::from_texture(&gray, [8.0, 8.0], 4.0, 1, 2).is_err());
-        assert!(Terrain::from_texture(&gray, [8.0, 8.0], 4.0, 2, 258).is_err());
+        let most = MAX_TERRAIN_SAMPLES;
+        assert!(Terrain::from_texture(&gray, [8.0, 8.0], 4.0, 2, most).is_ok());
+        assert!(Terrain::from_texture(&gray, [8.0, 8.0], 4.0, 2, most + 1).is_err());
         let hdr = image(TextureFormat::Rgba16Float, vec![0; 32]);
         assert!(Terrain::from_texture(&hdr, [8.0, 8.0], 4.0, 2, 2).is_err());
     }
@@ -1714,7 +1744,24 @@ mod store_tests {
         store.refresh("hills").unwrap();
         let peaked = store.mesh_snapshots()["hills"].clone();
         assert_eq!(peaked.vertices[12].position, [0.0, 2.0, 0.0]);
+        assert!(peaked.terrain);
+        let info = store.asset_info("hills").unwrap().clone();
         drop(store);
+        let reopened = AssetStore::open(root.path()).unwrap();
+        assert_eq!(reopened.mesh_snapshots()["hills"], peaked);
+
+        // A cache from before a mesh said that it is a terrain is not enough.
+        drop(reopened);
+        let mut unmarked = (*peaked).clone();
+        unmarked.terrain = false;
+        let (hash, policy) = (info.hash.unwrap(), info.mesh_normal_policy.unwrap());
+        let cached = root.path().join(format!(
+            ".rot-cache/meshes/v{}-{hash}.bin",
+            policy.cache_version()
+        ));
+        assert!(cached.is_file());
+        let old = crate::encode_mesh_cache(&hash, &unmarked, policy).unwrap();
+        std::fs::write(cached, old).unwrap();
         let reopened = AssetStore::open(root.path()).unwrap();
         assert_eq!(reopened.mesh_snapshots()["hills"], peaked);
 

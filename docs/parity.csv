@@ -438,7 +438,7 @@ Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,
 "Terrain, foliage, water",Animate waves on the water,Water Surface simulation,Gerstner Water Waves,common,done,Waves move the surface on a grid of up to 128 by 128 cells (P5B-220); it reflects the sky only
 "Terrain, foliage, water",Float objects on the water,Water height search with a script,Buoyancy component,common,done,Lift at nine points of a body's box so bodies tilt with waves and right themselves (P5B-97 and 220)
 "Terrain, foliage, water",Read the water height from a script,WaterSurface.ProjectPointOnWaterSurface,Get Water Surface Info,common,done,Water:height_at in LUA-API.md
-"Terrain, foliage, water",Build a large world from terrain tiles with LOD,Terrain neighbours and Pixel Error,World Partition and Landscape LOD,advanced,none,P5B-314 planned
+"Terrain, foliage, water",Build a large world from terrain tiles with LOD,Terrain neighbours and Pixel Error,World Partition and Landscape LOD,advanced,done,Terrain Settings: Add Neighbor and Match Edges; 513 samples a side; far chunks drawn coarser (P5B-314)
 "Terrain, foliage, water",Cut holes in the terrain for caves,Paint Holes,Visibility tool,advanced,done,Hole brush by whole grid squares; bodies and rays and agents agree (P5B-277 and 288)
 "Terrain, foliage, water","Shape terrain with stamps, noise and erosion",Terrain Tools package,Landscape Noise and Erosion tools,advanced,done,Shape Terrain window and Noise and Stamp and Erode brushes; plants do not follow the ground (P5B-288)
 "Terrain, foliage, water",Lay a road or river along a spline,Splines package,Landscape Splines and Water Body River,advanced,done,Path Mesh follows terrain with collider and navigation; no flowing river or junctions (P5B-277)

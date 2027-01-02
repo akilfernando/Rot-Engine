@@ -407,6 +407,7 @@ pub fn simplify(mesh: &Mesh, target_triangles: usize) -> Mesh {
         skin_weights: pick(&mesh.skin_weights, &kept),
         colors: pick(&mesh.colors, &kept),
         shapes: crate::shapes::pick(&mesh.shapes, &kept),
+        terrain: false,
     }
 }
 

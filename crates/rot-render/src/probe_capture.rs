@@ -209,6 +209,8 @@ impl CaptureGpu {
             post_volumes: &[],
             flares: &[],
             waters: &[],
+            // A picture kept in a file shows every terrain in full.
+            pixels: [f32::INFINITY; 2],
             ..DrawScene::from_frame(inputs.frame)
         };
         let navigation = NavigationOptions::default();

@@ -2292,6 +2292,7 @@ impl Decoder<'_> {
             skin_weights: src_weights.as_ref().map(|_| Vec::with_capacity(vertices)),
             colors: colors.as_ref().map(|_| Vec::with_capacity(vertices)),
             shapes: Vec::new(),
+            terrain: false,
         };
         let source_count = positions.len();
         // Each built vertex's source, for the morph targets.

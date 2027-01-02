@@ -543,6 +543,7 @@ mod tests {
             }],
             casts_shadows: true,
             fade: Default::default(),
+            terrain: None,
         };
 
         let project_pixel = |vp: Mat4, world: Vec3| -> (usize, usize) {

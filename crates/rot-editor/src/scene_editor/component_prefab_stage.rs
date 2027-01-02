@@ -139,6 +139,7 @@ impl ComponentWorkspace {
                     | Action::SetGameCameraFromView
                     | Action::SculptTerrain
                     | Action::ShapeTerrain
+                    | Action::TerrainSettings
                     | Action::CreateTerrain
                     | Action::FlattenAlongPath
                     | Action::NewFolder
@@ -156,7 +157,10 @@ impl ComponentWorkspace {
             return false;
         }
         #[cfg(any(target_os = "linux", windows))]
-        if self.terrain_reply.is_some() || self.terrain_shape.applying() {
+        if self.terrain_reply.is_some()
+            || self.terrain_shape.applying()
+            || self.terrain_settings.busy()
+        {
             return false;
         }
         self.prefab_stage.is_none()

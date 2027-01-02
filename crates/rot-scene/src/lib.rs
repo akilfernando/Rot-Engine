@@ -117,11 +117,13 @@ mod material_graph;
 mod material_instance;
 pub mod material_noise;
 pub mod material_script;
+pub mod mesh_memory;
 pub mod navigation;
 pub mod net_sync;
 pub mod particles;
 pub mod path;
 mod path_ground;
+pub use path_ground::{height_grid, HeightGrid};
 pub mod path_mesh;
 mod path_mesh_build;
 pub mod post_effects;
@@ -1189,6 +1191,9 @@ pub enum SceneError {
     LightNotFound(String),
     NoUndo,
     NoRedo,
+    /// The next step to undo changed a terrain so long ago that its file is
+    /// no longer kept.
+    UndoForgotten,
     Conflict,
     Busy,
 }
@@ -1216,6 +1221,11 @@ impl fmt::Display for SceneError {
             Self::LightNotFound(id) => write!(f, "light {id} does not exist"),
             Self::NoUndo => write!(f, "no authored change to undo"),
             Self::NoRedo => write!(f, "no authored change to redo"),
+            Self::UndoForgotten => write!(
+                f,
+                "Undo keeps the last {} MB of terrain changes; this step is older.",
+                component_scene::TERRAIN_HISTORY_BYTES / (1024 * 1024)
+            ),
             Self::Conflict => write!(
                 f,
                 "scene changed on disk or destination exists; reopen or save to a new path"

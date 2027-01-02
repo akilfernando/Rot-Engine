@@ -72,6 +72,7 @@ fn row(rgb: [f32; 3]) -> Arc<rot_assets::Mesh> {
         skin_weights: None,
         colors: Some(vec![[r, g, b, u16::MAX]; 4]),
         shapes: Vec::new(),
+        terrain: false,
     })
 }
 
@@ -113,6 +114,7 @@ fn strips() -> Arc<rot_assets::Mesh> {
         skin_weights: None,
         colors: Some(colors),
         shapes: Vec::new(),
+        terrain: false,
     })
 }
 

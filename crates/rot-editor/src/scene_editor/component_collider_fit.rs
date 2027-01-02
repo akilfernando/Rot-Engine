@@ -723,6 +723,7 @@ mod tests {
             skin_weights: None,
             colors: None,
             shapes: Vec::new(),
+            terrain: false,
         };
         assert_eq!(
             indexed_bounds(&mesh).unwrap(),
@@ -759,6 +760,7 @@ mod tests {
             skin_weights: None,
             colors: None,
             shapes: Vec::new(),
+            terrain: false,
         };
         let (center, radius, minimum) = indexed_sphere(&mesh).unwrap();
         assert_eq!(center, [3.0, -0.5, 4.0]);

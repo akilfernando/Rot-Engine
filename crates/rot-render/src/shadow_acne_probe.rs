@@ -72,6 +72,7 @@ fn measure(
             ],
             casts_shadows: true,
             fade: Default::default(),
+            terrain: None,
         }]
     };
     let eye = case.eye;

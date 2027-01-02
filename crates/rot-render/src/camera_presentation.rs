@@ -376,6 +376,10 @@ pub(super) fn scene_packet(
         shader_time: material_shader::view_time(navigation.shader_time, draw.shader_time),
         motion_vectors: crate::post_velocity::wanted(post, navigation),
         lod_bias: navigation.quality.lod_bias.get(),
+        pixels: [
+            draw.pixels[0].max(size.x * context.pixels_per_point()),
+            draw.pixels[1].max(size.y * context.pixels_per_point()),
+        ],
         world_ui: navigation.world_ui.as_ref(),
         atlases: navigation.atlases.as_deref(),
         ..draw

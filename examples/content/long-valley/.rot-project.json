@@ -1,0 +1,15 @@
+{
+  "game_identity": {
+    "id": "4c1f7a0be2d9486ba35d60c8f91e2b74"
+  },
+  "startup_scene": {
+    "file": "long-valley.scene.json",
+    "scene_id": "long-valley"
+  },
+  "scenes_in_build": [
+    {
+      "file": "long-valley.scene.json",
+      "scene_id": "long-valley"
+    }
+  ]
+}

@@ -491,7 +491,7 @@ impl View {
         r: &SharedResources,
         group: &DrawGroup,
         range: Range<u32>,
-    ) -> u32 {
+    ) -> crate::terrain_draw::Drawn {
         let mesh = r.builtins.group_mesh(group, &r.meshes);
         let shared = r.lights_2d.as_ref().expect("made for the view");
         pass.set_pipeline(&shared.sprites[&sprites_key(self.target, mesh)]);
@@ -502,9 +502,11 @@ impl View {
         if let Some(skin) = &mesh.skin {
             pass.set_vertex_buffer(2, skin.slice(..));
         }
-        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..mesh.count, 0, range);
-        mesh.count
+        pass.set_index_buffer(
+            group.index_buffer(mesh).slice(..),
+            wgpu::IndexFormat::Uint32,
+        );
+        group.draw_in_view(pass, mesh, range)
     }
 }
 

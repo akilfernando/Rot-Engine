@@ -5,8 +5,8 @@
 use super::{Job, ProjectAssets};
 use crate::strings::Text;
 use rot_assets::{
-    AssetStateIdentity, AssetStore, Terrain, TerrainPaintRules, TerrainPicture, TerrainShape,
-    TextureSourceFormat,
+    AssetStateIdentity, AssetStore, Terrain, TerrainNeighbor, TerrainPaintRules, TerrainPicture,
+    TerrainShape, TerrainSide, TextureSourceFormat,
 };
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, SyncSender};
@@ -57,11 +57,36 @@ pub(in crate::scene_editor) enum TerrainEdit {
         after: Arc<[u8]>,
         label: Text,
     },
+    /// Give a terrain another size, height range or number of samples.
+    Resample {
+        source: PathBuf,
+        size: [f32; 2],
+        height: f32,
+        columns: usize,
+        rows: usize,
+    },
+    /// Write a new terrain that carries another one on past one side, under
+    /// the next free name beside it.
+    Neighbor { source: PathBuf, side: TerrainSide },
+    /// Change a terrain's edges to meet the terrains that stand there.
+    Match {
+        source: PathBuf,
+        neighbors: Vec<Beside>,
+    },
     /// Level a terrain along a line with one write.
     Level {
         source: PathBuf,
         path: rot_assets::TerrainPath,
     },
+}
+
+/// A terrain file that stands on one side of another.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::scene_editor) struct Beside {
+    pub(in crate::scene_editor) side: TerrainSide,
+    pub(in crate::scene_editor) source: PathBuf,
+    /// How much higher it stands.
+    pub(in crate::scene_editor) rise: f32,
 }
 
 /// What a stroke's Stamp brushes press.
@@ -92,6 +117,8 @@ pub(super) struct TerrainJob {
 pub(super) enum Written {
     New(PathBuf),
     Changed(TerrainStroke),
+    /// The file is already as asked, which the text says. Nothing failed.
+    Unchanged(Text),
 }
 
 impl ProjectAssets {
@@ -162,6 +189,58 @@ pub(super) fn write(
             after,
             label,
         } => publish(store, source, label, before, after, active),
+        TerrainEdit::Resample {
+            source,
+            size,
+            height,
+            columns,
+            rows,
+        } => {
+            let (terrain, before) = read(store, &source)?;
+            let made = terrain
+                .resampled(size, height, columns, rows)
+                .map_err(|error| error.to_string())?;
+            if made == terrain {
+                return Ok(Written::Unchanged(Text::TerrainShapeSame));
+            }
+            let after = made.to_bytes().map_err(|error| error.to_string())?;
+            let label = Text::HistoryTerrainSettings;
+            publish(store, source, label, before.into(), after.into(), active)
+        }
+        TerrainEdit::Neighbor { source, side } => {
+            let (terrain, _) = read(store, &source)?;
+            let bytes = terrain
+                .neighbor(side)
+                .and_then(|made| made.to_bytes())
+                .map_err(|error| error.to_string())?;
+            let made = free_name(store.root(), &numbered_from(&source)?)?;
+            write_new(store, made, &bytes, active).map(Written::New)
+        }
+        TerrainEdit::Match { source, neighbors } => {
+            let (terrain, before) = read(store, &source)?;
+            let others = neighbors
+                .iter()
+                .map(|beside| read(store, &beside.source).map(|(terrain, _)| terrain))
+                .collect::<Result<Vec<_>, _>>()?;
+            let beside: Vec<_> = neighbors
+                .iter()
+                .zip(&others)
+                .map(|(beside, terrain)| TerrainNeighbor {
+                    side: beside.side,
+                    terrain,
+                    rise: beside.rise,
+                })
+                .collect();
+            let Some(made) = terrain
+                .matched(&beside)
+                .map_err(|error| error.to_string())?
+            else {
+                return Ok(Written::Unchanged(Text::TerrainMatchSame));
+            };
+            let after = made.to_bytes().map_err(|error| error.to_string())?;
+            let label = Text::TerrainMatchEdges;
+            publish(store, source, label, before.into(), after.into(), active)
+        }
         TerrainEdit::Sculpt {
             source,
             brushes,
@@ -191,6 +270,11 @@ pub(super) fn write(
     }
 }
 
+fn read(store: &AssetStore, source: &Path) -> Result<(Terrain, Vec<u8>), String> {
+    let relative = source.to_str().ok_or("Asset path must be Unicode.")?;
+    rot_assets::read_project_terrain(store.root(), relative).map_err(|error| error.to_string())
+}
+
 fn change(
     store: &AssetStore,
     source: PathBuf,
@@ -198,9 +282,7 @@ fn change(
     change: impl FnOnce(&mut Terrain) -> Result<bool, rot_assets::AssetError>,
     active: impl Fn() -> bool,
 ) -> Result<Written, String> {
-    let relative = source.to_str().ok_or("Asset path must be Unicode.")?;
-    let (mut terrain, before) = rot_assets::read_project_terrain(store.root(), relative)
-        .map_err(|error| error.to_string())?;
+    let (mut terrain, before) = read(store, &source)?;
     if !change(&mut terrain).map_err(|error| error.to_string())? {
         return Err(Text::TerrainSculptNothing.plain().into());
     }
@@ -307,33 +389,63 @@ fn create(
                 format!("{stem}.terrain"),
             )
         }
-        None => (flat_terrain(settings)?, free_name(store.root())?),
+        None => (
+            flat_terrain(settings)?,
+            free_name(store.root(), "Assets/Terrain")?,
+        ),
     };
     let bytes = terrain.to_bytes().map_err(|error| error.to_string())?;
+    write_new(store, source, &bytes, active)
+}
+
+fn write_new(
+    store: &AssetStore,
+    source: String,
+    bytes: &[u8],
+    active: impl Fn() -> bool,
+) -> Result<PathBuf, String> {
     if !active() {
         return Err("Project closed before the asset was created.".into());
     }
     store
-        .create_project_terrain(&source, &bytes)
+        .create_project_terrain(&source, bytes)
         .map_err(|error| error.to_string())?;
     Ok(source.into())
 }
 
-/// `Assets/Terrain.terrain`, or the first free `Assets/Terrain N.terrain`.
-fn free_name(root: &Path) -> Result<String, String> {
+/// A terrain file's path without its extension and without a number after it,
+/// so the neighbor of `Hills 2` is `Hills 3`.
+fn numbered_from(source: &Path) -> Result<String, String> {
+    let source = source.to_str().ok_or("Asset path must be Unicode.")?;
+    let stem = source.strip_suffix(".terrain").unwrap_or(source);
+    let name = match stem.rsplit_once(' ') {
+        Some((name, number))
+            if !name.is_empty()
+                && !name.ends_with('/')
+                && number.bytes().all(|digit| digit.is_ascii_digit()) =>
+        {
+            name
+        }
+        _ => stem,
+    };
+    Ok(name.to_owned())
+}
+
+/// `{name}.terrain`, or the first free `{name} N.terrain`.
+fn free_name(root: &Path, name: &str) -> Result<String, String> {
     (1..=10_000)
         .map(|attempt| {
             if attempt == 1 {
-                "Assets/Terrain.terrain".to_owned()
+                format!("{name}.terrain")
             } else {
-                format!("Assets/Terrain {attempt}.terrain")
+                format!("{name} {attempt}.terrain")
             }
         })
         .find(|source| {
             let free = |path: &str| root.join(path).symlink_metadata().is_err();
             free(source) && free(&format!("{source}.rotmeta"))
         })
-        .ok_or_else(|| "Assets already holds too many terrains named Terrain.".into())
+        .ok_or_else(|| "Assets already holds too many terrains of that name.".into())
 }
 
 #[cfg(test)]
