@@ -2309,16 +2309,10 @@ impl PhysicsState {
         snapshot: &mut Snapshot,
     ) {
         snapshot.sweeps.retain_mut(|sweep| {
-            let handles = sweep.shapes.each_ref().map(|shape| {
-                self.component_to_collider
-                    .get(&shape.component)
-                    .copied()
-                    .or_else(|| {
-                        self.component_to_cc
-                            .get(&shape.component)
-                            .map(|&slot| self.cc_slots[slot].collider_handle)
-                    })
-            });
+            let handles = sweep
+                .shapes
+                .each_ref()
+                .map(|shape| self.shape_of(&shape.component));
             let [Some(a), Some(b)] = handles else {
                 return false;
             };

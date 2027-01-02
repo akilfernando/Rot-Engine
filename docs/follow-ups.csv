@@ -1173,7 +1173,7 @@ Scripting,left out,"A mesh or texture named only by an ""asset"" script property
 Scripting,left out,"Scripts, Animators, Skins, Joints, UI, Cameras, Water and the other kinds cannot be added or removed in Play; a prefab brings them",P5B-268,package,open
 Scripting,flaw,"A Collider added under a parent spawned in the same tick is sized only at the commit; a bad scale there stops Play and pcall cannot catch it",P5B-268,small,open
 Scripting,left out,"Saves do not record added or removed components: a script saves what it needs and adds them again in on_load",P5B-268,small,open
-Physics,flaw,"A spawn, destroy or enabled change rebuilds physics and every touching pair gives on_collision_enter again; only add and remove carry pairs over",P5B-268,small,open
+Physics,flaw,"A spawn, destroy or enabled change rebuilds physics and every touching pair gives on_collision_enter again; only add and remove carry pairs over",P5B-268,small,done
 Scripting,flaw,"One add or remove rebuilds the world as a spawn does: about 110 ms among 10,000 objects in a debug build, so a change every few ticks in a large scene stutters",P5B-268,package,open
 Lighting and shadows,left out,"Baked Lighting, Light Probes, Light Probe Volumes and Reflection Probes ignore a light's Affects Layers, so a bake can add its bounce to an object the light leaves out",P5B-269,package,open
 Lighting and shadows,left out,"Fog and its light shafts, the sky's sun disc and the Cascades debug view do not read a sun's Affects Layers",P5B-269,small,open
@@ -1584,3 +1584,4 @@ Assets and import,not verified,"GitHub's Windows workspace tests failed on P5B-3
 Build and platforms,flaw,"GitHub's Windows workspace check (tests) failed on P5B-323 (13db27503 and d12382cf7) as on P5B-321 and 322; which test and why was not visible to the lane",P5B-323,small,open
 Build and platforms,flaw,"rot-editor --build says it found no scene but not which names count: scene.json, or a name that ends in .scene.json",P5B-323,small,open
 Build and platforms,not verified,"Development Build and Run was not exercised with the real player in a window, and nobody has checked such a game by hand",P5B-323,user,open
+Physics,flaw,"Painting a Tilemap during Play renumbers its boxes, so what rests on it can hear an exit and an enter for a box that only changed number (by reading, no test)",P5B-325,small,open

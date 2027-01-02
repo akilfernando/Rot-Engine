@@ -53,7 +53,6 @@ impl ComponentWorld {
         &self,
         population: &RebuiltPopulation,
         fixed_dt: f64,
-        breaks_land: bool,
         layers: CollisionLayers<'_>,
     ) -> Result<Option<Rc<RefCell<PhysicsState>>>, Diagnostic> {
         let previous = self.physics.as_ref().map(|physics| physics.borrow());
@@ -79,11 +78,11 @@ impl ComponentWorld {
             &made_ready,
         )?;
         Ok(physics.map(|mut physics| {
-            if let Some(previous) = previous
-                .as_ref()
-                .filter(|_| population.components_changed || breaks_land || parts.is_some())
-            {
+            if let Some(previous) = &previous {
                 physics.carry_contacts(previous);
+                if let Some(rows) = &population.remap {
+                    physics.move_pending_events(previous, rows, &population.scene, layers);
+                }
             }
             if let Some(due) = parts {
                 physics.forget_components(due.gone());

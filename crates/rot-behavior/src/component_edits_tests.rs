@@ -1192,6 +1192,216 @@ end }"#,
     assert!(game.at("other")[1] < 0.0);
 }
 
+fn sensor_box(id: &str, at: [f32; 3], half_extents: [f32; 3]) -> ObjectNode {
+    let mut object = box_object(id, at, half_extents, None);
+    set_role(&mut object, rot_scene::ColliderRole::Sensor);
+    object
+}
+
+fn set_role(object: &mut ObjectNode, to: rot_scene::ColliderRole) {
+    let Component::Collider { role, .. } = &mut object.components[1].kind else {
+        panic!("a box has its Collider second");
+    };
+    *role = to;
+}
+
+fn player(at: [f32; 3]) -> ObjectNode {
+    let mut player = holding(
+        "player",
+        vec![part(json!({"id": "player-cc", "enabled": true,
+            "type": "character_controller", "radius": 0.3, "height": 1.0,
+            "offset": [0, 0, 0], "slope_limit_degrees": 45, "step_height": 0.2,
+            "skin_width": 0.02, "snap_to_ground": 0}))],
+    );
+    player.transform.translation = at;
+    player
+}
+
+/// A crate on a floor and a Character Controller, both in one zone. `coin`
+/// and `door` are out of reach of everything.
+fn meeting(steps: &str) -> ComponentScene {
+    let mut scene = stage(
+        steps,
+        vec![
+            box_object("door", [20.0, 0.0, 0.0], [0.5; 3], None),
+            box_object("coin", [30.0, 0.0, 0.0], [0.5; 3], None),
+            floor(),
+            body_box("crate", [0.0, 0.5, 0.0]),
+            player([2.0, 2.0, 0.0]),
+            sensor_box("zone", [0.0, 2.0, 0.0], [4.0, 1.9, 4.0]),
+        ],
+    );
+    for id in ["crate", "player", "zone"] {
+        listen(&mut scene, id);
+    }
+    scene
+}
+
+/// What [`meeting`] hears when nothing else happens, sorted.
+const MET: [&str; 5] = [
+    "crate enter floor",
+    "crate in zone",
+    "player in zone",
+    "zone in crate",
+    "zone in player",
+];
+
+fn sorted(mut logs: Vec<String>) -> Vec<String> {
+    logs.sort();
+    logs
+}
+
+#[test]
+fn a_change_elsewhere_repeats_no_contact() {
+    let spawn = "kept.coin = h.spawn(h.find('coin'), pose(0, 40, 0))";
+    let destroy = "h.destroy(h.find('coin'))";
+    let (off, on) = (
+        "h.find('door'):set_enabled(false)",
+        "h.find('door'):set_enabled(true)",
+    );
+    let light = "h.find('lamp'):add_component('Light')";
+    for acts in [
+        vec![],
+        vec![spawn],
+        vec![destroy],
+        vec![off, on],
+        vec![light],
+        vec![spawn, off, destroy, on, light],
+    ] {
+        let steps: Vec<_> = acts
+            .iter()
+            .enumerate()
+            .map(|(n, act)| format!("[{}] = function(h) {act} end", 30 + n))
+            .collect();
+        let steps = format!("STEPS = {{ {} }}", steps.join(", "));
+        assert_eq!(sorted(start(&meeting(&steps)).step(60)), MET, "{acts:?}");
+    }
+}
+
+/// Everything that leaves in the tick of a spawn ends once, whatever it is.
+#[test]
+fn a_contact_that_ends_beside_a_spawn_is_heard_once() {
+    let mut game = start(&meeting(
+        r#"
+STEPS = { [30] = function(h)
+  h.spawn(h.find("coin"), pose(0, 40, 0))
+  h.find("crate"):set_transform(pose(0, 20, 0))
+  h.find("player"):set_transform(pose(2, 20, 0))
+end }"#,
+    ));
+    assert_eq!(sorted(game.step(29)), MET);
+    assert_eq!(
+        sorted(game.step(10)),
+        [
+            "crate exit floor",
+            "crate out zone",
+            "player out zone",
+            "zone out crate",
+            "zone out player",
+        ]
+    );
+}
+
+/// Its Collider was away, so it meets everything again. Who it touched
+/// hears no exit.
+#[test]
+fn an_object_switched_off_and_on_enters_again() {
+    let mut game = start(&meeting(
+        r#"
+STEPS = { [30] = function(h)
+  h.find("crate"):set_enabled(false)
+  h.find("player"):set_enabled(false)
+end, [31] = function(h)
+  h.find("crate"):set_enabled(true)
+  h.find("player"):set_enabled(true)
+end }"#,
+    ));
+    assert_eq!(sorted(game.step(30)), MET);
+    assert_eq!(sorted(game.step(30)), MET);
+}
+
+fn edit(game: &mut Game, patch: crate::component_runtime::LiveComponentPatch) {
+    let changed = game.engine.apply_live_patch(&mut game.runtime, &patch);
+    assert!(changed.unwrap());
+}
+
+fn gravity(y: f32) -> crate::component_runtime::LiveComponentPatch {
+    crate::component_runtime::LiveComponentPatch {
+        gravity: Some(Some([0.0, y, 0.0])),
+        ..Default::default()
+    }
+}
+
+/// Edits in the Inspector during Play, several before one tick and one in
+/// every tick, from before the first contact was told.
+#[test]
+fn an_edit_during_play_repeats_no_contact() {
+    let mut game = start(&meeting(""));
+    let mut logs = Vec::new();
+    for tick in 0..30 {
+        logs.extend(game.step(1));
+        edit(&mut game, gravity(-9.0 - tick as f32 * 0.01));
+        edit(&mut game, gravity(-9.5 - tick as f32 * 0.01));
+    }
+    logs.extend(game.step(10));
+    assert_eq!(sorted(logs), MET);
+}
+
+/// A pair that turns from solid to trigger, or back, ends as what it was
+/// and starts as what it is.
+#[test]
+fn a_collider_that_becomes_a_trigger_is_entered_as_one() {
+    use rot_scene::ColliderRole::{Blocker, Sensor};
+    let mut plate = floor();
+    plate.id = "plate".into();
+    plate.name = "plate".into();
+    let mut scene = stage("", vec![plate.clone(), body_box("crate", [0.0, 0.5, 0.0])]);
+    listen(&mut scene, "crate");
+    let mut game = start(&scene);
+    assert_eq!(game.step(30), ["crate enter plate"]);
+    let mut turn = |game: &mut Game, role| {
+        set_role(&mut plate, role);
+        edit(
+            game,
+            crate::component_runtime::LiveComponentPatch {
+                components: vec![("plate".into(), plate.components[1].clone())],
+                ..Default::default()
+            },
+        );
+        game.step(3)
+    };
+    assert_eq!(
+        turn(&mut game, Sensor),
+        ["crate exit plate", "crate in plate"]
+    );
+    assert_eq!(
+        turn(&mut game, Blocker),
+        ["crate out plate", "crate enter plate"]
+    );
+}
+
+/// What the last step found is told after the pause, to the objects it was
+/// found for, though others before them in the scene went meanwhile.
+#[test]
+fn a_contact_found_before_a_pause_outlives_a_change_in_it() {
+    let mut game = start(&meeting(
+        r#"
+STEPS = { function(h)
+  h.set_time_scale(0)
+  h.start_coroutine(function()
+    h.wait_unscaled(0.05)
+    h.destroy(h.find("door"))
+    h.wait_unscaled(0.05)
+    h.spawn(h.find("coin"), pose(0, 40, 0))
+    h.wait_unscaled(0.05)
+    h.set_time_scale(1)
+  end)
+end }"#,
+    ));
+    assert!(game.step(3).is_empty());
+    assert_eq!(sorted(game.step(40)), MET);
+}
+
 // What depended on a removed component
 
 #[test]

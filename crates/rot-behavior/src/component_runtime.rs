@@ -223,8 +223,6 @@ struct RebuiltPopulation {
     spawned_animations: Vec<ResolvedComponentAnimation>,
     spawned_animator_states: Vec<RuntimeAnimatorState>,
     spawned_scripts: Option<SpawnedScripts>,
-    /// Scripts added or removed components.
-    components_changed: bool,
 }
 
 impl RebuiltPopulation {
@@ -706,7 +704,6 @@ impl ComponentWorld {
             ),
             (None, None) => return Ok(None),
         };
-        let components_changed = !changed_by.is_empty();
         let origin = origins
             .last()
             .map_or(changed_by.as_str(), |(_, binding)| binding.as_str());
@@ -997,7 +994,6 @@ impl ComponentWorld {
             spawned_animations,
             spawned_animator_states,
             spawned_scripts,
-            components_changed,
         }))
     }
 }
@@ -2849,7 +2845,12 @@ impl Engine {
                     },
                     &[],
                 )?
-                .map(|p| Rc::new(RefCell::new(p))),
+                .map(|mut physics| {
+                    if let Some(previous) = &prev_physics {
+                        physics.carry_contacts(previous);
+                    }
+                    Rc::new(RefCell::new(physics))
+                }),
             )
         } else {
             None
@@ -4697,12 +4698,7 @@ impl Engine {
                                 settings: runtime.scene_flow.physics_settings(),
                                 overrides: world.layer_overrides.as_deref(),
                             };
-                            world.rebuild_physics(
-                                population,
-                                engine.limits.fixed_dt,
-                                false,
-                                layers,
-                            )?;
+                            world.rebuild_physics(population, engine.limits.fixed_dt, layers)?;
                         }
                         Ok(rebuilt)
                     };
@@ -7029,7 +7025,6 @@ impl Engine {
                                     world.rebuild_physics(
                                         population,
                                         engine.limits.fixed_dt,
-                                        breaks_land,
                                         CollisionLayers {
                                             settings: runtime.scene_flow.physics_settings(),
                                             overrides: layer_overrides
