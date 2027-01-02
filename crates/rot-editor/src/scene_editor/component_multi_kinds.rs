@@ -23,6 +23,7 @@ fn rows(ui: &mut egui::Ui, rows: [(&mut Number, Text, Text, f64); 4]) -> Transfo
     edit
 }
 
+#[derive(Clone)]
 pub(super) struct SpriteFields {
     pub(super) texture: Field<Option<String>>,
     pub(super) color: Field<[f32; 4]>,
@@ -116,6 +117,7 @@ impl SpriteFields {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct AnimatorFields {
     pub(super) speed: Number,
     pub(super) root_motion: Field<bool>,
@@ -194,6 +196,7 @@ impl AnimatorFields {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct PlayerFields {
     pub(super) play_on_start: Field<bool>,
     pub(super) looping: Field<bool>,
@@ -250,6 +253,7 @@ pub(super) struct ControllerValues<'a> {
     pub(super) snap: &'a mut f32,
 }
 
+#[derive(Clone)]
 pub(super) struct ControllerFields {
     pub(super) radius: Number,
     pub(super) height: Number,
@@ -361,6 +365,7 @@ impl ControllerFields {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct AgentFields {
     pub(super) speed: Number,
     pub(super) stopping: Number,

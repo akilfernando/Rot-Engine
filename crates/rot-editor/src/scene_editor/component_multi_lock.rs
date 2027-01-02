@@ -1,6 +1,7 @@
 //! Freeze Position and Freeze Rotation rows for a multi-selection of bodies.
 use super::{egui, ui_kit, Field, Text};
 
+#[derive(Clone)]
 pub(super) struct Locks {
     translation: [Field<bool>; 3],
     pub(super) rotation: [Field<bool>; 3],

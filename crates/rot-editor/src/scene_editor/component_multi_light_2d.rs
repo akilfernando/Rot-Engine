@@ -4,6 +4,7 @@ use crate::scene_editor::component_workspace::component_light_2d::KINDS;
 use rot_scene::light_2d::{Light2d, Light2dKind};
 use std::ops::RangeInclusive;
 
+#[derive(Clone)]
 pub(super) struct Fields {
     kind: Field<Light2dKind>,
     color: Field<[f32; 3]>,

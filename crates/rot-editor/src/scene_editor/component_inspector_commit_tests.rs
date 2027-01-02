@@ -11,7 +11,7 @@ pub(super) struct Rig {
     pub(super) ctx: egui::Context,
     time: f64,
     size: egui::Vec2,
-    focused: bool,
+    pub(super) focused: bool,
     draw: fn(&mut ComponentWorkspace, &mut egui::Ui),
 }
 

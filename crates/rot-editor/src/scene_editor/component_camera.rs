@@ -1,6 +1,7 @@
 use super::super::component_field;
 use super::{
     component_declared_properties::{reference_field, ReferenceKind, References, Reveal},
+    component_value_preview::ValuePreview,
     ComponentWorkspace,
 };
 use crate::{
@@ -158,6 +159,18 @@ impl PreviewPlan {
 }
 
 impl CameraPreview {
+    /// The field of view of the last pose shown, in degrees.
+    #[cfg(test)]
+    pub(super) fn shown_fov(&self) -> Option<f32> {
+        use rot_scene::component_scene::TransformProjection;
+        match self.plan.as_ref()?.sample?.1?.projection {
+            TransformProjection::Perspective {
+                vertical_fov_degrees,
+            } => Some(vertical_fov_degrees),
+            TransformProjection::Orthographic { .. } => None,
+        }
+    }
+
     pub(super) fn clear(&mut self) {
         self.plan = None;
     }
@@ -185,7 +198,7 @@ impl ComponentWorkspace {
         });
         let scene = frame
             .and_then(|frame| frame.component_scene.as_deref())
-            .unwrap_or_else(|| self.session.scene());
+            .unwrap_or_else(|| ValuePreview::scene_or(&self.value_preview, &self.session));
         let Some(camera) = self
             .inspected()
             .iter()
@@ -206,7 +219,7 @@ impl ComponentWorkspace {
             return;
         }
         let source = PreviewSource {
-            revision: self.session.revision(),
+            revision: self.shown_stamp(),
             play: frame.map(|frame| (frame.key, frame.visit_number())),
             assets: self.material_asset_revision(),
         };

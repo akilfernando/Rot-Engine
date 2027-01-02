@@ -33,6 +33,7 @@ impl Projection {
 
 /// Lens values of Transform cameras. Each number is seen only on the
 /// cameras whose projection has it.
+#[derive(Clone)]
 pub(super) struct Lens {
     pub(super) projection: Field<Projection>,
     pub(super) fov: Option<Number>,
@@ -76,6 +77,7 @@ impl Lens {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Fields {
     pub(super) priority: Number,
     /// Only while every selected camera takes its pose from its object.

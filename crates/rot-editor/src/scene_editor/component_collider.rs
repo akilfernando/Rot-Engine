@@ -549,7 +549,7 @@ impl ComponentWorkspace {
             .selected_index
             .zip(self.collider_tool.mode())
             .and_then(|(row, id)| {
-                let component = self.session.scene().objects[row]
+                let component = self.shown_scene().objects[row]
                     .components
                     .iter()
                     .find(|component| component.id == id)?;

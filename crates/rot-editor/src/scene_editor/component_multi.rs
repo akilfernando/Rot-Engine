@@ -34,6 +34,7 @@ mod lock;
 #[path = "component_multi_script.rs"]
 mod script;
 
+#[derive(Clone)]
 struct Field<T> {
     common: Option<T>,
     edit: Option<T>,
@@ -193,6 +194,7 @@ fn observe_some(slot: &mut Option<Number>, value: f32, range: RangeInclusive<f32
     }
 }
 
+#[derive(Clone)]
 struct Number {
     common: Option<f64>,
     baseline: String,
@@ -470,6 +472,7 @@ impl Number {
     }
 }
 
+#[derive(Clone)]
 struct Vector([Number; 3]);
 
 impl Vector {
@@ -525,6 +528,7 @@ impl Vector {
     }
 }
 
+#[derive(Clone)]
 struct MeshFields {
     geometry: Field<Geometry>,
     material: Field<Option<String>>,
@@ -534,6 +538,7 @@ struct MeshFields {
     cross_fade: Field<bool>,
 }
 
+#[derive(Clone)]
 struct ColliderFields {
     role: Field<ColliderRole>,
     kind: Field<ColliderKind>,
@@ -546,6 +551,7 @@ struct ColliderFields {
     bounciness: Number,
 }
 
+#[derive(Clone)]
 struct RigidBodyFields {
     body_type: Field<RigidBodyType>,
     mass: Number,
@@ -569,6 +575,7 @@ fn dimensions(shape: ColliderShape) -> (f32, [f32; 3], f32, bool) {
     }
 }
 
+#[derive(Clone)]
 enum Properties {
     Mesh(Box<MeshFields>),
     Collider(Box<ColliderFields>),
@@ -601,6 +608,7 @@ pub(super) struct ComponentAssets<'a> {
     pub(super) references: Option<&'a References<'a>>,
 }
 
+#[derive(Clone)]
 struct SharedComponent {
     label: Text,
     kind: std::mem::Discriminant<Component>,
@@ -1090,16 +1098,11 @@ impl SharedComponent {
                             ColliderKind::ALL,
                         );
                         edit.merge(fields.offset.show(ui, Text::ComponentCenter, 0.1, Some(-10_000.0..=10_000.0)));
-                        let number_row = |ui: &mut egui::Ui, label: Text, number: &mut Number| {
-                            ui_kit::property_row(ui, label.plain(), |ui| {
-                                number.show(ui, label, ui.available_width())
-                            })
-                        };
                         match fields.kind.current() {
                             Some(ColliderKind::Sphere | ColliderKind::Capsule) => {
-                                edit.submit |= number_row(ui, Text::ComponentRadius, &mut fields.radius);
+                                edit.merge(fields.radius.row(ui, Text::ComponentRadius, Text::ColliderRadiusHint, 0.01));
                                 if fields.kind.current() == Some(&ColliderKind::Capsule) {
-                                    edit.submit |= number_row(ui, Text::ComponentHeight, &mut fields.height);
+                                    edit.merge(fields.height.row(ui, Text::ComponentHeight, Text::ColliderHeightHint, 0.01));
                                 }
                             }
                             Some(ColliderKind::Box) => {
@@ -1115,8 +1118,8 @@ impl SharedComponent {
                             // Points and depth are edited one collider at a time.
                             Some(ColliderKind::Polygon) | None => {}
                         }
-                        edit.submit |= number_row(ui, Text::ColliderFriction, &mut fields.friction);
-                        edit.submit |= number_row(ui, Text::ColliderBounciness, &mut fields.bounciness);
+                        edit.merge(fields.friction.row(ui, Text::ColliderFriction, Text::ColliderFrictionHint, 0.01));
+                        edit.merge(fields.bounciness.row(ui, Text::ColliderBounciness, Text::ColliderBouncinessHint, 0.01));
                     }
                     Properties::RigidBody(fields) => {
                         fields.body_type.combo(
@@ -1190,10 +1193,11 @@ impl SharedComponent {
                             .checkbox(ui, Text::ComponentContinuousCollision.plain());
                     }
                     Properties::GameUi(fields) => {
-                        edit.submit |= fields.show(ui, assets.texture_store)
+                        let submit = fields.show(ui, assets.texture_store, &mut edit);
+                        edit.submit |= submit;
                     }
-                    Properties::Audio(fields) => edit.submit |= fields.show(ui, mixer),
-                    Properties::Light(fields) => edit.submit |= fields.show(ui),
+                    Properties::Audio(fields) => edit.merge(fields.show(ui, mixer)),
+                    Properties::Light(fields) => edit.merge(fields.show(ui)),
                     Properties::Particles(fields) => edit.submit |= fields.show(ui, assets.texture_store),
                     Properties::Camera(fields) => edit.merge(fields.show(ui)),
                     Properties::Sprite(fields) => {
@@ -1415,6 +1419,7 @@ impl ComponentMenu {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct MultiInspector {
     enabled: Field<bool>,
     layer: Option<rot_scene::physics_settings::LayerAssignment>,

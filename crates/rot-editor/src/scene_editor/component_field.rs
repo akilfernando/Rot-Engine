@@ -442,6 +442,91 @@ pub(super) fn warn(ui: &mut egui::Ui, label: Text) {
     ui_kit::status_warning(ui, label.plain());
 }
 
+/// Inspector fields whose dragged numbers show in the Scene view before
+/// release. Windows and menus over the Inspector draw on other layers and
+/// keep their numbers to themselves until release.
+#[derive(Clone, Copy)]
+struct Live {
+    layer: egui::LayerId,
+    dragged: bool,
+}
+
+impl Default for Live {
+    fn default() -> Self {
+        Self {
+            layer: egui::LayerId::background(),
+            dragged: false,
+        }
+    }
+}
+
+fn live_id() -> egui::Id {
+    egui::Id::unique("live-number-drag")
+}
+
+/// Until `end_live`, a dragged number writes its unfinished value into the
+/// field on each frame. The caller puts the field back before the next one.
+pub(super) fn begin_live(ui: &egui::Ui) {
+    let live = Live {
+        layer: ui.layer_id(),
+        dragged: false,
+    };
+    ui.data_mut(|data| data.insert_temp(live_id(), live));
+}
+
+/// Whether a dragged number wrote its value since `begin_live`.
+pub(super) fn end_live(ui: &egui::Ui) -> bool {
+    ui.data_mut(|data| data.remove_temp::<Live>(live_id()))
+        .is_some_and(|live| live.dragged)
+}
+
+/// Draw fields that hold their own state while a drag lasts, such as the
+/// keys of a clip: their numbers change on release, inside `begin_live` too.
+pub(super) fn on_release<R>(ui: &mut egui::Ui, draw: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let live = ui.data_mut(|data| data.remove_temp::<Live>(live_id()));
+    let result = draw(ui);
+    if let Some(live) = live {
+        ui.data_mut(|data| data.insert_temp(live_id(), live));
+    }
+    result
+}
+
+/// Write the unfinished `value` of a drag into `field`, when it may show.
+fn write_live<N: FieldNumber>(ui: &egui::Ui, field: &mut N, value: N) {
+    let layer = ui.layer_id();
+    let live = ui.data_mut(|data| {
+        let Some(mut live) = data.get_temp::<Live>(live_id()) else {
+            return false;
+        };
+        if live.layer != layer {
+            return false;
+        }
+        live.dragged = true;
+        data.insert_temp(live_id(), live);
+        true
+    });
+    if live {
+        *field = value;
+    }
+}
+
+fn drag_end_id() -> egui::Id {
+    egui::Id::unique("ended-number-drag")
+}
+
+/// End the drag in progress without a release. A number dragged until now
+/// keeps the value it had before.
+pub(super) fn end_drag(ctx: &egui::Context) {
+    ctx.stop_dragging();
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|data| data.insert_temp(drag_end_id(), frame));
+}
+
+fn drag_ended(ctx: &egui::Context) -> bool {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data(|data| data.get_temp::<u64>(drag_end_id())) == Some(frame)
+}
+
 pub(super) trait FieldNumber:
     egui::emath::Numeric + Default + std::fmt::Display + Send + Sync
 {
@@ -472,13 +557,14 @@ pub(super) fn number_with_suffix<N: FieldNumber>(
     ui.vertical(|ui| {
         let id = ui.next_auto_id();
         let state_id = id.with("property-drag");
-        let mut input = ui
+        let stored = ui
             .data_mut(|data| data.remove_temp::<Input<N>>(state_id))
-            .filter(|input| input.original == *value)
-            .unwrap_or(Input {
-                original: *value,
-                value: *value,
-            });
+            .filter(|input| input.original == *value);
+        let was_dragged = stored.is_some();
+        let mut input = stored.unwrap_or(Input {
+            original: *value,
+            value: *value,
+        });
         let dragging = ui.ctx().is_being_dragged(id);
         let typed_escape = ui
             .memory(|memory| memory.has_focus(id) || memory.had_focus_last_frame(id))
@@ -487,8 +573,11 @@ pub(super) fn number_with_suffix<N: FieldNumber>(
         let cancelled = ui
             .data(|data| data.get_temp::<bool>(state_id.with("cancelled")))
             .unwrap_or(false)
-            || (dragging && escape);
+            // egui ends a drag on Escape before the field sees the key.
+            || ((dragging || was_dragged) && escape)
+            || (was_dragged && drag_ended(ui.ctx()));
         if cancelled {
+            input.value = *value;
             ui.data_mut(|data| data.insert_temp(state_id.with("cancelled"), dragging));
             if escape {
                 ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
@@ -506,6 +595,7 @@ pub(super) fn number_with_suffix<N: FieldNumber>(
         remember_test_field(ui, label, response.id);
         if !cancelled {
             if response.dragged() {
+                write_live(ui, value, input.value);
                 ui.data_mut(|data| data.insert_temp(state_id, input));
             } else if !typed_escape && *value != input.value {
                 *value = input.value;
@@ -613,12 +703,13 @@ pub(super) fn scrub_axis(
         .data_mut(|data| data.remove_temp::<Input<f32>>(id))
         .filter(|input| input.original == *value);
     let cancelled_id = id.with("cancelled");
-    let escape = scrub.dragging
+    let escape = (scrub.dragging || input.is_some())
         && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     let cancelled = ui
         .data(|data| data.get_temp::<bool>(cancelled_id))
         .unwrap_or(false)
-        || escape;
+        || escape
+        || (input.is_some() && drag_ended(ui.ctx()));
     if cancelled {
         ui.data_mut(|data| data.insert_temp(cancelled_id, scrub.dragging));
         return None;
@@ -638,6 +729,7 @@ pub(super) fn scrub_axis(
                 },
             )
         });
+        write_live(ui, value, candidate);
         return Some(candidate);
     }
     if let Some(input) = input.filter(|_| scrub.released) {

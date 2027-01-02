@@ -618,7 +618,8 @@ impl ComponentWorkspace {
                             || self.prefab_stage.is_some()
                             || assets_loading
                             || transform_active
-                            || self.inspector_scrub.is_some(),
+                            || self.inspector_scrub.is_some()
+                            || self.value_preview.is_some(),
                         self.assets.as_ref(),
                         Some(&self.workspace),
                         |operation, entering_play, simulate| {

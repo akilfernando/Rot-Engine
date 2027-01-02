@@ -1,6 +1,7 @@
-use super::{component_field, egui, ui_kit, Field, Number, SceneError, Text};
+use super::{component_field, egui, ui_kit, Field, Number, SceneError, Text, TransformEdit};
 use rot_scene::{AreaShape, LightKind, AREA_RADIUS, AREA_SIZE};
 
+#[derive(Clone)]
 struct Cone {
     inner: Number,
     outer: Number,
@@ -8,6 +9,7 @@ struct Cone {
 
 /// The sizes the selected Area Lights share: a rectangle's, a disc's, or
 /// neither when the shapes differ.
+#[derive(Clone)]
 struct Area {
     rectangle: Option<[Number; 2]>,
     disc: Option<Number>,
@@ -56,14 +58,16 @@ impl Area {
             || self.rectangle.iter().flatten().any(Number::dirty)
     }
 
-    fn show(&mut self, ui: &mut egui::Ui) -> bool {
-        let mut submit = false;
+    fn show(&mut self, ui: &mut egui::Ui, edit: &mut TransformEdit) {
+        let mut size = |ui: &mut egui::Ui, label: Text, value: &mut Number| {
+            number(ui, edit, label, value, Text::AreaSizeTip, 0.01);
+        };
         if let Some([width, height]) = &mut self.rectangle {
-            submit |= number(ui, Text::UiWidth, width);
-            submit |= number(ui, Text::UiHeight, height);
+            size(ui, Text::UiWidth, width);
+            size(ui, Text::UiHeight, height);
         }
         if let Some(radius) = &mut self.disc {
-            submit |= number(ui, Text::ComponentRadius, radius);
+            size(ui, Text::ComponentRadius, radius);
         }
         let sides = self
             .two_sided
@@ -74,7 +78,6 @@ impl Area {
         if sides.changed() {
             component_field::note(ui, Text::AreaTwoSided);
         }
-        submit
     }
 
     fn write(&self, shape: &mut AreaShape, two_sided: &mut bool) -> Result<(), SceneError> {
@@ -96,6 +99,7 @@ impl Area {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Fields {
     color: Field<[f32; 3]>,
     intensity: Number,
@@ -196,7 +200,8 @@ impl Fields {
             || self.normal_offset.dirty()
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui) -> bool {
+    pub(super) fn show(&mut self, ui: &mut egui::Ui) -> TransformEdit {
+        let mut edit = TransformEdit::default();
         ui_kit::property_row_with_label(ui, Text::Color.plain(), |ui, label| {
             let mut color = self.color.current().copied().unwrap_or([1.0; 3]);
             let picker = ui
@@ -213,14 +218,17 @@ impl Fields {
                 ui.label(Text::ComponentMixed.plain());
             }
         });
-        let mut submit = number(ui, Text::Intensity, &mut self.intensity);
+        let (label, hint) = (Text::Intensity, Text::DiffuseIntensity0To16);
+        number(ui, &mut edit, label, &mut self.intensity, hint, 0.01);
         if let Some(area) = &mut self.area {
-            submit |= area.show(ui);
+            area.show(ui, &mut edit);
         }
-        submit |= number(ui, Text::Range, &mut self.range);
-        if let Some(cone) = &mut self.cone {
-            submit |= number(ui, Text::SpotInnerAngle, &mut cone.inner);
-            submit |= number(ui, Text::SpotOuterAngle, &mut cone.outer);
+        let hint = Text::LightingUiSmoothInfluenceDistanceFrom;
+        number(ui, &mut edit, Text::Range, &mut self.range, hint, 0.1);
+        if let Some(Cone { inner, outer }) = &mut self.cone {
+            for (label, angle) in [(Text::SpotInnerAngle, inner), (Text::SpotOuterAngle, outer)] {
+                number(ui, &mut edit, label, angle, Text::SpotConeHint, 0.25);
+            }
         }
         let shadows = self
             .shadows
@@ -234,12 +242,19 @@ impl Fields {
         let advanced = egui::CollapsingHeader::new(Text::ComponentAdvancedShadows.plain())
             .id_salt("local_advanced_shadows")
             .show(ui, |ui| {
-                number(ui, Text::ComponentShadowDepthBias, &mut self.depth_bias)
-                    | number(
+                for (label, value) in [
+                    (Text::ComponentShadowDepthBias, &mut self.depth_bias),
+                    (Text::ComponentShadowNormalOffset, &mut self.normal_offset),
+                ] {
+                    number(
                         ui,
-                        Text::ComponentShadowNormalOffset,
-                        &mut self.normal_offset,
-                    )
+                        &mut edit,
+                        label,
+                        value,
+                        Text::ComponentShadowTexels,
+                        0.01,
+                    );
+                }
             });
         #[cfg(test)]
         component_field::remember_test_field(
@@ -247,7 +262,8 @@ impl Fields {
             Text::ComponentAdvancedShadows,
             advanced.header_response.id,
         );
-        submit | advanced.body_returned.unwrap_or(false)
+        let _ = advanced;
+        edit
     }
 
     pub(super) fn write(
@@ -297,8 +313,14 @@ impl Fields {
     }
 }
 
-fn number(ui: &mut egui::Ui, label: Text, value: &mut Number) -> bool {
-    ui_kit::property_row(ui, label.plain(), |ui| {
-        value.show(ui, label, ui.available_width())
-    })
+/// A row whose label scrubs the value.
+fn number(
+    ui: &mut egui::Ui,
+    edit: &mut TransformEdit,
+    label: Text,
+    value: &mut Number,
+    hint: Text,
+    step: f64,
+) {
+    edit.merge(value.row(ui, label, hint, step));
 }

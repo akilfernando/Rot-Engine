@@ -637,6 +637,7 @@ use super::component_workspace::editor_scripts::buttons::{
     self as editor_script_buttons, Buttons as EditorScriptButtons, Click as EditorScriptClick,
 };
 
+#[derive(Default)]
 pub(super) struct ComponentEdits {
     pub(super) editor_script: Option<EditorScriptClick>,
     pub(super) submit: bool,
@@ -1710,15 +1711,17 @@ pub(super) fn components(
                     allow_animation_preview && component.enabled,
                     animation_preview.filter(|preview| preview.component_id == component.id),
                 );
-                let (edit, clip) = card::clip_sheet(
-                    ui,
-                    &component.id,
-                    player,
-                    scene_objects.iter().find(|object| object.id == draft_id),
-                    scene_objects,
-                    animation_clips,
-                    preview,
-                );
+                let (edit, clip) = component_field::on_release(ui, |ui| {
+                    card::clip_sheet(
+                        ui,
+                        &component.id,
+                        player,
+                        scene_objects.iter().find(|object| object.id == draft_id),
+                        scene_objects,
+                        animation_clips,
+                        preview,
+                    )
+                });
                 preview_edit = edit.or(preview_edit.take());
                 animation_clip = clip.or(animation_clip.take());
             }
@@ -1913,14 +1916,16 @@ pub(super) fn components(
                         && !(value.tracks.is_empty() && value.clips.is_empty()),
                     animation_preview.filter(|preview| preview.component_id == component.id),
                 );
-                preview_edit = super::component_workspace::component_timeline::timeline_fields(
-                    ui,
-                    &component.id,
-                    value,
-                    scene_objects,
-                    assets,
-                    preview,
-                )
+                preview_edit = component_field::on_release(ui, |ui| {
+                    super::component_workspace::component_timeline::timeline_fields(
+                        ui,
+                        &component.id,
+                        value,
+                        scene_objects,
+                        assets,
+                        preview,
+                    )
+                })
                 .or(preview_edit.take());
             }
             Component::Skin { joints, .. } => {

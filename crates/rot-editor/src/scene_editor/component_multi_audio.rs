@@ -1,10 +1,11 @@
-use super::{egui, ui_kit, Field, Number, SceneError, Text};
+use super::{egui, Field, Number, SceneError, Text, TransformEdit};
 use crate::scene_editor::component_workspace::component_audio::{bus_name, rolloff_label};
 use rot_scene::{
     audio_mixer::AudioMixerSettings,
     component_audio::{AudioSource, Rolloff},
 };
 
+#[derive(Clone)]
 pub(super) struct Fields {
     bus: Field<String>,
     volume: Number,
@@ -57,33 +58,29 @@ impl Fields {
             || self.rolloff.edit.is_some()
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, audio: &AudioMixerSettings) -> bool {
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, audio: &AudioMixerSettings) -> TransformEdit {
         self.bus.combo(
             ui,
             Text::AudioBus,
             |id| bus_name(audio, id).to_owned(),
             audio.buses.iter().map(|bus| bus.id.clone()),
         );
-        let mut edit = false;
+        let mut edit = TransformEdit::default();
         for (value, label) in [
             (&mut self.volume, Text::AudioVolume),
             (&mut self.pitch, Text::AudioPitch),
         ] {
-            edit |= ui_kit::property_row(ui, label.plain(), |ui| {
-                value.show(ui, label, ui.available_width())
-            });
+            edit.merge(value.row(ui, label, label, 0.01));
         }
         self.looping.checkbox(ui, Text::AudioLoop.plain());
         self.play_on_start
             .checkbox(ui, Text::AudioPlayOnStart.plain());
-        for (value, label) in [
-            (&mut self.blend, Text::AudioSpatialBlend),
-            (&mut self.min_distance, Text::AudioMinDistance),
-            (&mut self.max_distance, Text::AudioMaxDistance),
+        for (value, label, step) in [
+            (&mut self.blend, Text::AudioSpatialBlend, 0.01),
+            (&mut self.min_distance, Text::AudioMinDistance, 0.1),
+            (&mut self.max_distance, Text::AudioMaxDistance, 0.1),
         ] {
-            edit |= ui_kit::property_row(ui, label.plain(), |ui| {
-                value.show(ui, label, ui.available_width())
-            });
+            edit.merge(value.row(ui, label, label, step));
         }
         self.rolloff.combo(
             ui,

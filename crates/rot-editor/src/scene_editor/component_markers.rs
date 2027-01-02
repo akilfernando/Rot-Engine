@@ -70,6 +70,14 @@ pub(super) struct Guides {
     parts: Vec<(usize, rot_scene::world_part::WorldPart)>,
 }
 
+#[cfg(test)]
+impl Guides {
+    /// The least and greatest distance of each audio range, by object row.
+    pub(super) fn audio_ranges(&self) -> &[(usize, [f32; 2])] {
+        &self.audio_ranges
+    }
+}
+
 /// A shape that belongs to a camera but is placed by another object.
 #[derive(Clone, Debug, PartialEq)]
 enum Linked {
@@ -369,7 +377,7 @@ impl ComponentWorkspace {
         viewport: &rot_render::ViewportInteraction,
         accepts_input: bool,
     ) -> Option<Marker> {
-        let guides = &self.component_markers;
+        let guides = self.shown_markers();
         let kinds = self.workspace.prefs.scene_icons;
         let show_icons = guides.shown(kinds).next().is_some();
         let show_ranges = !(guides.audio_ranges.is_empty()
@@ -379,7 +387,7 @@ impl ComponentWorkspace {
         if !show_icons && !show_ranges && guides.paths.is_empty() && guides.parts.is_empty() {
             return None;
         }
-        let scene = self.session.scene();
+        let scene = self.shown_scene();
         let rect = viewport.rect;
         let clip = rect.intersect(ui.clip_rect());
         let vp = lighting_viewport::view_projection(viewport);

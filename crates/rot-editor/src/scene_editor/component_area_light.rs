@@ -101,7 +101,7 @@ fn resized(original: &AreaShape, along_right: bool, by: f64) -> AreaShape {
 impl ComponentWorkspace {
     fn area_light_target(&self) -> Option<Target> {
         let row = self.selected_index?;
-        let scene = self.session.scene();
+        let scene = self.shown_scene();
         let (component, shape) = scene
             .objects
             .get(row)?

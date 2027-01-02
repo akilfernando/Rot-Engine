@@ -186,6 +186,12 @@ pub(in crate::scene_editor) fn curve_field_within(
     limits: CurveLimits,
     tip: Text,
 ) {
+    // The chosen key follows a key that passes another, so a curve changes
+    // when a drag ends.
+    component_field::on_release(ui, |ui| draw_curve(ui, name, curve, limits, tip));
+}
+
+fn draw_curve(ui: &mut egui::Ui, name: &str, curve: &mut Curve, limits: CurveLimits, tip: Text) {
     let id = field_id(ui, name);
     // Undo can replace the Script's data. Keep its property open without
     // bringing back a drag or text entry for the previous value.

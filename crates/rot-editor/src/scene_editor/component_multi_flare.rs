@@ -3,6 +3,7 @@ use super::{component_field, egui, ui_kit, Field, Number, SceneError, Text, Tran
 use rot_scene::lens_flare::LensFlare;
 use std::ops::RangeInclusive;
 
+#[derive(Clone)]
 pub(super) struct Fields {
     pub(super) intensity: Number,
     color: Field<[f32; 3]>,

@@ -470,6 +470,12 @@ impl OpenScenes {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often this thread projected a scene for a Scene view.
+    pub(super) static PROJECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The Scene view's projection and the world poses of the active scene.
 pub(super) type Projection = Result<
     (
@@ -487,19 +493,47 @@ impl ComponentWorkspace {
         &mut self,
         hidden: &BTreeSet<String>,
         lights_only: &BTreeSet<String>,
-        mut locked: BTreeSet<String>,
+        locked: BTreeSet<String>,
     ) -> Projection {
+        let (projection, view, not_drawn) = self.project_beside(None, hidden, lights_only, locked);
+        self.open_scenes.view = view;
+        self.open_scenes.not_drawn = not_drawn;
+        projection
+    }
+
+    /// Project `edited`, a copy of the active scene with a value that is
+    /// still being dragged, as the last refresh projected the scene itself.
+    pub(super) fn project_edited(&mut self, edited: &ComponentScene) -> Projection {
+        let filter = std::mem::take(&mut self.view_filter);
+        let locked = filter.locked.clone();
+        let (projection, ..) =
+            self.project_beside(Some(edited), &filter.hidden, &filter.lights_only, locked);
+        self.view_filter = filter;
+        projection
+    }
+
+    /// The projection, the composed scene it was made from when others were
+    /// drawn with it, and why they could not be.
+    fn project_beside(
+        &mut self,
+        edited: Option<&ComponentScene>,
+        hidden: &BTreeSet<String>,
+        lights_only: &BTreeSet<String>,
+        locked: BTreeSet<String>,
+    ) -> (Projection, Option<Box<ComponentScene>>, Option<String>) {
+        #[cfg(test)]
+        PROJECTIONS.with(|count| count.set(count.get() + 1));
         use rot_render::component_preview::project_editor_keeping_lights as project;
         let layers = self.physics_settings.sorting_layers();
         let by_name = !self.open_scenes.is_empty() && self.hierarchy_by_name();
-        let active = self.session.scene();
+        let active = edited.unwrap_or_else(|| self.session.scene());
         // Prefab Mode and Isolation View show their own objects alone.
         let composed = if self.prefab_stage.is_some() || self.isolation.is_some() {
             None
         } else {
             self.open_scenes.compose(active, by_name)
         };
-        self.open_scenes.not_drawn = None;
+        let mut not_drawn = None;
         if let Some(view) = composed {
             let own = active.objects.len();
             let mut unpickable = locked.clone();
@@ -510,30 +544,23 @@ impl ComponentWorkspace {
                     let _ = preview.set_ground(&view, &self.meshes);
                     world.truncate(own);
                     let preview = preview.with_object_layers(&view, &self.physics_settings);
-                    self.open_scenes.view = Some(view);
-                    return Ok((preview, world));
+                    return (Ok((preview, world)), Some(view), None);
                 }
-                Err(error) => self.open_scenes.not_drawn = Some(error.to_string()),
+                Err(error) => not_drawn = Some(error.to_string()),
             }
         }
-        self.open_scenes.view = None;
-        project(
-            active,
-            hidden,
-            lights_only,
-            std::mem::take(&mut locked),
-            layers,
-        )
-        .map(|(mut preview, world)| {
-            let _ = preview.set_ground(active, &self.meshes);
-            if self.prefab_stage.is_some() {
-                preview = preview.with_own_sprite_colors();
-            }
-            (
-                preview.with_object_layers(active, &self.physics_settings),
-                world,
-            )
-        })
+        let alone =
+            project(active, hidden, lights_only, locked, layers).map(|(mut preview, world)| {
+                let _ = preview.set_ground(active, &self.meshes);
+                if self.prefab_stage.is_some() {
+                    preview = preview.with_own_sprite_colors();
+                }
+                (
+                    preview.with_object_layers(active, &self.physics_settings),
+                    world,
+                )
+            });
+        (alone, None, not_drawn)
     }
 
     pub(super) fn active_file(&self) -> &str {

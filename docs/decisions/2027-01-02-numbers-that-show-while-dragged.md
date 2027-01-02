@@ -1,0 +1,27 @@
+# Component numbers that show while they are dragged
+
+Decided by the agent in P5B-326, not by the user. The brief decided that the
+preview is never saved, put in Undo or given to an AI app, that Play takes a
+value on release, and that a movement over 16 ms draws on release.
+
+- **The Inspector draws on a draft that is thrown away.** While something is
+  dragged, the number field writes its unfinished value into a copy of the
+  edited object. The editor draws the scene from that copy and then puts the
+  saved one back. So code that adjusts a second field after a number runs on
+  every movement, always from the saved values, and reaches the scene once,
+  on release.
+- **Only fields of the Inspector itself show live.** Windows and menus over
+  it draw on other layers and keep their numbers until release. So do the
+  keys of a clip, a Timeline and a curve, which hold their own state while
+  dragged.
+- **Two slow movements in a row end the live picture for that drag.** One
+  slow movement can be chance. After two, the view shows the saved value
+  again until release. The next drag tries afresh.
+- **An open clip or Timeline preview keeps the view.** A number dragged
+  under it shows on release, because the preview has its own poses.
+- **A drag holds off what an unfinished Transform drag holds off.** Play,
+  AI edits and captures wait for the release. An edit that arrives anyway, a
+  new selection or a lost window focus puts the number back.
+- **Numbers shared by several objects are dragged by their label.** Light,
+  collider, audio and game UI numbers could only be typed for several
+  objects. They now have the label drag that shared Transform fields have.

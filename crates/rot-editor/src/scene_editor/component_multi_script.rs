@@ -37,6 +37,7 @@ impl Declared {
     }
 }
 
+#[derive(Clone)]
 enum Edit {
     /// A number, or the three axes of a vector, as typed or scrubbed.
     Numbers(Vec<Number>),
@@ -44,6 +45,7 @@ enum Edit {
     Value(PropertyValue),
 }
 
+#[derive(Clone)]
 pub(super) struct Fields {
     /// The script asset while every selected Script runs the same file.
     pub(super) source: Option<String>,

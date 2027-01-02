@@ -138,6 +138,7 @@ fn part_difference(left: &ParticleSystem, right: &ParticleSystem) -> u32 {
     parts
 }
 
+#[derive(Clone)]
 pub(in crate::scene_editor) struct MultiFields {
     values: ParticleSystem,
     mixed: u32,

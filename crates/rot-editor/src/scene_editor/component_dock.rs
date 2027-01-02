@@ -2689,6 +2689,7 @@ impl ComponentWorkspace {
                     let mut submit = false;
                     let mut transform_edit = component_inspector::TransformEdit::default();
                     let mut transform_before = None;
+                    self.settle_value_preview(ui, escape_pressed || !focused || blocked);
                     self.selected_camera_preview(ui);
                     let locked = self.inspector_lock.is_some();
                     let mut lock_clicked = false;
@@ -2861,9 +2862,15 @@ impl ComponentWorkspace {
                                 .inspected_index
                                 .and_then(|owner| self.canvas_layout_parent(owner))
                                 .is_some();
-                            let allow_mesh_reveal = !self.authored_edit_pending();
+                            // A control that came or went here would take the
+                            // field from under a number being dragged.
+                            let allow_mesh_reveal = !self.edit_pending_beside_value();
                             let allow_inspector_actions =
                                 allow_mesh_reveal && !self.runtime.in_play_mode();
+                            let kept = self
+                                .begin_value_drag(ui, blocked || scrub_suppressed)
+                                .then(|| self.draft.clone())
+                                .flatten();
                             let previewed = self.show_previewed_values();
                             let animation_preview = self
                                 .animation_preview
@@ -2967,6 +2974,21 @@ impl ComponentWorkspace {
                                 },
                             );
                             self.restore_previewed_values(previewed);
+                            let live = kept.is_some() && component_field::end_live(ui);
+                            let edits = if let (true, Some(row)) = (live, self.inspected_index) {
+                                // Only the picture changes until release. What
+                                // the fields asked for meanwhile goes with the
+                                // draft they changed.
+                                if let Some(dragged) = std::mem::replace(&mut self.draft, kept) {
+                                    let started = std::time::Instant::now();
+                                    let objects = vec![(row, dragged)];
+                                    self.stage_value_preview(ui.ctx(), objects, started);
+                                }
+                                component_inspector::ComponentEdits::default()
+                            } else {
+                                self.finish_value_preview(ui.ctx());
+                                edits
+                            };
                             if let Some(id) =
                                 crate::scene_editor::component_animator_rows::take_graph_request(
                                     ui.ctx(),

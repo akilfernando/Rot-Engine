@@ -133,7 +133,7 @@ impl ComponentWorkspace {
         if self.selection.is_empty() {
             return;
         }
-        let scene = self.session.scene();
+        let scene = self.shown_scene();
         let worlds = self.preview_world.as_slice();
         let mut previews = None;
         let mut camera = Projector::new(viewport);
@@ -196,17 +196,19 @@ impl ComponentWorkspace {
         if frame.is_some() && live.is_none() {
             return;
         }
-        let scene = live.map_or_else(|| self.session.scene(), Arc::as_ref);
+        let stamp = self.shown_stamp();
         let worlds = frame
             .and_then(|f| f.component_world_matrices.as_deref())
             .map_or(self.preview_world.as_slice(), Vec::as_slice);
         let poses = frame.and_then(|f| f.component_transforms.as_deref());
         let edit_mode = self.collider_tool.component.as_deref();
         let tool_paints = live.is_none() && ui.input(|input| input.focused);
-        self.collider_tool
-            .outlines
-            .prepare(scene, self.session.revision(), live);
-        if self.collider_tool.outlines.slots.is_empty() {
+        // Changed while the scene is read, and put back at the end.
+        let mut outlines = std::mem::take(&mut self.collider_tool.outlines);
+        let scene = live.map_or_else(|| self.shown_scene(), Arc::as_ref);
+        outlines.prepare(scene, stamp, live);
+        if outlines.slots.is_empty() {
+            self.collider_tool.outlines = outlines;
             return;
         }
         let preview_worlds = if frame.is_none() {
@@ -219,7 +221,6 @@ impl ComponentWorkspace {
         let shaping = self.terrain_being_shaped().map(str::to_owned);
         #[cfg(not(any(target_os = "linux", windows)))]
         let shaping: Option<String> = None;
-        let outlines = &mut self.collider_tool.outlines;
         let mut camera = Projector::new(viewport);
         camera.rect = viewport.player_content.unwrap_or(viewport.rect);
         let painter = ui.painter().with_clip_rect(camera.rect);
@@ -387,7 +388,7 @@ impl ComponentWorkspace {
                     // Geometry.
                     let made = rot_scene::path_mesh::of(&object.components).and_then(|(id, _)| {
                         let Some(frame) = frame else {
-                            let made = self.preview.as_ref().ok()?.path_mesh(row)?;
+                            let made = self.shown_projection()?.path_mesh(row)?;
                             return Some(Arc::clone(&made.mesh));
                         };
                         let id = rot_scene::path_mesh::PathMesh::mesh_id(id);
@@ -450,6 +451,7 @@ impl ComponentWorkspace {
                 }
             }
         }
+        self.collider_tool.outlines = outlines;
     }
 }
 

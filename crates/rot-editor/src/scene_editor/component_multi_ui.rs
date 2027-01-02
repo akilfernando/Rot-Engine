@@ -1,10 +1,13 @@
 use super::super::component_workspace::component_game_ui::{
     anchor_grid, apply_preset, texture_field,
 };
-use super::{component_field, egui, ui_kit, Component, Field, Number, SceneError, Text};
+use super::{
+    component_field, egui, ui_kit, Component, Field, Number, SceneError, Text, TransformEdit,
+};
 use rot_assets::AssetStore;
 use rot_scene::game_ui::{UiAlignX, UiAlignY, UiFillDirection, UiImageDrawAs};
 
+#[derive(Clone)]
 pub(super) enum Fields {
     Button {
         interactable: Field<bool>,
@@ -182,7 +185,12 @@ impl Fields {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, assets: Option<&AssetStore>) -> bool {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        assets: Option<&AssetStore>,
+        edit: &mut TransformEdit,
+    ) -> bool {
         match self {
             Self::Button {
                 interactable,
@@ -204,23 +212,23 @@ impl Fields {
             }
             Self::Canvas { sort, height } => {
                 ui_kit::property_row(ui, Text::UiSortOrder.plain(), |ui| {
-                    let mut value = sort.current().copied().unwrap_or_default();
-                    if component_field::number(
+                    let before = sort.current().copied().unwrap_or_default();
+                    let mut value = before;
+                    component_field::number(
                         ui,
                         &mut value,
                         Text::UiSortOrder,
                         1.0,
                         i32::MIN..=i32::MAX,
-                    )
-                    .changed()
-                    {
+                    );
+                    if value != before {
                         sort.set(value);
                     }
                     if sort.current().is_none() {
                         ui.label(Text::ComponentMixed.plain());
                     }
                 });
-                number(ui, Text::UiReferenceHeight, height)
+                number(ui, edit, Text::UiReferenceHeight, height, 1.0)
             }
             Self::Rect { anchors } => {
                 let mut value = anchors.current().copied().unwrap_or([[-1.0; 2]; 2]);
@@ -262,7 +270,7 @@ impl Fields {
                         }
                         response.changed()
                     });
-                let size = number(ui, Text::UiFontSize, size);
+                let size = number(ui, edit, Text::UiFontSize, size, 0.25);
                 show_color(ui, Text::UiColor, color);
                 horizontal.combo(
                     ui,
@@ -314,7 +322,7 @@ impl Fields {
                     texture.set(chosen);
                 }
                 show_color(ui, Text::UiColor, color);
-                let submit = number(ui, Text::UiFill, fill);
+                let submit = number(ui, edit, Text::UiFill, fill, 0.01);
                 direction.combo(
                     ui,
                     Text::UiFillDirection,
@@ -428,10 +436,18 @@ impl Fields {
     }
 }
 
-fn number(ui: &mut egui::Ui, label: Text, value: &mut Number) -> bool {
-    ui_kit::property_row(ui, label.plain(), |ui| {
-        value.show(ui, label, ui.available_width())
-    })
+/// A row whose label scrubs the value. Returns whether it was typed in.
+fn number(
+    ui: &mut egui::Ui,
+    edit: &mut TransformEdit,
+    label: Text,
+    value: &mut Number,
+    step: f64,
+) -> bool {
+    let row = value.row(ui, label, label, step);
+    let submit = row.submit;
+    edit.merge(row);
+    submit
 }
 
 fn show_color(ui: &mut egui::Ui, label: Text, value: &mut Field<[f32; 4]>) {

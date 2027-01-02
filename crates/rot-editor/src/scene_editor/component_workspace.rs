@@ -421,6 +421,8 @@ mod model_placement;
 #[cfg(test)]
 #[path = "component_inspector_search_tests.rs"]
 mod component_inspector_search_tests;
+#[path = "component_value_preview.rs"]
+mod component_value_preview;
 #[path = "component_world_part.rs"]
 pub(super) mod component_world_part;
 #[path = "component_inspector_lock.rs"]
@@ -497,6 +499,9 @@ mod component_multi_commit_tests;
 #[cfg(test)]
 #[path = "component_recovery_tests.rs"]
 mod component_recovery_tests;
+#[cfg(test)]
+#[path = "component_value_preview_tests.rs"]
+mod component_value_preview_tests;
 #[cfg(test)]
 #[path = "keep_across_scenes_tests.rs"]
 mod keep_across_scenes_tests;
@@ -986,6 +991,15 @@ pub(super) struct ComponentWorkspace {
     animation_preview: Option<component_animation_preview::AnimationPreview>,
     transform_tool: TransformTool,
     inspector_scrub: Option<viewport_transform::InspectorScrub>,
+    /// The component number being dragged in the Inspector.
+    value_preview: Option<component_value_preview::ValuePreview>,
+    /// A dragged number was put back; the Inspector has yet to end the drag.
+    value_drag_ended: bool,
+    /// Counts the pictures drawn of dragged numbers.
+    value_stamps: u64,
+    value_budget: std::time::Duration,
+    /// What the last refresh left out of the Scene view.
+    view_filter: component_value_preview::ViewFilter,
     inspector_scrub_release: viewport_transform::PointerRelease,
     collider_tool: component_collider::ColliderTool,
     /// Drags of the handles editor scripts draw in the Scene view.
@@ -1421,6 +1435,16 @@ impl ComponentWorkspace {
             animation_preview: None,
             transform_tool: TransformTool::default(),
             inspector_scrub: None,
+            value_preview: None,
+            value_drag_ended: false,
+            value_stamps: 0,
+            // Tests run unoptimized on busy computers and set their own.
+            value_budget: if cfg!(test) {
+                std::time::Duration::MAX
+            } else {
+                component_value_preview::MOVEMENT_BUDGET
+            },
+            view_filter: Default::default(),
             inspector_scrub_release: viewport_transform::PointerRelease::Idle,
             collider_tool: Default::default(),
             script_handles: Default::default(),
@@ -2799,6 +2823,8 @@ impl ComponentWorkspace {
         self.inspector_error = None;
         self.clear_animation_preview();
         self.inspector_scrub = None;
+        // Another selection or scene: what was dragged is no longer shown.
+        self.value_drag_ended |= self.value_preview.take().is_some();
         self.transform_tool.invalidate_target();
         #[cfg(any(unix, windows))]
         {
@@ -3230,6 +3256,11 @@ impl ComponentWorkspace {
     }
 
     fn authored_edit_pending(&self) -> bool {
+        self.value_preview.is_some() || self.edit_pending_beside_value()
+    }
+
+    /// An unfinished edit other than a component number being dragged.
+    fn edit_pending_beside_value(&self) -> bool {
         self.viewport_edit_active() || self.inspector_scrub.is_some() || self.surface_edit_pending()
     }
 
@@ -3277,6 +3308,7 @@ impl ComponentWorkspace {
     fn refresh_view(&mut self) {
         self.clear_animation_preview();
         self.inspector_scrub = None;
+        self.value_preview = None;
         self.transform_tool.cancel();
         self.collider_tool.cancel();
         self.script_handles.cancel();
@@ -3330,7 +3362,13 @@ impl ComponentWorkspace {
                 self.view_flags[index] = flags;
             }
         }
-        match self.project_open_scenes(&hidden, &lights_only, locked) {
+        let projected = self.project_open_scenes(&hidden, &lights_only, locked.clone());
+        self.view_filter = component_value_preview::ViewFilter {
+            hidden,
+            lights_only,
+            locked,
+        };
+        match projected {
             Ok((preview, world)) => {
                 self.preview = Ok(preview);
                 self.preview_world = world;
@@ -4154,6 +4192,7 @@ impl ComponentWorkspace {
         self.transform_tool
             .preview()
             .or_else(|| self.inspector_scrub.as_ref().map(|scrub| scrub.preview()))
+            .or_else(|| self.value_preview.as_ref()?.projection())
             .or_else(|| {
                 self.animation_preview
                     .as_ref()
@@ -4171,6 +4210,7 @@ impl ComponentWorkspace {
         escape_pressed: bool,
         panel: egui::Rect,
     ) {
+        self.settle_value_preview(ui, escape_pressed || !focused || blocked);
         let (locked, count) = (self.inspector_lock.is_some(), self.inspected().len());
         let lock_clicked = ui
             .horizontal(|ui| {
@@ -4295,6 +4335,9 @@ impl ComponentWorkspace {
         self.prefab_change_row(ui, blocked);
         ui.separator();
         let scripts = self.multi_script_metadata();
+        let kept = self
+            .begin_value_drag(ui, blocked || scrub_suppressed)
+            .then(|| self.multi_draft.clone());
         let references = component_declared_properties::References {
             revision: self.session.revision(),
             audio: &self.audio_settings,
@@ -4324,10 +4367,24 @@ impl ComponentWorkspace {
                     &self.audio_settings,
                 )
             });
-        submit |= fields.submit || fields.released;
+        let live = kept.is_some() && component_field::end_live(ui);
+        if kept.is_some() && (live || fields.dragging) {
+            let started = std::time::Instant::now();
+            // A draft that cannot be written leaves the last good picture.
+            if let Ok(objects) = self.multi_draft_objects() {
+                self.stage_value_preview(ui.ctx(), objects, started);
+            }
+        } else {
+            self.finish_value_preview(ui.ctx());
+        }
+        if let Some(kept) = kept.filter(|_| live) {
+            self.multi_draft = kept;
+        }
+        submit |= (fields.submit && !live) || fields.released;
         if !blocked
             && !edit.dragging
             && !fields.dragging
+            && !live
             && !scrub_suppressed
             && (submit || self.inspector_changed())
         {
@@ -4343,6 +4400,17 @@ impl ComponentWorkspace {
         if let Some(error) = &self.inspector_error {
             crate::ui_kit::status_warning(ui, error);
         }
+    }
+
+    /// The selected objects as the shared draft would write them, by row.
+    fn multi_draft_objects(&self) -> Result<Vec<(usize, ObjectNode)>, SceneError> {
+        let Some(draft) = &self.multi_draft else {
+            return Ok(Vec::new());
+        };
+        (self.session.scene().objects.iter().enumerate())
+            .filter(|(_, object)| self.inspected().contains(&object.id))
+            .map(|(row, object)| Ok((row, draft.edit(object)?)))
+            .collect()
     }
 
     fn multi_component_menu(&mut self, menu: super::component_multi::ComponentMenu) {
@@ -5856,9 +5924,10 @@ impl ComponentWorkspace {
         let lines = if editing {
             let moved = self.transient_worlds(&self.preview_world);
             let (parents, worlds) = (&self.parents, &self.preview_world);
+            let shown_stamp = self.shown_stamp();
             self.line_preview.frame(
-                self.session.revision(),
-                authored,
+                shown_stamp,
+                component_value_preview::ValuePreview::scene_or(&self.value_preview, &self.session),
                 |index| {
                     std::iter::successors(Some(index), |&index| parents[index])
                         .all(|index| authored.objects[index].enabled)
@@ -5883,6 +5952,7 @@ impl ComponentWorkspace {
             self.transform_tool
                 .preview()
                 .or_else(|| self.inspector_scrub.as_ref().map(|scrub| scrub.preview()))
+                .or_else(|| self.value_preview.as_ref()?.projection())
                 .or_else(|| {
                     self.animation_preview
                         .as_ref()
@@ -5982,8 +6052,7 @@ impl ComponentWorkspace {
         };
         if frame.is_none() {
             if let Some((index, object)) = self.selected_index.and_then(|index| {
-                self.session
-                    .scene()
+                self.shown_scene()
                     .objects
                     .get(index)
                     .map(|object| (index, object))
@@ -7043,6 +7112,7 @@ impl ComponentWorkspace {
                 self.submit_live_transforms(scrub.originals().iter().cloned());
             }
         }
+        self.check_value_preview(scrub_interrupted || self.runtime.in_play_mode());
         if self.runtime.in_play_mode() {
             self.collider_tool.exit();
         } else if interrupted {
@@ -7409,7 +7479,7 @@ impl ComponentWorkspace {
         self.status_bar(ui, status_rect);
         #[cfg(any(target_os = "linux", windows))]
         {
-            let draft_dirty = self.inspector_scrub.is_some();
+            let draft_dirty = self.inspector_scrub.is_some() || self.value_preview.is_some();
             // Before the dialog, so the key that submits it answers nothing.
             self.show_build_scripts_question(&ctx);
             self.build.show(
