@@ -480,13 +480,13 @@ Timeline and cinematics,Start a particle effect at a set time,Control Track,Niag
 Timeline and cinematics,Nest one sequence inside another,Control Track with a nested Timeline,Subsequence Track,advanced,done,A Timelines list plays another Timeline inside this one at its own speed (P5B-263)
 Timeline and cinematics,Render a sequence to video,Recorder,Movie Render Queue,advanced,partial,Render Sequence saves pictures and a WAV and shows the FFmpeg command; no video file of its own (P5B-300)
 Timeline and cinematics,Fade the screen in and out,,Fade Track,advanced,done,A Fades list covers the picture and Game UI with a colour in or out (P5B-263)
-Build and platforms,Choose the scenes and settings that go into a build,Build Profiles,Project Settings Packaging,common,done,Project Settings > Build; play-and-build.md; P5B-323 planned
-Build and platforms,Build a runnable desktop game,Build,Package Project,common,done,File > Build or its shortcut; folder or archive (P5B-322); P5B-323 planned
-Build and platforms,Build and launch the game in one step,Build And Run,Launch,common,done,File > Build and Run or a key you bind (P5B-322); P5B-323 planned
+Build and platforms,Choose the scenes and settings that go into a build,Build Profiles,Project Settings Packaging,common,done,Project Settings > Build; the terminal build finds an only scene by itself (P5B-323)
+Build and platforms,Build a runnable desktop game,Build,Package Project,common,done,File > Build or its shortcut; folder or archive; startup check reads Game Variables (P5B-322 and 323)
+Build and platforms,Build and launch the game in one step,Build And Run,Launch,common,done,File > Build and Run or a key you bind (P5B-322 and 323)
 Build and platforms,"Set the game's name, version and icon",Player Settings,Project Settings Description,common,done,"Display Name, Product Version, Icon"
 Build and platforms,Set the starting window size and fullscreen mode,Resolution and Presentation,Game User Settings defaults,common,done,Initial window size and mode in Build settings
-Build and platforms,Make a debug build with extra tools,Development Build,Development configuration,common,done,P5B-94 Development Build toolbar and Stats; P5B-323 planned
-Build and platforms,Build from the command line or CI,BuildPipeline.BuildPlayer in batch mode,RunUAT BuildCookRun,common,done,rot-editor --build uses the player beside the editor; P5B-323 planned
+Build and platforms,Make a debug build with extra tools,Development Build,Development configuration,common,done,Development Build toolbar and Stats; as a folder or a Linux archive (P5B-94 and 323)
+Build and platforms,Build from the command line or CI,BuildPipeline.BuildPlayer in batch mode,RunUAT BuildCookRun,common,done,rot-editor --build; builds scene.json or the only scene when no Startup Scene is set (P5B-323)
 Build and platforms,See what takes space in a build,Build Report,Size Map,common,done,Build card lists size and the five largest files
 Build and platforms,Ship only the assets the scenes use,Automatic asset stripping,Cook referenced content,common,done,component_build.rs packs referenced assets
 Build and platforms,Rebuild faster by reusing earlier work,Incremental build pipeline,Iterative cooking,common,done,.rot-cache/cook
