@@ -81,6 +81,10 @@ All former Codex lanes are open to Claude.
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-324](briefs/P5B-324.md) | Rerun a Play Check while tuning a scene | ready |
+| [P5B-325](briefs/P5B-325.md) | A spawn or a pickup no longer repeats every collision | ready |
+| [P5B-326](briefs/P5B-326.md) | See a value change in the Scene view while dragging it | ready |
+| [P5B-327](briefs/P5B-327.md) | Cameras follow game time, and a loaded save shows its own view | ready |
+| [P5B-328](briefs/P5B-328.md) | Prefab copies keep the prefab's order, and its parts can be deleted | ready |
 
 ### AI authoring
 
